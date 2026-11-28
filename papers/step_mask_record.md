@@ -12,8 +12,9 @@ sees the LIVE scan coordinate(s) on the source guard (`finalizeScans`, `stepScan
 evaluator (`maskContext := seed` in the step loop only), the checked plan (`RawAxiswisePlan.maskContextRank`,
 error `maskContextRankMismatch`), the dense workers (`runDenseAxiswiseAt`/`...At32`, binary64 and binary32) and
 the unrolled differential (`maskSubst`'s `step` flag). Base-statement masks over the pinned scan axis, contracted
-and unbound mask axes stay refused. The JAX renderer refuses rank > 0 with `axiswiseContextMask` (JAX support is
-the next slice). The rank is set only when the mask mentions an iteration axis of its OWN scan, so every
+and unbound mask axes stay refused. (As of this slice the JAX renderer refused rank > 0 with `axiswiseContextMask`; the
+later JAX slice renders it as a stacked step-major include table, see `papers/jax_step_mask_record.md`, and
+`axiswiseContextMask` now refuses only a rank > 0 node with no step contexts.) The rank is set only when the mask mentions an iteration axis of its OWN scan, so every
 existing JAX fixture is unchanged.
 
 ## Commits (branch order)
@@ -135,7 +136,7 @@ the cumulative-input measure of `token-report.py`, which was not run).
 
 | Item | Cost |
 |---|---|
-| JAX slice: stacked step-major include tables, lift `axiswiseContextMask`, `kv_cache` natural-spelling and sliding-window fixtures, `checkJaxScanSupport` gate check (the gate currently admits a step-aware axiswise node; the renderer refuses it loudly) | its own Full plan, about 4-6 dispatches |
+| CLOSED, record `papers/jax_step_mask_record.md`: JAX slice: stacked step-major include tables (renderer emits `include` plus `mask_context_rank`; `axiswiseContextMask` remains only for a rank > 0 node with no step contexts), `kv_where` and `kv_slide` sibling fixtures (the `kv_cache` natural-spelling rewrite and multi-axis JAX scans stay out of scope) | was its own Full plan, about 4-6 dispatches |
 | CLOSED `d6ee524f`: `checkAxiswiseCore` admits `maskContextRank > 0` with `mask = none` (hand-built only) | was 1 dispatch + production rebuild |
 | CLOSED `d6ee524f`: reference/plan output-basis difference for a hand-built own-axis `.free` slot (pre-existing) | was about 1 dispatch audit |
 | CLOSED `01ea66f7`: `evalStmtSliceSeededF64` (test helper) does not forward `maskContext` | was 1 line |
