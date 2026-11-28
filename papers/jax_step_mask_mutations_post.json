@@ -1,0 +1,81 @@
+[
+  {
+    "label": "J1 (stacked include table shape-major instead of step-major)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "    for ctx in stepCtxs.getD [] do\n      match axiswiseIncluded a ctx with\n      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n      | .ok inc => out := out ++ coords.map fun c => if inc c then 1 else 0",
+    "new": "    for c in coords do\n      for ctx in stepCtxs.getD [] do\n        match axiswiseIncluded a ctx with\n        | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n        | .ok inc => out := out.push (if inc c then 1 else 0)",
+    "targets": [
+      "EvalPlanCodegen"
+    ],
+    "expect": [
+      "buildAxiswiseInclude 5 stepAwareStep (some [[0], [2]])"
+    ]
+  },
+  {
+    "label": "J2 (mask evaluated with ctx = 0, the old coordinate-0 reading)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "      match axiswiseIncluded a ctx with",
+    "new": "      match axiswiseIncluded a (ctx.map fun _ => 0) with",
+    "targets": [
+      "EvalPlanCodegen"
+    ],
+    "expect": [
+      "buildAxiswiseInclude 5 stepAwareStep (some [[0], [2]])"
+    ]
+  },
+  {
+    "label": "J3 (rank-0 static predicate used for a rank>0 node)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "    if a.maskContextRank == 0 then\n",
+    "new": "    if true then\n",
+    "targets": [
+      "EvalPlanCodegen"
+    ],
+    "expect": [
+      "buildAxiswiseInclude 5 stepAwareStep (some [[0], [2]])"
+    ]
+  },
+  {
+    "label": "J4 (step block renders axiswise without step contexts: renderer refuses what the gate admits)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "    | .axiswise a => nodes := nodes.push (← renderAxiswiseNode nodeIndex a stepCtxs)",
+    "new": "    | .axiswise a => nodes := nodes.push (← renderAxiswiseNode nodeIndex a none)",
+    "targets": [
+      "ScanAffineEmitTest"
+    ],
+    "expect": [
+      "smGateAgrees smStepProg smEnv",
+      "smRendered? smStepProg smEnv"
+    ]
+  },
+  {
+    "label": "J5 (step contexts off by one: step r reads context r + 1)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "  let step ← renderScanBlock nodeIndex (some stepCtxs) raw.stepBlock checked.checkedStep",
+    "new": "  let step ← renderScanBlock nodeIndex (some (stepCtxs.map (·.map (· + 1)))) raw.stepBlock checked.checkedStep",
+    "targets": [
+      "ScanAffineEmitTest"
+    ],
+    "expect": [
+      "smRendered? smStepProg smEnv"
+    ]
+  },
+  {
+    "label": "J6 (stacked table emitted without the mask_context_rank marker)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "         else \", \\\"mask_context_rank\\\": \" ++ toString a.raw.maskContextRank)",
+    "new": "         else \"\")",
+    "targets": [
+      "ScanAffineEmitTest"
+    ],
+    "expect": [
+      "smRendered? smStepProg smEnv"
+    ]
+  }
+]

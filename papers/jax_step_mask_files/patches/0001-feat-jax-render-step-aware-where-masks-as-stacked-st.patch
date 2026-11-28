@@ -1,0 +1,356 @@
+From 14777b102cc8d113c7d064ce68bb184fbe5fd9ec Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Fri, 27 Nov 2026 19:16:30 -0700
+Subject: [PATCH 1/2] feat(jax): render step-aware where masks as stacked
+ step-major include tables
+
+buildAxiswiseInclude takes the scan step contexts and delegates to the worker's own
+axiswiseIncluded (open private) per step; the record gains mask_context_rank; the runtime
+slices the stacked table per step. Rank-0 records are byte-identical. The ScanAffineEmitTest
+refusal pin flips to the stacked table; zero-step, gate-agreement and multi-axis pins added.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../jax_bridge/EvalPlanCodegen.lean           | 101 +++++++++++++-----
+ .../jax_bridge/ScanAffineEmitTest.lean        |  59 ++++++++--
+ .../jax_bridge/evalplan_affine_runtime.py     |  17 ++-
+ 3 files changed, 134 insertions(+), 43 deletions(-)
+
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+index 583402a6..0758f30a 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+@@ -90,9 +90,10 @@ inductive JaxCodegenError
+   -- Carries the node and the worker's own refusal.
+   | axiswiseIncludeRefused (nodeIndex : Nat) (cause : PositionalInputError)
+   -- An axiswise step whose mask reads the enclosing block's context (`maskContextRank ≠ 0`, a scan
+-  -- step's live coordinate): the static include table has no step dimension, so rendering it would
+-  -- silently freeze the mask at one step. Refused until the JAX bridge supports step-aware masks.
+-  -- Carries the node and the step's `maskContextRank`.
++  -- step's live coordinate) rendered WITHOUT step contexts (top level or a base block, where the
++  -- checker already forces rank 0; reachable only on a hand-built plan): a static table there would
++  -- silently freeze the mask at one step. Inside a scan step block the table is stacked instead
++  -- (`buildAxiswiseInclude`). Carries the node and the step's `maskContextRank`.
+   | axiswiseContextMask   (nodeIndex : Nat) (maskContextRank : Nat)
+   -- A `.iverson` predicate factor inside an assignment term that this backend does not lower: the
+   -- term is rejected with its node/term/factor location. Under the `.booleanReach` profile an
+@@ -684,6 +685,7 @@ def pointwiseFnName : PointwiseFn → String
+ def axiswiseFnName : AxiswiseFn → String
+   | .softmax => "softmax" | .normalize => "normalize" | .l2normalize => "l2normalize"
+ 
++open private axiswiseIncluded from LeanNCD.Eval.Plan.Nonlin in
+ /-- An axiswise step's static include table: `none` for an unmasked step (every coordinate
+     included), otherwise one `1`/`0` per coordinate of `shape` in row-major order
+     (`DenseTensor.allCoords`, the order the dense worker's `perRowCoreWith` walks), decided by the
+@@ -692,18 +694,33 @@ def axiswiseFnName : AxiswiseFn → String
+     The runtime never sees the mask. A refusal by the worker's handling (a width-mismatched mask,
+     unreachable for a checked step) throws the located `axiswiseIncludeRefused` instead of an
+     unmasked or partial table. Takes the raw step so the backstop is testable on a hand-built plan.
+-    A step with a nonzero `maskContextRank` (a step-aware mask) is refused FIRST, as the located
+-    `axiswiseContextMask`: this table has no step dimension. -/
+-def buildAxiswiseInclude (nodeIndex : Nat) (a : RawAxiswisePlan) :
+-    Except JaxCodegenError (Option (Array Nat)) :=
+-  if a.maskContextRank != 0 then .error (.axiswiseContextMask nodeIndex a.maskContextRank) else
++    A step with a nonzero `maskContextRank` (a step-aware mask, which reads the live scan step) needs
++    the step contexts `stepCtxs` of its scan's step block (`some`, one context per step, in
++    `mixedRadixUnrank stepExtents` order, the order `runDenseScanWith` hands `ctx` to the worker);
++    without them (`none`: top level or a base block, where the checker already forces rank `0`) it is
++    refused FIRST, as the located `axiswiseContextMask`. With them the table is STACKED step-major,
++    `steps × prod(shape)` entries: entry `r * prod(shape) + j` is the worker's own `axiswiseIncluded`
++    under context `stepCtxs[r]` at coordinate `j` (a delegation via `open private`, not a copy; its
++    context-length check fails loud as `axiswiseIncludeRefused`). A rank-0 table is unchanged. -/
++def buildAxiswiseInclude (nodeIndex : Nat) (a : RawAxiswisePlan)
++    (stepCtxs : Option (List (List Int)) := none) :
++    Except JaxCodegenError (Option (Array Nat)) := do
++  if a.maskContextRank != 0 && stepCtxs.isNone then
++    throw (.axiswiseContextMask nodeIndex a.maskContextRank)
+   match a.mask with
+-  | none => .ok none
++  | none => return none
+   | some _ =>
+-    match axiswiseIncludedPredicate a with
+-    | .error e => .error (.axiswiseIncludeRefused nodeIndex e)
+-    | .ok inc =>
+-        .ok (some ((DenseTensor.allCoords a.shape.toList).toArray.map fun c => if inc c then 1 else 0))
++    let coords := (DenseTensor.allCoords a.shape.toList).toArray
++    if a.maskContextRank == 0 then
++      match axiswiseIncludedPredicate a with
++      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)
++      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)
++    let mut out : Array Nat := #[]
++    for ctx in stepCtxs.getD [] do
++      match axiswiseIncluded a ctx with
++      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)
++      | .ok inc => out := out ++ coords.map fun c => if inc c then 1 else 0
++    return some out
+ 
+ /-- One pointwise node's static record: `"source"`/`"dest"` slots, the (shape-preserving) `"shape"`,
+     and the function name. No support gate: the evidence's own checker (`checkPlan` under the very
+@@ -715,13 +732,20 @@ private def renderPointwiseNode (p : CheckedPointwisePlan) : String :=
+     ", \"fn\": " ++ pyStrLit (pointwiseFnName p.raw.fn) ++ "}"
+ 
+ /-- One axiswise node's static record: as pointwise plus `"axis_pos"`, and, for a MASKED step only, the
+-    `"include"` table (`buildAxiswiseInclude`); an unmasked step omits the key (all included). -/
+-private def renderAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan) :
++    `"include"` table (`buildAxiswiseInclude`); an unmasked step omits the key (all included). A
++    step-aware mask (`maskContextRank > 0`, only inside a scan step block, `stepCtxs = some _`) adds
++    `"mask_context_rank": n` right after `"include"`, and its table is stacked step-major
++    (`steps × prod(shape)` entries); the runtime slices row `r` per step and refuses the marker outside
++    a step block. A rank-0 record has no marker and is byte-identical to the pre-slice text. -/
++private def renderAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
++    (stepCtxs : Option (List (List Int)) := none) :
+     Except JaxCodegenError String := do
+-  let inc ← buildAxiswiseInclude nodeIndex a.raw
++  let inc ← buildAxiswiseInclude nodeIndex a.raw stepCtxs
+   let incStr := match inc with
+     | none => ""
+-    | some t => ", \"include\": " ++ pyNatListLit t
++    | some t => ", \"include\": " ++ pyNatListLit t ++
++        (if a.raw.maskContextRank == 0 then ""
++         else ", \"mask_context_rank\": " ++ toString a.raw.maskContextRank)
+   return "{\"kind\": \"axiswise\", \"source\": " ++ toString a.raw.sourceSlot ++
+     ", \"dest\": " ++ toString a.raw.destinationSlot ++
+     ", \"shape\": " ++ pyNatListLit a.raw.shape ++
+@@ -775,27 +799,29 @@ def buildScanWriteIndex (nodeIndex stateIndex : Nat) (stateShape outShape : List
+     a STEP block assignment additionally carries `"context_pos": [0]` and must in fact have every
+     term bound to the one step axis at iteration position `0`, else the located `scanContextPos`
+     (the runtime reads a stacked table as step-major, which holds only for that layout).
+-    Pointwise/axiswise steps render as at the outer level. -/
+-def renderScanBlockNodes (nodeIndex : Nat) (isStep : Bool) (ev : CheckedPlanBlock) :
+-    Except JaxCodegenError (Array String) := do
++    Pointwise/axiswise steps render as at the outer level, except that a STEP block (`stepCtxs = some
++    ctxs`, the scan's step contexts in step order; `none` for the base block) hands `ctxs` to an
++    axiswise step, so a step-aware mask renders its stacked include table (`renderAxiswiseNode`). -/
++def renderScanBlockNodes (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
++    (ev : CheckedPlanBlock) : Except JaxCodegenError (Array String) := do
+   let mut nodes : Array String := #[]
+   for e in ev.checkedNodes do
+     match e with
+     | .assign a =>
+         let mut ctxStr := ""
+-        if isStep then
++        if stepCtxs.isSome then
+           for h : ti in [0 : a.plan.terms.size] do
+             unless a.plan.terms[ti].contextPos == #[0] do
+               throw (.scanContextPos nodeIndex ti a.plan.terms[ti].contextPos)
+           ctxStr := ", \"context_pos\": [0]"
+         nodes := nodes.push ("{" ++ (← renderAffineFields nodeIndex a.plan) ++ ctxStr ++ "}")
+     | .pointwise p => nodes := nodes.push (renderPointwiseNode p)
+-    | .axiswise a => nodes := nodes.push (← renderAxiswiseNode nodeIndex a)
++    | .axiswise a => nodes := nodes.push (← renderAxiswiseNode nodeIndex a stepCtxs)
+   return nodes
+ 
+-private def renderScanBlock (nodeIndex : Nat) (isStep : Bool) (block : RawPlanBlock)
+-    (ev : CheckedPlanBlock) : Except JaxCodegenError String := do
+-  let nodes ← renderScanBlockNodes nodeIndex isStep ev
++private def renderScanBlock (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
++    (block : RawPlanBlock) (ev : CheckedPlanBlock) : Except JaxCodegenError String := do
++  let nodes ← renderScanBlockNodes nodeIndex stepCtxs ev
+   return "{\"num_slots\": " ++ toString block.tensorSigs.size ++
+     ", \"input_slots\": " ++ pyNatListLit block.inputs ++
+     ", \"nodes\": [" ++ String.intercalate ", " nodes.toList ++ "]}"
+@@ -833,7 +859,9 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
+     BLOCK   = {"num_slots": block-local slot count, "input_slots": [block input slots, sorted],
+                "nodes": [NODE, ...]}           -- block-local slot numbers throughout
+     NODE    = an outer-format node record (assign: "dest"/"output_shape"/"terms"; pointwise;
+-              axiswise), plus, for a STEP-block assign only, "context_pos": [0]
++              axiswise), plus, for a STEP-block assign only, "context_pos": [0], and, for a
++              STEP-block axiswise node with a step-aware mask only, "mask_context_rank": n after its
++              "include", whose table is then stacked step-major (T × prod(shape) entries)
+     CAPTURE = {"input_slot": s, "external": outer slot} | {"input_slot": s, "state": state index}
+     WRITE   = {"output_slot": block slot, "state": state index,
+                "index": [flat offsets into the complete state, row-major]}
+@@ -900,8 +928,8 @@ def renderScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCod
+     stateShapes := stateShapes.push sig.shape
+   let stepCtxs := (List.range (mixedRadixDomainSize checked.stepExtents)).map fun r =>
+     (mixedRadixUnrank checked.stepExtents r).toList.map Int.ofNat
+-  let base ← renderScanBlock nodeIndex false raw.baseBlock checked.checkedBase
+-  let step ← renderScanBlock nodeIndex true raw.stepBlock checked.checkedStep
++  let base ← renderScanBlock nodeIndex none raw.baseBlock checked.checkedBase
++  let step ← renderScanBlock nodeIndex (some stepCtxs) raw.stepBlock checked.checkedStep
+   let baseWrites ← renderScanWrites nodeIndex stateShapes raw.baseBlock raw.baseWrites [[]]
+   let stepWrites ← renderScanWrites nodeIndex stateShapes raw.stepBlock raw.stepWrites stepCtxs
+   let caps (cs : Array BlockCapture) := "[" ++ String.intercalate ", " (cs.toList.map renderScanCapture) ++ "]"
+@@ -1440,7 +1468,8 @@ def testAxiswiseStepRejectedLocated : Bool :=
+ generic located `unsupportedStep` error before any Python emission — the complete-step JAX support
+ check never special-cases the mask into an emittable path. `maskInclude` is a width-1 always-true
+ positional mask over the `#[3]`-shaped step, so `checkPlan` admits the step; JAX still rejects it.
+-A mask with `maskContextRank > 0` (a step mask reading the live scan coordinate) is refused with
++A mask with `maskContextRank > 0` (a step mask reading the live scan coordinate) renders only inside a
++scan step block, with a stacked include table (`buildAxiswiseInclude`); elsewhere it is refused with
+ `axiswiseContextMask`. -/
+ 
+ def maskInclude : PosBoolExpr :=
+@@ -2624,6 +2653,20 @@ def ntPrepared (raw : RawEvalPlan) (shapeSlots : Array TensorSlot) : Option Prep
+   (match buildAxiswiseInclude 7 { causalStep with mask := some maskInclude } with
+     | .error (.axiswiseIncludeRefused 7 (.predicateWidthMismatch 2 1)) => true | _ => false)
+ 
++-- Step-aware (rank-1) table: clone `causalStep`, mask `s <= ctx0` over the basis `[q, s, ctx0]`.
++-- With step contexts `[[0], [2]]` the table is STACKED step-major: step 0 keeps `s = 0` in every row
++-- `q`, step 2 keeps every `s`. Without contexts it is the located `axiswiseContextMask` (rank 1);
++-- with a context of the wrong length the worker's own check refuses (`predicateWidthMismatch 3 4`).
++def stepAwareMask : PosBoolExpr := .rel .le (.affine ⟨#[0, 1, 0], 0⟩) (.affine ⟨#[0, 0, 1], 0⟩)
++def stepAwareStep : RawAxiswisePlan :=
++  { causalStep with maskContextRank := 1, mask := some stepAwareMask }
++#guard (buildAxiswiseInclude 5 stepAwareStep (some [[0], [2]])).toOption ==
++  some (some (#[1, 0, 0, 1, 0, 0, 1, 0, 0] ++ Array.replicate 9 1))
++#guard match buildAxiswiseInclude 5 stepAwareStep with
++  | .error (.axiswiseContextMask 5 1) => true | _ => false
++#guard match buildAxiswiseInclude 5 stepAwareStep (some [[0, 0]]) with
++  | .error (.axiswiseIncludeRefused 5 (.predicateWidthMismatch 3 4)) => true | _ => false
++
+ /-! ### Cells the slice did not create: a scan step, and non-real storage
+ 
+ A `.scan` has no affine-table form, so `affineReference` and `einsumOnly` both refuse it with the
+diff --git a/leanncd/experiments/jax_bridge/ScanAffineEmitTest.lean b/leanncd/experiments/jax_bridge/ScanAffineEmitTest.lean
+index 5d1909d4..6bd17538 100644
+--- a/leanncd/experiments/jax_bridge/ScanAffineEmitTest.lean
++++ b/leanncd/experiments/jax_bridge/ScanAffineEmitTest.lean
+@@ -91,10 +91,10 @@ def has (s sub : String) : Bool := (s.splitOn sub).length > 1
+ -- (a) one node record per block step, in both blocks, and every record appears in the scan record.
+ #guard withScan fun i c =>
+   let r := rendered i c
+-  (match renderScanBlockNodes i false c.checkedBase with
++  (match renderScanBlockNodes i none c.checkedBase with
+     | .ok ns => ns.size == c.raw.baseBlock.steps.size && ns.all (has r)
+     | .error _ => false) &&
+-  (match renderScanBlockNodes i true c.checkedStep with
++  (match renderScanBlockNodes i (some [[0], [1]]) c.checkedStep with
+     | .ok ns => ns.size == c.raw.stepBlock.steps.size && ns.size > 1 && ns.all (has r)
+     | .error _ => false)
+ 
+@@ -257,9 +257,11 @@ def brStepInclude : List Nat :=
+     brCount s "\"algebra\": \"boolean\"" == 2 && brCount s "\"context_pos\": [0]" == 1
+ 
+ -- Step-aware masks: a step mask over the scan's own axis reads the live step coordinate
+--- (`maskContextRank = 1`), which the JAX renderer does not implement yet, so it REFUSES the plan with
+--- `axiswiseContextMask` (nodeIndex, rank 1) instead of emitting a coordinate-0 include table. The
+--- neighbour, a mask over the output axis only, keeps rank 0 and still renders.
++-- (`maskContextRank = 1`). The renderer stacks its include table STEP-MAJOR (`j = 3`, steps
++-- `r = 0..2`, entry `(r, j)` holds iff `j ≤ r`) and marks the record `"mask_context_rank": 1`. The
++-- shape-major order would read `[1,1,1, 0,1,1, 0,0,1]`; the old coordinate-0 reading `[1,0,0]` at
++-- every step. The neighbour, a mask over the output axis only, keeps rank 0: a static table, no
++-- marker.
+ def smStepProg : TLProgram := tlprog!{ iter l = 4
+   tensor f64 X(j), S(j, l)
+   S[j, 0]      := X[j]
+@@ -269,11 +271,48 @@ def smOutputProg : TLProgram := tlprog!{ iter l = 4
+   S[j, 0]      := X[j]
+   S[j., l +1]  := softmax(where j ≤ 1)(S[j, l]) }
+ def smEnv : NamedDenseEnv := HashMap.ofList [("X", ⟨[3], #[0.0, 0.0, 0.0]⟩)]
+-#guard match (brPrepared? smStepProg smEnv false).map renderAffinePlanNamed with
+-  | some (.error (.axiswiseContextMask _ 1)) => true
+-  | _ => false
+-#guard match (brPrepared? smOutputProg smEnv false).map renderAffinePlanNamed with
+-  | some (.ok _) => true
++def smRendered? (p : TLProgram) (env : NamedDenseEnv) : Option String :=
++  (brPrepared? p env false).bind fun pp => (renderAffinePlanNamed pp).toOption
++#guard match smRendered? smStepProg smEnv with
++  | some s => has s "\"include\": [1, 0, 0, 1, 1, 0, 1, 1, 1], \"mask_context_rank\": 1}" &&
++      brCount s "\"mask_context_rank\"" == 1
++  | none => false
++#guard match smRendered? smOutputProg smEnv with
++  | some s => has s "\"include\": [1, 1, 0]}" && brCount s "\"mask_context_rank\"" == 0
++  | none => false
++
++-- Zero steps (`iter l = 1`): the step block still renders (the runtime validates it without running
++-- it), with an EMPTY stacked table and the marker.
++def smZeroProg : TLProgram := tlprog!{ iter l = 1
++  tensor f64 X(j), S(j, l)
++  S[j, 0]      := X[j]
++  S[j., l +1]  := softmax(where j ≤ l)(S[j, l]) }
++#guard match smRendered? smZeroProg smEnv with
++  | some s => has s "\"step_count\": 0" && has s "\"include\": [], \"mask_context_rank\": 1}"
++  | none => false
++
++-- Gate agreement (finding M5 of the Lean slice): for every scan node of these plans the support gate
++-- `checkJaxScanSupport` and the renderer `renderScanNode` give the same verdict.
++def smGateAgrees (p : TLProgram) (env : NamedDenseEnv) : Bool :=
++  match brPrepared? p env false with
++  | none => false
++  | some pp => pp.plan.checkedNodes.toList.zipIdx.all fun (n, i) =>
++      match n with
++      | .scan c => (checkJaxScanSupport i c (profile := .booleanReach)).toOption.isSome ==
++          (renderScanNode i c).toOption.isSome
++      | _ => true
++#guard smGateAgrees smStepProg smEnv && smGateAgrees smOutputProg smEnv && smGateAgrees smZeroProg smEnv
++
++-- Multi-axis: a two-axis step-aware mask (`where r ≤ c`, rank 2) is refused by the gate's single-axis
++-- rule before any table is built, and the renderer agrees.
++def smGridProg : TLProgram := tlprog!{ iter r = 3, c = 4
++  tensor f64 X(j, r), G(j, r, c)
++  G[j, r, 0]          := X[j, r]
++  G[j., r +1, c +1]   := softmax(where r ≤ c)(G[j, r, c]) }
++def smGridEnv : NamedDenseEnv := HashMap.ofList [("X", ⟨[2, 3], #[0.0, 1.0, 5.0, 1.0, 2.0, 7.0]⟩)]
++#guard match (brPrepared? smGridProg smGridEnv false).map renderAffinePlanNamed with
++  | some (.error (.unsupportedScanAxes _)) => true
+   | _ => false
++#guard smGateAgrees smGridProg smGridEnv
+ 
+ end ScanAffineEmitTest
+diff --git a/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py b/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
+index e4365d2a..b24e1231 100644
+--- a/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
++++ b/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
+@@ -441,7 +441,7 @@ def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
+     raise ValueError(f"unsupported axiswise fn {fn!r}")
+ 
+ 
+-def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> jax.Array:
++def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:
+     x = store[node["source"]]
+     shape, axis = tuple(node["shape"]), node["axis_pos"]
+     if tuple(x.shape) != shape:
+@@ -449,7 +449,11 @@ def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any)
+     if not 0 <= axis < len(shape):
+         raise ValueError(f"axiswise axis_pos {axis} out of range for shape {shape}")
+     table = node.get("include")  # static row-major 0/1 table; absent for an unmasked step
+-    if table is None:
++    if "mask_context_rank" in node:  # step-aware mask: stacked step-major, row r sliced per step
++        if slicer is None or table is None:
++            raise ValueError("a step-aware axiswise mask needs a step slicer and an include table")
++        inc = jnp.reshape(slicer(node)[1], shape)
++    elif table is None:
+         inc = np.ones(shape, dtype=bool)
+     else:
+         if len(table) != _prod(list(shape)):
+@@ -457,7 +461,7 @@ def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any)
+         inc = np.array(table, dtype=bool).reshape(shape)
+     if x.size == 0:
+         return x
+-    out = _axiswise(node["fn"], jnp.moveaxis(x, axis, -1), jnp.asarray(np.moveaxis(inc, axis, -1)), dtype)
++    out = _axiswise(node["fn"], jnp.moveaxis(x, axis, -1), jnp.moveaxis(jnp.asarray(inc), axis, -1), dtype)
+     return jnp.moveaxis(out, -1, axis)
+ 
+ 
+@@ -485,7 +489,7 @@ def _exec_node(
+     if kind == "pointwise":
+         return _run_pointwise_node(node, store, dtype)
+     if kind == "axiswise":
+-        return _run_axiswise_node(node, store, dtype)
++        return _run_axiswise_node(node, store, dtype, slicer)
+     raise ValueError(f"unsupported node kind {kind!r}")
+ 
+ 
+@@ -555,6 +559,9 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) ->
+     for n in node["step"]["nodes"]:  # validate the step block even when it never runs (steps == 0)
+         if n.get("kind", "assign") == "assign":
+             _check_factors(n["terms"], _algebra(n, dtype))
++        elif "mask_context_rank" in n:  # step-aware axiswise mask: include stacked step-major
++            if n.get("kind") != "axiswise" or len(n.get("include", ())) != steps * _prod(list(n["shape"])):
++                raise ValueError("step-aware axiswise include table is not steps * prod(shape) entries")
+     if steps == 0:
+         return states
+ 
+@@ -563,6 +570,8 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) ->
+     step = node["step"]
+     stacked: dict[int, tuple[jax.Array, jax.Array]] = {}
+     for n in step["nodes"]:
++        if "mask_context_rank" in n:  # validated above; keyed by the node record itself
++            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n["include"], dtype=bool), (steps, -1)))
+         for t in n.get("terms", []):
+             local_size = _prod(list(t["iteration_shape"][1:]))
+             if t["iteration_shape"][0] != steps:
+-- 
+2.50.1 (Apple Git-155)
+

@@ -1,0 +1,65 @@
+[
+  {
+    "label": "P1 (runtime reads the stacked include table shape-major)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/evalplan_affine_runtime.py",
+    "old": "            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1)))",
+    "new": "            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (-1, steps)).T)",
+    "verifier": "evalplan_nonlin_smoke",
+    "runs": [
+      "float64",
+      "float32"
+    ],
+    "expect": [
+      "AssertionError: kv_where eager Yh: not within",
+      "AssertionError: kv_where32 eager Yh: not within"
+    ]
+  },
+  {
+    "label": "P2 (runtime step slice off by one: step r reads row r - 1)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/evalplan_affine_runtime.py",
+    "old": "            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1)))",
+    "new": "            stacked[id(n)] = (None, jnp.roll(jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1)), 1, axis=0))",
+    "verifier": "evalplan_nonlin_smoke",
+    "runs": [
+      "float64",
+      "float32"
+    ],
+    "expect": [
+      "AssertionError: kv_where eager Yh: not within",
+      "AssertionError: kv_where32 eager Yh: not within"
+    ]
+  },
+  {
+    "label": "P3 (runtime ignores the marker: rank-0 static-table path for a rank>0 node)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/evalplan_affine_runtime.py",
+    "old": "    if \"mask_context_rank\" in node:  # step-aware mask: stacked step-major, row r sliced per step",
+    "new": "    if False:  # step-aware mask: stacked step-major, row r sliced per step",
+    "verifier": "evalplan_nonlin_smoke",
+    "runs": [
+      "float64",
+      "float32"
+    ],
+    "expect": [
+      "ValueError: axiswise include table has 25 entries for shape (5,)"
+    ]
+  },
+  {
+    "label": "P4 (runtime reads step row 0 at every step, the coordinate-0 reading)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/evalplan_affine_runtime.py",
+    "old": "            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1)))",
+    "new": "            stacked[id(n)] = (None, jnp.tile(jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1))[:1], (steps, 1)))",
+    "verifier": "evalplan_nonlin_smoke",
+    "runs": [
+      "float64",
+      "float32"
+    ],
+    "expect": [
+      "AssertionError: kv_where eager Yh: not within",
+      "AssertionError: kv_where32 eager Yh: not within"
+    ]
+  }
+]

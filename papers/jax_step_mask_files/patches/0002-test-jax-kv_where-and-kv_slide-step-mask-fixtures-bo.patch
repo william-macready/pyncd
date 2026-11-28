@@ -1,0 +1,281 @@
+From 7a0b5212a7b9659080faeba7b33bd2082b7c3d6e Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Fri, 27 Nov 2026 19:16:34 -0700
+Subject: [PATCH 2/2] test(jax): kv_where and kv_slide step-mask fixtures, both
+ precisions
+
+kv_cache in the natural spelling (where s <= t, no Mk table) and a sliding window of 3 that
+slides at steps 3 and 4; finite inputs; pinned against an independent full-prefix numpy model,
+exact masked zeros, non-vacuity models, and jax.grad vs pure-JAX and central differences.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../jax_bridge/EvalPlanNonlinSmoke.lean       | 103 +++++++++++++++++
+ .../jax_bridge/evalplan_nonlin_smoke.py       | 109 ++++++++++++++++++
+ 2 files changed, 212 insertions(+)
+
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean b/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
+index c8ba92ee..22a1a6b0 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
+@@ -2190,6 +2190,105 @@ def kvCacheProg32 : TLProgram := tlprog!{
+   Yh[v, t +1]    := Yo[v]
+ }
+ 
++/-! ### Step-aware masks: `kv_cache` in the natural spelling, and a sliding window
++
++`kvWhereProg` is `kvCacheProg` with the additive `Mk` table dropped: the step mask `where s ≤ t`
++reads the LIVE step `t` (`maskContextRank = 1`). `kvSlideProg` narrows it to a window of 3 slots
++(`s > t - 3`), so slot 0 leaves the window at step 3 and slot 1 at step 4: the window SLIDES on JAX.
++It also records the per-step attention weights `Ph[s, t+1]`, so the masked slots are visible as exact
++zeros. Every input is finite (no NaN spare row: a gradient through `Kn = Wk · X` would multiply a NaN
++spare row by a zero cotangent). Extents `t = 6, s = 5, k = 4, i = 3, v = 2`, pairwise distinct. -/
++def kvWhereOh : Array Float :=
++  (Array.range 30).map fun n => if n / 6 == n % 6 then 1.0 else 0.0
++def kvWhereInputs : List (String × List Nat × Array Float) :=
++  [("X", [6, 3], gqaGen 1.0 18), ("Wq", [4, 3], gqaGen 2.0 12),
++   ("Wk", [4, 3], gqaGen 3.0 12), ("Wv", [2, 3], gqaGen 4.0 6),
++   ("Kz", [5, 4], Array.replicate 20 0.0), ("Vz", [5, 2], Array.replicate 10 0.0),
++   ("Y0", [2], #[0.0, 0.0]), ("Oh", [5, 6], kvWhereOh)]
++def kvWhereEnv64 : HashMap String DenseTensor := env64 (kvWhereInputs.map fun (n, s, d) => (n, t64 s d))
++def kvWhereEnv32 : NamedDenseEnv32 := env32 (kvWhereInputs.map fun (n, s, d) => (n, t32 s d))
++def kvSlideInputs : List (String × List Nat × Array Float) :=
++  kvWhereInputs ++ [("P0", [5], Array.replicate 5 0.0)]
++def kvSlideEnv64 : HashMap String DenseTensor := env64 (kvSlideInputs.map fun (n, s, d) => (n, t64 s d))
++def kvSlideEnv32 : NamedDenseEnv32 := env32 (kvSlideInputs.map fun (n, s, d) => (n, t32 s d))
++
++def kvWhereProg : TLProgram := tlprog!{
++  iter t = 6
++  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Kz(s, k), Vz(s, v), Y0(v), Oh(s, t)
++  tensor f64 Kc(s, k, t), Vc(s, v, t), Yh(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Kw(s, k), Vw(s, v), Pa(s), Yo(v)
++  Kc[s, k, 0]    := Kz[s, k]
++  Vc[s, v, 0]    := Vz[s, v]
++  Yh[v, 0]       := Y0[v]
++  Kn[t, k]       := Wk[k, i] · X[t, i]
++  Vn[t, v]       := Wv[v, i] · X[t, i]
++  Qr[t, k]       := Wq[k, i] · X[t, i]
++  Kw[s, k]       := Kc[s, k, t] + Oh[s, t] · Kn[t, k]
++  Vw[s, v]       := Vc[s, v, t] + Oh[s, t] · Vn[t, v]
++  Pa[s.]         := softmax(where s ≤ t)(Kw[s, k] · Qr[t, k])
++  Yo[v]          := Pa[s] · Vw[s, v]
++  Kc[s, k, t +1] := Kw[s, k]
++  Vc[s, v, t +1] := Vw[s, v]
++  Yh[v, t +1]    := Yo[v]
++}
++def kvWhereProg32 : TLProgram := tlprog!{
++  iter t = 6
++  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Kz(s, k), Vz(s, v), Y0(v), Oh(s, t)
++  tensor Kc(s, k, t), Vc(s, v, t), Yh(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Kw(s, k), Vw(s, v), Pa(s), Yo(v)
++  Kc[s, k, 0]    := Kz[s, k]
++  Vc[s, v, 0]    := Vz[s, v]
++  Yh[v, 0]       := Y0[v]
++  Kn[t, k]       := Wk[k, i] · X[t, i]
++  Vn[t, v]       := Wv[v, i] · X[t, i]
++  Qr[t, k]       := Wq[k, i] · X[t, i]
++  Kw[s, k]       := Kc[s, k, t] + Oh[s, t] · Kn[t, k]
++  Vw[s, v]       := Vc[s, v, t] + Oh[s, t] · Vn[t, v]
++  Pa[s.]         := softmax(where s ≤ t)(Kw[s, k] · Qr[t, k])
++  Yo[v]          := Pa[s] · Vw[s, v]
++  Kc[s, k, t +1] := Kw[s, k]
++  Vc[s, v, t +1] := Vw[s, v]
++  Yh[v, t +1]    := Yo[v]
++}
++def kvSlideProg : TLProgram := tlprog!{
++  iter t = 6
++  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Kz(s, k), Vz(s, v), Y0(v), Oh(s, t), P0(s)
++  tensor f64 Kc(s, k, t), Vc(s, v, t), Yh(v, t), Ph(s, t), Kn(t, k), Vn(t, v), Qr(t, k), Kw(s, k), Vw(s, v), Pa(s), Yo(v)
++  Kc[s, k, 0]    := Kz[s, k]
++  Vc[s, v, 0]    := Vz[s, v]
++  Yh[v, 0]       := Y0[v]
++  Ph[s, 0]       := P0[s]
++  Kn[t, k]       := Wk[k, i] · X[t, i]
++  Vn[t, v]       := Wv[v, i] · X[t, i]
++  Qr[t, k]       := Wq[k, i] · X[t, i]
++  Kw[s, k]       := Kc[s, k, t] + Oh[s, t] · Kn[t, k]
++  Vw[s, v]       := Vc[s, v, t] + Oh[s, t] · Vn[t, v]
++  Pa[s.]         := softmax(where s ≤ t ∧ s > t - 3)(Kw[s, k] · Qr[t, k])
++  Yo[v]          := Pa[s] · Vw[s, v]
++  Kc[s, k, t +1] := Kw[s, k]
++  Vc[s, v, t +1] := Vw[s, v]
++  Yh[v, t +1]    := Yo[v]
++  Ph[s, t +1]    := Pa[s]
++}
++def kvSlideProg32 : TLProgram := tlprog!{
++  iter t = 6
++  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Kz(s, k), Vz(s, v), Y0(v), Oh(s, t), P0(s)
++  tensor Kc(s, k, t), Vc(s, v, t), Yh(v, t), Ph(s, t), Kn(t, k), Vn(t, v), Qr(t, k), Kw(s, k), Vw(s, v), Pa(s), Yo(v)
++  Kc[s, k, 0]    := Kz[s, k]
++  Vc[s, v, 0]    := Vz[s, v]
++  Yh[v, 0]       := Y0[v]
++  Ph[s, 0]       := P0[s]
++  Kn[t, k]       := Wk[k, i] · X[t, i]
++  Vn[t, v]       := Wv[v, i] · X[t, i]
++  Qr[t, k]       := Wq[k, i] · X[t, i]
++  Kw[s, k]       := Kc[s, k, t] + Oh[s, t] · Kn[t, k]
++  Vw[s, v]       := Vc[s, v, t] + Oh[s, t] · Vn[t, v]
++  Pa[s.]         := softmax(where s ≤ t ∧ s > t - 3)(Kw[s, k] · Qr[t, k])
++  Yo[v]          := Pa[s] · Vw[s, v]
++  Kc[s, k, t +1] := Kw[s, k]
++  Vc[s, v, t +1] := Vw[s, v]
++  Yh[v, t +1]    := Yo[v]
++  Ph[s, t +1]    := Pa[s]
++}
++
+ def timeLayerInputs : List (String × List Nat × Array Float) :=
+   [("X", [6, 5], layersTimeX5), ("H0", [4], gqaGen 13.0 4), ("Wx", [4, 5], gqaGen 14.0 20),
+    ("U", [4, 4], gqaGen 15.0 16), ("Wl", [3, 4, 4], layersTimeNanRow 16.0 3 16)]
+@@ -2740,6 +2839,8 @@ def corpus64 : IO (Array String) := do
+     ← fixture64 "grid_dp" gridDpProg gridDpEnv64 1 0 (some (6, 1, 0)) true (scans := 1),
+     ← fixture64 "kv_window" kvWindowProg kvWindowEnv64 0 1 (some (12, 0, 1)) true (scans := 1),
+     ← fixture64 "kv_lag" kvLagProg kvLagEnv64 0 1 (some (12, 0, 1)) true (scans := 1),
++    ← fixture64 "kv_where" kvWhereProg kvWhereEnv64 0 1 none true (scans := 1),
++    ← fixture64 "kv_slide" kvSlideProg kvSlideEnv64 0 1 none true (scans := 1),
+     ← fixture64 "gnn_dense" gnnProg gnnEnv64 2 1 (some (12, 2, 1)) true,
+     ← fixture64 "gnn_edges" gnnEdgeProg gnnEdgeEnv64 7 0 (some (17, 7, 0)),
+     ← fixture64 "moe_dense" moeProg moeEnv64 1 1 (some (6, 1, 1)),
+@@ -2828,6 +2929,8 @@ def corpus32 : IO (Array String) := do
+     ← fixture32 "grid_dp32" gridDpProg32 gridDpEnv32 1 0 (some (6, 1, 0)) true (scans := 1),
+     ← fixture32 "kv_window32" kvWindowProg32 kvWindowEnv32 0 1 (some (12, 0, 1)) true (scans := 1),
+     ← fixture32 "kv_lag32" kvLagProg32 kvLagEnv32 0 1 (some (12, 0, 1)) true (scans := 1),
++    ← fixture32 "kv_where32" kvWhereProg32 kvWhereEnv32 0 1 none true (scans := 1),
++    ← fixture32 "kv_slide32" kvSlideProg32 kvSlideEnv32 0 1 none true (scans := 1),
+     ← fixture32 "gnn_dense32" gnnProg32 gnnEnv32 2 1 (some (12, 2, 1)) true,
+     ← fixture32 "gnn_edges32" gnnEdgeProg32 gnnEdgeEnv32 7 0 (some (17, 7, 0)),
+     ← fixture32 "moe_dense32" moeProg32 moeEnv32 1 1 (some (6, 1, 1)),
+diff --git a/leanncd/experiments/jax_bridge/evalplan_nonlin_smoke.py b/leanncd/experiments/jax_bridge/evalplan_nonlin_smoke.py
+index dccc52b7..8fb88301 100644
+--- a/leanncd/experiments/jax_bridge/evalplan_nonlin_smoke.py
++++ b/leanncd/experiments/jax_bridge/evalplan_nonlin_smoke.py
+@@ -60,6 +60,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
+                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
+                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
+                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
++                        "kv_where", "kv_where32", "kv_slide", "kv_slide32",
+                         "rnn_skew", "rnn_skew32", "layer_skew", "layer_skew32",
+                         "rnn_layers_skew", "rnn_layers_skew32", "rnn_layers_native", "rnn_layers_native32",
+                         "grid_dp", "grid_dp32",
+@@ -2787,6 +2788,113 @@ def skew_grad_pins(by: dict, sfx: str) -> None:
+         print("skew-gradient-report: " + json.dumps(report, sort_keys=True), flush=True)
+ 
+ 
++def np_kv_stepmask(inp: dict, live) -> dict:
++    """Float64 full-prefix reference of `kv_where`/`kv_slide`, from the exported X/Wq/Wk/Wv only: no plan, no
++    cache recurrence, no include table. Slot s holds Wk X[s], Wv X[s] once written (s <= t); `live(s, t)` is
++    the attended slot set, written from the English definition; excluded slots get weight EXACTLY 0."""
++    X, Wq, Wk, Wv = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk", "Wv"))
++    n_t, n_s = X.shape[0], 5
++    yh, ph = np.zeros((Wv.shape[0], n_t)), np.zeros((n_s, n_t))
++    kc, vc = np.zeros((n_s, Wk.shape[0], n_t)), np.zeros((n_s, Wv.shape[0], n_t))
++    for t in range(n_t - 1):
++        q = Wq @ X[t]
++        for s in range(min(t, n_s - 1) + 1):
++            kc[s, :, t + 1], vc[s, :, t + 1] = Wk @ X[s], Wv @ X[s]
++        slots = [s for s in range(n_s) if live(s, t)]
++        p = np_softmax_last(np.array([q @ kc[s, :, t + 1] for s in slots]))
++        ph[slots, t + 1] = p
++        yh[:, t + 1] = p @ vc[slots, :, t + 1]
++    return dict(Yh=yh, Ph=ph, Kc=kc, Vc=vc, Kn=X @ Wk.T, Vn=X @ Wv.T, Qr=X @ Wq.T)
++
++
++KV_STEPMASK = {"kv_where": lambda s, t: s <= t, "kv_slide": lambda s, t: t - 3 < s <= t}
++
++
++def kv_stepmask_pins(by: dict, sfx: str) -> None:
++    """Step-aware `where` masks on JAX (`maskContextRank = 1`): `kv_where` (kv_cache without the `Mk` table,
++    `where s <= t`) and `kv_slide` (window 3, slides at steps 3 and 4). Structure (stacked step-major include
++    table equals the definition), value pins of every export on Lean/eager/jit against `np_kv_stepmask`,
++    exact zeros at masked slots, non-vacuity against the coordinate-0 reading, no mask and a non-sliding
++    window, and jax.grad of sum(C * Yh[:, 5]) against a pure-JAX full-prefix model and NumPy central
++    differences."""
++    def scaled(a, b):
++        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
++        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
++
++    model_names = ("X", "Wq", "Wk", "Wv")
++    c = np.asarray([0.7, -1.1], dtype=NDT)
++    for stem, live in KV_STEPMASK.items():
++        name = stem + sfx
++        fx = by[name]
++        fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
++        ext = (fin["X"].shape[0], fin["Kz"].shape[0], fin["Kz"].shape[1], fin["X"].shape[1], fin["Y0"].size)
++        assert ext == (6, 5, 4, 3, 2) and len(set(ext)) == len(ext), (name, ext)
++        assert all(np.all(np.isfinite(a)) for a in fin.values()), (name, "non-finite input (0 * NaN gradient trap)")
++        scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
++        assert len(scans) == 1 and scans[0]["step_count"] == 5, name
++        aw = [n for n in scans[0]["step"]["nodes"] if n.get("kind") == "axiswise"]
++        table = [int(live(s, t)) for t in range(5) for s in range(5)]  # step-major, from the definition
++        assert len(aw) == 1 and aw[0].get("mask_context_rank") == 1 and aw[0]["include"] == table, (name, aw)
++        want = np_kv_stepmask(fin, live)
++        views = conv_views(by, name)
++        for who, out in views.items():
++            for n, v in out.items():
++                check_np(name, who, n, v, want[n])
++            if "Ph" in out:
++                ph = np.asarray(out["Ph"])
++                masked = np.array([[s < 5 and t >= 1 and not live(s, t - 1) for t in range(6)] for s in range(5)])
++                masked[:, 0] = False
++                assert np.all(ph[masked] == 0), (name, who, "masked slot weight not EXACTLY 0")
++                assert np.all(np.abs(ph[:, 1:].sum(axis=0) - 1) < 1e-5), (name, who, "weights do not sum to 1")
++        wrong = {"coordinate-0 reading": lambda s, t: s <= 0, "unmasked": lambda s, t: True}
++        if stem == "kv_slide":
++            wrong["non-sliding"] = KV_STEPMASK["kv_where"]
++        for label, alt in wrong.items():
++            gap = scaled(np_kv_stepmask(fin, alt)["Yh"], want["Yh"])
++            assert gap > 1e-2, (name, "vacuous reference", label, gap)
++
++        def hand(inp):
++            ys = [jnp.zeros(2, JDT)]
++            for t in range(5):
++                q = inp["Wq"] @ inp["X"][t]
++                slots = [s for s in range(5) if live(s, t)]
++                p = jax.nn.softmax(jnp.stack([jnp.dot(inp["Wk"] @ inp["X"][s], q) for s in slots]))
++                ys.append(sum((w * (inp["Wv"] @ inp["X"][s]) for w, s in zip(p, slots)), jnp.zeros(2, JDT)))
++            return jnp.stack(ys, axis=1)
++
++        jin = {n: jnp.asarray(a) for n, a in fin.items()}
++        model_in = {n: jin[n] for n in model_names}
++        grad_plan = jax.grad(lambda inp: jnp.sum(c * rt.run_named(fx["plan"], inp, JDT)["Yh"][:, 5]))
++        grad_hand = jax.grad(lambda inp: jnp.sum(c * hand(inp)[:, 5]))
++        ref = grad_hand(model_in)
++        errors = {}
++        for who, g in (("eager", grad_plan(jin)), ("jit", jax.jit(grad_plan)(jin))):
++            assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values()), (name, who, "non-finite gradient")
++            for n in model_names:
++                assert float(np.max(np.abs(np.asarray(ref[n])))) > 0, (name, n, "vacuous gradient")
++                errors[(who, n)] = scaled(g[n], ref[n])
++                assert errors[(who, n)] < GRAD_TOL[_DT], (name, who, n, "gradient vs pure-JAX", errors[(who, n)])
++        base = {n: fin[n].astype(np.float64) for n in model_names}
++        loss_np = lambda inp: float(np.sum(c.astype(np.float64) * np_kv_stepmask(inp, live)["Yh"][:, 5]))
++        rng = np.random.default_rng(11)
++        g_eager = grad_plan(jin)
++        fd_err = 0.0
++        for n in model_names:
++            d = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in model_names}
++            eps = 1e-6
++            fd = (loss_np({m: base[m] + eps * d[m] for m in base}) - loss_np({m: base[m] - eps * d[m] for m in base})) / (2 * eps)
++            dot = float(np.sum(np.asarray(g_eager[n], dtype=np.float64) * d[n]))
++            assert abs(dot) > 0, (name, n, "vacuous directional derivative")
++            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
++            assert fd_err < GRAD_FD_TOL[_DT], (name, n, "gradient vs NumPy central differences", fd_err)
++        worst_val = max(NUM_STATS[(name, n)][0] for fx_, n in NUM_STATS if fx_ == name)
++        worst_grad = max(errors.values())
++        room = lambda tol, e: "unbounded" if e == 0 else f"{tol / e:.1f}x"
++        print(f"{name}: values vs numpy max scaled {worst_val:.3e} (headroom {room(MODEL_TOL[_DT], worst_val)}); "
++              f"grad vs pure-JAX max scaled {worst_grad:.3e} (headroom {room(GRAD_TOL[_DT], worst_grad)}); "
++              f"grad vs FD {fd_err:.3e} (headroom {room(GRAD_FD_TOL[_DT], fd_err)})")
++
++
+ def kv_history_grad_pins(by: dict, sfx: str) -> None:
+     """Final prior-history attention loss; Mk is autodiff-only, frozen in references/FD."""
+     def scaled(a, b):
+@@ -4342,6 +4450,7 @@ def main() -> None:
+     rnn_stack_pins(by, sfx)
+     kv_cache_pins(by, sfx)
+     kv_history_pins(by, sfx)
++    kv_stepmask_pins(by, sfx)
+     kv_history_grad_pins(by, sfx)
+     time_layer_pins(by, sfx)
+     rnn_skew_pins(by, sfx)
+-- 
+2.50.1 (Apple Git-155)
+
