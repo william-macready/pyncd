@@ -231,6 +231,123 @@ def stateReadCausalIn (shape : Array Nat) (advancingDims : Array Nat) (contextPo
     causalAdvancingRowIn shape contextPos (f.map.coeffs.getD (advancingDims.getD i 0) #[])
       (f.map.bias.getD (advancingDims.getD i 0) 0) (contextPos.getD i 0))
 
+/-- Guard normaliser, one comparison leaf: the rows `g` with `g · x + g.bias >= 0` IMPLIED by
+    `a op b` over integer iteration coordinates. Only affine-vs-affine leaves of equal width
+    normalise: `a <= b` gives `b - a`, `a < b` gives `b - a - 1`, `a >= b` gives `a - b`,
+    `a > b` gives `a - b - 1`, and `a = b` gives both directions. `ne`, and any `mul`/`iabs`
+    operand, give no row. -/
+def guardLeafRows (op : RelOp) (a b : PosPredArith) : List PosAffine :=
+  match a, b with
+  | .affine x, .affine y =>
+      if x.coeffs.size != y.coeffs.size then [] else
+      let diff (p q : PosAffine) (k : Int) : PosAffine :=
+        { coeffs := (p.coeffs.zip q.coeffs).map (fun (c, d) => c - d), bias := p.bias - q.bias - k }
+      match op with
+      | .le => [diff y x 0]
+      | .lt => [diff y x 1]
+      | .ge => [diff x y 0]
+      | .gt => [diff x y 1]
+      | .eq => [diff y x 0, diff x y 0]
+      | .ne => []
+  | _, _ => []
+
+/-- Whether a guard implies some row `ok` accepts, at every point where the guard holds: ANY conjunct
+    of an `and` may certify, BOTH sides of an `or` must, a comparison leaf certifies through one of its
+    `guardLeafRows`, and `not` never certifies (`ieq` is integer equality, as in `evalPosBool`). -/
+def guardCertifies (ok : PosAffine → Bool) : PosBoolExpr → Bool
+  | .rel op a b => (guardLeafRows op a b).any ok
+  | .ieq a b => (guardLeafRows .eq a b).any ok
+  | .and a b => guardCertifies ok a || guardCertifies ok b
+  | .or a b => guardCertifies ok a && guardCertifies ok b
+  | .not _ => false
+
+/-- Guarded causality of one read row (the multiplier-1 branch of the Farkas certificate): where the
+    guard row `g(x) = t + sum_{p /= ctxPos} g_p x_p + g_b >= 0` holds, a read row with own-context
+    coefficient `0` addresses `slot - t <= slot - t + g(x) = (row + g) . x' + bias + g_b` (`x'` the
+    non-context positions), whose box maximum is `maxSlotOffset` of the SUM row. So the row must not
+    mention its own context position, the guard must mention it with coefficient exactly `1`, neither
+    may mention ANOTHER context position, and `maxSlotOffset (row + g) (bias + g_b) <= 0`. -/
+def guardCertifiesRow (shape : Array Nat) (ctxAll : Array Nat) (row : Array Int) (bias : Int)
+    (ctxPos : Nat) (g : PosAffine) : Bool :=
+  let width := max row.size g.coeffs.size
+  row.getD ctxPos 0 == 0 && g.coeffs.getD ctxPos 0 == 1 &&
+  (List.range width).all (fun p =>
+    p == ctxPos || !ctxAll.contains p || (row.getD p 0 == 0 && g.coeffs.getD p 0 == 0)) &&
+  decide (maxSlotOffset shape ((Array.range width).map (fun p => row.getD p 0 + g.coeffs.getD p 0))
+    (bias + g.bias) ctxPos ≤ 0)
+
+/-- `stateReadCausalIn` OR the guard branch, decided per advancing dimension: each row passes
+    `causalAdvancingRowIn`, or some guard in `guards` certifies it (`guardCertifies` over
+    `guardCertifiesRow`). Every guard in `guards` must hold at every iteration point whose read can
+    reach the result (an Iverson factor of the same term, or the exclusion mask of the term's sole
+    consumer), so they hold simultaneously and each dimension may use a different one. With
+    `guards = []` this is exactly `stateReadCausalIn`. -/
+def stateReadCausalGuarded (shape : Array Nat) (advancingDims : Array Nat) (contextPos : Array Nat)
+    (f : ReadPlan) (guards : List PosBoolExpr) : Bool :=
+  advancingDims.size == contextPos.size &&
+  (Array.range advancingDims.size).all (fun i =>
+    let row := f.map.coeffs.getD (advancingDims.getD i 0) #[]
+    let bias := f.map.bias.getD (advancingDims.getD i 0) 0
+    let cp := contextPos.getD i 0
+    causalAdvancingRowIn shape contextPos row bias cp ||
+      guards.any (guardCertifies (guardCertifiesRow shape contextPos row bias cp)))
+
+/-- Rewrite every affine leaf of positional predicate arithmetic. -/
+def PosPredArith.mapAffine (h : PosAffine → PosAffine) : PosPredArith → PosPredArith
+  | .affine a => .affine (h a)
+  | .mul x y => .mul (x.mapAffine h) (y.mapAffine h)
+  | .iabs x => .iabs (x.mapAffine h)
+
+/-- Rewrite every affine leaf of a positional Boolean predicate. -/
+def PosBoolExpr.mapAffine (h : PosAffine → PosAffine) : PosBoolExpr → PosBoolExpr
+  | .rel op a b => .rel op (a.mapAffine h) (b.mapAffine h)
+  | .and a b => .and (a.mapAffine h) (b.mapAffine h)
+  | .or a b => .or (a.mapAffine h) (b.mapAffine h)
+  | .not a => .not (a.mapAffine h)
+  | .ieq a b => .ieq (a.mapAffine h) (b.mapAffine h)
+
+/-- Mask adapter: re-index an axiswise mask (leaves `outRank + ctxRank` wide: local output index `i`,
+    then block-context index `j`) onto term `t`'s ITERATION positions (`i -> t.outputPos[i]`,
+    `j -> t.contextPos[j]`). `none` — the mask cannot certify — for a rank-0 mask (it has no step
+    coordinate), when some leaf is not exactly `outRank + ctxRank` wide, or when the term's
+    classification does not match the mask's basis. -/
+def maskGuardOnTerm (outRank : Nat) (t : TermPlan) (mask : PosBoolExpr) (ctxRank : Nat) :
+    Option PosBoolExpr :=
+  let width := t.iterationShape.size
+  let posOf : Array Nat := t.outputPos ++ t.contextPos
+  if ctxRank == 0 || mask.affineWidths.any (· != outRank + ctxRank) ||
+      t.outputPos.size != outRank || t.contextPos.size != ctxRank ||
+      !posOf.all (· < width) then none
+  else some (mask.mapAffine (fun a =>
+    { coeffs := (Array.range a.coeffs.size).foldl (fun acc k =>
+        acc.modify (posOf.getD k 0) (· + a.coeffs.getD k 0)) (Array.replicate width 0)
+      bias := a.bias }))
+
+/-- Iverson adapter plus mask adapter: the guards that may certify read `f` of term `t`, each
+    holding at every iteration point of `t` whose value can reach the result. Each Iverson factor of
+    `t` annihilates the WHOLE term where it is false (its `reduceId` is absorbing for the algebra's
+    `factorOp`), so ANY one of them may certify, but only a BARE read: a read carrying an inline
+    unary maps the unwritten slot's init value through the function before the fold, and that value
+    need not be absorbed (max-plus `sin(-inf) = NaN`, so `-inf + NaN = NaN`; real `log 0`/`1/0`
+    fail loud). `mask?` is the (mask, context rank) of the step that excludes this assignment's
+    preactivation cells, present only when that step is the preactivation's SOLE consumer; an
+    excluded cell never reaches the result, so it certifies any read. -/
+def termCausalityGuards (outRank : Nat) (mask? : Option (PosBoolExpr × Nat)) (t : TermPlan)
+    (f : ReadPlan) : List PosBoolExpr :=
+  (mask?.bind (fun (m, r) => maskGuardOnTerm outRank t m r)).toList ++
+    (if f.unary.isSome then [] else
+      t.factors.toList.filterMap (fun x => match x with | .iverson b => some b | .read _ => none))
+
+/-- The single-consumer check of the mask adapter on a raw block: `slot`'s mask when EXACTLY ONE
+    step of `blk` reads `slot`, that step is a masked `.axiswise`, and `slot` is neither a block
+    output nor a state write's source (so no unmasked copy of a guard-false cell escapes). -/
+def soleConsumerMask (blk : RawPlanBlock) (writes : Array StateWriteMap) (slot : TensorSlot) :
+    Option (PosBoolExpr × Nat) :=
+  if blk.outputs.contains slot || writes.any (·.outputSlot == slot) then none else
+  match (blk.steps.filter (fun s => s.sourceSlots.contains slot)).toList with
+  | [.axiswise ax] => ax.mask.map (fun m => (m, ax.maskContextRank))
+  | _ => none
+
 /-- A raw `RawScanPlan` violates a scan-level invariant. Indices identify the offending
     state/write/capture so a failure is locatable without re-deriving it (proposal §7.5). -/
 inductive ScanPlanError
@@ -536,6 +653,17 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
     are therefore already written or below zero and padded; look-ahead and loop-axis-ignoring
     rows remain rejected. The strict `stateReadCausal` pair stays for the indexed profile door.
 
+    **Guarded causality.** The loop actually applies `stateReadCausalGuarded`, which also accepts a
+    row with own-context coefficient `0` (a free-axis history read such as `Kh[k, s]`) when a GUARD
+    certifies it (`guardCertifiesRow`, the multiplier-1 branch: `maxSlotOffset` of read row PLUS
+    guard row `t - L(x) + c >= 0`). Two adapters supply guards (`termCausalityGuards`): every Iverson
+    factor of the SAME term (a false factor annihilates the term; bare reads only, since an inline
+    unary can map the unwritten slot's init value to a non-absorbed one), and the mask of the masked
+    `.axiswise` step that is the preactivation's sole consumer (`soleConsumerMask`: exactly one
+    reader, not a block output, not a write source; a masked-out cell is EXCLUDED), re-indexed onto
+    the term's iteration positions by `maskGuardOnTerm`. A guard with no step coordinate (`[0 = 0]`)
+    never certifies.
+
     **Why walking only `.assign` steps is complete.** A block's nonlinear steps
     (`.pointwise`/`.axiswise`) have no term/factor structure and so no state read to classify, but
     that alone would not justify skipping them — a nonlinear step reading a captured state
@@ -651,6 +779,7 @@ private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
     match raw.stepBlock.steps[ai] with
     | .pointwise _ | .axiswise _ => pure ()
     | .assign a =>
+        let mask? := soleConsumerMask raw.stepBlock raw.stepWrites a.destinationSlot
         for h2 : ti in [0 : a.terms.size] do
           let t := a.terms[ti]
           for (fi, f) in t.readFactorsIndexed do
@@ -658,7 +787,8 @@ private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
             | none => pure ()
             | some si =>
                 let st := raw.states.getD si default
-                unless stateReadCausalIn t.iterationShape st.advancingDims t.contextPos f do
+                let guards := termCausalityGuards a.outputShape.size mask? t f
+                unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do
                   throw (.causalityFailure si ai ti fi)
   return CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents kind
 
