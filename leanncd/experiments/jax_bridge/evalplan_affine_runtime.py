@@ -557,11 +557,16 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
         if w["index"]:
             states[i] = _place(states[i], jnp.asarray(w["index"], dtype=_index_dtype()), out)
     for n in node["step"]["nodes"]:  # validate the step block even when it never runs (steps == 0)
+        if "mask_context_rank" in n:  # step-aware mask marker: only a stacked step-major axiswise table carries it
+            rank = n["mask_context_rank"]
+            if n.get("kind") != "axiswise":
+                raise ValueError("step-mask marker on a node that is not axiswise")
+            if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
+                raise ValueError(f"step-mask marker mask_context_rank {rank!r} is not an int >= 1")
+            if "include" not in n or len(n["include"]) != steps * _prod(list(n["shape"])):
+                raise ValueError("step-aware axiswise include table is not steps * prod(shape) entries")
         if n.get("kind", "assign") == "assign":
             _check_factors(n["terms"], _algebra(n, dtype))
-        elif "mask_context_rank" in n:  # step-aware axiswise mask: include stacked step-major
-            if n.get("kind") != "axiswise" or len(n.get("include", ())) != steps * _prod(list(n["shape"])):
-                raise ValueError("step-aware axiswise include table is not steps * prod(shape) entries")
     if steps == 0:
         return states
 
