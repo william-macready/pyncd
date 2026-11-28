@@ -1,0 +1,286 @@
+From 40633c759f05d876bc689307bf2a35b98a1a9b91 Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Sat, 28 Nov 2026 06:52:25 -0700
+Subject: [PATCH] feat(plan): guarded causality for free-axis scan-state reads
+ (Iverson + sole-consumer mask)
+
+One shared predicate, stateReadCausalGuarded = stateReadCausalIn OR a guard
+branch (guardCertifiesRow: maxSlotOffset of read row PLUS guard row
+t - L(x) + c >= 0, own-context coefficient 0 in the read, exactly 1 in the
+guard). Guard normaliser guardLeafRows/guardCertifies over PosBoolExpr (any
+and-conjunct, both or-sides, no not/ne/mul/iabs). Two adapters via
+termCausalityGuards: the term's own Iverson factors, and the mask of the
+masked axiswise step that is the preactivation's sole consumer
+(soleConsumerMask in checkScanCore; stepMaskOf side array in compile
+Phase 5), re-indexed onto iteration positions by maskGuardOnTerm. Strict
+causalAdvancingRow/stateReadCausal unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ leanncd/LeanNCD/Eval/Plan/AGENTS.md    |   4 +-
+ leanncd/LeanNCD/Eval/Plan/Compile.lean |  21 ++++-
+ leanncd/LeanNCD/Eval/Plan/Scan.lean    | 124 ++++++++++++++++++++++++-
+ 3 files changed, 142 insertions(+), 7 deletions(-)
+
+diff --git a/leanncd/LeanNCD/Eval/Plan/AGENTS.md b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+index 44e6ed22..658befe9 100644
+--- a/leanncd/LeanNCD/Eval/Plan/AGENTS.md
++++ b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+@@ -29,7 +29,7 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
+ | `RawStep.lean` | raw graph vocabulary — `BlockStep` (`.assign`/`.pointwise`/`.axiswise`), `RawPlanBlock`, `RawScanPlan`, and the outer node type `PlanStep` (`.assign`/`.scatter`/`.scan`/`.pointwise`/`.axiswise`; deliberately a separate sum from `BlockStep`) |
+ | `Nonlin.lean` | checked nonlinearity IR — `RawPointwisePlan`/`RawAxiswisePlan`, `NonlinPlanError`, `checkNonlinIO` (private core `checkNonlinIOCore kind`), `checkPointwise`/`checkAxiswise` and `…F32` siblings (`checkAxiswise` adds `axisPositionOutOfRange` and `maskWidthMismatch`; a step-aware mask carries `RawAxiswisePlan.maskContextRank` = the number of enclosing scan-context coordinates it reads, mask width = `shape.size + maskContextRank`, and `maskContextRankMismatch` fires when it is neither 0 nor the block's context rank; the dense workers read the live step from the block context; base and top-level masks keep rank 0; the JAX renderer renders a rank > 0 mask as a stacked step-major `include` table plus a `mask_context_rank` marker, and `axiswiseContextMask` now only refuses a rank > 0 node with NO step contexts, i.e. hand-built base-block or top-level plans), workers `runDensePointwise`/`runDenseAxiswise` and `…32` siblings; all per-function math delegates to `../Nonlin.lean` |
+ | `Block.lean` | checked local block — `checkPlanBlock`/`CheckedPlanBlock`, `runDenseBlock`, reusing the per-step checkers/workers and the shared `checkStepGraph` wiring loop; `checkPlanBlock`/`checkPlanBlockF32` over one private `checkPlanBlockCore kind`; `runDenseBlock`/`runDenseBlock32` over one private `runDenseBlockWith` |
+-| `Scan.lean` | checked scan — `WriteRowKind`/`writeRowKinds`, `baseWriteRowsOk`/`stepWriteRowsOk`/`writesCollide`, `outputRowExtentsAgree`, `pinnedLiteralsInRange`, extent-aware `maxSlotOffset`/`causalAdvancingRowIn`/`stateReadCausalIn`, `checkScanPlan`/`CheckedScanPlan`, `runDenseScan`; the strict `causalAdvancingRow`/`stateReadCausal` pair stays for the indexed affine-scan profile door; `checkScanPlan`/`checkScanPlanF32` over one private `checkScanCore kind`; `runDenseScan`/`runDenseScan32` over one private `runDenseScanWith` |
++| `Scan.lean` | checked scan — `WriteRowKind`/`writeRowKinds`, `baseWriteRowsOk`/`stepWriteRowsOk`/`writesCollide`, `outputRowExtentsAgree`, `pinnedLiteralsInRange`, extent-aware `maxSlotOffset`/`causalAdvancingRowIn`/`stateReadCausalIn`, guarded `stateReadCausalGuarded` (Iverson + sole-consumer mask guards), `checkScanPlan`/`CheckedScanPlan`, `runDenseScan`; the strict `causalAdvancingRow`/`stateReadCausal` pair stays for the indexed affine-scan profile door; `checkScanPlan`/`checkScanPlanF32` over one private `checkScanCore kind`; `runDenseScan`/`runDenseScan32` over one private `runDenseScanWith` |
+ | `EvalPlan.lean` | outer graph — `checkPlan`/`CheckedEvalPlan`/`runDensePlan`, per-step evidence sum `CheckedPlanStepEvidence`, `PlanCompileCause`/`PlanCompileFailure` |
+ | `Executable.lean` | JAX executable phase — `ExecutionEvidence`, candidates, private-constructor `JaxKernel`/`JaxExecutable`, `validateAffineTable`/`validateEinsum`/`einsumTermLabelExtents`, the support gate `checkJaxAssignSupport`, `validateAndConstructExecutable` |
+ 
+@@ -40,7 +40,7 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
+ - **Current binary32 boundary.** Since F32-C, every step kind is admitted; nothing is refused by capability any more (§ "Still refused" in `f32c_evalplan.md` §1.2 for what remains refused by policy or by a different backend). Binary32 scan's independent oracle: `ScanDense32Test` Part D (`oracle32`). Binary32 scatter's independent oracle: `Scatter32OracleTest`.
+ - **`ScalarDType.bool` is a semantic algebra/signature tag over the graph's REAL carrier, never a carrier of its own.** Each `ScalarKernelOps.decodeConst` decodes `.bool` to that carrier's exact one/zero. `deriveStorageKind` picks the carrier from the signature table, and `bool` contributes no constraint. A bool-only table is admitted under either kind at block level; at graph level `checkPlan` gives a bool-only outer table the kind of its first real scan-block slot (scan scratch never appears in `RawEvalPlan.tensorSigs`), matching `prepareEvalPlan`'s Step 0b. (a) The DESTINATION selects the algebra (`admittedAlgebrasFor`: `f64` gets sum-product plus both tropical semirings, `bool` gets `admittedAlgebraBool`, `f32` gets nothing — binary32 uses `admittedAlgebrasForF32`). (b) Source/destination dtype equality is NOT an assignment obligation; `PlanError.dtypeMismatch` is producer-less. (c) A `.bool` READ under a tropical destination is cast by `ReadPlan.boolToTropical` (false → 0_K, true → 1_K); a raw plan that sets it on a non-bool source, a unary read or a non-tropical algebra is `PlanError.castNotAdmitted`; a REAL → bool read (a non-`.bool` source under a `predicate` destination: truth is stored `!= 0`, NaN true, same rule as the reference `boolReadCast`) is cast by `ReadPlan.realToBool`, set by `residualizeAssignment` from its `destIsBool` argument at every call site (top-level plain, scan base and step, scatter) and applied in `gatherFactorWith` via `ScalarKernelOps.isTrue`; a raw plan that sets it on a `.bool` source, a unary read or a non-bool algebra is `PlanError.castNotAdmitted`, and the out-of-range pad is never cast; a scan `StateSlot.initValue` of `negInf`/`posInf` on a `.bool` state is `ScanPlanError.stateInitNotAdmitted`. (c) Stored runtime values are NOT restricted to `0`/`1`, matching the reference evaluator (a coerced read yields exactly `0`/`1`, a bool → bool read does not coerce). (d) Declarations are authoritative: `buildDeclEnv` rejects a repeated name, and a contradicting signature is `InputSignatureError.dtypeMismatch`.
+ - **A complex-typed declaration (`complex64`/`complex128`, spelled but never run) has two plan-layer shapes:** `prepareEvalPlan` rejects it as `sourceInvariant (.unsupportedElementType name spelling)` (Step 0 `buildDeclEnv`); a direct `capabilityPreflight` as `.unsupportedDtype "<name>: <spelling> element type"` (`checkDecl`). Table: `test/DSL/ComplexElementTypeTest.lean`.
+-- **The write-geometry surface stays exhaustive over `WriteRowKind`.** Nine match sites (six in `Scan.lean`, one in `Compile.lean`'s base-write placement, two in `ScanTest.lean`'s frozen `stepWriteRowsOkNoClause1` oracle) have no wildcard, so a new kind is a compile error at each. The tripwire forces a decision, not a sound one: discharging every arm with `true` compiles and recreates the defect. **Not tripwired, and must be extended by hand:** `classifyWriteRow` (produces kinds), `maxSlotOffset`/`causalAdvancingRowIn`/`stateReadCausalIn` (extent-aware read rows at both production call sites), the strict `causalAdvancingRow`/`stateReadCausal` pair retained for the profile door, `baseWriteTouchesBoundary` (decides by equality), and `ScanTest.lean`'s `allRowKinds` list. `.strided` is admitted only with positive scale and nonnegative bias, at non-advancing state dimensions, with `scatterDestExtent` extent agreement; equal-scale distinct residues prove base writes disjoint. `Scan.lean`'s module docstring is authoritative. This family's recurring defect is a predicate saying which rows MUST be a kind but not which MAY NOT be.
++- **The write-geometry surface stays exhaustive over `WriteRowKind`.** Nine match sites (six in `Scan.lean`, one in `Compile.lean`'s base-write placement, two in `ScanTest.lean`'s frozen `stepWriteRowsOkNoClause1` oracle) have no wildcard, so a new kind is a compile error at each. The tripwire forces a decision, not a sound one: discharging every arm with `true` compiles and recreates the defect. **Not tripwired, and must be extended by hand:** `classifyWriteRow` (produces kinds), `maxSlotOffset`/`causalAdvancingRowIn`/`stateReadCausalIn` (extent-aware read rows), the guarded layer over them that both production call sites now apply (`stateReadCausalGuarded`, `guardCertifiesRow`, the `guardLeafRows`/`guardCertifies` normaliser, and the two guard adapters `termCausalityGuards`/`maskGuardOnTerm` plus `soleConsumerMask`'s single-consumer check), the strict `causalAdvancingRow`/`stateReadCausal` pair retained for the profile door, `baseWriteTouchesBoundary` (decides by equality), and `ScanTest.lean`'s `allRowKinds` list. `.strided` is admitted only with positive scale and nonnegative bias, at non-advancing state dimensions, with `scatterDestExtent` extent agreement; equal-scale distinct residues prove base writes disjoint. `Scan.lean`'s module docstring is authoritative. This family's recurring defect is a predicate saying which rows MUST be a kind but not which MAY NOT be.
+ - **`checkScanPlan` owns dtype positions no `checkAssign` sees** (`stateDtypeNotAdmitted`, `captureDtypeNotAdmitted`). `CheckedScanPlan` stores the signature table it was validated against; `runDenseScan` requires the caller's table to equal it (`signatureContextMismatch`) and the store length to match (`storeArityMismatch`) before allocating or committing anything.
+ - **A block's `.pointwise`/`.axiswise` source must be a PRECEDING `.assign` destination** (`nonlinearSourceNotLocalAssignment`) — what keeps `Scan.lean`'s assignment-only causality walk complete.
+ - **Additive-collection private names are published but not persistent outputs.** `prepareEvalPlan` compiles the COLLECTED schedule (`CheckedScheduledProgram.privateNames` is the generated per-writer `T#k` only; the collector keeps the public name `T`). Step F splits the publications: `PlanBindings.materializedNames` holds only public names, `privateSlots` the hidden publication slots, and `checkPreparedBindings` requires `materializedNames`' slots to equal the raw publication sequence MINUS `privateSlots` (a hidden slot the plan does not publish is `PreparedBindingsError.privateSlotUnpublished`). `PlanBindings.definedNames` (every name the schedule writes, scan scratch included) backs B3: `packBodyOf`/`unpackBodyOf` refuse a supplied environment that names one (`InputBindingError.inputIsDefined`, first in write order, the name `EvalError.inputIsDefined` reports on the reference). `prepareEvalPlan` also refuses a signature entry naming a defined name (`InputSignatureError.definedName`, first in write order, checked before the required-input checks). A new publication site must push into `materializedAcc` unconditionally and let Step F partition it.
+diff --git a/leanncd/LeanNCD/Eval/Plan/Compile.lean b/leanncd/LeanNCD/Eval/Plan/Compile.lean
+index 6a095273..d0ec52df 100644
+--- a/leanncd/LeanNCD/Eval/Plan/Compile.lean
++++ b/leanncd/LeanNCD/Eval/Plan/Compile.lean
+@@ -438,7 +438,7 @@ private def checkPlainStatePins (warnings : List EvalWarning)
+     are checked in order (base, then step); `termIndex`/`factorIndex` index within the offending
+     assignment, and `stmtIdx` is the `.scan`'s statement index. Called before this scan's own states
+     enter `stateSlotInfo`, so only earlier scans' states are consulted; the scan's own states are
+-    `.state` captures (not `.external`), checked by `stateReadCausalIn`. -/
++    `.state` captures (not `.external`), checked by `stateReadCausalGuarded`. -/
+ private def checkScanBlockStatePins (warnings : List EvalWarning)
+     (stateSlotInfo : HashMap TensorSlot (String × Array Nat)) (stmtIdx : Nat)
+     (raw : RawScanPlan) : Except PlanCompileFailure Unit := do
+@@ -1262,6 +1262,11 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+     | .external outerSlot => outerSigs.getD outerSlot { shape := #[], dtype := .f64 })
+   let mut stepSteps : Array BlockStep := #[]
+   let mut stepAssignPlans : Array AssignPlan := #[]
++  -- Per recurrence (same index as `stepAssignPlans`): the LOWERED mask and its context rank when the
++  -- recurrence is a masked axiswise statement, for Phase 5's guarded causality. Its preactivation's
++  -- sole consumer is that masked step by construction (`resolveSource` maps a scratch name to its
++  -- RESULT slot, and write maps use result slots).
++  let mut stepMaskOf : Array (Option (PosBoolExpr × Nat)) := #[]
+   let mut resultSlotOf : HashMap String TensorSlot := {}
+   let mut scratchSlotOf : HashMap String TensorSlot := {}
+   for h : ri in [0 : recurParts.size] do
+@@ -1298,6 +1303,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+     let resultSlot : TensorSlot ← match rhs.nonlin with
+       | .identity => do
+           stepSteps := stepSteps.push (.assign plan)
++          stepMaskOf := stepMaskOf.push none
+           pure preSlot
+       | .pointwise pf => do
+           let resSlot := stepSigs.size
+@@ -1305,6 +1311,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+           stepSteps := stepSteps.push (.assign plan)
+           stepSteps := stepSteps.push (.pointwise
+             { sourceSlot := preSlot, destinationSlot := resSlot, shape := outputShape, fn := pf })
++          stepMaskOf := stepMaskOf.push none
+           pure resSlot
+       | .axiswise fn m => do
+           let axisPos := retainedAxisPos slots (axisPos?.getD 0)
+@@ -1321,10 +1328,12 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+             (BoolExpr.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) e).run.any
+               (fun a => ctxUids.contains a.uid))
+           let maskCtx := if stepAware then ctxUids else []
++          let lowered := m.map (fun e => lowerMaskPredicate outputUids e maskCtx)
+           stepSteps := stepSteps.push (.axiswise
+             { sourceSlot := preSlot, destinationSlot := resSlot, shape := outputShape, axisPos, fn
+-            , mask := m.map (fun e => lowerMaskPredicate outputUids e maskCtx)
++            , mask := lowered
+             , maskContextRank := maskCtx.length })
++          stepMaskOf := stepMaskOf.push (lowered.map (fun e => (e, maskCtx.length)))
+           pure resSlot
+     if stateNames.contains nm then resultSlotOf := resultSlotOf.insert nm resultSlot
+     else scratchSlotOf := scratchSlotOf.insert nm resultSlot
+@@ -1343,7 +1352,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+   ---------------------------------------------------------------------------
+   -- Phase 5: source-facing validation of base-write placement and step-read causality.
+   ---------------------------------------------------------------------------
+-  -- Reuses F3's own recognizers (`writeRowKinds`/`writesCollide`/`stateReadCausalIn`) rather than
++  -- Reuses F3's own recognizers (`writeRowKinds`/`writesCollide`/`stateReadCausalGuarded`) rather than
+   -- restating their rules: what this pass adds is SOURCE locators. `checkScanPlan` re-checks all of
+   -- it later (Step E) as the internal safety net — a rejection there is a compiler bug reported as
+   -- `invalidPlan`, which is exactly why the source-facing rejection has to happen here first.
+@@ -1418,11 +1427,15 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+     let a := stepAssignPlans.getD ri default
+     for ti in [0 : a.terms.size] do
+       let t := a.terms.getD ti default
++      -- guarded causality (`stateReadCausalGuarded`): this term's Iverson factors, plus the
++      -- recurrence's own mask when it is a masked axiswise statement.
++      let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t
+       for (fi, f) in t.readFactorsIndexed do
+         match (capturedState.getD f.sourceSlot none) with
+         | none => pure ()
+         | some si =>
+-            unless stateReadCausalIn t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f do
++            unless stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f
++                guards do
+               throw (scanErr warnings
+                 (.stateReadNotCausal scanName (stateNames.getD si "") ri ti fi))
+   ---------------------------------------------------------------------------
+diff --git a/leanncd/LeanNCD/Eval/Plan/Scan.lean b/leanncd/LeanNCD/Eval/Plan/Scan.lean
+index 00bb5322..f5bf18f8 100644
+--- a/leanncd/LeanNCD/Eval/Plan/Scan.lean
++++ b/leanncd/LeanNCD/Eval/Plan/Scan.lean
+@@ -231,6 +231,116 @@ def stateReadCausalIn (shape : Array Nat) (advancingDims : Array Nat) (contextPo
+     causalAdvancingRowIn shape contextPos (f.map.coeffs.getD (advancingDims.getD i 0) #[])
+       (f.map.bias.getD (advancingDims.getD i 0) 0) (contextPos.getD i 0))
+ 
++/-- Guard normaliser, one comparison leaf: the rows `g` with `g · x + g.bias >= 0` IMPLIED by
++    `a op b` over integer iteration coordinates. Only affine-vs-affine leaves of equal width
++    normalise: `a <= b` gives `b - a`, `a < b` gives `b - a - 1`, `a >= b` gives `a - b`,
++    `a > b` gives `a - b - 1`, and `a = b` gives both directions. `ne`, and any `mul`/`iabs`
++    operand, give no row. -/
++def guardLeafRows (op : RelOp) (a b : PosPredArith) : List PosAffine :=
++  match a, b with
++  | .affine x, .affine y =>
++      if x.coeffs.size != y.coeffs.size then [] else
++      let diff (p q : PosAffine) (k : Int) : PosAffine :=
++        { coeffs := (p.coeffs.zip q.coeffs).map (fun (c, d) => c - d), bias := p.bias - q.bias - k }
++      match op with
++      | .le => [diff y x 0]
++      | .lt => [diff y x 1]
++      | .ge => [diff x y 0]
++      | .gt => [diff x y 1]
++      | .eq => [diff y x 0, diff x y 0]
++      | .ne => []
++  | _, _ => []
++
++/-- Whether a guard implies some row `ok` accepts, at every point where the guard holds: ANY conjunct
++    of an `and` may certify, BOTH sides of an `or` must, a comparison leaf certifies through one of its
++    `guardLeafRows`, and `not` never certifies (`ieq` is integer equality, as in `evalPosBool`). -/
++def guardCertifies (ok : PosAffine → Bool) : PosBoolExpr → Bool
++  | .rel op a b => (guardLeafRows op a b).any ok
++  | .ieq a b => (guardLeafRows .eq a b).any ok
++  | .and a b => guardCertifies ok a || guardCertifies ok b
++  | .or a b => guardCertifies ok a && guardCertifies ok b
++  | .not _ => false
++
++/-- Guarded causality of one read row (the multiplier-1 branch of the Farkas certificate): where the
++    guard row `g(x) = t + sum_{p /= ctxPos} g_p x_p + g_b >= 0` holds, a read row with own-context
++    coefficient `0` addresses `slot - t <= slot - t + g(x) = (row + g) . x' + bias + g_b` (`x'` the
++    non-context positions), whose box maximum is `maxSlotOffset` of the SUM row. So the row must not
++    mention its own context position, the guard must mention it with coefficient exactly `1`, neither
++    may mention ANOTHER context position, and `maxSlotOffset (row + g) (bias + g_b) <= 0`. -/
++def guardCertifiesRow (shape : Array Nat) (ctxAll : Array Nat) (row : Array Int) (bias : Int)
++    (ctxPos : Nat) (g : PosAffine) : Bool :=
++  let width := max row.size g.coeffs.size
++  row.getD ctxPos 0 == 0 && g.coeffs.getD ctxPos 0 == 1 &&
++  (List.range width).all (fun p =>
++    p == ctxPos || !ctxAll.contains p || (row.getD p 0 == 0 && g.coeffs.getD p 0 == 0)) &&
++  decide (maxSlotOffset shape ((Array.range width).map (fun p => row.getD p 0 + g.coeffs.getD p 0))
++    (bias + g.bias) ctxPos ≤ 0)
++
++/-- `stateReadCausalIn` OR the guard branch, decided per advancing dimension: each row passes
++    `causalAdvancingRowIn`, or some guard in `guards` certifies it (`guardCertifies` over
++    `guardCertifiesRow`). Every guard in `guards` must hold at every iteration point whose read can
++    reach the result (an Iverson factor of the same term, or the exclusion mask of the term's sole
++    consumer), so they hold simultaneously and each dimension may use a different one. With
++    `guards = []` this is exactly `stateReadCausalIn`. -/
++def stateReadCausalGuarded (shape : Array Nat) (advancingDims : Array Nat) (contextPos : Array Nat)
++    (f : ReadPlan) (guards : List PosBoolExpr) : Bool :=
++  advancingDims.size == contextPos.size &&
++  (Array.range advancingDims.size).all (fun i =>
++    let row := f.map.coeffs.getD (advancingDims.getD i 0) #[]
++    let bias := f.map.bias.getD (advancingDims.getD i 0) 0
++    let cp := contextPos.getD i 0
++    causalAdvancingRowIn shape contextPos row bias cp ||
++      guards.any (guardCertifies (guardCertifiesRow shape contextPos row bias cp)))
++
++/-- Rewrite every affine leaf of positional predicate arithmetic. -/
++def PosPredArith.mapAffine (h : PosAffine → PosAffine) : PosPredArith → PosPredArith
++  | .affine a => .affine (h a)
++  | .mul x y => .mul (x.mapAffine h) (y.mapAffine h)
++  | .iabs x => .iabs (x.mapAffine h)
++
++/-- Rewrite every affine leaf of a positional Boolean predicate. -/
++def PosBoolExpr.mapAffine (h : PosAffine → PosAffine) : PosBoolExpr → PosBoolExpr
++  | .rel op a b => .rel op (a.mapAffine h) (b.mapAffine h)
++  | .and a b => .and (a.mapAffine h) (b.mapAffine h)
++  | .or a b => .or (a.mapAffine h) (b.mapAffine h)
++  | .not a => .not (a.mapAffine h)
++  | .ieq a b => .ieq (a.mapAffine h) (b.mapAffine h)
++
++/-- Mask adapter: re-index an axiswise mask (leaves `outRank + ctxRank` wide: local output index `i`,
++    then block-context index `j`) onto term `t`'s ITERATION positions (`i -> t.outputPos[i]`,
++    `j -> t.contextPos[j]`). `none` — the mask cannot certify — for a rank-0 mask (it has no step
++    coordinate) or when the term's classification does not match the mask's basis. -/
++def maskGuardOnTerm (outRank : Nat) (t : TermPlan) (mask : PosBoolExpr) (ctxRank : Nat) :
++    Option PosBoolExpr :=
++  let width := t.iterationShape.size
++  let posOf : Array Nat := t.outputPos ++ t.contextPos
++  if ctxRank == 0 || t.outputPos.size != outRank || t.contextPos.size != ctxRank ||
++      !posOf.all (· < width) then none
++  else some (mask.mapAffine (fun a =>
++    { coeffs := (Array.range a.coeffs.size).foldl (fun acc k =>
++        acc.modify (posOf.getD k 0) (· + a.coeffs.getD k 0)) (Array.replicate width 0)
++      bias := a.bias }))
++
++/-- Iverson adapter plus mask adapter: the guards that hold at every iteration point of term `t`
++    whose value can reach the result. Each Iverson factor of `t` annihilates the WHOLE term where it
++    is false (its `reduceId` is absorbing for the algebra's `factorOp`), so ANY one of them may
++    certify; `mask?` is the (mask, context rank) of the step that excludes this assignment's
++    preactivation cells, present only when that step is the preactivation's SOLE consumer. -/
++def termCausalityGuards (outRank : Nat) (mask? : Option (PosBoolExpr × Nat)) (t : TermPlan) :
++    List PosBoolExpr :=
++  (mask?.bind (fun (m, r) => maskGuardOnTerm outRank t m r)).toList ++
++    t.factors.toList.filterMap (fun f => match f with | .iverson b => some b | .read _ => none)
++
++/-- The single-consumer check of the mask adapter on a raw block: `slot`'s mask when EXACTLY ONE
++    step of `blk` reads `slot`, that step is a masked `.axiswise`, and `slot` is neither a block
++    output nor a state write's source (so no unmasked copy of a guard-false cell escapes). -/
++def soleConsumerMask (blk : RawPlanBlock) (writes : Array StateWriteMap) (slot : TensorSlot) :
++    Option (PosBoolExpr × Nat) :=
++  if blk.outputs.contains slot || writes.any (·.outputSlot == slot) then none else
++  match (blk.steps.filter (fun s => s.sourceSlots.contains slot)).toList with
++  | [.axiswise ax] => ax.mask.map (fun m => (m, ax.maskContextRank))
++  | _ => none
++
+ /-- A raw `RawScanPlan` violates a scan-level invariant. Indices identify the offending
+     state/write/capture so a failure is locatable without re-deriving it (proposal §7.5). -/
+ inductive ScanPlanError
+@@ -536,6 +646,16 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
+     are therefore already written or below zero and padded; look-ahead and loop-axis-ignoring
+     rows remain rejected. The strict `stateReadCausal` pair stays for the indexed profile door.
+ 
++    **Guarded causality.** The loop actually applies `stateReadCausalGuarded`, which also accepts a
++    row with own-context coefficient `0` (a free-axis history read such as `Kh[k, s]`) when a GUARD
++    certifies it (`guardCertifiesRow`, the multiplier-1 branch: `maxSlotOffset` of read row PLUS
++    guard row `t - L(x) + c >= 0`). Two adapters supply guards (`termCausalityGuards`): every Iverson
++    factor of the SAME term (a false factor annihilates the term), and the mask of the masked
++    `.axiswise` step that is the preactivation's sole consumer (`soleConsumerMask`: exactly one
++    reader, not a block output, not a write source; a masked-out cell is EXCLUDED), re-indexed onto
++    the term's iteration positions by `maskGuardOnTerm`. A guard with no step coordinate (`[0 = 0]`)
++    never certifies.
++
+     **Why walking only `.assign` steps is complete.** A block's nonlinear steps
+     (`.pointwise`/`.axiswise`) have no term/factor structure and so no state read to classify, but
+     that alone would not justify skipping them — a nonlinear step reading a captured state
+@@ -651,14 +771,16 @@ private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
+     match raw.stepBlock.steps[ai] with
+     | .pointwise _ | .axiswise _ => pure ()
+     | .assign a =>
++        let mask? := soleConsumerMask raw.stepBlock raw.stepWrites a.destinationSlot
+         for h2 : ti in [0 : a.terms.size] do
+           let t := a.terms[ti]
++          let guards := termCausalityGuards a.outputShape.size mask? t
+           for (fi, f) in t.readFactorsIndexed do
+             match stateCaptureFor f.sourceSlot with
+             | none => pure ()
+             | some si =>
+                 let st := raw.states.getD si default
+-                unless stateReadCausalIn t.iterationShape st.advancingDims t.contextPos f do
++                unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do
+                   throw (.causalityFailure si ai ti fi)
+   return CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents kind
+ 
+-- 
+2.50.1 (Apple Git-155)
+

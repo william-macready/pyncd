@@ -1,0 +1,209 @@
+From 52cc1472b1bf1a931c53e57bccb5789583234698 Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Sat, 28 Nov 2026 12:52:15 -0700
+Subject: [PATCH] test(plan): guarded causality oracle and raw-plan pins
+
+ScanTest: brute-force oracle for guardCertifiesRow over extents {1,3}^3
+(24,576 cases: soundness, lambda=0 parity, exact non-vacuity counts, ctx-0
+guard and own-coefficient-1 reads never certified) and checkScanPlan pins for
+the Iverson and sole-consumer-mask adapters with accepting neighbours, plus
+patch 0002 (the production rule change).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ leanncd/test/Eval/Plan/ScanTest.lean | 181 +++++++++++++++++++++++++++
+ 1 file changed, 181 insertions(+)
+
+diff --git a/leanncd/test/Eval/Plan/ScanTest.lean b/leanncd/test/Eval/Plan/ScanTest.lean
+index 9c40b47c..e0300b25 100644
+--- a/leanncd/test/Eval/Plan/ScanTest.lean
++++ b/leanncd/test/Eval/Plan/ScanTest.lean
+@@ -3010,4 +3010,185 @@ def ecCases : List (Array Nat × Array Int × Int) := Id.run do
+ #guard ecCases.all fun (shape, row, b) =>
+   row.getD 1 0 == 0 || !causalAdvancingRowIn shape #[0, 1] row b 0
+ 
++/-! ## Guarded causality oracle (`guardCertifiesRow`, the multiplier-1 branch)
++
++A free-axis history read (`Kh[k, s]`, own-context coefficient 0) is causal only where a guard
++`g(x) >= 0` holds; the certificate claims `slot <= t` at EVERY box point where the guard holds, for
++EVERY extent. Brute force over a box: position 0 = the scan context `t`, 1 = an output position,
++2 = a reduction position, extents in {1,3}. Read row: own context 0..1, output -1..2, reduction 0..1,
++bias -2..1. Guard row: context {0,1}, output -1..1, reduction {-1,0}, bias -2..1. Measured counts
++(stage 1b-i): 3,778 certified, 0 unsound; inside the class the rule decides (own coefficient 0,
++guard context coefficient 1) 2,366 refused, of which 569 are brute-safe (the completeness gap). -/
++
++/-- SAFE under a guard: every box point where the guard holds addresses a slot `<=` its scan
++    coordinate (position 0). Points where the guard fails are free: the guard removes them. -/
++def gcBruteSafe (shape : Array Nat) (row : Array Int) (bias : Int) (g : PosAffine) : Bool :=
++  (ecBoxPoints shape.toList).all fun x =>
++    decide (ecSlotAt g.coeffs g.bias x < 0) || decide (ecSlotAt row bias x ≤ (x.getD 0 0 : Int))
++
++def gcCases : List (Array Nat × Array Int × Int × PosAffine) := Id.run do
++  let mut out := []
++  for e0 in [1, 3] do
++    for e1 in [1, 3] do
++      for e2 in [1, 3] do
++        for a in [(0 : Int), 1] do
++          for ro in [(-1 : Int), 0, 1, 2] do
++            for rr in [(0 : Int), 1] do
++              for rb in [(-2 : Int), -1, 0, 1] do
++                for gc in [(0 : Int), 1] do
++                  for go in [(-1 : Int), 0, 1] do
++                    for gr in [(-1 : Int), 0] do
++                      for gb in [(-2 : Int), -1, 0, 1] do
++                        out := (#[e0, e1, e2], #[a, ro, rr], rb,
++                          ({ coeffs := #[gc, go, gr], bias := gb } : PosAffine)) :: out
++  return out
++
++/-- A one-state read whose only advancing row is `row`/`bias`. -/
++def gcRead (row : Array Int) (bias : Int) : ReadPlan :=
++  { stepReadG with map := { coeffs := #[row], bias := #[bias] } }
++
++/-- The guard as a `g >= 0` comparison leaf (`guardLeafRows .ge` returns exactly `g`). -/
++def gcLeaf (g : PosAffine) : PosBoolExpr :=
++  .rel .ge (.affine g) (.affine { coeffs := #[0, 0, 0], bias := 0 })
++
++-- (5) CASE COUNT: 8 extent boxes x 64 read rows x 48 guards.
++#guard gcCases.length == 24576
++-- (1) SOUNDNESS, every case: a certified read never addresses a slot after `t` where the guard holds.
++#guard gcCases.all fun (sh, r, b, g) => !guardCertifiesRow sh #[0] r b 0 g || gcBruteSafe sh r b g
++-- (2) λ = 0 PARITY: with no guard the guarded predicate IS the landed extent-aware rule, and with one
++-- `g >= 0` leaf it is exactly that rule OR the guard branch (the normaliser adds nothing else).
++#guard gcCases.all fun (sh, r, b, _) =>
++  stateReadCausalGuarded sh #[0] #[0] (gcRead r b) [] == causalAdvancingRowIn sh #[0] r b 0
++#guard gcCases.all fun (sh, r, b, g) =>
++  stateReadCausalGuarded sh #[0] #[0] (gcRead r b) [gcLeaf g] ==
++    (causalAdvancingRowIn sh #[0] r b 0 || guardCertifiesRow sh #[0] r b 0 g)
++-- (3) NON-VACUITY: exact certified / in-class refused / in-class brute-safe-but-refused counts.
++#guard (gcCases.filter fun (sh, r, b, g) => guardCertifiesRow sh #[0] r b 0 g).length == 3778
++#guard (gcCases.filter fun (sh, r, b, g) =>
++  r.getD 0 0 == 0 && g.coeffs.getD 0 0 == 1 && !guardCertifiesRow sh #[0] r b 0 g).length == 2366
++#guard (gcCases.filter fun (sh, r, b, g) => r.getD 0 0 == 0 && g.coeffs.getD 0 0 == 1 &&
++  gcBruteSafe sh r b g && !guardCertifiesRow sh #[0] r b 0 g).length == 569
++-- (4) A guard with no step coordinate (context coefficient 0, e.g. `[0 = 0]`) never certifies.
++#guard gcCases.all fun (sh, r, b, g) => g.coeffs.getD 0 0 != 0 || !guardCertifiesRow sh #[0] r b 0 g
++-- (4b) A read that already moves with `t` (own coefficient 1) is never certified by a guard (λ = 2).
++#guard gcCases.all fun (sh, r, b, g) => r.getD 0 0 == 0 || !guardCertifiesRow sh #[0] r b 0 g
++
++/-! ## Guarded causality: raw-plan pins (`checkScanPlan`, `causalityFailure si ai ti fi`)
++
++Every refusal below has an accepting neighbour here that differs in one field, so it cannot pass by
++refusing everything. -/
++
++/-- `Some e` when `checkScanPlan` refuses, `none` when it accepts. -/
++def gcCheck (sigs : Array TensorSignature) (p : RawScanPlan) : Option ScanPlanError :=
++  match checkScanPlan sigs p with
++  | .ok _ => none
++  | .error e => some e
++
++/-- The deep-history scan with one term `[g] · r` (Iverson factor at index 0, the read at 1). -/
++def ivScan (r : ReadPlan) (g : PosBoolExpr) : RawScanPlan :=
++  { deepHistoryScan with stepBlock := { stepBlockG with steps := #[.assign { stepAssignG with
++      terms := #[{ termG with factors := #[.iverson g, .read r] }] }] } }
++
++/-- `[1 <= t]`, guard row `t - 1 >= 0`. -/
++def ivOneLeT : PosBoolExpr := .rel .le (.affine ⟨#[0], 1⟩) (.affine ⟨#[1], 0⟩)
++/-- `[0 <= t]`, guard row `t >= 0`: one less than `constReadG` needs. -/
++def ivZeroLeT : PosBoolExpr := .rel .le (.affine ⟨#[0], 0⟩) (.affine ⟨#[1], 0⟩)
++
++-- ACCEPT, the non-vacuity twin of Task 5.1's `scanDoublePred`: `constReadG` reads slot 1 at every
++-- step, which step 0 has not written; the factor `[1 <= t]` zeroes the term exactly there.
++#guard gcCheck outerSigsDeepHistory (ivScan constReadG ivOneLeT) == none
++-- REFUSE: a constant-true guard (no `t` coefficient) removes nothing, so slot 1 at `t = 0` leaks.
++#guard gcCheck outerSigsDeepHistory (ivScan constReadG scanDoublePred) == some (.causalityFailure 0 0 0 1)
++-- REFUSE: `[0 <= t]` still admits `t = 0`; the guard's BIAS is part of the bound.
++#guard gcCheck outerSigsDeepHistory (ivScan constReadG ivZeroLeT) == some (.causalityFailure 0 0 0 1)
++-- (viii) REFUSE: the same certified read carrying an inline unary. Annihilation needs the guarded
++-- read's init value to be absorbed, and a unary maps it first (max-plus `sin(-inf) = NaN`, so the
++-- guard-false term is NaN, not `-inf`; probed in stage 1b-i). The Iverson adapter certifies bare reads only.
++#guard gcCheck outerSigsDeepHistory (ivScan { constReadG with unary := some .log } ivOneLeT) ==
++  some (.causalityFailure 0 0 0 1)
++
++/-! Masked axiswise sole consumer, on the non-advancing scan `Gj[j, l]` (extent 3, two steps):
++`Pa[s] := Gj[0, s]` (own-context coefficient 0), `Y[s.] := softmax(where s <= t)(Pa[s])`,
++`Gj[j, t+1] := Y[j]`. A guard-false cell of `Pa` reads an unwritten slot, so its value must never
++reach the result: the mask may certify only when the masked step is `Pa`'s ONLY way out. -/
++
++/-- `s <= t` in the mask's local basis (output index 0 = `s`, then context index 1 = `t`). -/
++def mhMask : PosBoolExpr := .rel .le (.affine ⟨#[1, 0], 0⟩) (.affine ⟨#[0, 1], 0⟩)
++/-- `t >= s`, the same guard spelled with `.ge`. -/
++def mhMaskGe : PosBoolExpr := .rel .ge (.affine ⟨#[0, 1], 0⟩) (.affine ⟨#[1, 0], 0⟩)
++/-- `Gj[0, s]` over iteration positions `[t, s]`. -/
++def mhRead : ReadPlan :=
++  { readGjCanonical with map := { coeffs := #[#[0, 0], #[0, 1]], bias := #[0, 0] } }
++def mhAx : RawAxiswisePlan :=
++  { sourceSlot := 1, destinationSlot := 2, shape := #[2], axisPos := 0, fn := .softmax
++  , mask := some mhMask, maskContextRank := 1 }
++def mhSigs : Array TensorSignature :=
++  #[{ shape := #[2, 3], dtype := .f64 }, { shape := #[2], dtype := .f64 }, { shape := #[2], dtype := .f64 }]
++def mhBlock (r : ReadPlan) (ax : RawAxiswisePlan) : RawPlanBlock :=
++  { stepBlockGj with
++    tensorSigs := mhSigs,
++    steps := #[.assign { stepAssignGj with terms := #[{ termGj with factors := #[.read r] }] }, .axiswise ax],
++    outputs := #[2] }
++def mhScan (blk : RawPlanBlock) : RawScanPlan :=
++  { nonAdvancingScan with stepBlock := blk, stepWrites := #[{ stepWriteGj with outputSlot := 2 }] }
++/-- The block with a second step, an assignment `Z[j] := src[j]` into a new slot 3 (an assignment,
++    since a nonlinear step may only read a local assignment, so it could not read `Y`). -/
++def mhBlockTwoReaders (src : TensorSlot) : RawPlanBlock :=
++  let b := mhBlock mhRead mhAx
++  let rd : ReadPlan :=
++    { sourceSlot := src, map := { coeffs := #[#[0, 1]], bias := #[0] }, sourceShape := #[2], oobPolicy := .zeroPad }
++  { b with
++    tensorSigs := mhSigs.push { shape := #[2], dtype := .f64 },
++    steps := b.steps.push (.assign { stepAssignGj with
++      destinationSlot := 3, terms := #[{ termGj with factors := #[.read rd] }] }) }
++
++-- ACCEPT: the mask `s <= t`, re-indexed onto iteration positions (local 0 -> `outputPos[0]`,
++-- local 1 -> `contextPos[0]`), certifies the read. Mapping the local index straight to an
++-- iteration position would read it as `t <= s` and refuse.
++#guard gcCheck outerSigsGj (mhScan (mhBlock mhRead mhAx)) == none
++#guard gcCheck outerSigsGj (mhScan (mhBlock mhRead { mhAx with mask := some mhMaskGe })) == none
++-- ACCEPT: the mask EXCLUDES guard-false cells, so an inline unary on the read is harmless (contrast (viii)).
++#guard gcCheck outerSigsGj (mhScan (mhBlock { mhRead with unary := some .log } mhAx)) == none
++-- (vi) REFUSE: `t >= s` but the read `Gj[0, t + s]` already moves with `t` (λ would be 2).
++#guard gcCheck outerSigsGj (mhScan (mhBlock
++    { mhRead with map := { coeffs := #[#[0, 0], #[1, 1]], bias := #[0, 0] } } { mhAx with mask := some mhMaskGe })) ==
++  some (.causalityFailure 0 0 0 0)
++-- (i) REFUSE: a second reader of `Pa` sees the guard-false cells unmasked. Neighbour: the same
++-- second step reading `Y` instead is accepted.
++#guard gcCheck outerSigsGj (mhScan (mhBlockTwoReaders 1)) == some (.causalityFailure 0 0 0 0)
++#guard gcCheck outerSigsGj (mhScan (mhBlockTwoReaders 2)) == none
++-- (ii) `Pa` as a block output would escape the mask, but a raw plan refuses it EARLIER (every block
++-- output must be written to a state), so the output clause is pinned at function level too.
++#guard gcCheck outerSigsGj (mhScan { mhBlock mhRead mhAx with outputs := #[2, 1] }) ==
++  some (.blockOutputNotWritten false 1)
++#guard (soleConsumerMask { mhBlock mhRead mhAx with outputs := #[2, 1] } #[] 1).isNone
++#guard (soleConsumerMask (mhBlock mhRead mhAx) #[] 1).isSome
++-- (iii) A state write from `Pa` is refused EARLIER (a write source must be a block output), so
++-- `soleConsumerMask`'s write clause is pinned at function level: a write from the slot loses the mask.
++#guard gcCheck outerSigsGj { mhScan (mhBlock mhRead mhAx) with stepWrites := #[{ stepWriteGj with outputSlot := 1 }] } ==
++  some (.writeSourceNotBlockOutput false 0 1)
++#guard (soleConsumerMask (mhBlock mhRead mhAx) #[{ stepWriteGj with outputSlot := 1 }] 1).isNone
++#guard (soleConsumerMask (mhBlock mhRead mhAx) #[{ stepWriteGj with outputSlot := 2 }] 1).isSome
++-- (iv) REFUSE: an unmasked axiswise step excludes nothing (no mask means rank 0 too).
++#guard gcCheck outerSigsGj (mhScan (mhBlock mhRead { mhAx with mask := none, maskContextRank := 0 })) ==
++  some (.causalityFailure 0 0 0 0)
++-- (v) REFUSE: a rank-0 mask (`s <= 0`, tensor coordinates only) has no step coordinate.
++#guard gcCheck outerSigsGj (mhScan (mhBlock mhRead
++    { mhAx with mask := some (.rel .le (.affine ⟨#[1], 0⟩) (.affine ⟨#[0], 0⟩)), maskContextRank := 0 })) ==
++  some (.causalityFailure 0 0 0 0)
++-- Leaf width: a mask leaf not `outRank + ctxRank` wide must not certify (its extra coefficient would
++-- otherwise be folded onto some iteration position).
++#guard (maskGuardOnTerm 1 termGj (.rel .le (.affine ⟨#[1, 0, 0], 0⟩) (.affine ⟨#[0, 1, 0], 0⟩)) 1).isNone
++#guard (maskGuardOnTerm 1 termGj mhMask 1).isSome
++-- (vii) Two context positions `[t0, t1, s]` (predicate level; no two-axis raw donor exists): the read
++-- `G[t0, s]` is certified by `s <= t1` but NOT by `s <= t0 + t1` (another context position: at
++-- `t0 = 2, t1 = 0` it admits `s = 2 > t1`), nor without a guard.
++def gc2Read : ReadPlan :=
++  { stepReadG with map := { coeffs := #[#[1, 0, 0], #[0, 0, 1]], bias := #[0, 0] }, sourceShape := #[5, 5] }
++#guard stateReadCausalGuarded #[3, 3, 3] #[0, 1] #[0, 1] gc2Read
++  [.rel .le (.affine ⟨#[0, 0, 1], 0⟩) (.affine ⟨#[0, 1, 0], 0⟩)]
++#guard !stateReadCausalGuarded #[3, 3, 3] #[0, 1] #[0, 1] gc2Read
++  [.rel .le (.affine ⟨#[0, 0, 1], 0⟩) (.affine ⟨#[1, 1, 0], 0⟩)]
++#guard !stateReadCausalGuarded #[3, 3, 3] #[0, 1] #[0, 1] gc2Read []
++
+ end LeanNCD.Eval.Plan.ScanTest
+-- 
+2.50.1 (Apple Git-155)
+

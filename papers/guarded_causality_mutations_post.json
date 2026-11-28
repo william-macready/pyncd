@@ -1,0 +1,158 @@
+[
+  {
+    "label": "GC1 (guard row may certify a read with own-context coefficient)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "  row.getD ctxPos 0 == 0 && g.coeffs.getD ctxPos 0 == 1 &&",
+    "new": "  g.coeffs.getD ctxPos 0 == 1 &&",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "gcBruteSafe"
+    ]
+  },
+  {
+    "label": "GC2 (guard certificate ignores the guard bias)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "    (bias + g.bias) ctxPos ≤ 0)",
+    "new": "    bias ctxPos ≤ 0)",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "gcBruteSafe"
+    ]
+  },
+  {
+    "label": "GC3 (or certifies through either side)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "  | .or a b => guardCertifies ok a && guardCertifies ok b",
+    "new": "  | .or a b => guardCertifies ok a || guardCertifies ok b",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "gcBad"
+    ]
+  },
+  {
+    "label": "GC4 (and needs both conjuncts)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "  | .and a b => guardCertifies ok a || guardCertifies ok b",
+    "new": "  | .and a b => guardCertifies ok a && guardCertifies ok b",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "gcBad"
+    ]
+  },
+  {
+    "label": "GC6 (mask local index taken as the iteration position)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "        acc.modify (posOf.getD k 0) (· + a.coeffs.getD k 0)) (Array.replicate width 0)",
+    "new": "        acc.modify k (· + a.coeffs.getD k 0)) (Array.replicate width 0)",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "mhScan"
+    ]
+  },
+  {
+    "label": "GC7 (mask adapter drops the leaf-width check)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "  if ctxRank == 0 || mask.affineWidths.any (· != outRank + ctxRank) ||",
+    "new": "  if ctxRank == 0 ||",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "maskGuardOnTerm"
+    ]
+  },
+  {
+    "label": "GC8 (Iverson guards certify unary reads)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "    (if f.unary.isSome then [] else",
+    "new": "    (if false then [] else",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "UnaryOp.log"
+    ]
+  },
+  {
+    "label": "GC9 (mask adapter skips the single-consumer check)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "  | [.axiswise ax] => ax.mask.map (fun m => (m, ax.maskContextRank))",
+    "new": "  | .axiswise ax :: _ => ax.mask.map (fun m => (m, ax.maskContextRank))",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "mhBlockTwoReaders"
+    ]
+  },
+  {
+    "label": "GC10 (sole-consumer check drops the block-output clause)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "  if blk.outputs.contains slot || writes.any (·.outputSlot == slot) then none else",
+    "new": "  if writes.any (·.outputSlot == slot) then none else",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "outputs"
+    ]
+  },
+  {
+    "label": "GC11 (sole-consumer check drops the state-write clause)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "  if blk.outputs.contains slot || writes.any (·.outputSlot == slot) then none else",
+    "new": "  if blk.outputs.contains slot then none else",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "soleConsumerMask"
+    ]
+  },
+  {
+    "label": "GC12 (compile Phase 5 ignores the step mask)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Compile.lean",
+    "old": "          stepMaskOf := stepMaskOf.push (lowered.map (fun e => (e, maskCtx.length)))",
+    "new": "          stepMaskOf := stepMaskOf.push none",
+    "targets": [
+      "Eval.Plan.NonlinCompileTest"
+    ],
+    "expect": [
+      "diffEqB gcKvHist"
+    ]
+  },
+  {
+    "label": "GC13 (compile Phase 5 drops the Iverson guards)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Compile.lean",
+    "old": "            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f",
+    "new": "            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) { t with factors := #[] } f",
+    "targets": [
+      "Eval.Plan.NonlinCompileTest"
+    ],
+    "expect": [
+      "diffEqB gcLinHist"
+    ]
+  }
+]

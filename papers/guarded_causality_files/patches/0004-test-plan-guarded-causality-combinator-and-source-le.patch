@@ -1,0 +1,299 @@
+From ab9db4512707c816fa2f006ec4b9344cc7433174 Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Sat, 28 Nov 2026 13:02:53 -0700
+Subject: [PATCH] test(plan): guarded causality combinator and source-level
+ pins
+
+ScanTest: direct guardCertifies pins for or (both sides), and (either
+conjunct), not (never) and the lt leaf (offset -1). NonlinCompileTest:
+source-level differentials (reference == plan == independent Python
+values) for kv_hist, where s < t / s = t, the window mask, exp under a
+mask, lin_hist, the max-plus prefix and segment DPs; refusals d1-d6 and
+the Iverson-guarded unary read, each with an accepting neighbour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ leanncd/test/Eval/Plan/NonlinCompileTest.lean | 236 ++++++++++++++++++
+ leanncd/test/Eval/Plan/ScanTest.lean          |  22 ++
+ 2 files changed, 258 insertions(+)
+
+diff --git a/leanncd/test/Eval/Plan/NonlinCompileTest.lean b/leanncd/test/Eval/Plan/NonlinCompileTest.lean
+index 5a763091..3605417a 100644
+--- a/leanncd/test/Eval/Plan/NonlinCompileTest.lean
++++ b/leanncd/test/Eval/Plan/NonlinCompileTest.lean
+@@ -565,4 +565,240 @@ def stepMaskOtherScanIn : HashMap String DenseTensor :=
+                  0, 0, 4, 0])
+ #guard stepMaskRanks stepMaskOtherScan stepMaskOtherScanIn == some [(0, 1)]
+ 
++/-! ## Guarded causality, source level
++
++A FREE-axis history read (`Kh[k, s]`: no `t` in the slot index) is causal only where a guard bounds
++`s` by `t`: the step's exclusion mask when the read's assignment has that masked softmax as its SOLE
++consumer, or an Iverson factor of the read's own term (bare reads only). Every ACCEPT pin is a
++source→checked differential (`diffEqB`: reference AND compiled plan) against values computed
++independently by `papers/guarded_causality_files/expected_guarded.py` (the declarative reading, plain
++Python), so a guard that certified a program the plan then evaluated wrongly would fail. Every REFUSE
++pin names `stateReadNotCausal scan state stmt term factor` (the scan is named after its first state)
++and sits next to an ACCEPTED program differing in one place: the reference evaluator accepts every
++refused program, so only the certificate stands between it and a plan that reads unwritten slots. -/
++
++def gcNinf : Float := -1.0 / 0.0
++
++def gcKvIn : HashMap String DenseTensor := HashMap.ofList
++  [("K0", tl [2] [0.5, -1]), ("Y0", tl [4] [0, 0, 0, 0]),
++   ("Kn", tl [4,2] [1,0, 0,1, 1,1, 0,0]), ("Qr", tl [4,2] [1,0, 2,1, 1,-1, 0,0])]
++
++-- ACCEPT `kv_hist` (the natural history spelling: write slot `t + 1`, attend over slots `s ≤ t`):
++-- the mask is the read's only guard; this is the program the slice exists to admit.
++def gcKvHist : TLProgram := tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }
++#guard diffEqB gcKvHist gcKvIn "Yh"
++    (tl [4,4] [0, 1, 0.11920292202211755, 0.5922010701861591,
++               0, 0, 0.8807970779778823, 0.3591881057825386,
++               0, 0, 0, 0.04861082403130227,
++               0, 0, 0, 0])
++
++-- ACCEPT `where s < t` (the `lt` leaf, offset -1): step 0 is all-masked (zeros), so a mutant that
++-- read `<` as `≤` would softmax slot 0 at step 0.
++def gcWhereLt : TLProgram := tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s < t)(Kh[k, s] · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }
++#guard diffEqB gcWhereLt gcKvIn "Yh"
++    (tl [4,4] [0, 0, 1, 0.6224593312018546,
++               0, 0, 0, 0.37754066879814546,
++               0, 0, 0, 0,
++               0, 0, 0, 0])
++
++-- ACCEPT `where s = t` (the `eq` leaf certifies through its `t - s ≥ 0` direction): one-hot rows.
++def gcWhereEq : TLProgram := tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s = t)(Kh[k, s] · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }
++#guard diffEqB gcWhereEq gcKvIn "Yh"
++    (tl [4,4] [0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1,  0, 0, 0, 0])
++
++-- ACCEPT the window MASK `s ≤ t ∧ s > t - 2` (an `and` certifies through ANY conjunct; the second
++-- conjunct alone does not bound `s` above): at step 2 slot 0 leaves the window.
++def gcWindowMask : TLProgram := tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s ≤ t ∧ s > t - 2)(Kh[k, s] · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }
++#guard diffEqB gcWindowMask gcKvIn "Yh"
++    (tl [4,4] [0, 1, 0.11920292202211755, 0,
++               0, 0, 0.8807970779778823, 0.8807970779778823,
++               0, 0, 0, 0.11920292202211755,
++               0, 0, 0, 0])
++
++-- ACCEPT an `exp` history read under the mask: the bare-read restriction is Iverson-only, because an
++-- excluded cell never reaches the result whatever function it went through.
++def gcUnaryMask : TLProgram := tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s ≤ t)(exp(Kh[k, s]) · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }
++#guard diffEqB gcUnaryMask gcKvIn "Yh"
++    (tl [4,4] [0, 1, 0.05889815079291173, 0.3848273226480794,
++               0, 0, 0.9411018492070883, 0.5959964555619095,
++               0, 0, 0, 0.019176221790011074,
++               0, 0, 0, 0])
++
++-- d1 REFUSE look-ahead `where s ≤ t + 1` (reads slot `t + 1`, unwritten at step `t`); neighbour
++-- `gcKvHist` (bias 0).
++#guard sourceCompileCauseOf (tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s ≤ t + 1)(Kh[k, s] · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }) gcKvIn == some (.scan (.stateReadNotCausal "Kh" "Kh" 1 0 0))
++
++-- d2 REFUSE `where s ≤ t ∨ s = 0`: an `or` certifies only when BOTH sides do, and `s = 0` has no `t`
++-- coefficient (it is in fact causal, slot 0 is the base: a known completeness gap, the "sink leaf" is
++-- parked). A rule letting EITHER side certify would also pass `s ≤ t ∨ s = t + 1`. Neighbour:
++-- `s < t ∨ s = t` (both sides certify) is ACCEPTED with exactly `gcKvHist`'s value.
++#guard sourceCompileCauseOf (tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s ≤ t ∨ s = 0)(Kh[k, s] · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }) gcKvIn == some (.scan (.stateReadNotCausal "Kh" "Kh" 1 0 0))
++#guard diffEqB (tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s < t ∨ s = t)(Kh[k, s] · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }) gcKvIn "Yh"
++    (tl [4,4] [0, 1, 0.11920292202211755, 0.5922010701861591,
++               0, 0, 0.8807970779778823, 0.3591881057825386,
++               0, 0, 0, 0.04861082403130227,
++               0, 0, 0, 0])
++
++-- d3 REFUSE a DATA mask (`+ Mk[s, t]`, -inf above the diagonal): data is not a guard, the certificate
++-- cannot read tensor values. Neighbour `gcKvHist` (the same exclusion as a `where` mask).
++#guard sourceCompileCauseOf (tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(Kh[k, s] · Qr[t, k] + Mk[s, t])
++  Yh[s, t +1] := Pa[s] })
++    (gcKvIn.insert "Mk" (tl [4,4] [0, 0, 0, 0, gcNinf, 0, 0, 0, gcNinf, gcNinf, 0, 0,
++                                   gcNinf, gcNinf, gcNinf, 0]))
++  == some (.scan (.stateReadNotCausal "Kh" "Kh" 1 0 0))
++
++-- d4a REFUSE `where s ≥ 0` (no `t`: bounds nothing); neighbour `gcKvHist`.
++#guard sourceCompileCauseOf (tlprog!{ iter t = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Yh[s, 0]    := Y0[s]
++  Pa[s.]      := softmax(where s ≥ 0)(Kh[k, s] · Qr[t, k])
++  Yh[s, t +1] := Pa[s] }) gcKvIn == some (.scan (.stateReadNotCausal "Kh" "Kh" 1 0 0))
++
++def gcLinIn : HashMap String DenseTensor := HashMap.ofList
++  [("K0", tl [2] [0.5, -1]), ("V0", tl [2] [1, 2]), ("Y0", tl [2] [0, 0]),
++   ("Kn", tl [4,2] [1,0, 0,1, 1,1, 0,0]), ("Qr", tl [4,2] [1,0, 2,1, 1,-1, 0,0]),
++   ("Vn", tl [4,2] [3,1, -1,2, 0,5, 1,1])]
++
++-- ACCEPT `lin_hist` (real Iverson history sum, linear attention over the history): the Iverson factor
++-- of the read's own term is its guard.
++def gcLinHist : TLProgram := tlprog!{ iter t = 4
++  axis s : ℕ = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Vh[v, 0]    := V0[v]
++  Vh[v, t +1] := Vn[t, v]
++  Y[v, 0]     := Y0[v]
++  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t] · Vh[v, s] }
++#guard diffEqB gcLinHist gcLinIn "Y" (tl [2,4] [0, 0.5, 6, 5.5, 0, 1, 2, 2])
++
++-- d4b REFUSE Iverson `[0 = 0]` (constant true, no `t`); neighbour `gcLinHist`.
++#guard sourceCompileCauseOf (tlprog!{ iter t = 4
++  axis s : ℕ = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Vh[v, 0]    := V0[v]
++  Vh[v, t +1] := Vn[t, v]
++  Y[v, 0]     := Y0[v]
++  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [0 = 0] · Vh[v, s] }) gcLinIn
++  == some (.scan (.stateReadNotCausal "Kh" "Kh" 2 0 0))
++
++-- d6 REFUSE Iverson look-ahead `[s ≤ t + 1]`; neighbour `gcLinHist`.
++#guard sourceCompileCauseOf (tlprog!{ iter t = 4
++  axis s : ℕ = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Vh[v, 0]    := V0[v]
++  Vh[v, t +1] := Vn[t, v]
++  Y[v, 0]     := Y0[v]
++  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t + 1] · Vh[v, s] }) gcLinIn
++  == some (.scan (.stateReadNotCausal "Kh" "Kh" 2 0 0))
++
++def gcLinZIn : HashMap String DenseTensor := gcLinIn.insert "Z" (tl [2,4] [1,2,3,4, 5,6,7,8])
++
++-- d5 REFUSE a guard on ANOTHER term (`… + [s ≤ t] · Z[v, s]`): an Iverson factor annihilates only
++-- its own term. Neighbour: the guard on BOTH terms is ACCEPTED with the independent value.
++#guard sourceCompileCauseOf (tlprog!{ iter t = 4
++  axis s : ℕ = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Vh[v, 0]    := V0[v]
++  Vh[v, t +1] := Vn[t, v]
++  Y[v, 0]     := Y0[v]
++  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · Vh[v, s] + [s ≤ t] · Z[v, s] }) gcLinZIn
++  == some (.scan (.stateReadNotCausal "Kh" "Kh" 2 0 0))
++#guard diffEqB (tlprog!{ iter t = 4
++  axis s : ℕ = 4
++  Kh[k, 0]    := K0[k]
++  Kh[k, t +1] := Kn[t, k]
++  Vh[v, 0]    := V0[v]
++  Vh[v, t +1] := Vn[t, v]
++  Y[v, 0]     := Y0[v]
++  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t] · Vh[v, s] + [s ≤ t] · Z[v, s] }) gcLinZIn "Y"
++    (tl [2,4] [0, 1.5, 9, 11.5, 0, 6, 13, 20])
++
++-- ACCEPT the max-plus prefix DP `D[t+1] = max_{s ≤ t} D[s] + W[s, t]` (Iverson guard, tropical).
++def gcDpPrefix : TLProgram := tlprog!{ iter t = 4
++  D[j, 0]    := D0[j]
++  D[j, t +1] := maxreduce(D[j, s] · W[s, t] · [s ≤ t]) }
++#guard diffEqB gcDpPrefix
++    (HashMap.ofList [("D0", tl [1] [0]), ("W", tl [4,4] [1,5,2,7, 0,3,1,2, 0,0,4,1, 0,0,0,6])])
++    "D" (tl [1,4] [0, 1, 5, 9])
++
++-- ACCEPT `dp_segment`: an Iverson `∧` window certifies through its first conjunct; row 1 starts at
++-- -inf and stays there (absorption), so a guard-false cell never leaks a finite value.
++def gcDpSegment : TLProgram := tlprog!{ iter t = 7
++  axis s : ℕ = 5
++  tensor f64 D0(j), W(s, t), D(j, t)
++  D[j, 0]    := D0[j]
++  D[j, t +1] := maxreduce(D[j, s] · W[s, t] · [s ≤ t ∧ s > t - 3]) }
++#guard diffEqB gcDpSegment
++    (HashMap.ofList [("D0", tl [2] [0, gcNinf]),
++      ("W", tl [5,7] [1,5,2,7,3,0,2, 0,3,1,2,gcNinf,4,1, 2,0,4,1,0,2,3, 1,1,0,6,2,gcNinf,5,
++                      0,2,3,1,4,1,2])])
++    "D" (tl [2,7] [0, 1, 5, 9, 15, 19, 16,
++                   gcNinf, gcNinf, gcNinf, gcNinf, gcNinf, gcNinf, gcNinf])
++
++def gcUIn : HashMap String DenseTensor := HashMap.ofList
++  [("D0", tl [1] [1]), ("W", tl [4,4] [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1])]
++
++-- REFUSE an Iverson-guarded history read under a UNARY (`sin`, max-plus): the unwritten slot holds
++-- -inf, `sin(-inf) = NaN` is not absorbed, and the reference really produces NaN (pinned below), where
++-- the declarative reading gives `sin 1 + 1`. So the Iverson adapter certifies BARE reads only.
++-- Neighbour: the bare read is ACCEPTED (`D = [1, 2, 3, 4]`).
++def gcUnaryIverson : TLProgram := tlprog!{ iter t = 4
++  D[j, 0]    := D0[j]
++  D[j, t +1] := maxreduce(sin(D[j, s]) · W[s, t] · [s ≤ t]) }
++#guard sourceCompileCauseOf gcUnaryIverson gcUIn
++  == some (.scan (.stateReadNotCausal "D" "D" 0 0 0))
++#guard (sourceEvalOf gcUnaryIverson gcUIn "D").map (fun t => t.data.toList.map Float.isNaN)
++  == some [false, true, true, true]
++#guard diffEqB (tlprog!{ iter t = 4
++  D[j, 0]    := D0[j]
++  D[j, t +1] := maxreduce(D[j, s] · W[s, t] · [s ≤ t]) }) gcUIn "D" (tl [1,4] [1, 2, 3, 4])
++
+ end LeanNCD.Eval.Plan.NonlinCompileTest
+\ No newline at end of file
+diff --git a/leanncd/test/Eval/Plan/ScanTest.lean b/leanncd/test/Eval/Plan/ScanTest.lean
+index e0300b25..97b6df9e 100644
+--- a/leanncd/test/Eval/Plan/ScanTest.lean
++++ b/leanncd/test/Eval/Plan/ScanTest.lean
+@@ -3191,4 +3191,26 @@ def gc2Read : ReadPlan :=
+   [.rel .le (.affine ⟨#[0, 0, 1], 0⟩) (.affine ⟨#[1, 1, 0], 0⟩)]
+ #guard !stateReadCausalGuarded #[3, 3, 3] #[0, 1] #[0, 1] gc2Read []
+ 
++-- `guardCertifies` combinator arms, directly (no raw-plan pin reaches `or`/`and`/`not`/`lt`).
++-- Positions `[t, s]`, extents 3; the read row addresses slot `s + b` (own-context coefficient 0).
++-- `s ≤ t` certifies the `b = 0` read; `s ≤ t + 1` does not (it admits `s = t + 1`).
++def gcS : PosPredArith := .affine ⟨#[0, 1], 0⟩
++def gcT (c : Int) : PosPredArith := .affine ⟨#[1, 0], c⟩
++def gcOk (b : Int) : PosAffine → Bool := guardCertifiesRow #[3, 3] #[0] #[0, 1] b 0
++def gcGood : PosBoolExpr := .rel .le gcS (gcT 0)
++def gcBad : PosBoolExpr := .rel .le gcS (gcT 1)
++#guard guardCertifies (gcOk 0) gcGood && !guardCertifies (gcOk 0) gcBad
++-- `or`: BOTH sides must certify (the guard holds where EITHER side does, so the bad side's points
++-- are reachable). Either order of a bad side refuses.
++#guard guardCertifies (gcOk 0) (.or gcGood gcGood)
++#guard !guardCertifies (gcOk 0) (.or gcGood gcBad) && !guardCertifies (gcOk 0) (.or gcBad gcGood)
++-- `and`: EITHER conjunct suffices (the guard holds only where both do). Both bad refuses.
++#guard guardCertifies (gcOk 0) (.and gcGood gcBad) && guardCertifies (gcOk 0) (.and gcBad gcGood)
++#guard !guardCertifies (gcOk 0) (.and gcBad gcBad)
++-- `not` never certifies, even `¬(s > t)` (which means `s ≤ t`: not-over-rel flipping is parked).
++#guard !guardCertifies (gcOk 0) (.not (.rel .gt gcS (gcT 0)))
++-- `lt` leaf: `s < t` gives `t - s - 1 ≥ 0`, so it certifies the read of slot `s + 1`, which `s ≤ t`
++-- does NOT (offset -1 is load-bearing); `s ≤ t + 1` refuses even slot `s`.
++#guard guardCertifies (gcOk 1) (.rel .lt gcS (gcT 0)) && !guardCertifies (gcOk 1) gcGood
++
+ end LeanNCD.Eval.Plan.ScanTest
+-- 
+2.50.1 (Apple Git-155)
+

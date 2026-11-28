@@ -1,0 +1,131 @@
+From effe258fe458e3bdb3e82ad5b1a0d3b202b8eb02 Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Sat, 28 Nov 2026 07:48:03 -0700
+Subject: [PATCH] fix(plan): Iverson causality guards certify bare reads only;
+ mask leaf-width check
+
+A guard-false Iverson factor annihilates the term only if the guarded read's
+value at the unwritten slot is absorbed. An inline unary read maps the init
+value first: max-plus sin(-inf) = NaN gives -inf + NaN = NaN (probed, reference
+and plan agree on the NaN), real log 0 / 1/0 fail loud. termCausalityGuards now
+takes the read and drops the Iverson guards when it carries a unary; the mask
+adapter (exclusion) is unaffected. maskGuardOnTerm refuses a mask whose leaf is
+not outRank + ctxRank wide.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ leanncd/LeanNCD/Eval/Plan/AGENTS.md    |  2 +-
+ leanncd/LeanNCD/Eval/Plan/Compile.lean |  6 ++---
+ leanncd/LeanNCD/Eval/Plan/Scan.lean    | 32 ++++++++++++++++----------
+ 3 files changed, 24 insertions(+), 16 deletions(-)
+
+diff --git a/leanncd/LeanNCD/Eval/Plan/AGENTS.md b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+index 658befe9..07bc8ac1 100644
+--- a/leanncd/LeanNCD/Eval/Plan/AGENTS.md
++++ b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+@@ -29,7 +29,7 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
+ | `RawStep.lean` | raw graph vocabulary — `BlockStep` (`.assign`/`.pointwise`/`.axiswise`), `RawPlanBlock`, `RawScanPlan`, and the outer node type `PlanStep` (`.assign`/`.scatter`/`.scan`/`.pointwise`/`.axiswise`; deliberately a separate sum from `BlockStep`) |
+ | `Nonlin.lean` | checked nonlinearity IR — `RawPointwisePlan`/`RawAxiswisePlan`, `NonlinPlanError`, `checkNonlinIO` (private core `checkNonlinIOCore kind`), `checkPointwise`/`checkAxiswise` and `…F32` siblings (`checkAxiswise` adds `axisPositionOutOfRange` and `maskWidthMismatch`; a step-aware mask carries `RawAxiswisePlan.maskContextRank` = the number of enclosing scan-context coordinates it reads, mask width = `shape.size + maskContextRank`, and `maskContextRankMismatch` fires when it is neither 0 nor the block's context rank; the dense workers read the live step from the block context; base and top-level masks keep rank 0; the JAX renderer renders a rank > 0 mask as a stacked step-major `include` table plus a `mask_context_rank` marker, and `axiswiseContextMask` now only refuses a rank > 0 node with NO step contexts, i.e. hand-built base-block or top-level plans), workers `runDensePointwise`/`runDenseAxiswise` and `…32` siblings; all per-function math delegates to `../Nonlin.lean` |
+ | `Block.lean` | checked local block — `checkPlanBlock`/`CheckedPlanBlock`, `runDenseBlock`, reusing the per-step checkers/workers and the shared `checkStepGraph` wiring loop; `checkPlanBlock`/`checkPlanBlockF32` over one private `checkPlanBlockCore kind`; `runDenseBlock`/`runDenseBlock32` over one private `runDenseBlockWith` |
+-| `Scan.lean` | checked scan — `WriteRowKind`/`writeRowKinds`, `baseWriteRowsOk`/`stepWriteRowsOk`/`writesCollide`, `outputRowExtentsAgree`, `pinnedLiteralsInRange`, extent-aware `maxSlotOffset`/`causalAdvancingRowIn`/`stateReadCausalIn`, guarded `stateReadCausalGuarded` (Iverson + sole-consumer mask guards), `checkScanPlan`/`CheckedScanPlan`, `runDenseScan`; the strict `causalAdvancingRow`/`stateReadCausal` pair stays for the indexed affine-scan profile door; `checkScanPlan`/`checkScanPlanF32` over one private `checkScanCore kind`; `runDenseScan`/`runDenseScan32` over one private `runDenseScanWith` |
++| `Scan.lean` | checked scan — `WriteRowKind`/`writeRowKinds`, `baseWriteRowsOk`/`stepWriteRowsOk`/`writesCollide`, `outputRowExtentsAgree`, `pinnedLiteralsInRange`, extent-aware `maxSlotOffset`/`causalAdvancingRowIn`/`stateReadCausalIn`, guarded `stateReadCausalGuarded` (Iverson guards for bare reads only + sole-consumer mask guards), `checkScanPlan`/`CheckedScanPlan`, `runDenseScan`; the strict `causalAdvancingRow`/`stateReadCausal` pair stays for the indexed affine-scan profile door; `checkScanPlan`/`checkScanPlanF32` over one private `checkScanCore kind`; `runDenseScan`/`runDenseScan32` over one private `runDenseScanWith` |
+ | `EvalPlan.lean` | outer graph — `checkPlan`/`CheckedEvalPlan`/`runDensePlan`, per-step evidence sum `CheckedPlanStepEvidence`, `PlanCompileCause`/`PlanCompileFailure` |
+ | `Executable.lean` | JAX executable phase — `ExecutionEvidence`, candidates, private-constructor `JaxKernel`/`JaxExecutable`, `validateAffineTable`/`validateEinsum`/`einsumTermLabelExtents`, the support gate `checkJaxAssignSupport`, `validateAndConstructExecutable` |
+ 
+diff --git a/leanncd/LeanNCD/Eval/Plan/Compile.lean b/leanncd/LeanNCD/Eval/Plan/Compile.lean
+index d0ec52df..ab52e77d 100644
+--- a/leanncd/LeanNCD/Eval/Plan/Compile.lean
++++ b/leanncd/LeanNCD/Eval/Plan/Compile.lean
+@@ -1427,13 +1427,13 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+     let a := stepAssignPlans.getD ri default
+     for ti in [0 : a.terms.size] do
+       let t := a.terms.getD ti default
+-      -- guarded causality (`stateReadCausalGuarded`): this term's Iverson factors, plus the
+-      -- recurrence's own mask when it is a masked axiswise statement.
+-      let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t
++      -- guarded causality (`stateReadCausalGuarded`): this term's Iverson factors (bare reads
++      -- only), plus the recurrence's own mask when it is a masked axiswise statement.
+       for (fi, f) in t.readFactorsIndexed do
+         match (capturedState.getD f.sourceSlot none) with
+         | none => pure ()
+         | some si =>
++            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f
+             unless stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f
+                 guards do
+               throw (scanErr warnings
+diff --git a/leanncd/LeanNCD/Eval/Plan/Scan.lean b/leanncd/LeanNCD/Eval/Plan/Scan.lean
+index f5bf18f8..09a7839d 100644
+--- a/leanncd/LeanNCD/Eval/Plan/Scan.lean
++++ b/leanncd/LeanNCD/Eval/Plan/Scan.lean
+@@ -309,27 +309,34 @@ def PosBoolExpr.mapAffine (h : PosAffine → PosAffine) : PosBoolExpr → PosBoo
+ /-- Mask adapter: re-index an axiswise mask (leaves `outRank + ctxRank` wide: local output index `i`,
+     then block-context index `j`) onto term `t`'s ITERATION positions (`i -> t.outputPos[i]`,
+     `j -> t.contextPos[j]`). `none` — the mask cannot certify — for a rank-0 mask (it has no step
+-    coordinate) or when the term's classification does not match the mask's basis. -/
++    coordinate), when some leaf is not exactly `outRank + ctxRank` wide, or when the term's
++    classification does not match the mask's basis. -/
+ def maskGuardOnTerm (outRank : Nat) (t : TermPlan) (mask : PosBoolExpr) (ctxRank : Nat) :
+     Option PosBoolExpr :=
+   let width := t.iterationShape.size
+   let posOf : Array Nat := t.outputPos ++ t.contextPos
+-  if ctxRank == 0 || t.outputPos.size != outRank || t.contextPos.size != ctxRank ||
++  if ctxRank == 0 || mask.affineWidths.any (· != outRank + ctxRank) ||
++      t.outputPos.size != outRank || t.contextPos.size != ctxRank ||
+       !posOf.all (· < width) then none
+   else some (mask.mapAffine (fun a =>
+     { coeffs := (Array.range a.coeffs.size).foldl (fun acc k =>
+         acc.modify (posOf.getD k 0) (· + a.coeffs.getD k 0)) (Array.replicate width 0)
+       bias := a.bias }))
+ 
+-/-- Iverson adapter plus mask adapter: the guards that hold at every iteration point of term `t`
+-    whose value can reach the result. Each Iverson factor of `t` annihilates the WHOLE term where it
+-    is false (its `reduceId` is absorbing for the algebra's `factorOp`), so ANY one of them may
+-    certify; `mask?` is the (mask, context rank) of the step that excludes this assignment's
+-    preactivation cells, present only when that step is the preactivation's SOLE consumer. -/
+-def termCausalityGuards (outRank : Nat) (mask? : Option (PosBoolExpr × Nat)) (t : TermPlan) :
+-    List PosBoolExpr :=
++/-- Iverson adapter plus mask adapter: the guards that may certify read `f` of term `t`, each
++    holding at every iteration point of `t` whose value can reach the result. Each Iverson factor of
++    `t` annihilates the WHOLE term where it is false (its `reduceId` is absorbing for the algebra's
++    `factorOp`), so ANY one of them may certify, but only a BARE read: a read carrying an inline
++    unary maps the unwritten slot's init value through the function before the fold, and that value
++    need not be absorbed (max-plus `sin(-inf) = NaN`, so `-inf + NaN = NaN`; real `log 0`/`1/0`
++    fail loud). `mask?` is the (mask, context rank) of the step that excludes this assignment's
++    preactivation cells, present only when that step is the preactivation's SOLE consumer; an
++    excluded cell never reaches the result, so it certifies any read. -/
++def termCausalityGuards (outRank : Nat) (mask? : Option (PosBoolExpr × Nat)) (t : TermPlan)
++    (f : ReadPlan) : List PosBoolExpr :=
+   (mask?.bind (fun (m, r) => maskGuardOnTerm outRank t m r)).toList ++
+-    t.factors.toList.filterMap (fun f => match f with | .iverson b => some b | .read _ => none)
++    (if f.unary.isSome then [] else
++      t.factors.toList.filterMap (fun x => match x with | .iverson b => some b | .read _ => none))
+ 
+ /-- The single-consumer check of the mask adapter on a raw block: `slot`'s mask when EXACTLY ONE
+     step of `blk` reads `slot`, that step is a masked `.axiswise`, and `slot` is neither a block
+@@ -650,7 +657,8 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
+     row with own-context coefficient `0` (a free-axis history read such as `Kh[k, s]`) when a GUARD
+     certifies it (`guardCertifiesRow`, the multiplier-1 branch: `maxSlotOffset` of read row PLUS
+     guard row `t - L(x) + c >= 0`). Two adapters supply guards (`termCausalityGuards`): every Iverson
+-    factor of the SAME term (a false factor annihilates the term), and the mask of the masked
++    factor of the SAME term (a false factor annihilates the term; bare reads only, since an inline
++    unary can map the unwritten slot's init value to a non-absorbed one), and the mask of the masked
+     `.axiswise` step that is the preactivation's sole consumer (`soleConsumerMask`: exactly one
+     reader, not a block output, not a write source; a masked-out cell is EXCLUDED), re-indexed onto
+     the term's iteration positions by `maskGuardOnTerm`. A guard with no step coordinate (`[0 = 0]`)
+@@ -774,12 +782,12 @@ private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
+         let mask? := soleConsumerMask raw.stepBlock raw.stepWrites a.destinationSlot
+         for h2 : ti in [0 : a.terms.size] do
+           let t := a.terms[ti]
+-          let guards := termCausalityGuards a.outputShape.size mask? t
+           for (fi, f) in t.readFactorsIndexed do
+             match stateCaptureFor f.sourceSlot with
+             | none => pure ()
+             | some si =>
+                 let st := raw.states.getD si default
++                let guards := termCausalityGuards a.outputShape.size mask? t f
+                 unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do
+                   throw (.causalityFailure si ai ti fi)
+   return CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents kind
+-- 
+2.50.1 (Apple Git-155)
+
