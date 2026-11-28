@@ -441,7 +441,7 @@ def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
     raise ValueError(f"unsupported axiswise fn {fn!r}")
 
 
-def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> jax.Array:
+def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:
     x = store[node["source"]]
     shape, axis = tuple(node["shape"]), node["axis_pos"]
     if tuple(x.shape) != shape:
@@ -449,7 +449,11 @@ def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any)
     if not 0 <= axis < len(shape):
         raise ValueError(f"axiswise axis_pos {axis} out of range for shape {shape}")
     table = node.get("include")  # static row-major 0/1 table; absent for an unmasked step
-    if table is None:
+    if "mask_context_rank" in node:  # step-aware mask: stacked step-major, row r sliced per step
+        if slicer is None or table is None:
+            raise ValueError("a step-aware axiswise mask needs a step slicer and an include table")
+        inc = jnp.reshape(slicer(node)[1], shape)
+    elif table is None:
         inc = np.ones(shape, dtype=bool)
     else:
         if len(table) != _prod(list(shape)):
@@ -457,7 +461,7 @@ def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any)
         inc = np.array(table, dtype=bool).reshape(shape)
     if x.size == 0:
         return x
-    out = _axiswise(node["fn"], jnp.moveaxis(x, axis, -1), jnp.asarray(np.moveaxis(inc, axis, -1)), dtype)
+    out = _axiswise(node["fn"], jnp.moveaxis(x, axis, -1), jnp.moveaxis(jnp.asarray(inc), axis, -1), dtype)
     return jnp.moveaxis(out, -1, axis)
 
 
@@ -485,7 +489,7 @@ def _exec_node(
     if kind == "pointwise":
         return _run_pointwise_node(node, store, dtype)
     if kind == "axiswise":
-        return _run_axiswise_node(node, store, dtype)
+        return _run_axiswise_node(node, store, dtype, slicer)
     raise ValueError(f"unsupported node kind {kind!r}")
 
 
@@ -555,6 +559,9 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
     for n in node["step"]["nodes"]:  # validate the step block even when it never runs (steps == 0)
         if n.get("kind", "assign") == "assign":
             _check_factors(n["terms"], _algebra(n, dtype))
+        elif "mask_context_rank" in n:  # step-aware axiswise mask: include stacked step-major
+            if n.get("kind") != "axiswise" or len(n.get("include", ())) != steps * _prod(list(n["shape"])):
+                raise ValueError("step-aware axiswise include table is not steps * prod(shape) entries")
     if steps == 0:
         return states
 
@@ -563,6 +570,8 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
     step = node["step"]
     stacked: dict[int, tuple[jax.Array, jax.Array]] = {}
     for n in step["nodes"]:
+        if "mask_context_rank" in n:  # validated above; keyed by the node record itself
+            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n["include"], dtype=bool), (steps, -1)))
         for t in n.get("terms", []):
             local_size = _prod(list(t["iteration_shape"][1:]))
             if t["iteration_shape"][0] != steps:
