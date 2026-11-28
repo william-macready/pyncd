@@ -2736,8 +2736,19 @@ Guard counts are `ScanTest` 77 -> 116 and `NonlinCompileTest` 59 -> 79.
 Source value pins cover `gcKvHist`, `gcWhereLt`, `gcWhereEq`, `gcWindowMask`,
 `gcUnaryMask`, `gcLinHist`, `gcDpPrefix`, `gcDpSegment`, and the refusal neighbours;
 each uses reference AND compiled-plan `diffEqB` against independent Python values.
-The d1-d6 refusals retain typed source locators. Final gates, the 12-mutant table
-and independent review dispositions will be appended after Task 4.
+The d1-d6 refusals retain typed source locators. G1 passed (8846 jobs, 124.53 s),
+all eight Lean drivers passed (64.19 s), and the 12 mutants all passed their
+killed/restored/expected-string gates (486.05 s). Full measurements, the mutant
+table and independent review dispositions are in the slice record.
+
+**Integration BLOCKED by independent soundness review.** A bare Iverson read of
+a min-plus history from a real recurrence can gather its unwritten `+inf`
+initializer and compute `0 * +inf = NaN`, even if the completed future history is
+entirely finite and no unary is present. `checkStateInitTie` validates writers,
+not whether a reading algebra absorbs a captured state's initializer. This is
+outside the owner's fixed non-finite-future caveat. The statically derived raw
+counterexample is in `papers/guarded_causality_files/review_soundness.md`; no
+counterexample probe or production fix was run. The branch was not merged.
 
 **Limits.** The JAX Iverson lift, history fixtures, min-plus JAX support and
 einsum/candidate changes are the next slice. GC5 stays dropped; the sink leaf,

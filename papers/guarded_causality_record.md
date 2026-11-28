@@ -71,7 +71,8 @@ The targeted command was
 timed with `/usr/bin/time -p`, logged to `leanncd/.cache/t2-build.log`.
 All Lean edits preceded this first build. The test commit and count/fidelity checks
 preceded it, following the owner's explicit order of work.
-Final G1/G2/G3 results and review dispositions are pending.
+Final G1/G2/G3 results and review dispositions are recorded below. Integration is
+BLOCKED by the independent soundness review; green gates do not resolve that finding.
 
 The values come from `diffEqB`: reference AND compiled-plan approximate equality
 against literals independently computed by [expected_guarded.py](guarded_causality_files/expected_guarded.py).
@@ -92,7 +93,7 @@ and unary-refusal neighbours. Refusals retain their typed source locators.
 | Stale `BlockStep.sourceSlots` and `stateReadCausalIn` docstrings | later, ~0 dispatch plus rebuild cost; not edited |
 | Stale DSL `AGENTS.md` sentence | next JAX slice |
 | Redundant `ctxRank == 0` clause | keep as documentation; equivalent mutant |
-| Remaining silently-ignored case/class cells | Task 4 soundness lens will adjudicate each, with reasons and costs |
+| Remaining silently-ignored case/class cells | individually adjudicated in [soundness review](guarded_causality_files/review_soundness.md); cross-algebra annihilation is a blocker, not parked |
 
 ## Preflight corrections and execution accounting
 
@@ -106,6 +107,172 @@ Preparation used a fixed Python `chdir`/`exec` adapter because the shell tool la
 a working-directory argument; the preparation script itself was unchanged.
 
 Initial stopped preflight: 44 underlying tool calls plus 7 parallel wrappers.
-First correction/stop: 10 underlying calls plus 2 parallel wrappers.
-These are transcript counts, not independently harness-measured counts.
-Task 4 will append the final accounting and available cumulative-token measurements.
+First correction/stop: **8** underlying calls plus 2 parallel wrappers. The earlier
+stop response incorrectly called this 10 underlying calls; 10 was the total
+including wrappers. Harness events independently confirm the corrected counts below.
+
+## Task 4 outcome: STOP, no integration
+
+The independent soundness reviewer reported:
+
+> BLOCKED: bare Iverson reads can accept unwritten cross-algebra initialization.
+> A min-plus state's +inf initialization produces 0 * +inf = NaN in a real
+> recurrence, even with entirely finite future values and no unary. This is
+> outside the fixed future-value caveat.
+
+The complete, statically derived raw-plan construction is in
+[review_soundness.md](guarded_causality_files/review_soundness.md).
+No counterexample probe was run, and no claim is made that it is an executed test.
+There was no failing shell command: the stop was triggered by the read-only
+SOUNDNESS lens of Task 4.
+
+Concretely, a min-plus history `H` has initializer `+inf` but completed finite
+values `[1, 2, 3]`. A real recurrence `D[t+1] = sum_s H[s] * [s <= t]` is
+accepted by the bare-read Iverson adapter. At `t = 0`, the immutable snapshot is
+`[1, +inf, +inf]`; eagerly evaluating the excluded terms produces `+inf * 0`
+and NaN, instead of the finite-history result `[0, 1, 3]`.
+`checkStateInitTie` validates writers, while `termCausalityGuards` does not check
+whether the reading algebra absorbs the captured state's initializer. The
+opposite tropical reading has the corresponding opposite-infinity hazard.
+This is not the owner's fixed non-finite-FUTURE/unary caveat.
+
+**Disposition:** accept as a blocking production finding. Do not merge, change
+Lean, invent a new patch, run a fix build, or remove the branch/worktree.
+Recommendation: the plan owner supplies a verified focused production/test patch
+for cross-algebra initializer annihilation, then updates the prescribed batched
+gates and affected mutation reruns. No such fix was attempted here.
+
+### Gates actually run
+
+`<WT>` is `/Users/williammacready/code/python/pyncd/.claude/worktrees/guarded-causality-lean`.
+Each command ran serially, in the background, with `/usr/bin/time -p` and output
+redirected to its named log. Both reviews ran during G3 against committed snapshots.
+
+| Gate | Command | Wall s | Jobs | Result |
+|---|---|---:|---|---|
+| T2 | `bash <WT>/leanncd/scripts/lake-build.sh <WT>/leanncd Eval.Plan.ScanTest Eval.Plan.NonlinCompileTest` | 66.04 | 8522 | exit 0; all guards pass |
+| G1 | `bash <WT>/leanncd/scripts/lake-build.sh <WT>/leanncd Tests JaxExperiment` | 124.53 | 8846 | exit 0; no Lean error diagnostics or existing pin failures |
+| G2 | `bash <WT>/leanncd/experiments/jax_bridge/check-lean-drivers.sh` | 64.19 | not observable: internal build log suppressed and removed by driver script | exit 0; all eight drivers clean |
+| G3 | `bash <WT>/leanncd/scripts/mutation-manifest.sh --out <WT>/papers/guarded_causality_files/mutation_run.md <WT>/leanncd <WT>/papers/guarded_causality_mutations_post.json` | 486.05 | 8495 for each Scan-target restoration; 8521 for each Compile-target restoration | exit 0; 12/12 PASS |
+
+Logs: `leanncd/.cache/t2-build.log`, `g1.log`, `g2.log`, `g3.log`.
+Total measured gate wall time: **740.81 s**. Per-mutant wall seconds are not emitted
+by the harness and were not independently timed; none are invented.
+The G1 log has one `error:` substring in the expected informational
+`faults-good-plan-error` label, not a Lean error diagnostic. The exact surrounding
+informational outputs and the absence of diagnostic `error:` lines were inspected.
+G1 rebuilt **81** modules, versus the prototype's **59**.
+
+| Mutant | Expected failure seen | Restored jobs | Result |
+|---|---|---:|---|
+| GC1 | `gcBruteSafe` | 8495 | PASS |
+| GC2 | `gcBruteSafe` | 8495 | PASS |
+| GC3 | `gcBad` | 8495 | PASS |
+| GC4 | `gcBad` | 8495 | PASS |
+| GC6 | `mhScan` | 8495 | PASS |
+| GC7 | `maskGuardOnTerm` | 8495 | PASS |
+| GC8 | `UnaryOp.log` | 8495 | PASS |
+| GC9 | `mhBlockTwoReaders` | 8495 | PASS |
+| GC10 | `outputs` | 8495 | PASS |
+| GC11 | `soleConsumerMask` | 8495 | PASS |
+| GC12 | `diffEqB gcKvHist` | 8521 | PASS |
+| GC13 | `diffEqB gcLinHist` | 8521 | PASS |
+
+The generated [mutation_run.md](guarded_causality_files/mutation_run.md) records
+every killed build, successful restoration, byte-identity check and observed
+expected failure string. The controller read all twelve PASS rows, independently
+counted twelve manifest PASS verdicts and zero FAIL verdicts, and obtained an
+empty five-file diff against `ece3e12f` after G3. GC5 remains dropped.
+The supplied mutant set does not test the newly found cross-algebra defect.
+
+### Two independent review lenses and dispositions
+
+- **SOUNDNESS:** independent session `876f08e4-a82e-4d89-ab5e-3a1082f5e992`;
+  [report](guarded_causality_files/review_soundness.md). The affine bound,
+  per-dimension composition, coordinate binding, mask escape check, strict door
+  and recurrence indexing were accepted. Every S cell was individually
+  adjudicated. Min-plus opposite-algebra initialization requires the same
+  focused fix as the blocker; other S cells were accepted with the report's
+  stated reasoning, qualifications and parked costs. Integration is not approved.
+- **TESTS:** independent session `36a93910-8c31-46df-b0f6-e2a0cdb67a11`;
+  [report](guarded_causality_files/review_tests.md). No blocking test defect.
+  Patch 0003 has **9 oracle + 23 raw-plan/predicate/function guards = 32**,
+  not 9 + 25; patch 0004 adds seven combinator guards. This reconciles +39.
+  Some accepting neighbours require multiple structural field changes, so the
+  blanket one-field wording in a Lean comment is qualified, not edited.
+  GC3/GC4 are killed by combinator pins only, not the affine oracle. GC10's
+  weak `outputs` string is accepted together with the exact clause, isolated
+  function pin, accepting twin and observed failure; no unobserved replacement
+  string or manifest edit was made.
+
+### Re-measured differences and unverified work
+
+- T2: 66.04 s versus 60.0 s prototype and 111-221 s estimate; jobs match 8522.
+- G1: 124.53 s versus 475.6 s prototype and 8-20 min estimate; jobs match 8846;
+  rebuilt modules 81 versus 59.
+- G2: 64.19 s versus 1.5-2.5 min estimate (no same-slice prototype measurement).
+- G3: 486.05 s for the 12 kept entries versus ~1180 s estimate; prototype
+  1282.0 s was for 13 entries including GC5 and is not a like-for-like timing.
+  Actual restored jobs are 8495/8521, not the report's approximate 8521 for all cycles.
+- Guard counts, pinned oracle counts, byte identity and AGENTS tail size match
+  the plan. Raw guard subgroup count differs by two as explained above.
+- Tests review's estimated peak below 60k was not measured and was low:
+  harness peak is 98,522. Soundness peak is 104,355. Both are below ~250k.
+- Historical timings, the old 13-entry mutant run, GC5's negative-coefficient
+  soundness remark and old JAX fixture measurements were not rerun.
+- No JAX/Python verifier, independent expected-value Python execution, binary32
+  guarded fixture, gradient check, counterexample probe, fix build, gate replay,
+  merged-tree build or merge was run. The specified G2 generators are Lean-only.
+- Local main remains **14 commits ahead, zero behind origin/main** at the
+  measured stop point. It was not pushed. There is no merge SHA or cleanup:
+  the named implementation branch/worktree, ledger, snapshot and logs remain.
+  Other worktrees and branches were not modified.
+
+### Harness accounting and Rule 6
+
+Counts below are actual `tool.execution_start` events, separated by
+`ownerNativeSessionId`; parallel-wrapper calls are not recorded by that harness.
+The reviewer counts therefore exclude their separately reported wrappers.
+
+| Dispatch/stage | Harness calls |
+|---|---:|
+| Initial stopped preflight | 44 |
+| First correction/stop | 8 |
+| Corrected Task 0 | 6 |
+| Task 1 | 32 |
+| Task 2 | 28 |
+| Task 3 | 17 |
+| Task 4 controller, through accounting measurement | 43 |
+| SOUNDNESS reviewer | 52 |
+| TESTS reviewer | 48 |
+
+Soundness self-report was 52 operations + 7 wrappers = 59; tests self-report
+was 48 operations + 9 wrappers = 57. Both underlying counts were independently
+verified. Both exceeded the feasible 40-call aim, not the ~60 hard ceiling.
+Controller stage counts do not include the reviewers' 100 calls.
+Final stop-record persistence calls occur after this measurement and are
+reported separately in the final response.
+
+The required
+`python3 <WT>/.claude/skills/slice-plan/token-report.py 69da3417-a749-4ba3-9526-13b061c37e32`
+ran and printed `no transcript for session 69da3417-a749-4ba3-9526-13b061c37e32`;
+it supports Claude transcripts, not this Copilot session.
+Instead the controller measured the local Copilot harness `session.usage_record`
+events, deduplicated by native session plus accounting sequence. `inputTokens`
+already includes cache-read/write tokens; summing the three billing-detail
+categories confirmed that invariant, avoiding double counting.
+
+| Session | Model calls | Cumulative input | Peak input |
+|---|---:|---:|---:|
+| Controller, through accounting measurement | 75 | 10,399,529 | 203,212 |
+| SOUNDNESS | 16 | 1,094,134 | 104,355 |
+| TESTS | 16 | 973,176 | 98,522 |
+| Total, at measurement | 107 | **12,466,839** | — |
+
+Measured input is below the ~175M execution budget; all measured context peaks
+are below ~250k. **Controller call/turn breach:** 75 model calls across this
+continuous controller session exceeds the ~60-turn dispatch guideline. It spans
+two mandatory preflight stops, the implementation and documentation stages, and
+Task 4. This is surfaced rather than claiming compliance. Reviewer turns are
+within budget. Finalization usage is additional and will be measured in the
+final response; it is not silently included in these snapshot figures.
