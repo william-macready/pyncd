@@ -303,8 +303,10 @@ def smGateAgrees (p : TLProgram) (env : NamedDenseEnv) : Bool :=
       | _ => true
 #guard smGateAgrees smStepProg smEnv && smGateAgrees smOutputProg smEnv && smGateAgrees smZeroProg smEnv
 
--- Multi-axis: a two-axis step-aware mask (`where r ≤ c`, rank 2) is refused by the gate's single-axis
--- rule before any table is built, and the renderer agrees.
+-- Multi-axis: a two-axis scan is refused by the gate's single-axis rule (`unsupportedScanAxes`) before
+-- any table is built, whatever its masks; this program carries a step-aware mask (`where r ≤ c`), and
+-- the renderer agrees with the gate. The pin is about the refusal, not the mask: it would pass with the
+-- mask deleted, and the stacking order across several axes stays unobservable until the rule is lifted.
 def smGridProg : TLProgram := tlprog!{ iter r = 3, c = 4
   tensor f64 X(j, r), G(j, r, c)
   G[j, r, 0]          := X[j, r]
