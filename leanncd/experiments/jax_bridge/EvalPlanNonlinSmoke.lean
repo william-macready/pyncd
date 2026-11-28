@@ -2190,6 +2190,105 @@ def kvCacheProg32 : TLProgram := tlprog!{
   Yh[v, t +1]    := Yo[v]
 }
 
+/-! ### Step-aware masks: `kv_cache` in the natural spelling, and a sliding window
+
+`kvWhereProg` is `kvCacheProg` with the additive `Mk` table dropped: the step mask `where s ≤ t`
+reads the LIVE step `t` (`maskContextRank = 1`). `kvSlideProg` narrows it to a window of 3 slots
+(`s > t - 3`), so slot 0 leaves the window at step 3 and slot 1 at step 4: the window SLIDES on JAX.
+It also records the per-step attention weights `Ph[s, t+1]`, so the masked slots are visible as exact
+zeros. Every input is finite (no NaN spare row: a gradient through `Kn = Wk · X` would multiply a NaN
+spare row by a zero cotangent). Extents `t = 6, s = 5, k = 4, i = 3, v = 2`, pairwise distinct. -/
+def kvWhereOh : Array Float :=
+  (Array.range 30).map fun n => if n / 6 == n % 6 then 1.0 else 0.0
+def kvWhereInputs : List (String × List Nat × Array Float) :=
+  [("X", [6, 3], gqaGen 1.0 18), ("Wq", [4, 3], gqaGen 2.0 12),
+   ("Wk", [4, 3], gqaGen 3.0 12), ("Wv", [2, 3], gqaGen 4.0 6),
+   ("Kz", [5, 4], Array.replicate 20 0.0), ("Vz", [5, 2], Array.replicate 10 0.0),
+   ("Y0", [2], #[0.0, 0.0]), ("Oh", [5, 6], kvWhereOh)]
+def kvWhereEnv64 : HashMap String DenseTensor := env64 (kvWhereInputs.map fun (n, s, d) => (n, t64 s d))
+def kvWhereEnv32 : NamedDenseEnv32 := env32 (kvWhereInputs.map fun (n, s, d) => (n, t32 s d))
+def kvSlideInputs : List (String × List Nat × Array Float) :=
+  kvWhereInputs ++ [("P0", [5], Array.replicate 5 0.0)]
+def kvSlideEnv64 : HashMap String DenseTensor := env64 (kvSlideInputs.map fun (n, s, d) => (n, t64 s d))
+def kvSlideEnv32 : NamedDenseEnv32 := env32 (kvSlideInputs.map fun (n, s, d) => (n, t32 s d))
+
+def kvWhereProg : TLProgram := tlprog!{
+  iter t = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Kz(s, k), Vz(s, v), Y0(v), Oh(s, t)
+  tensor f64 Kc(s, k, t), Vc(s, v, t), Yh(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Kw(s, k), Vw(s, v), Pa(s), Yo(v)
+  Kc[s, k, 0]    := Kz[s, k]
+  Vc[s, v, 0]    := Vz[s, v]
+  Yh[v, 0]       := Y0[v]
+  Kn[t, k]       := Wk[k, i] · X[t, i]
+  Vn[t, v]       := Wv[v, i] · X[t, i]
+  Qr[t, k]       := Wq[k, i] · X[t, i]
+  Kw[s, k]       := Kc[s, k, t] + Oh[s, t] · Kn[t, k]
+  Vw[s, v]       := Vc[s, v, t] + Oh[s, t] · Vn[t, v]
+  Pa[s.]         := softmax(where s ≤ t)(Kw[s, k] · Qr[t, k])
+  Yo[v]          := Pa[s] · Vw[s, v]
+  Kc[s, k, t +1] := Kw[s, k]
+  Vc[s, v, t +1] := Vw[s, v]
+  Yh[v, t +1]    := Yo[v]
+}
+def kvWhereProg32 : TLProgram := tlprog!{
+  iter t = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Kz(s, k), Vz(s, v), Y0(v), Oh(s, t)
+  tensor Kc(s, k, t), Vc(s, v, t), Yh(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Kw(s, k), Vw(s, v), Pa(s), Yo(v)
+  Kc[s, k, 0]    := Kz[s, k]
+  Vc[s, v, 0]    := Vz[s, v]
+  Yh[v, 0]       := Y0[v]
+  Kn[t, k]       := Wk[k, i] · X[t, i]
+  Vn[t, v]       := Wv[v, i] · X[t, i]
+  Qr[t, k]       := Wq[k, i] · X[t, i]
+  Kw[s, k]       := Kc[s, k, t] + Oh[s, t] · Kn[t, k]
+  Vw[s, v]       := Vc[s, v, t] + Oh[s, t] · Vn[t, v]
+  Pa[s.]         := softmax(where s ≤ t)(Kw[s, k] · Qr[t, k])
+  Yo[v]          := Pa[s] · Vw[s, v]
+  Kc[s, k, t +1] := Kw[s, k]
+  Vc[s, v, t +1] := Vw[s, v]
+  Yh[v, t +1]    := Yo[v]
+}
+def kvSlideProg : TLProgram := tlprog!{
+  iter t = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Kz(s, k), Vz(s, v), Y0(v), Oh(s, t), P0(s)
+  tensor f64 Kc(s, k, t), Vc(s, v, t), Yh(v, t), Ph(s, t), Kn(t, k), Vn(t, v), Qr(t, k), Kw(s, k), Vw(s, v), Pa(s), Yo(v)
+  Kc[s, k, 0]    := Kz[s, k]
+  Vc[s, v, 0]    := Vz[s, v]
+  Yh[v, 0]       := Y0[v]
+  Ph[s, 0]       := P0[s]
+  Kn[t, k]       := Wk[k, i] · X[t, i]
+  Vn[t, v]       := Wv[v, i] · X[t, i]
+  Qr[t, k]       := Wq[k, i] · X[t, i]
+  Kw[s, k]       := Kc[s, k, t] + Oh[s, t] · Kn[t, k]
+  Vw[s, v]       := Vc[s, v, t] + Oh[s, t] · Vn[t, v]
+  Pa[s.]         := softmax(where s ≤ t ∧ s > t - 3)(Kw[s, k] · Qr[t, k])
+  Yo[v]          := Pa[s] · Vw[s, v]
+  Kc[s, k, t +1] := Kw[s, k]
+  Vc[s, v, t +1] := Vw[s, v]
+  Yh[v, t +1]    := Yo[v]
+  Ph[s, t +1]    := Pa[s]
+}
+def kvSlideProg32 : TLProgram := tlprog!{
+  iter t = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Kz(s, k), Vz(s, v), Y0(v), Oh(s, t), P0(s)
+  tensor Kc(s, k, t), Vc(s, v, t), Yh(v, t), Ph(s, t), Kn(t, k), Vn(t, v), Qr(t, k), Kw(s, k), Vw(s, v), Pa(s), Yo(v)
+  Kc[s, k, 0]    := Kz[s, k]
+  Vc[s, v, 0]    := Vz[s, v]
+  Yh[v, 0]       := Y0[v]
+  Ph[s, 0]       := P0[s]
+  Kn[t, k]       := Wk[k, i] · X[t, i]
+  Vn[t, v]       := Wv[v, i] · X[t, i]
+  Qr[t, k]       := Wq[k, i] · X[t, i]
+  Kw[s, k]       := Kc[s, k, t] + Oh[s, t] · Kn[t, k]
+  Vw[s, v]       := Vc[s, v, t] + Oh[s, t] · Vn[t, v]
+  Pa[s.]         := softmax(where s ≤ t ∧ s > t - 3)(Kw[s, k] · Qr[t, k])
+  Yo[v]          := Pa[s] · Vw[s, v]
+  Kc[s, k, t +1] := Kw[s, k]
+  Vc[s, v, t +1] := Vw[s, v]
+  Yh[v, t +1]    := Yo[v]
+  Ph[s, t +1]    := Pa[s]
+}
+
 def timeLayerInputs : List (String × List Nat × Array Float) :=
   [("X", [6, 5], layersTimeX5), ("H0", [4], gqaGen 13.0 4), ("Wx", [4, 5], gqaGen 14.0 20),
    ("U", [4, 4], gqaGen 15.0 16), ("Wl", [3, 4, 4], layersTimeNanRow 16.0 3 16)]
@@ -2740,6 +2839,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "grid_dp" gridDpProg gridDpEnv64 1 0 (some (6, 1, 0)) true (scans := 1),
     ← fixture64 "kv_window" kvWindowProg kvWindowEnv64 0 1 (some (12, 0, 1)) true (scans := 1),
     ← fixture64 "kv_lag" kvLagProg kvLagEnv64 0 1 (some (12, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_where" kvWhereProg kvWhereEnv64 0 1 (some (13, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_slide" kvSlideProg kvSlideEnv64 0 1 (some (15, 0, 1)) true (scans := 1),
     ← fixture64 "gnn_dense" gnnProg gnnEnv64 2 1 (some (12, 2, 1)) true,
     ← fixture64 "gnn_edges" gnnEdgeProg gnnEdgeEnv64 7 0 (some (17, 7, 0)),
     ← fixture64 "moe_dense" moeProg moeEnv64 1 1 (some (6, 1, 1)),
@@ -2828,6 +2929,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "grid_dp32" gridDpProg32 gridDpEnv32 1 0 (some (6, 1, 0)) true (scans := 1),
     ← fixture32 "kv_window32" kvWindowProg32 kvWindowEnv32 0 1 (some (12, 0, 1)) true (scans := 1),
     ← fixture32 "kv_lag32" kvLagProg32 kvLagEnv32 0 1 (some (12, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_where32" kvWhereProg32 kvWhereEnv32 0 1 (some (13, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_slide32" kvSlideProg32 kvSlideEnv32 0 1 (some (15, 0, 1)) true (scans := 1),
     ← fixture32 "gnn_dense32" gnnProg32 gnnEnv32 2 1 (some (12, 2, 1)) true,
     ← fixture32 "gnn_edges32" gnnEdgeProg32 gnnEdgeEnv32 7 0 (some (17, 7, 0)),
     ← fixture32 "moe_dense32" moeProg32 moeEnv32 1 1 (some (6, 1, 1)),
