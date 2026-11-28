@@ -2700,3 +2700,48 @@ die earlier in the Lean-vs-JAX comparison or at a Lean `#guard`); a defect in th
 Lean and JAX consistently. No runtime fixture has a masked shape of rank above 1, no run executes a zero-step scan with a
 marker, and the new gradient pin was not shown to fail on its own on a mask-dropping runtime (the value pins kill it first).
 
+## 31. Guarded causality for free-axis scan-state reads, Lean side (2026-11-28)
+
+Slice record: `papers/guarded_causality_record.md`; plan:
+`leanncd/docs/superpowers/plans/2026-11-28-guarded-causality-lean.md`.
+Only the Lean scan checker/compiler and their tests change; no JAX file or fixture changes.
+
+**Shared certificate.** `stateReadCausalGuarded` preserves the extent-aware
+`causalAdvancingRowIn` rule and adds `guardCertifiesRow`, the lambda = 1 branch.
+For a read row with own-context coefficient 0 and a guard row with own-context
+coefficient 1, `slot - t <= slot - t + g(x)` where `g(x) >= 0`.
+The right side has no own-context coefficient, and `maxSlotOffset` bounds its
+remaining coefficients over the iteration box. Other context coefficients must
+be zero. The choice of affine-only or guarded proof is per advancing dimension:
+different dimensions may use different guards, because every supplied guard holds
+simultaneously wherever the read can reach the result. The strict
+`causalAdvancingRow`/`stateReadCausal` profile door is unchanged.
+
+**Adapters.** `maskGuardOnTerm` maps mask output/context coordinates through
+`TermPlan.outputPos`/`contextPos` onto iteration positions, checking widths and
+positions. `soleConsumerMask` requires exactly one masked axiswise consumer and
+no block-output or state-write escape of the preactivation. Compile Phase 5 keeps
+the lowered mask and context rank per recurrence in `stepMaskOf`; the raw checker
+rechecks the sole-consumer obligation. `termCausalityGuards` also takes the term's
+own Iverson factors, but only for bare reads. Unary Iverson reads remain refused:
+max-plus `sin(-inf)` is NaN and is not absorbed by a false factor. The reference
+witness `gcUnaryIverson` pins `isNaN = [false, true, true, true]`; its bare neighbour
+is accepted. The owner accepts the exact-semiring argument with its non-finite
+future-value IEEE qualification.
+
+**Evidence so far.** The targeted build passes, 8522 jobs, 66.04 s.
+`gcCases` checks 24,576 cases: 3,778 certified, zero certified-but-brute-unsafe,
+2,366 in-class refusals, and 569 brute-safe in-class refusals (a completeness gap).
+Guard counts are `ScanTest` 77 -> 116 and `NonlinCompileTest` 59 -> 79.
+Source value pins cover `gcKvHist`, `gcWhereLt`, `gcWhereEq`, `gcWindowMask`,
+`gcUnaryMask`, `gcLinHist`, `gcDpPrefix`, `gcDpSegment`, and the refusal neighbours;
+each uses reference AND compiled-plan `diffEqB` against independent Python values.
+The d1-d6 refusals retain typed source locators. Final gates, the 12-mutant table
+and independent review dispositions will be appended after Task 4.
+
+**Limits.** The JAX Iverson lift, history fixtures, min-plus JAX support and
+einsum/candidate changes are the next slice. GC5 stays dropped; the sink leaf,
+not-over-rel flipping, the 569-case gap, excluded-cell loud unary domain errors,
+finer Iverson unary rules and unpinned sibling cells remain explicit parked items
+in the slice record. Binary32, gradients and bit-exact parity are not demonstrated here.
+

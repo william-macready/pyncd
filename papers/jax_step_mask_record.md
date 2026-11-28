@@ -71,7 +71,9 @@ Notes. Full text: `papers/jax_step_mask_files/review_soundness.md`, `review_runt
 | A fixture with two step-aware masked nodes in one step block; a dead-step (all-masked row) fixture | 1-2 dispatches each |
 | A Python mutant on the marker-validation `raise` lines | 0.25 dispatch |
 | Multi-axis JAX scans (lift `jaxScanSingleAxis`); the reversed-context mutant becomes live | its own slice |
-| (B) free-axis causality, base-block masks, contracted/unbound mask axes | out of scope (Lean side keeps them refused) |
+| CLOSED, record `papers/guarded_causality_record.md`: (B) free-axis causality, Lean side | implementation SHA to be filled at integration |
+| JAX Iverson lift and free-axis history fixtures | next slice |
+| Base-block masks, contracted/unbound mask axes | remain out of scope |
 
 ## Deviations and honest notes
 

@@ -141,7 +141,7 @@ the cumulative-input measure of `token-report.py`, which was not run).
 | CLOSED `d6ee524f`: reference/plan output-basis difference for a hand-built own-axis `.free` slot (pre-existing) | was about 1 dispatch audit |
 | CLOSED `01ea66f7`: `evalStmtSliceSeededF64` (test helper) does not forward `maskContext` | was 1 line |
 | CLOSED `01ea66f7`: independent unroller on the per-step-intermediate program `Pa[j.] := softmax(where j <= l)(S[j, l])` (`output axis has no inferable size`); and the kv programs are not three-way | was about 1 dispatch audit |
-| `Kh[k, s]` free-axis causality proof | 2-3 dispatches |
+| CLOSED, record `papers/guarded_causality_record.md`: `Kh[k, s]` free-axis causality proof, Lean side | was 2-3 dispatches; implementation SHA to be filled at integration |
 | Python nonlin verifier on this change: run 2026-11-27 on the gate outputs (see Follow-up); JAX verifiers not run | 1 command if the Python env is linked |
 | CLOSED `01ea66f7`: `seededAxisZero` value and `baseParity` expected not in `expected_step_mask.py` | was trivial |
 

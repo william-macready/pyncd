@@ -4,6 +4,8 @@
 
 **Update 2026-11-27: the JAX slice LANDED (record `papers/jax_step_mask_record.md`).** The JAX renderer now renders a step-aware mask as a stacked step-major `include` table (length steps*prod(shape), rows in `mixedRadixUnrank checked.stepExtents r` order) plus a `mask_context_rank` marker (present iff rank > 0); the runtime slices row r at step r. `axiswiseContextMask` remains only as the refusal of a rank > 0 node with no step contexts (hand-built base-block or top-level plans). New fixtures `kv_where` and `kv_slide` (and the 32 siblings; 67 binary64 / 58 binary32 in all). Multi-axis JAX scans stay refused by `jaxScanSingleAxis`; (B) and the `kv_cache` natural-spelling rewrite remain parked. The paragraph above ("the JAX slice ... remain parked") is the 2026-11-26 state.
 
+**Update 2026-11-28: (B) LANDED on the Lean side (record `papers/guarded_causality_record.md`).** `Kh[k, s]` is certified by a sole-consumer masked axiswise guard or by an Iverson guard on the bare read's own term. Sections 4, 5 and 5a, including "if (B) is wanted" and the cost lines, are the pre-slice analysis. The JAX Iverson lift and history fixtures are the next slice.
+
 The text below is the pre-implementation scope note and is kept as written (its "Today" columns describe the state before this slice).
 
 Status: PREPARATION ONLY, written 2026-11-25 at local `main` `897b5ca6` while the window-read slice (`jax_kv_window_session_brief.md`) is with an executor. Nothing here was run except greps and file reads; no code was changed. Tags: [read] = read in the source today, [judgment] = my estimate. Per CLAUDE.md Rule 13 no plan is written until the window slice has landed.

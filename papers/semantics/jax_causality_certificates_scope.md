@@ -1,5 +1,7 @@
 # Scope note: guard-based causality certificates for free-axis scan-state reads ("B" and its general form)
 
+**LANDED 2026-11-28 (Lean side), record `papers/guarded_causality_record.md`.** The dated sections below remain as written.
+
 Read-only scoping pass, 2026-11-27, local `main` 047e0947. One scratch probe (four runs of one file
 while fixing its imports; nothing left in the repo). Tags: [read] = read in source, [probe] = observed
 in the scratch run, MEASURED = taken from a recorded run, ESTIMATE / [judgment] = not observed.
