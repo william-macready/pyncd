@@ -2661,3 +2661,42 @@ One independent read-only reviewer (Opus, no builds, 19 tool calls) took two len
 
 Merged to local `main` with `--no-ff` after the controller re-ran `Tests JaxExperiment` on the merged tree.
 
+## 30. Step-aware `where` masks on JAX (2026-11-27)
+
+Slice record with measured gates, review dispositions and parked items: `papers/jax_step_mask_record.md`. Plan:
+`leanncd/docs/superpowers/plans/2026-11-27-jax-step-aware-masks.md`. The Lean side (guard, reference evaluator, checked plan,
+dense workers, unrolled differential) is `papers/step_mask_record.md`; this section is the JAX renderer and runtime half.
+
+**Record contract.** A masked axiswise node inside a scan step block whose plan carries `RawAxiswisePlan.maskContextRank > 0`
+renders `"include"` as a STACKED step-major table of `steps * prod(shape)` entries (row `r` is the table under the context of
+step `r`, rows in `mixedRadixUnrank checked.stepExtents r` order, each row in row-major coordinate order) and gains
+`"mask_context_rank": n` right after it. The marker is present iff the rank is positive, so a rank-0 record is byte-identical
+to before. Each row is decided by the Lean worker's own private `axiswiseIncluded` (reached with `open private`), so the
+width check, the coordinate order and the "an evaluation error counts as included" rule are the worker's, not a copy. The
+runtime keys the node by `id(node)` in the scan's `stacked` map and reads row `r` through the existing `slicer`;
+`_run_scan_node` validates the marker before the `steps == 0` return (kind axiswise, rank an int >= 1, table present, length
+`steps * prod(shape)`). `axiswiseContextMask` remains only as the refusal of a rank > 0 node with no step contexts (a
+hand-built base block or top level). The gate needed no change: it already admitted axiswise block nodes of any rank, and
+the checker forces rank 0 outside a step block (`maskContextRankMismatch`). Multi-axis JAX scans are still refused by
+`jaxScanSingleAxis` (`unsupportedScanAxes`, pinned on `smGridProg`), so the stacking order across several axes is
+unobservable until that rule is lifted.
+
+**Fixtures** (nonlin differential 65/56 -> 67/58, all 65/56 existing ones byte-identical): `kv_where`/`kv_where32` (mask
+`where s <= t`, the natural spelling of the `kv_cache` model with no `Mk` data mask; `kv_cache` is kept) and
+`kv_slide`/`kv_slide32` (window of 3, `s <= t /\ s > t - 3`, masked weights written to a state `Ph`, so the window really
+slides at steps 3 and 4). Extents (6,5,4,3,2) are pairwise distinct; padding is finite. Lean, JAX eager and JAX jit agree bit
+for bit on every export; binary64 values vs the independent numpy model 1.110e-16 (9007x of 1e-12), binary32 3.902e-08 (25.6x
+of 1e-6). Gradient pins use the loss `sum(CW * Yh[:, 1:6])` after review (the first version read only `Yh[:, 5]`, whose mask
+row for `kv_where` is all ones, so it could not see the mask): gradient gaps against the unmasked reading 0.340 (`kv_where`)
+and 0.596 (`kv_slide`), against the non-sliding reading 0.278, headroom against pure JAX 9007x / 1118x (binary64 / binary32,
+`kv_where`) and against finite differences 2099x / 2722x; five negative cases pin the marker validation.
+
+**Evidence.** `Tests JaxExperiment` 8846 jobs, `JaxExperiment` 8526; Lean mutants J1-J6 6/6 killed (files byte-identical after
+restore); Python mutants P1-P4 4/4 killed through the real `mutation_python_manifest.py` against the shipped fast driver
+`evalplan_nonlin_stepmask_fast.py`; full verifiers 67 float64 / 58 float32 within tolerance, eight Lean drivers clean.
+
+**Not demonstrated.** The numpy pins and the table-equals-definition assertion are never the thing that kills a mutant (all ten
+die earlier in the Lean-vs-JAX comparison or at a Lean `#guard`); a defect in the shared worker `axiswiseIncluded` would change
+Lean and JAX consistently. No runtime fixture has a masked shape of rank above 1, no run executes a zero-step scan with a
+marker, and the new gradient pin was not shown to fail on its own on a mask-dropping runtime (the value pins kill it first).
+

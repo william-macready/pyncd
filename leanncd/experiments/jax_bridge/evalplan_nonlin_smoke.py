@@ -60,6 +60,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
+                        "kv_where", "kv_where32", "kv_slide", "kv_slide32",
                         "rnn_skew", "rnn_skew32", "layer_skew", "layer_skew32",
                         "rnn_layers_skew", "rnn_layers_skew32", "rnn_layers_native", "rnn_layers_native32",
                         "grid_dp", "grid_dp32",
@@ -2787,6 +2788,160 @@ def skew_grad_pins(by: dict, sfx: str) -> None:
         print("skew-gradient-report: " + json.dumps(report, sort_keys=True), flush=True)
 
 
+def np_kv_stepmask(inp: dict, live) -> dict:
+    """Float64 full-prefix reference of `kv_where`/`kv_slide`, from the exported X/Wq/Wk/Wv only: no plan, no
+    cache recurrence, no include table. Slot s holds Wk X[s], Wv X[s] once written (s <= t); `live(s, t)` is
+    the attended slot set, written from the English definition; excluded slots get weight EXACTLY 0."""
+    X, Wq, Wk, Wv = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk", "Wv"))
+    n_t, n_s = X.shape[0], 5
+    yh, ph = np.zeros((Wv.shape[0], n_t)), np.zeros((n_s, n_t))
+    kc, vc = np.zeros((n_s, Wk.shape[0], n_t)), np.zeros((n_s, Wv.shape[0], n_t))
+    for t in range(n_t - 1):
+        q = Wq @ X[t]
+        for s in range(min(t, n_s - 1) + 1):
+            kc[s, :, t + 1], vc[s, :, t + 1] = Wk @ X[s], Wv @ X[s]
+        slots = [s for s in range(n_s) if live(s, t)]
+        p = np_softmax_last(np.array([q @ kc[s, :, t + 1] for s in slots]))
+        ph[slots, t + 1] = p
+        yh[:, t + 1] = p @ vc[slots, :, t + 1]
+    return dict(Yh=yh, Ph=ph, Kc=kc, Vc=vc, Kn=X @ Wk.T, Vn=X @ Wv.T, Qr=X @ Wq.T)
+
+
+KV_STEPMASK = {"kv_where": lambda s, t: s <= t, "kv_slide": lambda s, t: t - 3 < s <= t}
+
+
+def kv_stepmask_pins(by: dict, sfx: str) -> None:
+    """Step-aware `where` masks on JAX (`maskContextRank = 1`): `kv_where` (kv_cache without the `Mk` table,
+    `where s <= t`) and `kv_slide` (window 3, slides at steps 3 and 4). Structure (stacked step-major include
+    table equals the definition), value pins of every export on Lean/eager/jit against `np_kv_stepmask`,
+    exact zeros at masked slots, non-vacuity against the coordinate-0 reading, no mask and a non-sliding
+    window, and jax.grad of sum(CW * Yh[:, 1:6]) (distinct weights on every step's output, so interior steps
+    whose include rows are proper subsets drive the gradient) against a pure-JAX full-prefix model and NumPy
+    central differences, with a non-vacuity gap against the unmasked (and non-sliding) gradient. Also the
+    negative cases of the step-mask marker (`_run_scan_node` validation)."""
+    def scaled(a, b):
+        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+    model_names = ("X", "Wq", "Wk", "Wv")
+    cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5], [-1.1, 0.8, -0.6, 0.4, 1.3]], dtype=NDT)  # Yh columns 1..5
+    for stem, live in KV_STEPMASK.items():
+        name = stem + sfx
+        fx = by[name]
+        fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        ext = (fin["X"].shape[0], fin["Kz"].shape[0], fin["Kz"].shape[1], fin["X"].shape[1], fin["Y0"].size)
+        assert ext == (6, 5, 4, 3, 2) and len(set(ext)) == len(ext), (name, ext)
+        assert all(np.all(np.isfinite(a)) for a in fin.values()), (name, "non-finite input (0 * NaN gradient trap)")
+        scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+        assert len(scans) == 1 and scans[0]["step_count"] == 5, name
+        aw = [n for n in scans[0]["step"]["nodes"] if n.get("kind") == "axiswise"]
+        table = [int(live(s, t)) for t in range(5) for s in range(5)]  # step-major, from the definition
+        assert len(aw) == 1 and aw[0].get("mask_context_rank") == 1 and aw[0]["include"] == table, (name, aw)
+        want = np_kv_stepmask(fin, live)
+        views = conv_views(by, name)
+        for who, out in views.items():
+            for n, v in out.items():
+                check_np(name, who, n, v, want[n])
+            if "Ph" in out:
+                ph = np.asarray(out["Ph"])
+                masked = np.array([[s < 5 and t >= 1 and not live(s, t - 1) for t in range(6)] for s in range(5)])
+                masked[:, 0] = False
+                assert np.all(ph[masked] == 0), (name, who, "masked slot weight not EXACTLY 0")
+                assert np.all(np.abs(ph[:, 1:].sum(axis=0) - 1) < 1e-5), (name, who, "weights do not sum to 1")
+        wrong = {"coordinate-0 reading": lambda s, t: s <= 0, "unmasked": lambda s, t: True}
+        if stem == "kv_slide":
+            wrong["non-sliding"] = KV_STEPMASK["kv_where"]
+        for label, alt in wrong.items():
+            gap = scaled(np_kv_stepmask(fin, alt)["Yh"], want["Yh"])
+            assert gap > 1e-2, (name, "vacuous reference", label, gap)
+
+        def hand(inp, lv=live):
+            ys = [jnp.zeros(2, JDT)]
+            for t in range(5):
+                q = inp["Wq"] @ inp["X"][t]
+                slots = [s for s in range(5) if lv(s, t)]
+                p = jax.nn.softmax(jnp.stack([jnp.dot(inp["Wk"] @ inp["X"][s], q) for s in slots]))
+                ys.append(sum((w * (inp["Wv"] @ inp["X"][s]) for w, s in zip(p, slots)), jnp.zeros(2, JDT)))
+            return jnp.stack(ys, axis=1)
+
+        jin = {n: jnp.asarray(a) for n, a in fin.items()}
+        model_in = {n: jin[n] for n in model_names}
+        grad_plan = jax.grad(lambda inp: jnp.sum(cw * rt.run_named(fx["plan"], inp, JDT)["Yh"][:, 1:6]))
+        grad_hand = jax.grad(lambda inp: jnp.sum(cw * hand(inp)[:, 1:6]))
+        ref = grad_hand(model_in)
+        for label, alt in wrong.items():
+            if label == "coordinate-0 reading":
+                continue
+            g_alt = jax.grad(lambda inp: jnp.sum(cw * hand(inp, alt)[:, 1:6]))(model_in)
+            ggap = max(scaled(ref[n], g_alt[n]) for n in model_names)
+            print(f"{name}: gradient non-vacuity gap vs {label}: {ggap:.3e}", flush=True)
+            assert ggap > 1e-2, (name, "gradient blind to the mask", label, ggap)
+        errors = {}
+        for who, g in (("eager", grad_plan(jin)), ("jit", jax.jit(grad_plan)(jin))):
+            assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values()), (name, who, "non-finite gradient")
+            for n in model_names:
+                assert float(np.max(np.abs(np.asarray(ref[n])))) > 0, (name, n, "vacuous gradient")
+                errors[(who, n)] = scaled(g[n], ref[n])
+                assert errors[(who, n)] < GRAD_TOL[_DT], (name, who, n, "gradient vs pure-JAX", errors[(who, n)])
+        base = {n: fin[n].astype(np.float64) for n in model_names}
+        loss_np = lambda inp: float(np.sum(cw.astype(np.float64) * np_kv_stepmask(inp, live)["Yh"][:, 1:6]))
+        rng = np.random.default_rng(11)
+        g_eager = grad_plan(jin)
+        fd_err = 0.0
+        for n in model_names:
+            d = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in model_names}
+            eps = 1e-6
+            fd = (loss_np({m: base[m] + eps * d[m] for m in base}) - loss_np({m: base[m] - eps * d[m] for m in base})) / (2 * eps)
+            dot = float(np.sum(np.asarray(g_eager[n], dtype=np.float64) * d[n]))
+            assert abs(dot) > 0, (name, n, "vacuous directional derivative")
+            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            assert fd_err < GRAD_FD_TOL[_DT], (name, n, "gradient vs NumPy central differences", fd_err)
+        worst_val = max(NUM_STATS[(name, n)][0] for fx_, n in NUM_STATS if fx_ == name)
+        worst_grad = max(errors.values())
+        room = lambda tol, e: "unbounded" if e == 0 else f"{tol / e:.1f}x"
+        print(f"{name}: values vs numpy max scaled {worst_val:.3e} (headroom {room(MODEL_TOL[_DT], worst_val)}); "
+              f"grad vs pure-JAX max scaled {worst_grad:.3e} (headroom {room(GRAD_TOL[_DT], worst_grad)}); "
+              f"grad vs FD {fd_err:.3e} (headroom {room(GRAD_FD_TOL[_DT], fd_err)})")
+
+        # Negative cases of the step-mask marker on hand-built plans (validated in `_run_scan_node`).
+        def must_reject(label, mutate, want_text, plan=fx["plan"], run_in=jin):
+            bad = copy.deepcopy(plan)
+            mutate(bad)
+            try:
+                rt.run_named(bad, run_in, JDT)
+            except ValueError as err:
+                assert want_text in str(err), (name, label, str(err))
+            else:
+                raise AssertionError(f"{name}: {label} was accepted")
+
+        def step_nodes(plan):
+            return next(n for n in plan["nodes"] if n.get("kind") == "scan")["step"]["nodes"]
+
+        def marker(plan):
+            return next(n for n in step_nodes(plan) if "mask_context_rank" in n)
+
+        must_reject("include table one entry short", lambda b: marker(b)["include"].pop(), "steps * prod(shape)")
+        for bad_rank in (0, True):
+            must_reject(f"marker value {bad_rank!r}", lambda b, r=bad_rank: marker(b).update(mask_context_rank=r),
+                        "is not an int >= 1")
+        must_reject("marker on a step-block assign node",
+                    lambda b: next(n for n in step_nodes(b) if n.get("kind", "assign") == "assign").update(
+                        mask_context_rank=1), "not axiswise")
+
+        def zero_steps_no_table(b):
+            next(n for n in b["nodes"] if n.get("kind") == "scan")["step_count"] = 0
+            del marker(b)["include"]
+        must_reject("zero-step scan whose marker node lacks include", zero_steps_no_table, "steps * prod(shape)")
+
+        aw_name = "aw_plain" + sfx  # a top-level axiswise node has no step slicer, so a marker there must refuse
+        aw_in = {n: reconstruct(e) for n, e in by[aw_name]["inputs"].items()}
+        must_reject("marker on a top-level axiswise node",
+                    lambda b: next(n for n in b["nodes"] if n.get("kind") == "axiswise").update(mask_context_rank=1),
+                    "step-aware axiswise mask needs a step slicer", plan=by[aw_name]["plan"], run_in=aw_in)
+        print(f"{name}: step-mask marker negative cases rejected (short table, rank 0/True, assign node, "
+              "zero-step missing table, top-level axiswise)", flush=True)
+
+
 def kv_history_grad_pins(by: dict, sfx: str) -> None:
     """Final prior-history attention loss; Mk is autodiff-only, frozen in references/FD."""
     def scaled(a, b):
@@ -4342,6 +4497,7 @@ def main() -> None:
     rnn_stack_pins(by, sfx)
     kv_cache_pins(by, sfx)
     kv_history_pins(by, sfx)
+    kv_stepmask_pins(by, sfx)
     kv_history_grad_pins(by, sfx)
     time_layer_pins(by, sfx)
     rnn_skew_pins(by, sfx)

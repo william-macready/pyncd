@@ -91,10 +91,10 @@ def has (s sub : String) : Bool := (s.splitOn sub).length > 1
 -- (a) one node record per block step, in both blocks, and every record appears in the scan record.
 #guard withScan fun i c =>
   let r := rendered i c
-  (match renderScanBlockNodes i false c.checkedBase with
+  (match renderScanBlockNodes i none c.checkedBase with
     | .ok ns => ns.size == c.raw.baseBlock.steps.size && ns.all (has r)
     | .error _ => false) &&
-  (match renderScanBlockNodes i true c.checkedStep with
+  (match renderScanBlockNodes i (some [[0], [1]]) c.checkedStep with
     | .ok ns => ns.size == c.raw.stepBlock.steps.size && ns.size > 1 && ns.all (has r)
     | .error _ => false)
 
@@ -257,9 +257,11 @@ def brStepInclude : List Nat :=
     brCount s "\"algebra\": \"boolean\"" == 2 && brCount s "\"context_pos\": [0]" == 1
 
 -- Step-aware masks: a step mask over the scan's own axis reads the live step coordinate
--- (`maskContextRank = 1`), which the JAX renderer does not implement yet, so it REFUSES the plan with
--- `axiswiseContextMask` (nodeIndex, rank 1) instead of emitting a coordinate-0 include table. The
--- neighbour, a mask over the output axis only, keeps rank 0 and still renders.
+-- (`maskContextRank = 1`). The renderer stacks its include table STEP-MAJOR (`j = 3`, steps
+-- `r = 0..2`, entry `(r, j)` holds iff `j ≤ r`) and marks the record `"mask_context_rank": 1`. The
+-- shape-major order would read `[1,1,1, 0,1,1, 0,0,1]`; the old coordinate-0 reading `[1,0,0]` at
+-- every step. The neighbour, a mask over the output axis only, keeps rank 0: a static table, no
+-- marker.
 def smStepProg : TLProgram := tlprog!{ iter l = 4
   tensor f64 X(j), S(j, l)
   S[j, 0]      := X[j]
@@ -269,11 +271,50 @@ def smOutputProg : TLProgram := tlprog!{ iter l = 4
   S[j, 0]      := X[j]
   S[j., l +1]  := softmax(where j ≤ 1)(S[j, l]) }
 def smEnv : NamedDenseEnv := HashMap.ofList [("X", ⟨[3], #[0.0, 0.0, 0.0]⟩)]
-#guard match (brPrepared? smStepProg smEnv false).map renderAffinePlanNamed with
-  | some (.error (.axiswiseContextMask _ 1)) => true
+def smRendered? (p : TLProgram) (env : NamedDenseEnv) : Option String :=
+  (brPrepared? p env false).bind fun pp => (renderAffinePlanNamed pp).toOption
+#guard match smRendered? smStepProg smEnv with
+  | some s => has s "\"include\": [1, 0, 0, 1, 1, 0, 1, 1, 1], \"mask_context_rank\": 1}" &&
+      brCount s "\"mask_context_rank\"" == 1
+  | none => false
+#guard match smRendered? smOutputProg smEnv with
+  | some s => has s "\"include\": [1, 1, 0]}" && brCount s "\"mask_context_rank\"" == 0
+  | none => false
+
+-- Zero steps (`iter l = 1`): the step block still renders (the runtime validates it without running
+-- it), with an EMPTY stacked table and the marker.
+def smZeroProg : TLProgram := tlprog!{ iter l = 1
+  tensor f64 X(j), S(j, l)
+  S[j, 0]      := X[j]
+  S[j., l +1]  := softmax(where j ≤ l)(S[j, l]) }
+#guard match smRendered? smZeroProg smEnv with
+  | some s => has s "\"step_count\": 0" && has s "\"include\": [], \"mask_context_rank\": 1}"
+  | none => false
+
+-- Gate agreement (finding M5 of the Lean slice): for every scan node of these plans the support gate
+-- `checkJaxScanSupport` and the renderer `renderScanNode` give the same verdict.
+def smGateAgrees (p : TLProgram) (env : NamedDenseEnv) : Bool :=
+  match brPrepared? p env false with
+  | none => false
+  | some pp => pp.plan.checkedNodes.toList.zipIdx.all fun (n, i) =>
+      match n with
+      | .scan c => (checkJaxScanSupport i c (profile := .booleanReach)).toOption.isSome ==
+          (renderScanNode i c).toOption.isSome
+      | _ => true
+#guard smGateAgrees smStepProg smEnv && smGateAgrees smOutputProg smEnv && smGateAgrees smZeroProg smEnv
+
+-- Multi-axis: a two-axis scan is refused by the gate's single-axis rule (`unsupportedScanAxes`) before
+-- any table is built, whatever its masks; this program carries a step-aware mask (`where r ≤ c`), and
+-- the renderer agrees with the gate. The pin is about the refusal, not the mask: it would pass with the
+-- mask deleted, and the stacking order across several axes stays unobservable until the rule is lifted.
+def smGridProg : TLProgram := tlprog!{ iter r = 3, c = 4
+  tensor f64 X(j, r), G(j, r, c)
+  G[j, r, 0]          := X[j, r]
+  G[j., r +1, c +1]   := softmax(where r ≤ c)(G[j, r, c]) }
+def smGridEnv : NamedDenseEnv := HashMap.ofList [("X", ⟨[2, 3], #[0.0, 1.0, 5.0, 1.0, 2.0, 7.0]⟩)]
+#guard match (brPrepared? smGridProg smGridEnv false).map renderAffinePlanNamed with
+  | some (.error (.unsupportedScanAxes _)) => true
   | _ => false
-#guard match (brPrepared? smOutputProg smEnv false).map renderAffinePlanNamed with
-  | some (.ok _) => true
-  | _ => false
+#guard smGateAgrees smGridProg smGridEnv
 
 end ScanAffineEmitTest
