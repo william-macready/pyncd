@@ -1349,6 +1349,11 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     let (coeffs, biasArr) := scanPlacementRows ctxUids (scanOutputUids slots) false slots
     stepWrites := stepWrites.push
       { outputSlot := outSlot, stateIndex := si, map := { coeffs, bias := biasArr } }
+  let stateInitOf (si : Nat) : StateInit :=
+    match scanStateAlgebra declEnv (base ++ recur) (stateNames.getD si "") with
+    | .maxPlus => .negInf
+    | .minPlus => .posInf
+    | .real | .bool => .zero
   ---------------------------------------------------------------------------
   -- Phase 5: source-facing validation of base-write placement and step-read causality.
   ---------------------------------------------------------------------------
@@ -1428,12 +1433,12 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     for ti in [0 : a.terms.size] do
       let t := a.terms.getD ti default
       -- guarded causality (`stateReadCausalGuarded`): this term's Iverson factors (bare reads
-      -- only), plus the recurrence's own mask when it is a masked axiswise statement.
+      -- with compatible state initialization), plus the recurrence's own mask.
       for (fi, f) in t.readFactorsIndexed do
         match (capturedState.getD f.sourceSlot none) with
         | none => pure ()
         | some si =>
-            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f
+            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f a.algebra (stateInitOf si)
             unless stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f
                 guards do
               throw (scanErr warnings
@@ -1444,10 +1449,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
   let states : Array StateSlot := (Array.range stateNames.size).map (fun si =>
     { destSlot := outerSigs.size + si, advancingDims := stateAdvDims.getD si #[]
     , materialization := .completeHistory
-    , initValue := match scanStateAlgebra declEnv (base ++ recur) (stateNames.getD si "") with
-        | .maxPlus => .negInf
-        | .minPlus => .posInf
-        | .real | .bool => .zero })
+    , initValue := stateInitOf si })
   let raw : RawScanPlan :=
     { states
     , baseBlock :=

@@ -323,19 +323,31 @@ def maskGuardOnTerm (outRank : Nat) (t : TermPlan) (mask : PosBoolExpr) (ctxRank
         acc.modify (posOf.getD k 0) (· + a.coeffs.getD k 0)) (Array.replicate width 0)
       bias := a.bias }))
 
+/-- The `StateInit` (`0_K` of its sort) an algebra implies: max-plus (`+`, `max`) starts at
+    `negInf`, min-plus (`+`, `min`) at `posInf`, and every other admitted algebra (real sum-product,
+    Boolean) at `zero`. Keyed on the two operations, the same recognition `checkAssign`'s scatter
+    arm uses for a tropical algebra; the algebra tables admit exactly these shapes. -/
+def algebraStateInit (alg : ContractionAlgebra) : StateInit :=
+  match alg.factorOp, alg.reduceOp with
+  | .add, .max => .negInf
+  | .add, .min => .posInf
+  | _, _ => .zero
+
 /-- Iverson adapter plus mask adapter: the guards that may certify read `f` of term `t`, each
     holding at every iteration point of `t` whose value can reach the result. Each Iverson factor of
-    `t` annihilates the WHOLE term where it is false (its `reduceId` is absorbing for the algebra's
-    `factorOp`), so ANY one of them may certify, but only a BARE read: a read carrying an inline
+    `t` annihilates the WHOLE term where it is false only if the captured state's initialization is
+    compatible with the reading algebra: finite `zero` or that algebra's own `0_K`. An opposite
+    infinity can produce NaN even when future state values are finite. ANY factor may certify, but
+    only a BARE read: a read carrying an inline
     unary maps the unwritten slot's init value through the function before the fold, and that value
     need not be absorbed (max-plus `sin(-inf) = NaN`, so `-inf + NaN = NaN`; real `log 0`/`1/0`
     fail loud). `mask?` is the (mask, context rank) of the step that excludes this assignment's
     preactivation cells, present only when that step is the preactivation's SOLE consumer; an
     excluded cell never reaches the result, so it certifies any read. -/
 def termCausalityGuards (outRank : Nat) (mask? : Option (PosBoolExpr × Nat)) (t : TermPlan)
-    (f : ReadPlan) : List PosBoolExpr :=
+    (f : ReadPlan) (alg : ContractionAlgebra) (initValue : StateInit) : List PosBoolExpr :=
   (mask?.bind (fun (m, r) => maskGuardOnTerm outRank t m r)).toList ++
-    (if f.unary.isSome then [] else
+    (if f.unary.isSome || !(initValue == .zero || initValue == algebraStateInit alg) then [] else
       t.factors.toList.filterMap (fun x => match x with | .iverson b => some b | .read _ => none))
 
 /-- The single-consumer check of the mask adapter on a raw block: `slot`'s mask when EXACTLY ONE
@@ -615,16 +627,6 @@ private def checkWrites (sigs : Array TensorSignature) (block : RawPlanBlock)
             if writesCollide stateRows[a].2 stateRows[b].2 then throw (.baseWritesOverlap si a b)
   return rowsByState
 
-/-- The `StateInit` (`0_K` of its sort) a writing algebra implies: max-plus (`+`, `max`) starts at
-    `negInf`, min-plus (`+`, `min`) at `posInf`, and every other admitted algebra (real sum-product,
-    Boolean) at `zero`. Keyed on the two operations, the same recognition `checkAssign`'s scatter
-    arm uses for a tropical algebra; the algebra tables admit exactly these shapes. -/
-private def algebraStateInit (alg : ContractionAlgebra) : StateInit :=
-  match alg.factorOp, alg.reduceOp with
-  | .add, .max => .negInf
-  | .add, .min => .posInf
-  | _, _ => .zero
-
 /-- Tie each state's `initValue` to the algebra of every assignment that writes it: a state cell
     that no write has reached must hold the `0_K` of the algebra later writes fold into, so a state
     written under max-plus must start at `negInf`, under min-plus at `posInf`, and under real or
@@ -658,7 +660,8 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
     certifies it (`guardCertifiesRow`, the multiplier-1 branch: `maxSlotOffset` of read row PLUS
     guard row `t - L(x) + c >= 0`). Two adapters supply guards (`termCausalityGuards`): every Iverson
     factor of the SAME term (a false factor annihilates the term; bare reads only, since an inline
-    unary can map the unwritten slot's init value to a non-absorbed one), and the mask of the masked
+    unary can map the unwritten slot's init value to a non-absorbed one, and the captured initializer
+    must be zero or the reading algebra's own `0_K`), and the mask of the masked
     `.axiswise` step that is the preactivation's sole consumer (`soleConsumerMask`: exactly one
     reader, not a block output, not a write source; a masked-out cell is EXCLUDED), re-indexed onto
     the term's iteration positions by `maskGuardOnTerm`. A guard with no step coordinate (`[0 = 0]`)
@@ -787,7 +790,7 @@ private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
             | none => pure ()
             | some si =>
                 let st := raw.states.getD si default
-                let guards := termCausalityGuards a.outputShape.size mask? t f
+                let guards := termCausalityGuards a.outputShape.size mask? t f a.algebra st.initValue
                 unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do
                   throw (.causalityFailure si ai ti fi)
   return CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents kind

@@ -81,8 +81,8 @@
     "label": "GC8 (Iverson guards certify unary reads)",
     "task": "GC",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "    (if f.unary.isSome then [] else",
-    "new": "    (if false then [] else",
+    "old": "    (if f.unary.isSome ||",
+    "new": "    (if false ||",
     "targets": [
       "Eval.Plan.ScanTest"
     ],
@@ -146,13 +146,23 @@
     "label": "GC13 (compile Phase 5 drops the Iverson guards)",
     "task": "GC",
     "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f",
-    "new": "            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) { t with factors := #[] } f",
+    "old": "            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f a.algebra (stateInitOf si)",
+    "new": "            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) { t with factors := #[] } f a.algebra (stateInitOf si)",
     "targets": [
       "Eval.Plan.NonlinCompileTest"
     ],
     "expect": [
       "diffEqB gcLinHist"
+    ]
+  },
+  {
+    "label": "GC14 (Iverson guards ignore captured-state initialization)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "!(initValue == .zero || initValue == algebraStateInit alg)",
+    "new": "false",
+    "targets": [
+      "Eval.Plan.ScanTest"
     ]
   }
 ]

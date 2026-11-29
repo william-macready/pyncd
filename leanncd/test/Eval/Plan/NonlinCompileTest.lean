@@ -801,4 +801,32 @@ def gcUnaryIverson : TLProgram := tlprog!{ iter t = 4
   D[j, 0]    := D0[j]
   D[j, t +1] := maxreduce(D[j, s] · W[s, t] · [s ≤ t]) }) gcUIn "D" (tl [1,4] [1, 2, 3, 4])
 
+/-! ## Cross-algebra initialization in source-level Iverson causality
+
+A real reader of a min-plus history is a legal source cast. Its completed H is finite, but its
+unwritten +inf cells do not annihilate under real multiplication by a false Iverson factor. -/
+
+def gcInitSourceIn : HashMap String DenseTensor := HashMap.ofList
+  [("H0", tl [1] [1]), ("D0", tl [1] [0]), ("W", tl [1,3] [2,3,4])]
+
+def gcInitMinSource : TLProgram := tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
+  H[j, 0]    := minreduce(H0[j])
+  H[j, t +1] := minreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := H[j, s] · [s ≤ t] }
+#guard sourceCompileCauseOf gcInitMinSource gcInitSourceIn ==
+  some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
+
+-- Changing only H's writing algebra removes the incompatible initializer and preserves the value.
+def gcInitRealSource : TLProgram := tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
+  H[j, 0]    := H0[j]
+  H[j, t +1] := W[j, t]
+  D[j, 0]    := D0[j]
+  D[j, t +1] := H[j, s] · [s ≤ t] }
+#guard diffEqB gcInitRealSource gcInitSourceIn "D" (tl [1,3] [0,1,3])
+
 end LeanNCD.Eval.Plan.NonlinCompileTest

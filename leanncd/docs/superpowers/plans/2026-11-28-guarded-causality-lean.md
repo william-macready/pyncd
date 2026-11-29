@@ -1,5 +1,51 @@
 # Guarded Causality (Lean side) Implementation Plan
 
+**Owner-authorized review fix, 2026-11-28.** This revision supersedes the original
+bare-Iverson premise and final integration/build instructions where noted below.
+The first independent soundness review found incompatible captured-state
+initialization can produce NaN even with finite future values. The adapter now
+requires a bare read AND `initValue == .zero` OR `initValue == algebraStateInit`
+of the reading assignment (the OR is inside the initialization condition).
+Sole-consumer mask guards, affine certificates and the strict profile are unchanged.
+`algebraStateInit` is public above `termCausalityGuards`; Compile Phase 5 and
+Phase 6 share the single `stateInitOf` match.
+
+Fix regression pins are in the existing two test modules. Raw `gcInitScan` orders
+states D then H and pins `causalityFailure 1 1 0 0` for the original real reader
+and the max-plus reader of min-plus `posInf`. Same-algebra real/max-plus
+neighbours are admitted and execute finite prefixes `[0, 1, 3]` / `[0, 1, 2]`.
+The four-algebra initialization grid and incompatible-init unary mask pin check
+the adapter boundary. A legal real-over-min-plus DSL spelling exists:
+`gcInitMinSource` pins the Phase 5 source locator; `gcInitRealSource` is its
+finite-zero differential neighbour. Guard counts are now ScanTest 123 and
+NonlinCompileTest 81, from 116 and 79 before the fix.
+
+The original patch-0003 subgroup count is **9 oracle + 23 raw-plan/predicate/
+function guards = 32**, not 9 + 25. A valid mask neighbour may change both
+`mask` and `maskContextRank`; no literal one-field guarantee is intended.
+
+Fix validation order: one targeted ScanTest/NonlinCompileTest build, G1 full
+`Tests JaxExperiment`, G2 eight Lean drivers, then G3 GC8/GC12/GC13/GC14.
+GC8's find-string preserves the new init condition; GC13's passes the two new
+arguments. GC1-4, GC6, GC7 and GC9-11 need not rerun: their mutated regions are
+unchanged and their killer fixtures use zero initialization or the unchanged
+mask/combinator paths. GC5 stays dropped.
+GC14 first has a discovery cycle with its full failure log preserved, so its
+`expect` can be copied from an observed failure; then the four-entry manifest
+verification runs with that observed string. Both GC14 cycles are reported.
+The initial all-entry manifest check passes for 13 entries.
+
+The controller exceeded the one-targeted-attempt budget: new-fixture layout and
+an unsupported bang-index requirement caused two failed attempts, 47.01 s and
+12.71 s. Neither flipped an existing pin. The corrected target build passed
+8522 jobs in 14.31 s; the extra 59.72 s is recorded, not omitted.
+
+One fresh soundness review is required, scoped to this fix and the original
+counterexample. The tests lens is not rerun. After green full build and review
+clearance, integrate into local main with `--ff-only` if possible, otherwise a
+merge commit, preserve the ledger/log evidence, remove only this worktree and
+delete only this branch. No push. Final rerun measurements belong in the record.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development (recommended) or superpowers:executing-plans. Steps use checkbox syntax. The plan is executor-agnostic (Claude or GPT): no Claude-only tooling, patch-driven, every command is a plain separate shell command.
 
 **Process path: FULL** (soundness surface: the scan checker now ACCEPTS free-axis state reads it used to refuse; about 5 work items, a 24,576-case oracle, 12 mutants). The code was prototyped and verified on branch `worktree-proto-guarded-causality` (prototype tip `f96e6a5a`, production+test tip `ab9db451`, base `a008ae51`) and ships as four patches; the executor re-applies them, it does not re-derive them.

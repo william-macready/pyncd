@@ -3075,8 +3075,8 @@ def gcLeaf (g : PosAffine) : PosBoolExpr :=
 
 /-! ## Guarded causality: raw-plan pins (`checkScanPlan`, `causalityFailure si ai ti fi`)
 
-Every refusal below has an accepting neighbour here that differs in one field, so it cannot pass by
-refusing everything. -/
+Every refusal below has a valid accepting neighbour, so it cannot pass by refusing everything.
+Mask neighbours may change both `mask` and `maskContextRank` to remain well-formed. -/
 
 /-- `Some e` when `checkScanPlan` refuses, `none` when it accepts. -/
 def gcCheck (sigs : Array TensorSignature) (p : RawScanPlan) : Option ScanPlanError :=
@@ -3212,5 +3212,108 @@ def gcBad : PosBoolExpr := .rel .le gcS (gcT 1)
 -- `lt` leaf: `s < t` gives `t - s - 1 ≥ 0`, so it certifies the read of slot `s + 1`, which `s ≤ t`
 -- does NOT (offset -1 is load-bearing); `s ≤ t + 1` refuses even slot `s`.
 #guard guardCertifies (gcOk 1) (.rel .lt gcS (gcT 0)) && !guardCertifies (gcOk 1) gcGood
+
+/-! ## Iverson causality requires a compatible captured-state initializer
+
+The min-plus history H is finite after completion, but its unwritten cells are +inf. A real or
+max-plus reader cannot annihilate that initializer with a false Iverson factor. The state ordering
+is D then H, so the rejected read names captured state 1, assignment 1, term 0, factor 0. -/
+
+def gcInitSigs : Array TensorSignature :=
+  #[{ shape := #[], dtype := .f64 }, { shape := #[], dtype := .f64 },
+    { shape := #[2], dtype := .f64 }, { shape := #[3], dtype := .f64 },
+    { shape := #[3], dtype := .f64 }]
+
+def gcInitBaseTerm (slot : TensorSlot) : TermPlan :=
+  { iterationShape := #[], contextPos := #[], outputPos := #[], reductionPos := #[]
+  , factors := #[.read
+      { sourceSlot := slot, map := { coeffs := #[], bias := #[] }
+      , sourceShape := #[], oobPolicy := .zeroPad }] }
+
+def gcInitHistoryTerm : TermPlan :=
+  { iterationShape := #[2, 3], contextPos := #[0], outputPos := #[], reductionPos := #[1]
+  , factors := #[.read
+      { sourceSlot := 0, map := { coeffs := #[#[0, 1]], bias := #[0] }
+      , sourceShape := #[3], oobPolicy := .zeroPad },
+      .iverson (.rel .le (.affine ⟨#[0, 1], 0⟩) (.affine ⟨#[1, 0], 0⟩))] }
+
+def gcInitScan (historyAlg readerAlg : ContractionAlgebra) : RawScanPlan :=
+  let scalar : TensorSignature := { shape := #[], dtype := .f64 }
+  { deepHistoryScan with
+    states := #[{ destSlot := 4, advancingDims := #[0], materialization := .completeHistory,
+                   initValue := algebraStateInit readerAlg },
+                 { destSlot := 3, advancingDims := #[0], materialization := .completeHistory,
+                   initValue := algebraStateInit historyAlg }],
+    historyExtents := #[3],
+    baseBlock :=
+      { contextShape := #[], tensorSigs := #[scalar, scalar, scalar, scalar]
+      , inputs := #[0, 1], outputs := #[2, 3]
+      , steps := #[.assign
+          { contextShape := #[], destinationSlot := 2, outputShape := #[]
+          , terms := #[gcInitBaseTerm 0], algebra := historyAlg },
+          .assign
+          { contextShape := #[], destinationSlot := 3, outputShape := #[]
+          , terms := #[gcInitBaseTerm 1], algebra := readerAlg }] },
+    baseCaptures := #[{ inputSlot := 0, source := .external 0 },
+                      { inputSlot := 1, source := .external 1 }],
+    baseWrites := #[{ outputSlot := 2, stateIndex := 1, map := { coeffs := #[#[]], bias := #[0] } },
+                    { outputSlot := 3, stateIndex := 0, map := { coeffs := #[#[]], bias := #[0] } }],
+    stepBlock :=
+      { contextShape := #[2]
+      , tensorSigs := #[{ shape := #[3], dtype := .f64 }, { shape := #[2], dtype := .f64 },
+                       scalar, scalar]
+      , inputs := #[0, 1], outputs := #[2, 3]
+      , steps := #[.assign
+          { contextShape := #[2], destinationSlot := 2, outputShape := #[]
+          , terms := #[
+              { iterationShape := #[2], contextPos := #[0], outputPos := #[]
+              , reductionPos := #[], factors := #[.read
+                  { sourceSlot := 1, map := { coeffs := #[#[1]], bias := #[0] }
+                  , sourceShape := #[2], oobPolicy := .zeroPad }] }]
+          , algebra := historyAlg },
+          .assign
+          { contextShape := #[2], destinationSlot := 3, outputShape := #[]
+          , terms := #[gcInitHistoryTerm], algebra := readerAlg }] },
+    stepCaptures := #[{ inputSlot := 0, source := .state 1 },
+                      { inputSlot := 1, source := .external 2 }],
+    stepWrites := #[{ outputSlot := 2, stateIndex := 1, map := { coeffs := #[#[1]], bias := #[1] } },
+                    { outputSlot := 3, stateIndex := 0, map := { coeffs := #[#[1]], bias := #[1] } }] }
+
+#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==
+  some (.causalityFailure 1 1 0 0)
+#guard gcCheck gcInitSigs (gcInitScan admittedAlgebra admittedAlgebra) == none
+#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) ==
+  some (.causalityFailure 1 1 0 0)
+#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMax admittedAlgebraMax) == none
+
+-- These admitted neighbours execute the same wiring, not merely a weakened checker predicate.
+run_cmd do
+  let store : Array DenseTensor :=
+    #[⟨[], #[1.0]⟩, ⟨[], #[0.0]⟩, ⟨[2], #[2.0, 3.0]⟩,
+      ⟨[3], #[0.0, 0.0, 0.0]⟩, ⟨[3], #[0.0, 0.0, 0.0]⟩]
+  for (alg, expected) in [(admittedAlgebra, #[0.0, 1.0, 3.0]),
+                          (admittedAlgebraMax, #[0.0, 1.0, 2.0])] do
+    match checkScanPlan gcInitSigs (gcInitScan alg alg) with
+    | .error e => throwError s!"gcInitScan neighbour rejected: {repr e}"
+    | .ok checked =>
+        match runDenseScan gcInitSigs checked store with
+        | .error e => throwError s!"gcInitScan neighbour execution failed: {repr e}"
+        | .ok result =>
+            unless DenseTensor.approxEq (result.getD 4 ⟨[], #[]⟩) ⟨[3], expected⟩ do
+              throwError "gcInitScan neighbour must preserve the finite prefix history"
+
+def gcInitGuards (alg : ContractionAlgebra) (init : StateInit) : List PosBoolExpr :=
+  termCausalityGuards 0 none gcInitHistoryTerm mhRead alg init
+
+-- Finite zero and each reader's own 0_K are absorbed; opposite infinities are not.
+#guard [admittedAlgebra, admittedAlgebraBool, admittedAlgebraMax, admittedAlgebraMin].all fun alg =>
+  (gcInitGuards alg .zero).length == 1 && (gcInitGuards alg (algebraStateInit alg)).length == 1
+#guard [(admittedAlgebra, StateInit.negInf), (admittedAlgebra, .posInf),
+        (admittedAlgebraBool, .negInf), (admittedAlgebraBool, .posInf),
+        (admittedAlgebraMax, .posInf), (admittedAlgebraMin, .negInf)].all fun (alg, init) =>
+  (gcInitGuards alg init).isEmpty
+-- Incompatible initialization and an inline unary do not remove exclusion-mask certificates.
+#guard (termCausalityGuards 1 (some (mhMask, 1)) termGj
+  { mhRead with unary := some .log } admittedAlgebra .posInf).length == 1
 
 end LeanNCD.Eval.Plan.ScanTest
