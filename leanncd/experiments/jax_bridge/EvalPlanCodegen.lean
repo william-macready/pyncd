@@ -100,10 +100,10 @@ inductive JaxCodegenError
   -- term is rejected with its node/term/factor location. Under the `.booleanReach` profile an
   -- Iverson factor IS lowered (to a static `include` table, `iversonIncludeTable`) in every
   -- affine-reference node (real, max-plus, Boolean), so this error remains for every Iverson factor
-  -- under `einsumOnly` and in the candidate conversions (`requireNoIverson`), and for a scatter's
-  -- compute half. Reads route through the unchanged path.
+  -- under `einsumOnly` and in the candidate conversions (`requireNoIverson`).
+  -- A real scatter's affine compute half also admits Iverson factors.
   | iversonFactor         (nodeIndex termIndex factorIndex : Nat)
-  -- The `.booleanReach` Iverson lowering (Boolean-algebra nodes only): the dense worker's own
+  -- The affine-reference Iverson lowering (real, max-plus, Boolean): the dense worker's own
   -- predicate evaluator (`evalPosBool`) failed at some iteration coordinate while the include table
   -- was being built. Unreachable for a checked plan (`checkAssign` rejects a width-mismatched
   -- predicate), so this is the codegen's own located backstop: a table is never emitted with a
@@ -203,7 +203,7 @@ def requireJaxSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
   | .error e => .error (codegenErrorOfSupport e)
 
 /-- The candidate conversions' own Iverson gate, carrying the ORIGINAL all-factor index (never a
-    reindexed read-only one) — the same located `iversonFactor` both rendering modes already throw.
+    reindexed read-only one) — the same located `iversonFactor` the einsum lowering throws.
     Without it a candidate conversion would silently `filterMap` the predicate factor away and hand
     the shortened table array to a validator, which rejects it (`hasIverson`) but with no location
     at all. -/
