@@ -16,8 +16,8 @@ production/prototype base: `5c6d203b`. Controller: GitHub Copilot, with task-sco
 The prototype tip `d48087ee029e085fd31b446ebbcb03fe5aaa87f7` resolves in the local
 object database but is NOT an ancestor of main; its worktree was not touched.
 All six patches were applied unchanged.
-**Status: T0-T4 gates passed, both reviews adjudicated, cleared for local-main
-integration after this documentation close-out is committed.**
+**Status: LANDED. T0-T4 gates passed, both reviews adjudicated, merged
+fast-forward to local `main` (tip `353f12df`, the close-out commit).**
 The reviewed implementation is `6ceafc2c`; the documentation-only review fix and
 both review reports are `7386261b`. Nothing has been pushed.
 
@@ -240,8 +240,8 @@ also share the path; they do not replace the missing real scan-base witness.
 - T3 is markdown only. No Lean/Python file, evidence report, manifest or plan changed,
   and no build/runtime gate/mutant/review was run. Historical dated records retain
   their old 67 / 58 counts and pre-lift refusals; only the requested parked rows
-  and new dated updates change. The new LANDED notes mean implemented on the
-  branch, explicitly not final integration.
+  and new dated updates change. At T3 time the new LANDED notes meant implemented
+  on the branch, not yet integrated; the wording was corrected after the merge.
 - Prescribed stale-value searches found only historical non-Boolean refusal hits
   in the dated causality scope and Boolean-reach plan/evidence/patches. Evidence
   and Iverson manifest artifacts were excluded from that sweep as instructed.

@@ -2787,10 +2787,10 @@ in the slice record. Binary32, gradients and bit-exact parity are not demonstrat
 Slice record: [papers/jax_iverson_lift_record.md](../jax_iverson_lift_record.md);
 plan: [JAX Iverson lift](../../leanncd/docs/superpowers/plans/2026-11-28-jax-iverson-lift.md);
 prototype evidence: [report](../jax_iverson_lift_files/report.md).
-All six patches are committed unchanged on branch `jax-iverson-lift`, through `6ceafc2c`.
+All six patches were committed unchanged on branch `jax-iverson-lift`, through `6ceafc2c`.
 Implementation, T1/T2 checks, T4 full gates and all ten mutants passed; both
-whole-branch reviews are adjudicated. Cleared for local merge after documentation
-close-out; no push. The earlier dated sections remain historical.
+whole-branch reviews are adjudicated. Merged fast-forward to local `main`
+(tip `353f12df`); not pushed. The earlier dated sections remain historical.
 
 **Two production deletions.** `renderAffineTerm` in `EvalPlanCodegen.lean` no longer
 throws `iversonFactor` for a non-Boolean affine-reference node; `_check_factors` in
