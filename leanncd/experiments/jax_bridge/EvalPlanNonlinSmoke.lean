@@ -2289,6 +2289,106 @@ def kvSlideProg32 : TLProgram := tlprog!{
   Ph[s, t +1]    := Pa[s]
 }
 
+/-! ### Iverson lift: free-axis history reads on JAX (`kv_hist`, `lin_hist`, `dp_segment`)
+
+`kv_hist` is the NATURAL history spelling (`Kh[k, t+1] := Kn[t, k]`, attend over the slots `s <= t`
+through a masked softmax): the Lean guard certificate admits it, JAX needed no production change. `lin_hist`
+reads the complete history under a real Iverson factor `[s <= t]` (linear attention), and `dp_segment`
+is a max-plus prefix DP with a maximum segment length (`s <= t and s > t - 3`; `iter t = 7` runs 6 steps).
+Guard-false contributions are EVALUATED and annihilated (real: `0 * stored`; max-plus: `-inf + stored`).
+Every input is finite except `dp_segment`'s `-inf` entries (an absorbing row, `-inf` in `W`). -/
+def ivHistInputs : List (String × List Nat × Array Float) :=
+  [("X", [6, 3], gqaGen 1.0 18), ("Wq", [4, 3], gqaGen 2.0 12), ("Wk", [4, 3], gqaGen 3.0 12),
+   ("K0", [4], gqaGen 5.0 4), ("Y0", [6], Array.replicate 6 0.0)]
+def ivLinInputs : List (String × List Nat × Array Float) :=
+  [("X", [6, 3], gqaGen 1.0 18), ("Wq", [4, 3], gqaGen 2.0 12), ("Wk", [4, 3], gqaGen 3.0 12),
+   ("Wv", [2, 3], gqaGen 4.0 6), ("K0", [4], gqaGen 5.0 4), ("V0", [2], gqaGen 6.0 2),
+   ("Y0", [2], Array.replicate 2 0.0)]
+def ivNinf : Float := -1.0 / 0.0
+def ivDpW : Array Float :=
+  #[1, 5, 2, 20, 3, 0, 2,
+    0, 3, 1, 2, ivNinf, 4, 1,
+    2, 0, 4, 1, 0, 2, 3,
+    1, 1, 0, 6, 2, ivNinf, 5,
+    0, 2, 3, 1, 4, 1, 2]
+def ivDpInputs : List (String × List Nat × Array Float) :=
+  [("D0", [3], #[0.0, ivNinf, -2.0]), ("W", [5, 7], ivDpW)]
+def ivHistEnv64 : HashMap String DenseTensor := env64 (ivHistInputs.map fun (n, s, d) => (n, t64 s d))
+def ivHistEnv32 : NamedDenseEnv32 := env32 (ivHistInputs.map fun (n, s, d) => (n, t32 s d))
+def ivLinEnv64 : HashMap String DenseTensor := env64 (ivLinInputs.map fun (n, s, d) => (n, t64 s d))
+def ivLinEnv32 : NamedDenseEnv32 := env32 (ivLinInputs.map fun (n, s, d) => (n, t32 s d))
+def ivDpEnv64 : HashMap String DenseTensor := env64 (ivDpInputs.map fun (n, s, d) => (n, t64 s d))
+def ivDpEnv32 : NamedDenseEnv32 := env32 (ivDpInputs.map fun (n, s, d) => (n, t32 s d))
+
+def kvHistProg : TLProgram := tlprog!{
+  iter t = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), K0(k), Y0(s)
+  tensor f64 Kh(k, t), Yh(s, t), Kn(t, k), Qr(t, k), Pa(s)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Yh[s, 0]    := Y0[s]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yh[s, t +1] := Pa[s]
+}
+def kvHistProg32 : TLProgram := tlprog!{
+  iter t = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), K0(k), Y0(s)
+  tensor Kh(k, t), Yh(s, t), Kn(t, k), Qr(t, k), Pa(s)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Yh[s, 0]    := Y0[s]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yh[s, t +1] := Pa[s]
+}
+def linHistProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t] · Vh[v, s]
+}
+def linHistProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t] · Vh[v, s]
+}
+def dpSegmentProg : TLProgram := tlprog!{
+  iter t = 7
+  axis s : ℕ = 5
+  tensor f64 D0(j), W(s, t), D(j, t)
+  D[j, 0]    := D0[j]
+  D[j, t +1] := maxreduce(D[j, s] · W[s, t] · [s ≤ t ∧ s > t - 3])
+}
+def dpSegmentProg32 : TLProgram := tlprog!{
+  iter t = 7
+  axis s : ℕ = 5
+  tensor D0(j), W(s, t), D(j, t)
+  D[j, 0]    := D0[j]
+  D[j, t +1] := maxreduce(D[j, s] · W[s, t] · [s ≤ t ∧ s > t - 3])
+}
+
 def timeLayerInputs : List (String × List Nat × Array Float) :=
   [("X", [6, 5], layersTimeX5), ("H0", [4], gqaGen 13.0 4), ("Wx", [4, 5], gqaGen 14.0 20),
    ("U", [4, 4], gqaGen 15.0 16), ("Wl", [3, 4, 4], layersTimeNanRow 16.0 3 16)]
@@ -2841,6 +2941,11 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_lag" kvLagProg kvLagEnv64 0 1 (some (12, 0, 1)) true (scans := 1),
     ← fixture64 "kv_where" kvWhereProg kvWhereEnv64 0 1 (some (13, 0, 1)) true (scans := 1),
     ← fixture64 "kv_slide" kvSlideProg kvSlideEnv64 0 1 (some (15, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_hist" kvHistProg ivHistEnv64 0 1 (some (7, 0, 1)) true (scans := 1),
+    ← (fixture64 "lin_hist" linHistProg ivLinEnv64 0 0 (some (9, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture64 "dp_segment" dpSegmentProg ivDpEnv64 0 0 (some (2, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← fixture64 "gnn_dense" gnnProg gnnEnv64 2 1 (some (12, 2, 1)) true,
     ← fixture64 "gnn_edges" gnnEdgeProg gnnEdgeEnv64 7 0 (some (17, 7, 0)),
     ← fixture64 "moe_dense" moeProg moeEnv64 1 1 (some (6, 1, 1)),
@@ -2931,6 +3036,11 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_lag32" kvLagProg32 kvLagEnv32 0 1 (some (12, 0, 1)) true (scans := 1),
     ← fixture32 "kv_where32" kvWhereProg32 kvWhereEnv32 0 1 (some (13, 0, 1)) true (scans := 1),
     ← fixture32 "kv_slide32" kvSlideProg32 kvSlideEnv32 0 1 (some (15, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_hist32" kvHistProg32 ivHistEnv32 0 1 (some (7, 0, 1)) true (scans := 1),
+    ← (fixture32 "lin_hist32" linHistProg32 ivLinEnv32 0 0 (some (9, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture32 "dp_segment32" dpSegmentProg32 ivDpEnv32 0 0 (some (2, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← fixture32 "gnn_dense32" gnnProg32 gnnEnv32 2 1 (some (12, 2, 1)) true,
     ← fixture32 "gnn_edges32" gnnEdgeProg32 gnnEdgeEnv32 7 0 (some (17, 7, 0)),
     ← fixture32 "moe_dense32" moeProg32 moeEnv32 1 1 (some (6, 1, 1)),

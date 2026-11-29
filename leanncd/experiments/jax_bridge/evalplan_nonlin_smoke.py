@@ -50,6 +50,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "transformer_scan", "transformer_scan32",
                         "transformer_head", "transformer_head32", "scan_postrole", "scan_postrole32",
                         "transformer_unrolled", "transformer_unrolled32",
+                        "kv_hist", "kv_hist32",
                         "transformer_window", "transformer_window32", "transformer_strict", "transformer_strict32",
                         "transformer_sink", "transformer_sink32", "transformer_mqa", "transformer_mqa32",
                         "transformer_gqa", "transformer_gqa32", "transformer_gqa_split", "transformer_gqa_split32",
@@ -338,6 +339,9 @@ def trim_nan_time(a: np.ndarray, label: str) -> np.ndarray:
     return np.ascontiguousarray(a[:5])
 
 
+NEG_INF_FIXTURES = {"dp_segment", "dp_segment32"}  # max-plus DP: `-inf` cells are legitimate outputs
+
+
 def require_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool = False, nan_time: bool = False) -> None:
     g, w = np.asarray(got), lean_array(entry)
     if g.dtype != NDT:
@@ -348,6 +352,10 @@ def require_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool 
         g, w = trim_nan_layer(g, label), trim_nan_layer(w, label)
     if nan_time:
         g, w = trim_nan_time(g, label), trim_nan_time(w, label)
+    if label.split()[0] in NEG_INF_FIXTURES:  # max-plus: exactly the same -inf cells, no NaN, no +inf; compare the rest
+        if np.any(np.isnan(g)) or np.any(np.isposinf(g)) or not np.array_equal(np.isneginf(g), np.isneginf(w)):
+            raise AssertionError(f"{label}: -inf pattern differs from Lean: {g.tolist()} vs {w.tolist()}")
+        g, w = np.where(np.isneginf(g), 0, g), np.where(np.isneginf(w), 0, w)
     if not np.all(np.isfinite(g)) or not np.all(np.isfinite(w)):
         raise AssertionError(f"{label}: non-finite value: {g.tolist()} vs {w.tolist()}")
     if not np.array_equal(g == 0, w == 0):
@@ -2942,6 +2950,215 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
               "zero-step missing table, top-level axiswise)", flush=True)
 
 
+def np_iv_hist(inp: dict, kind: str, live=None) -> dict:
+    """Float64 references of the Iverson-lift fixtures, from the exported inputs only (no plan, no include table).
+    `kv_hist`: Yh[:, t+1] = softmax over the written slots s <= t of Kh[:, s] . q_t (slot 0 = K0, slot s = Wk X[s-1]).
+    `lin_hist`: Y[:, t+1] = sum_{s <= t} (Kh[:, s] . q_t) Vh[:, s]. `live(s, t)` is the guard, from the English definition."""
+    X, Wq, Wk = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk"))
+    n_t = X.shape[0]
+    kh = np.concatenate([np.asarray(inp["K0"], dtype=np.float64)[None], X[:n_t - 1] @ Wk.T])  # slots 0..5
+    if kind == "kv_hist":
+        yh = np.zeros((n_t, n_t))
+        for t in range(n_t - 1):
+            slots = [s for s in range(n_t) if live(s, t)]
+            if slots:  # an all-masked row is all zeros (masked softmax)
+                yh[slots, t + 1] = np_softmax_last(np.array([kh[s] @ (Wq @ X[t]) for s in slots]))
+        return dict(Yh=yh, Kn=X @ Wk.T, Qr=X @ Wq.T)
+    Wv = np.asarray(inp["Wv"], dtype=np.float64)
+    vh = np.concatenate([np.asarray(inp["V0"], dtype=np.float64)[None], X[:n_t - 1] @ Wv.T])
+    y = np.zeros((Wv.shape[0], n_t))
+    for t in range(n_t - 1):
+        for s in range(n_t):
+            if live(s, t):
+                y[:, t + 1] += (kh[s] @ (Wq @ X[t])) * vh[s]
+    return dict(Y=y, Kn=X @ Wk.T, Vn=X @ Wv.T, Qr=X @ Wq.T)
+
+
+def np_dp_segment(d0, w, live) -> np.ndarray:
+    """D[j, t+1] = max over s with live(s, t) of D[j, s] + W[s, t] (-inf when empty), by a plain double loop."""
+    n_j, (n_s, n_t) = len(d0), w.shape
+    d = np.full((n_j, n_t), -np.inf)
+    d[:, 0] = d0
+    for t in range(n_t - 1):
+        for j in range(n_j):
+            c = [d[j, s] + w[s, t] for s in range(n_s) if live(s, t)]
+            d[j, t + 1] = max(c) if c else -np.inf
+    return d
+
+
+IV_LIVE = {"kv_hist": lambda s, t: s <= t, "lin_hist": lambda s, t: s <= t,
+           "dp_segment": lambda s, t: s <= t and s > t - 3}
+
+
+def iverson_hist_pins(by: dict, sfx: str) -> None:
+    """Iverson lift on JAX: `kv_hist` (natural KV history under a masked softmax; no production change),
+    `lin_hist` (real Iverson factor `[s <= t]` over the complete history) and `dp_segment` (max-plus prefix DP,
+    window 3, `iter t = 7` = 6 steps). Structure (the Iverson include table equals the definition, step-major),
+    value pins of Lean/eager/jit against independent numpy models, non-vacuity against wrong guards, and
+    jax.grad of the emitted scan (finite, equal to a pure-JAX model and to NumPy central differences)."""
+    def scaled(a, b):
+        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+    def one_scan(fx):
+        scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+        assert len(scans) == 1, fx["name"]
+        return scans[0]
+
+    def ivs(block):
+        return [(t["iteration_shape"], fac["include"]) for n in block["nodes"] for t in n.get("terms", [])
+                for fac in t["factors"] if fac.get("tag") == "iverson"]
+
+    # ---- kv_hist: no Iverson factor at all (the masked softmax is the guard), a step-aware mask table ----------
+    name = "kv_hist" + sfx
+    fx, live = by[name], IV_LIVE["kv_hist"]
+    fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    assert set(fin) == {"X", "Wq", "Wk", "K0", "Y0"} and all(np.all(np.isfinite(a)) for a in fin.values()), name
+    sc = one_scan(fx)
+    aw = [n for n in sc["step"]["nodes"] if n.get("kind") == "axiswise"]
+    assert sc["step_count"] == 5 and not ivs(sc["step"]) and len(aw) == 1, name
+    assert aw[0].get("mask_context_rank") == 1 and aw[0]["include"] == [int(live(s, t)) for t in range(5) for s in range(6)], aw
+    # ---- lin_hist: the real Iverson factor, stacked step-major over (t, v, k, s) -------------------------------
+    lname = "lin_hist" + sfx
+    lfx = by[lname]
+    lin = {n: lean_array(e) for n, e in lfx["inputs"].items()}
+    assert all(np.all(np.isfinite(a)) for a in lin.values()), lname
+    lsc = one_scan(lfx)
+    assert lsc["step_count"] == 5 and "algebra" not in lsc["step"]["nodes"][-1], lname
+    (shape, inc), = ivs(lsc["step"])
+    assert shape == [5, 2, 4, 6], shape
+    assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for _k in range(4) for s in range(6)], lname
+    assert not ivs(lsc["base"]), lname
+    # ---- dp_segment: max-plus, stacked over (t, j, s), -inf init -------------------------------------------------
+    dname = "dp_segment" + sfx
+    dfx = by[dname]
+    din = {n: lean_array(e) for n, e in dfx["inputs"].items()}
+    dlive = IV_LIVE["dp_segment"]
+    dsc = one_scan(dfx)
+    (dshape, dinc), = ivs(dsc["step"])
+    assert dsc["step_count"] == 6 and dshape == [6, 3, 5] and dsc["state_init"] == ["neg_inf"], dname
+    assert dinc == [int(dlive(s, t)) for t in range(6) for _j in range(3) for s in range(5)], dname
+    assert not np.any(np.isnan(din["D0"])) and not np.any(np.isnan(din["W"])) and not np.any(np.isposinf(din["W"]))
+    assert np.isneginf(din["D0"]).sum() == 1 and np.isneginf(din["W"]).sum() == 2, (dname, "inputs")
+
+    # ---- values ------------------------------------------------------------------------------------------------
+    for stem, inp, kind in (("kv_hist", fin, "kv_hist"), ("lin_hist", lin, "lin_hist")):
+        nm = stem + sfx
+        want = np_iv_hist(inp, kind, IV_LIVE[stem])
+        for who, out in conv_views(by, nm).items():
+            for n, v in want.items():
+                check_np(nm, who, n, out[n], v)
+        out_name = "Yh" if kind == "kv_hist" else "Y"
+        for label, alt in {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
+                           "strict s < t": lambda s, t: s < t}.items():
+            gap = scaled(np_iv_hist(inp, kind, alt)[out_name], want[out_name])
+            assert gap > 1e-2, (nm, "vacuous reference", label, gap)
+        if kind == "kv_hist":
+            yh = conv_views(by, nm)["eager"]["Yh"]
+            assert np.all(yh[np.triu_indices(6, 1)[::-1]] == 0) and np.all(np.abs(yh[:, 1:6].sum(axis=0) - 1) < 1e-5), nm
+        print_conv_stats(nm)
+    want = np_dp_segment(din["D0"].astype(np.float64), din["W"].astype(np.float64), dlive)
+    for who, out in conv_views(by, dname).items():
+        got = np.asarray(out["D"], dtype=np.float64)
+        assert not np.any(np.isnan(got)) and np.array_equal(got, want), (dname, who, got.tolist(), want.tolist())
+    assert np.all(np.isneginf(want[1])) and np.all(np.isfinite(want[[0, 2]])), "absorbing row / finite rows"
+    for label, alt in {"unwindowed prefix": lambda s, t: s <= t, "coordinate-0 guard": lambda s, t: s == 0}.items():
+        other = np_dp_segment(din["D0"].astype(np.float64), din["W"].astype(np.float64), alt)
+        assert not np.array_equal(other, want), (dname, "vacuous reference", label)
+    print(f"{dname}: D equals the numpy double loop exactly (Lean, eager, jit); row 1 absorbing -inf, no NaN", flush=True)
+
+    # ---- gradients: real fixtures against a pure-JAX model and central differences; dp_segment observed ---------
+    cw_kv = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5]] * 6, dtype=NDT) * np.asarray([1, -1, 0.6, 1.3, -0.8, 0.4], dtype=NDT)[:, None]
+    cw_lin = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5], [-1.1, 0.8, -0.6, 0.4, 1.3]], dtype=NDT)
+
+    def hand_kv(inp):
+        kh = [inp["K0"]] + [inp["Wk"] @ inp["X"][s] for s in range(5)]
+        cols = [jnp.zeros(6, JDT)]
+        for t in range(5):
+            p = jax.nn.softmax(jnp.stack([jnp.dot(kh[s], inp["Wq"] @ inp["X"][t]) for s in range(t + 1)]))
+            cols.append(jnp.concatenate([p, jnp.zeros(6 - t - 1, JDT)]))
+        return jnp.stack(cols, axis=1)
+
+    def hand_lin(inp):
+        kh = [inp["K0"]] + [inp["Wk"] @ inp["X"][s] for s in range(5)]
+        vh = [inp["V0"]] + [inp["Wv"] @ inp["X"][s] for s in range(5)]
+        cols = [jnp.zeros(2, JDT)]
+        for t in range(5):
+            q = inp["Wq"] @ inp["X"][t]
+            cols.append(sum((jnp.dot(kh[s], q) * vh[s] for s in range(t + 1)), jnp.zeros(2, JDT)))
+        return jnp.stack(cols, axis=1)
+
+    for stem, inp, hand, out_name, cw, names, kind in (
+            ("kv_hist", fin, hand_kv, "Yh", cw_kv, ("X", "Wq", "Wk", "K0"), "kv_hist"),
+            ("lin_hist", lin, hand_lin, "Y", cw_lin, ("X", "Wq", "Wk", "Wv", "K0", "V0"), "lin_hist")):
+        nm = stem + sfx
+        fx_ = by[nm]
+        jin = {n: jnp.asarray(a) for n, a in inp.items()}
+        model_in = {n: jin[n] for n in names}
+        # the cotangent mask zeroes the unwritten upper triangle for kv_hist (those entries are structural zeros)
+        grad_plan = jax.grad(lambda m: jnp.sum(cw * rt.run_named(fx_["plan"], {**jin, **m}, JDT)[out_name][:, 1:6]))
+        grad_hand = jax.grad(lambda m: jnp.sum(cw * hand(m)[:, 1:6]))
+        ref = grad_hand(model_in)
+        g_alt = jax.grad(lambda m: jnp.sum(cw * hand_alt(kind, m)[:, 1:6]))(model_in)
+        ggap = max(scaled(ref[n], g_alt[n]) for n in names)
+        print(f"{nm}: gradient non-vacuity gap vs coordinate-0 guard: {ggap:.3e}", flush=True)
+        assert ggap > 1e-2, (nm, "gradient blind to the guard", ggap)
+        errors = {}
+        for who, g in (("eager", grad_plan(model_in)), ("jit", jax.jit(grad_plan)(model_in))):
+            assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values()), (nm, who, "non-finite gradient")
+            for n in names:
+                assert float(np.max(np.abs(np.asarray(ref[n])))) > 0, (nm, n, "vacuous gradient")
+                errors[(who, n)] = scaled(g[n], ref[n])
+                assert errors[(who, n)] < GRAD_TOL[_DT], (nm, who, n, "gradient vs pure-JAX", errors[(who, n)])
+        base = {n: inp[n].astype(np.float64) for n in names}
+        rest = {n: a for n, a in inp.items() if n not in names}
+        cw64 = cw.astype(np.float64)
+        loss_np = lambda m: float(np.sum(cw64 * np_iv_hist({**rest, **m}, kind, IV_LIVE[stem])[out_name][:, 1:6]))
+        rng = np.random.default_rng(11)
+        g_eager = grad_plan(model_in)
+        fd_err = 0.0
+        for n in names:
+            d = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in names}
+            eps = 1e-6
+            fd = (loss_np({m: base[m] + eps * d[m] for m in base}) - loss_np({m: base[m] - eps * d[m] for m in base})) / (2 * eps)
+            dot = float(np.sum(np.asarray(g_eager[n], dtype=np.float64) * d[n]))
+            assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
+            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
+        print(f"{nm}: grad vs pure-JAX max scaled {max(errors.values()):.3e} (tol {GRAD_TOL[_DT]:.0e}); "
+              f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
+
+    # dp_segment: jax.grad through the emitted max-plus scan. The max-plus `-inf` contributions of guard-false cells
+    # and of the absorbing row must not leak NaN into the gradient (`where` + `-inf` is a classic NaN trap).
+    jin = {n: jnp.asarray(a) for n, a in din.items()}
+    loss_dp = lambda m: jnp.sum(rt.run_named(dfx["plan"], {**jin, **m}, JDT)["D"][jnp.asarray([0, 2])][:, 1:])
+    for who, g in (("eager", jax.grad(loss_dp)(jin)), ("jit", jax.jit(jax.grad(loss_dp))(jin))):
+        flat = {n: np.asarray(v) for n, v in g.items()}
+        print(f"{dname}: grad {who}: " + "; ".join(f"{n} nan={int(np.isnan(v).sum())} inf={int(np.isinf(v).sum())} "
+              f"sum={float(np.nansum(v)):.1f}" for n, v in flat.items()), flush=True)
+        assert all(not np.any(np.isnan(v)) and not np.any(np.isinf(v)) for v in flat.values()), (dname, who, "NaN/inf gradient")
+        assert float(np.abs(flat["W"]).sum()) > 0, (dname, "vacuous gradient")
+        # structural: each of the 12 summed outputs is a max over paths that starts at exactly one D0 entry, and the
+        # absorbing row 1 contributes nothing, so the D0 gradient sums to 12 and is zero on entry 1
+        assert float(flat["D0"].sum()) == 12.0 and float(flat["D0"][1]) == 0.0, (dname, who, flat["D0"].tolist())
+    print(f"{dname}: gradients through the max-plus scan are finite (eager, jit)", flush=True)
+
+
+def hand_alt(kind, m):
+    """The coordinate-0 guard (`s == 0`) variant of the pure-JAX model: the gradient's non-vacuity reference."""
+    kh = [m["K0"]] + [m["Wk"] @ m["X"][s] for s in range(5)]
+    if kind == "kv_hist":
+        cols = [jnp.zeros(6, JDT)]
+        for t in range(5):
+            cols.append(jnp.concatenate([jnp.ones(1, JDT), jnp.zeros(5, JDT)]) + 0 * jnp.dot(kh[0], m["Wq"] @ m["X"][t]))
+        return jnp.stack(cols, axis=1)
+    vh = [m["V0"]] + [m["Wv"] @ m["X"][s] for s in range(5)]
+    cols = [jnp.zeros(2, JDT)]
+    for t in range(5):
+        cols.append(jnp.dot(kh[0], m["Wq"] @ m["X"][t]) * vh[0])
+    return jnp.stack(cols, axis=1)
+
+
 def kv_history_grad_pins(by: dict, sfx: str) -> None:
     """Final prior-history attention loss; Mk is autodiff-only, frozen in references/FD."""
     def scaled(a, b):
@@ -4498,6 +4715,7 @@ def main() -> None:
     kv_cache_pins(by, sfx)
     kv_history_pins(by, sfx)
     kv_stepmask_pins(by, sfx)
+    iverson_hist_pins(by, sfx)
     kv_history_grad_pins(by, sfx)
     time_layer_pins(by, sfx)
     rnn_skew_pins(by, sfx)
