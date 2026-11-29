@@ -72,7 +72,7 @@ Notes. Full text: `papers/jax_step_mask_files/review_soundness.md`, `review_runt
 | A Python mutant on the marker-validation `raise` lines | 0.25 dispatch |
 | Multi-axis JAX scans (lift `jaxScanSingleAxis`); the reversed-context mutant becomes live | its own slice |
 | CLOSED `da6a762a`, record `papers/guarded_causality_record.md`: (B) free-axis causality, Lean side | Iverson reads require compatible initialization |
-| JAX Iverson lift and free-axis history fixtures | CLOSED, record [papers/jax_iverson_lift_record.md](jax_iverson_lift_record.md) (SHA filled by the controller at merge) |
+| JAX Iverson lift and free-axis history fixtures | CLOSED, implementation `70a24a40`, final review/fix `7386261b`; record [papers/jax_iverson_lift_record.md](jax_iverson_lift_record.md) |
 | Base-block masks, contracted/unbound mask axes | remain out of scope |
 
 ## Deviations and honest notes
