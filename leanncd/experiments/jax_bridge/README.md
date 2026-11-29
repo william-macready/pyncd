@@ -233,7 +233,7 @@ rendering (the `.booleanReach` profile, a superset of `.maxPlus`).
 | `bool` source under max-plus, checked cast flag true or false | required | `affineReference`: required; exact flag preserved | forbidden |
 | unary read (`ReadPlan.unary`) | required | `affineReference`: required (opt-in `allowUnary`, tolerance-compared, unchecked domain precondition); `einsumOnly` and the candidate conversions: forbidden (`unaryFactor`) | forbidden |
 | Iverson factor in a Boolean-algebra node | required | `affineReference`: required (static `include` table, `iversonIncludeTable`); `einsumOnly`: forbidden (its Boolean destination is refused first) | forbidden |
-| Iverson factor in a real or max-plus node | required | forbidden (`iversonFactor`, original all-factor index) | forbidden |
+| Iverson factor in a real or max-plus node | required | `affineReference`: required (static `include` table, guard-false contributions evaluated and annihilated); `einsumOnly` and the candidate conversions: forbidden (`iversonFactor`, original all-factor index) | forbidden |
 | contextful assignment (`AssignPlan.contextShape` non-empty) | required | forbidden (`unsupportedContext`) | forbidden |
 | zero-padded read shorter than its iteration basis | required | `einsumOnly` forbidden (`labelExtentMismatch`); `affineReference` required | einsum forbidden, affine required |
 
@@ -405,7 +405,7 @@ that copy's `+0` seed under `jax.jit` (the pitfall above), so a jit run can flip
 **Domain errors are an unchecked precondition (decision B1, 2026-11-04).** Lean rejects `log` of `v <= 0`, `sqrt` of `v < 0` and reciprocal of `0` with a typed unary-domain error. This backend lowers to plain `jnp` ops, checks nothing, and promises nothing on such inputs (neither NaN nor an error): it agrees with Lean only where Lean returns ok. Do not read "NaN on bad input" into it. Lean's `relu(NaN)` is `+0` and `exp(log 0) = exp(-inf) = 0` is finite, so a violation can come out as an ordinary-looking number. Lean-error inputs are out of contract and are excluded from the differential comparison; the Lean side of the boundary is pinned by `domainPins` in `EvalPlanNonlinSmoke.lean` (`log(0.0)`, `log(-1.0)`, `sqrt(-4.0)` and `recip(0.0)` are typed errors in Dense, binary64 and binary32). The motivating use is a LayerNorm with `eps` (`sqrt(v + eps)`, then division): its `sqrt` argument is at least `eps` and its divisor is non-zero by construction (fixture `unary_ln`). Fixtures: `unary_exp_oob`, `unary_ops`, `unary_mix`, `unary_red`, `unary_ln`, `unary_empty`.
 
 Run: `./run-evalplan-nonlin.sh` (generates `EvalPlanNonlinSmoke.lean`'s binary64 + binary32 fixtures, then
-`evalplan_nonlin_smoke.py float64|float32`: 67 binary64 and 58 binary32 fixtures (the two newest are `kv_where` and `kv_slide`, each with a `32` sibling; the previous 55
+`evalplan_nonlin_smoke.py float64|float32`: 70 binary64 and 61 binary32 fixtures (the newest are `kv_hist`, `lin_hist` and `dp_segment`, each with a `32` sibling, see "Iverson factors in real and max-plus scans"; before them `kv_where` and `kv_slide`, each with a `32` sibling; the previous 55
 binary64 count was stale; the pre-layers/time baseline was 56 + 47; 22 + 22 before the scan
 slice; the added ones are listed under "Scan (affineReference)" below), eager and jit, including the
 single-layer transformer with every materialized output compared (and the same layer with a real RMSNorm,
@@ -441,10 +441,9 @@ coordinates of one write landing on one offset (`scanWriteCollision`; the runtim
 unspecified for duplicates). A Boolean scratch tensor inside a scan is never refused by this gate under
 `.booleanReach`: the checker admits exactly one algebra for a Boolean destination
 (`admittedAlgebrasFor` / `admittedAlgebrasForF32` yield only `admittedAlgebraBool`), so a Boolean destination
-under any other algebra is rejected by the checker before the JAX gate runs. An Iverson (predicate) factor inside a scan block assignment of a real or max-plus node passes the gate and is
-refused by the emitter with `iversonFactor`, located by the outer node index with block-relative term and factor
-indices, exactly as for an outer assignment; `ScanIversonRefusalTest` pins both blocks. In a Boolean-algebra node it is
-lowered to a static `include` table (see "Boolean reachability on JAX" below). `einsumOnly`, both candidate
+under any other algebra is rejected by the checker before the JAX gate runs. An Iverson (predicate) factor inside a scan block assignment of a real, max-plus or Boolean node passes the gate and the emitter
+lowers it to a static `include` table (the Iverson lift; `ScanIversonRefusalTest` pins both blocks and the cross-algebra state-read
+refusals, see "Iverson factors in real and max-plus scans" below). `einsumOnly`, both candidate
 conversions and the evidence path still refuse a scan with `unsupportedStep`.
 
 Fixtures (in `run-evalplan-nonlin.sh`'s differential): `transformer_scan` / `transformer_scan32`, a two-layer
@@ -599,7 +598,7 @@ split `[.5, .5, 0]` and `[1/3, 1/3, 1/3]`), because the ordered max keeps the ri
 `a <= b`. When the output is NaN (for example `+inf` plus `-inf` in one factor product) the gradient
 is finite and one-hot onto the first NaN-producing entry (the ordered max keeps the first NaN it
 meets). Neither is part of the winning-path gradient the pins above check.
-Min-plus, Iverson lowering outside Boolean-algebra nodes, non-real scatter and executable evidence
+Min-plus, non-real scatter and executable evidence
 remain outside this capability. See [the max-plus plan](../../../papers/semantics/jax_maxplus_plan.md)
 and, for the Boolean-algebra extension, "Boolean reachability on JAX" below.
 
@@ -615,8 +614,7 @@ the runtime mutants that only these pins catch (all-masked-row NaN gradient, a 1
 both backends (`iter l = 4`, `S[j,l] = X[j]·G[j]^l`): a sum over `l` against an external tensor
 (`Ysum := S[j,2]·V[l]`), a free read of the state summed over `l` (`Yfree := S[j,l]·V[l]`, NOT the per-step
 reading), a read-out table, a broadcast, a masked softmax over `l`, and a count over `l` (`Zc := S[j,2]·M[l]`).
-The bridge lowers predicate (Iverson) factors only in Boolean-algebra nodes (a real sum-product node still gets
-`iversonFactor`), so the count uses an input mask `M`; the Iverson form is pinned on the Lean backends in `Eval.Plan.ScanCompileTest`. Every pin recomputes from
+The count uses an input mask `M` (this fixture predates the Iverson lift, which now also lowers predicate factors in real nodes); the Iverson form is pinned on the Lean backends in `Eval.Plan.ScanCompileTest`. Every pin recomputes from
 the fixture's inputs in numpy, never from a view's own outputs.
 
 Run: `./run-evalplan-nonlin.sh` (and `./run-evalplan-scatter.sh`) first. The generated `.cache` modules go
@@ -624,6 +622,10 @@ stale, and a Python mutation manifest runs against whatever is there. Then, from
 `leanncd/experiments/jax_bridge/mutation_python_manifest.py papers/semantics/jax_scan_mutations_python.json`
 (runtime, 6 entries) and `leanncd/scripts/mutation-manifest.sh leanncd papers/semantics/jax_scan_mutations_post.json`
 (Lean gate and emitter, 11 entries; add `--check` first to validate the pins without building).
+
+### Iverson factors in real and max-plus scans (the Iverson lift)
+
+`renderAffineTerm` and the runtime's `_check_factors` no longer refuse an Iverson factor outside a Boolean node: the record is the same static 0/1 `include` table (one entry per iteration coordinate, stacked step-major in a scan step block) and the runtime folds `where(include, factor_id, reduce_id)` (real `1`/`0`, max-plus `0`/`-inf`). A guard-false contribution is EVALUATED and annihilated (`0 * stored`, `-inf + stored`), not skipped, so the Lean causality checker (`termCausalityGuards`) certifies a state read under an Iverson guard only for BARE reads whose captured state starts at finite `zero` or the reading algebra's own `0_K`; a real reader of a max-plus history, or a max-plus reader of a min-plus history, is refused (`stateReadNotCausal` at `prepareEvalPlan`; the min-plus history has no legal source spelling, the DSL's `sortCastUnsupported` refuses first; `causalityFailure` for a raw plan; see `ScanIversonRefusalTest`). The einsum candidate path (`einsumOnly`, `requireNoIverson`) still refuses Iverson. Min-plus stays refused by the whole bridge. Fixtures (nonlin differential, `evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE` for a ~15 s run over only these three; it needs the symlinks `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py` to the generated nonlin modules): `kv_hist` (natural history `Kh[k, t+1] := Kn[t, k]`, masked softmax over `s <= t`; no production change), `lin_hist` (real `Y[v, t+1] := Kh[k,s] . Qr[t,k] . [s <= t] . Vh[v,s]`), `dp_segment` (max-plus prefix DP, window 3 via `s <= t and s > t - 3`, `iter t = 7` runs 6 steps, one absorbing `-inf` row; its `-inf` cells are accepted by `require_close` for this fixture only). Value pins against independent numpy models; `jax.grad` through the emitted scan is finite for the max-plus DP (no NaN from `where` + `-inf`) and equals a pure-JAX model and central differences for the real fixtures. Record: [`papers/jax_iverson_lift_record.md`](../../../papers/jax_iverson_lift_record.md) (written at landing).
 
 ### Boolean reachability on JAX
 
@@ -652,18 +654,18 @@ fixture alone, in both precisions (every 0/1 fixture still passes under them).
 **Runtime semantics** (`evalplan_affine_runtime.py`): the factor fold is `_ordered_min` seeded `1`, the reduction
 and term fold is `_ordered_max` seeded `0`. Both are `where`-based and follow Lean's tie rule: min keeps its first
 argument on a tie, max its second. NaN spreads. Values are not normalised to {0, 1} (`0.5` propagates) and Boolean
-inputs are not validated. An Iverson factor contributes `where(include, 1, 0)`; the runtime evaluates no predicate.
-The runtime fails loud on an Iverson factor in a real or max-plus node, an `include` that is not one 0/1 entry per
+inputs are not validated. An Iverson factor contributes `where(include, factor_id, reduce_id)` (Boolean and real `1`/`0`, max-plus `0`/`-inf`); the runtime evaluates no predicate.
+The runtime fails loud on an `include` that is not one 0/1 entry per
 iteration coordinate, an `include` key on a read, a `boolean` algebra tag without `ordered_boolean_v1`, a Boolean read
 missing `tag`/`real_to_bool: false` or carrying `bool_to_tropical`, and a node whose `algebra` tag was dropped while its
 reads still carry `real_to_bool`/`bool_to_tropical`. It does not catch TOTAL loss of the Boolean metadata: a node with
-`algebra`, `semantics` and every read key stripped and no Iverson factor is a valid real record and runs as sum-product
+`algebra`, `semantics` and every read key stripped is a valid real record (with an Iverson factor too since the Iverson lift) and runs as sum-product
 (observed: two empty-factor terms give `2.0` where the Boolean node gives `1.0`; a one-read term over three ones gives
 `3.0`). That case is guarded by the emitter (the `idIversonAssign` donor pin in `EvalPlanCodegen.lean`, plus the `BR-T2-NO-BOOLEAN-NODE-META` and
 `BR-T2-NO-BOOLEAN-READ-TAG` mutants), not by the runtime. Gradients through Boolean nodes are unsupported and untested.
 
-**Runner counts** at this slice's tip, per precision (the same in binary64 and binary32): 64 checked views, 58
-refusals, 56 source views (14 logic fixtures x named/positional x eager/JIT), 5 gradient input points, 20
+**Runner counts** at this slice's tip, per precision (the same in binary64 and binary32): 64 checked views, 54
+refusals (the Iverson lift removed the two `iverson_in_*_node` refusals, four views), 56 source views (14 logic fixtures x named/positional x eager/JIT), 5 gradient input points, 20
 point-forward views, 20 gradient views.
 
 **Known limitation (pre-existing, not fixed here).** Under `jit` the real sum-product fold `0 + (-0)` gives `-0`

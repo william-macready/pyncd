@@ -22,8 +22,9 @@ them (plan "Two explicit lowerings"):
   pass the `.booleanReach` render profile (a superset of `.maxPlus`), so a Boolean destination under
   `admittedAlgebraBool`, a Boolean source (under the Boolean algebra, under max-plus, and under the
   graph's real sum-product algebra for a `Closed`-shaped node) and, in Boolean-algebra nodes only,
-  an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`) are rendered.
-  Min-plus, an Iverson factor in a real or max-plus node (`iversonFactor`), a `realToBool` cast (a
+  an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`; real, max-plus and Boolean
+  nodes alike) are rendered.
+  Min-plus, a `realToBool` cast (a
   real source in a Boolean statement) and outer contextual assignments still fail loud with located
   typed errors (`.scatter`/`.pointwise`/`.axiswise`/`.scan` steps have their own records and gates,
   see below). Under the default `.realOnly` profile (`einsumOnly`, the candidate conversions, the
@@ -97,10 +98,10 @@ inductive JaxCodegenError
   | axiswiseContextMask   (nodeIndex : Nat) (maskContextRank : Nat)
   -- A `.iverson` predicate factor inside an assignment term that this backend does not lower: the
   -- term is rejected with its node/term/factor location. Under the `.booleanReach` profile an
-  -- Iverson factor IS lowered (to a static `include` table, `iversonIncludeTable`) in a
-  -- Boolean-algebra node, so this error remains for an Iverson factor in a real sum-product or
-  -- max-plus node, for every Iverson factor under `einsumOnly` and in the candidate conversions
-  -- (`requireNoIverson`), and for a scatter's compute half. Reads route through the unchanged path.
+  -- Iverson factor IS lowered (to a static `include` table, `iversonIncludeTable`) in every
+  -- affine-reference node (real, max-plus, Boolean), so this error remains for every Iverson factor
+  -- under `einsumOnly` and in the candidate conversions (`requireNoIverson`), and for a scatter's
+  -- compute half. Reads route through the unchanged path.
   | iversonFactor         (nodeIndex termIndex factorIndex : Nat)
   -- The `.booleanReach` Iverson lowering (Boolean-algebra nodes only): the dense worker's own
   -- predicate evaluator (`evalPosBool`) failed at some iteration coordinate while the include table
@@ -754,8 +755,8 @@ private def renderAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
     ", \"fn\": " ++ pyStrLit (axiswiseFnName a.raw.fn) ++ incStr ++ "}"
 
 /-- One assignment node's static data: destination slot, output shape, and every term's precomputed
-    tables in checked term-array order. Rejects a term carrying an Iverson factor with its located
-    error (via `renderAffineTerm`) unless the node is Boolean-algebra (include table).
+    tables in checked term-array order. Lowers an Iverson factor to its include table in any algebra
+    (via `renderAffineTerm`); only the einsum candidate path refuses it.
 
     PRIVATE (Task 4.5), and the single contextual gate of the whole `affineReference` mode: every
     public affine emitter — both plan renderers and the standalone `renderAffineAssign` — reaches a
@@ -898,8 +899,7 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     `iteration_shape` (the iteration basis in positional order — for compiled plans context, then
     output, then reduction positions — `allCoords` order, `1` where the
     predicate holds; `iversonIncludeTable`), so in a step-block term it is stacked step-major exactly
-    like that term's `safe_index`/`mask` tables. An Iverson factor in a real or max-plus node stays the
-    located `iversonFactor` refusal; a real sum-product node reading a Boolean source (`Closed`) is a
+    like that term's `safe_index`/`mask` tables. An Iverson factor in a real or max-plus node lowers the same way (the Iverson lift); a real sum-product node reading a Boolean source (`Closed`) is a
     plain real record. The
     runtime (`_run_scan_node`, `_algebra`, `_check_factors` in `evalplan_affine_runtime.py`) validates
     all of it and fails loud: `state_init` requires the `ordered_scan_v1` marker, one entry per state,
@@ -1018,10 +1018,10 @@ def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
     table checks the assignment and gates its rendering, so a Boolean-source or otherwise
     unsupported fixture fails loud here instead of producing Python. "Unsupported" is the
     `affineReference` policy (`renderAffineNode` runs `requireJaxSupport` under the `.booleanReach`
-    profile): min-plus, an Iverson factor in a real or max-plus node, a real source in a Boolean
+    profile): min-plus, a real source in a Boolean
     statement or a contextual assignment is refused, but a max-plus assignment and its Boolean-source
     reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors lowered to include
-    tables) are rendered.
+    tables, here and in real and max-plus nodes) are rendered.
     `{"name", "kind": "assign", "assign", "store", "expected"}`. The one assign-fixture builder
     every `jax_bridge` driver needs — shared here, on `EvalPlanCodegen`, so a new driver can call it
     directly instead of re-deriving the same check→run→render sequence. -/
@@ -1501,16 +1501,15 @@ def testScanStepRejectedLocated : Bool :=
 /-! ### Slice 5.4 — Iverson factor JAX rejection gate (`idRaw` family)
 
 The predicate/mask parity thread admits a source Iverson factor into the checked plan (Task 5.2), but
-this JAX backend lowers an Iverson predicate only in a Boolean-algebra node under the `.booleanReach`
-profile (a static include table; see the "Boolean-reach emitter pins" section below). In a real
-sum-product or max-plus node, under `einsumOnly`, and in the candidate conversions a term carrying an
-Iverson predicate has no JAX lowering and is rejected with the located `JaxCodegenError.iversonFactor`
-established in Task 5.1; this section pins that refusal (the real-signature `idSigs` fixture,
-unchanged by `.booleanReach`). The fixture inserts an Iverson at factor index 1 of the identity assignment's
+this JAX backend lowers an Iverson predicate to a static include table in every affine-reference node (real,
+max-plus, Boolean: the Iverson lift; see the "Boolean-reach emitter pins" section below). Under `einsumOnly`
+and in the candidate conversions a term carrying an Iverson predicate has no JAX lowering and is rejected with the located `JaxCodegenError.iversonFactor`
+established in Task 5.1; this section pins the refusal that remains and the flipped affine-reference acceptance (the real-signature
+`idSigs` fixture). The fixture inserts an Iverson at factor index 1 of the identity assignment's
 single term (`Y[i] := X[i] · [predicate]`, the `idRaw` family), so `checkPlan` admits it (the
 predicate leaf has width 1 == the term's `iterationShape.size`) but both JAX lowering entry points —
-the einsum body (`generateNamed .einsumOnly` → `lowerTerm`) and the affine-reference static data
-(`generateNamed .affineReference` → `renderAffineTerm`) — reject it with `.iversonFactor 0 0 1`
+the einsum body (`generateNamed .einsumOnly` → `lowerTerm`) rejects it with `.iversonFactor 0 0 1`; the affine-reference static data
+(`generateNamed .affineReference` → `renderAffineTerm`) accepts it. Rejected locations:
 (node 0, term 0, all-factor index 1, NOT the filtered-read index 0). -/
 
 def idIversonPred : PosBoolExpr :=
@@ -2801,8 +2800,7 @@ run_cmd unless (match ntPreparedNamed scanMinRefusalRaw ntScanInputs #[3, 2] wit
 /-! ### Boolean-reach emitter pins — Iverson include tables (`.booleanReach`)
 
 Donor: `idIversonAssign` (`Y[i] := X[i] · [0 = 0]`, the Slice 5.4 fixture). An Iverson factor lowers to a
-static include table ONLY in a Boolean-algebra node; the same factor in a real or max-plus node keeps the
-located `iversonFactor 0 0 1` refusal. The table itself is decided by `iversonIncludeTable` (the dense
+static include table in a Boolean-algebra node and, since the Iverson lift, in real and max-plus nodes too. The table itself is decided by `iversonIncludeTable` (the dense
 worker's `evalPosBool` over `allCoords iterationShape`); the `scan` side is pinned in
 `ScanAffineEmitTest.lean` (`reachProg`, the step-dependent `[j ≤ l]` toy). -/
 
@@ -2812,9 +2810,9 @@ private def bbSigs : Array TensorSignature :=
 private def withAlgebra (a : AssignPlan) (alg : ContractionAlgebra) : AssignPlan := { a with algebra := alg }
 
 -- Accept: Boolean algebra over Boolean signatures renders the donor with its read tagged and its Iverson
--- lowered (`[0 = 0]` holds at all three coordinates). Refuse: the identical factor in a real
--- sum-product node (`idSigs`, the Slice 5.4 refusal, unchanged) and in a max-plus node (the same
--- assignment under `admittedAlgebraMax`) is `iversonFactor 0 0 1`.
+-- lowered (`[0 = 0]` holds at all three coordinates). Since the Iverson lift the identical factor in a real
+-- sum-product node (`idSigs`) and in a max-plus node (the same assignment under `admittedAlgebraMax`)
+-- is rendered too, with the same include table (and the max-plus node carries its algebra tags).
 #guard (match checkAssign bbSigs (withAlgebra idIversonAssign admittedAlgebraBool) with
     | .error _ => false
     | .ok c => match renderAffineAssign bbSigs c with

@@ -1714,7 +1714,7 @@ over a pinned read, a pinned read times an external `V[l]` (summed over `l`), a 
 (summed over `l`), the same product kept (`T[j, l]`), a pinned read broadcast over `l`, and a masked
 softmax over `l`. The history extent 4 differs from the other extent in the inputs (`j` = 2).
 
-The bridge has no lowering for predicate factors (`JaxCodegenError.iversonFactor`), so `Zc` uses the
+This fixture predates the Iverson lift (the bridge now lowers predicate factors), so `Zc` uses the
 external 0/1 mask input `M = [0, 1, 1, 1]` where the Lean-level fixtures (`postRoleProg3`/`4` in
 `ScanCompileTest`) use the Iverson `[l ≥ 1]`; the Iverson itself stays covered there. -/
 

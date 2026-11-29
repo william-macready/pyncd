@@ -72,8 +72,9 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
   with the render profile and private context opt-in for block assignments. Zero and negative-infinity
   initialization are explicit; multi-axis scans and positive-infinity initialization remain refused.
   The existing immutable pre-step capture/write geometry is unchanged.
-  Iverson factors lower (static `include` table, `iversonIncludeTable`) only in Boolean-algebra nodes and
-  still fail in the emitter (`iversonFactor`) elsewhere. `einsumOnly`, candidate conversions and executable
+  Iverson factors lower (static `include` table, `iversonIncludeTable`) in real, max-plus and Boolean nodes of the
+  affine-reference path (guard-false contributions are evaluated and annihilated, not skipped); the einsum
+  candidate path (`requireNoIverson`) still refuses them (`iversonFactor`). `einsumOnly`, candidate conversions and executable
   evidence still refuse scans as `unsupportedStep`; rendering max-plus or Boolean is not certification.
   Inline unary reads render only for affine assignments: real reads apply unary after zero padding,
   while tropical OOB reads return the tropical pad unapplied. Lean unary-domain success remains an
