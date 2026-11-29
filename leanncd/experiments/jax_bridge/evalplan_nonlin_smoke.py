@@ -2953,7 +2953,8 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
 def np_iv_hist(inp: dict, kind: str, live=None) -> dict:
     """Float64 references of the Iverson-lift fixtures, from the exported inputs only (no plan, no include table).
     `kv_hist`: Yh[:, t+1] = softmax over the written slots s <= t of Kh[:, s] . q_t (slot 0 = K0, slot s = Wk X[s-1]).
-    `lin_hist`: Y[:, t+1] = sum_{s <= t} (Kh[:, s] . q_t) Vh[:, s]. `live(s, t)` is the guard, from the English definition."""
+    `lin_hist`: Y[:, t+1] = sum_{s <= t and s > t - 3} (Kh[:, s] . q_t) Vh[:, s]. `live(s, t)` is the guard, from the
+    English definition."""
     X, Wq, Wk = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk"))
     n_t = X.shape[0]
     kh = np.concatenate([np.asarray(inp["K0"], dtype=np.float64)[None], X[:n_t - 1] @ Wk.T])  # slots 0..5
@@ -2986,13 +2987,14 @@ def np_dp_segment(d0, w, live) -> np.ndarray:
     return d
 
 
-IV_LIVE = {"kv_hist": lambda s, t: s <= t, "lin_hist": lambda s, t: s <= t,
+IV_LIVE = {"kv_hist": lambda s, t: s <= t, "lin_hist": lambda s, t: s <= t and s > t - 3,
            "dp_segment": lambda s, t: s <= t and s > t - 3}
 
 
 def iverson_hist_pins(by: dict, sfx: str) -> None:
     """Iverson lift on JAX: `kv_hist` (natural KV history under a masked softmax; no production change),
-    `lin_hist` (real Iverson factor `[s <= t]` over the complete history) and `dp_segment` (max-plus prefix DP,
+    `lin_hist` (real Iverson factor `[s <= t and s > t - 3]`, a window over the complete history: the window cuts
+    nonzero history, so the guard is value-visible) and `dp_segment` (max-plus prefix DP,
     window 3, `iter t = 7` = 6 steps). Structure (the Iverson include table equals the definition, step-major),
     value pins of Lean/eager/jit against independent numpy models, non-vacuity against wrong guards, and
     jax.grad of the emitted scan (finite, equal to a pure-JAX model and to NumPy central differences)."""
@@ -3027,7 +3029,8 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
     assert lsc["step_count"] == 5 and "algebra" not in lsc["step"]["nodes"][-1], lname
     (shape, inc), = ivs(lsc["step"])
     assert shape == [5, 2, 4, 6], shape
-    assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for _k in range(4) for s in range(6)], lname
+    llive = IV_LIVE["lin_hist"]
+    assert inc == [int(llive(s, t)) for t in range(5) for _v in range(2) for _k in range(4) for s in range(6)], lname
     assert not ivs(lsc["base"]), lname
     # ---- dp_segment: max-plus, stacked over (t, j, s), -inf init -------------------------------------------------
     dname = "dp_segment" + sfx
@@ -3049,10 +3052,15 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
             for n, v in want.items():
                 check_np(nm, who, n, out[n], v)
         out_name = "Yh" if kind == "kv_hist" else "Y"
-        for label, alt in {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
-                           "strict s < t": lambda s, t: s < t}.items():
+        alts = {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
+                "strict s < t": lambda s, t: s < t}
+        if kind == "lin_hist":  # the window `s > t - 3` cuts nonzero history: dropping it must change the values
+            alts["unwindowed prefix s <= t"] = lambda s, t: s <= t
+        for label, alt in alts.items():
             gap = scaled(np_iv_hist(inp, kind, alt)[out_name], want[out_name])
             assert gap > 1e-2, (nm, "vacuous reference", label, gap)
+            if kind == "lin_hist":
+                print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
         if kind == "kv_hist":
             yh = conv_views(by, nm)["eager"]["Yh"]
             assert np.all(yh[np.triu_indices(6, 1)[::-1]] == 0) and np.all(np.abs(yh[:, 1:6].sum(axis=0) - 1) < 1e-5), nm
@@ -3085,7 +3093,7 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
         cols = [jnp.zeros(2, JDT)]
         for t in range(5):
             q = inp["Wq"] @ inp["X"][t]
-            cols.append(sum((jnp.dot(kh[s], q) * vh[s] for s in range(t + 1)), jnp.zeros(2, JDT)))
+            cols.append(sum((jnp.dot(kh[s], q) * vh[s] for s in range(max(0, t - 2), t + 1)), jnp.zeros(2, JDT)))
         return jnp.stack(cols, axis=1)
 
     for stem, inp, hand, out_name, cw, names, kind in (

@@ -2293,7 +2293,8 @@ def kvSlideProg32 : TLProgram := tlprog!{
 
 `kv_hist` is the NATURAL history spelling (`Kh[k, t+1] := Kn[t, k]`, attend over the slots `s <= t`
 through a masked softmax): the Lean guard certificate admits it, JAX needed no production change. `lin_hist`
-reads the complete history under a real Iverson factor `[s <= t]` (linear attention), and `dp_segment`
+reads the complete history under a real Iverson window `[s <= t and s > t - 3]` (linear attention; the window
+cuts nonzero history, so the guard is value-visible), and `dp_segment`
 is a max-plus prefix DP with a maximum segment length (`s <= t and s > t - 3`; `iter t = 7` runs 6 steps).
 Guard-false contributions are EVALUATED and annihilated (real: `0 * stored`; max-plus: `-inf + stored`).
 Every input is finite except `dp_segment`'s `-inf` entries (an absorbing row, `-inf` in `W`). -/
@@ -2357,7 +2358,7 @@ def linHistProg : TLProgram := tlprog!{
   Kn[t, k]    := Wk[k, i] · X[t, i]
   Vn[t, v]    := Wv[v, i] · X[t, i]
   Qr[t, k]    := Wq[k, i] · X[t, i]
-  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
 }
 def linHistProg32 : TLProgram := tlprog!{
   iter t = 6
@@ -2372,9 +2373,9 @@ def linHistProg32 : TLProgram := tlprog!{
   Kn[t, k]    := Wk[k, i] · X[t, i]
   Vn[t, v]    := Wv[v, i] · X[t, i]
   Qr[t, k]    := Wq[k, i] · X[t, i]
-  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
 }
-def dpSegmentProg : TLProgram := tlprog!{
+def dpSegmentProg: TLProgram := tlprog!{
   iter t = 7
   axis s : ℕ = 5
   tensor f64 D0(j), W(s, t), D(j, t)
