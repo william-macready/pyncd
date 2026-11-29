@@ -41,8 +41,8 @@ def gateMatrix : Bool := Id.run do
   unless (match renderAffineAssign (idSigs.modify 0 (fun s => { s with shape := #[4] })) c with
     | .error (.invalidSignatureContext 0 _) => true | _ => false) do return false
   let .ok iv := checkAssign idSigs { idIversonAssign with algebra := admittedAlgebraMax } | return false
-  unless (match renderAffineAssign idSigs iv with
-    | .error (.iversonFactor 0 0 _) => true | _ => false) do return false
+  -- The Iverson lift: a max-plus Iverson factor renders (it was the located `iversonFactor 0 0 _`).
+  unless (renderAffineAssign idSigs iv).isOk do return false
   return true
 
 run_cmd unless gateMatrix do throwError "MAX-T3-GATE-MATRIX: render-only admission differs from max-plus and Boolean only"

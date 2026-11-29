@@ -4,13 +4,14 @@ import LeanNCD.Eval.Plan.Adapter32
 import EvalPlanCodegen
 
 /-!
-# A scan block assignment with an Iverson factor: the gate admits it, the emitter refuses it
+# A scan block assignment with an Iverson factor: gate and emitter both ADMIT it (the JAX Iverson lift)
 
-`checkJaxScanSupport` (the production support gate) does not look at predicate factors, so a scan whose
-base or step assignment carries an Iverson factor `[j ≤ 1]` passes it; the JAX bridge has no lowering
-for a predicate, so `renderScanNode` refuses with the located `JaxCodegenError.iversonFactor`. The
-neighbour without the predicate is accepted by both. Locators are the scan's outer step index
-(`nodeIndex`), then the term and factor index inside the offending block assignment, as observed.
+`checkJaxScanSupport` (the production support gate) does not look at predicate factors, and since the
+Iverson lift neither does the emitter: `renderScanNode` emits the factor's static `include` table (0/1 per
+iteration coordinate, decided by `iversonIncludeTable`) in a real sum-product scan block. The step block's
+table is the WHOLE step-major iteration box (`[l, j]`, one row per step), which the Python runtime slices
+per step (`_run_scan_node`). The file keeps its historical name (it pinned the former refusal). The
+einsum candidate path (`requireNoIverson`) still refuses; that is pinned in `EvalPlanCodegen.lean`.
 -/
 
 namespace ScanIversonRefusalTest
@@ -26,14 +27,14 @@ def iverStep : TLProgram := tlprog!{
   iter l = 3
   tensor f64 X(j), S(j, l)
   S[j, 0]    := X[j]
-  S[j, l +1] := S[j, l] · [j ≤ 1]
+  S[j, l +1] := S[j, l] · [j ≤ 0]
 }
 
 /-- Base assignment with an Iverson factor. -/
 def iverBase : TLProgram := tlprog!{
   iter l = 3
   tensor f64 X(j), S(j, l)
-  S[j, 0]    := X[j] · [j ≤ 1]
+  S[j, 0]    := X[j] · [j ≤ 0]
   S[j, l +1] := S[j, l]
 }
 
@@ -61,22 +62,27 @@ def gateAdmits (p : TLProgram) : Bool :=
   | some (i, c) => (checkJaxScanSupport i c).toOption.isSome
   | none => false
 
-/-- The emitter's verdict on the scan node: `ok loc` for an `iversonFactor` refusal at `loc`, an `error`
-    tag if it renders or refuses for another reason, `none` if there is no scan node. -/
-def emitter (p : TLProgram) : Option (Except String (Nat × Nat × Nat)) :=
-  match scanOf p with
-  | none => none
-  | some (i, c) =>
-    match renderScanNode i c with
-    | .ok _ => some (.error "rendered")
-    | .error (.iversonFactor n t f) => some (.ok (n, t, f))
-    | .error _ => some (.error "other refusal")
+/-- The emitter's rendering of the scan node (`none`: no scan node; `.error`: a refusal). -/
+def emitter (p : TLProgram) : Option (Except JaxCodegenError String) :=
+  (scanOf p).map fun (i, c) => renderScanNode i c
+
+/-- The rendering contains `sub` exactly once. -/
+def hasOnce (p : TLProgram) (sub : String) : Bool :=
+  match emitter p with
+  | some (.ok s) => (s.splitOn sub).length == 2
+  | _ => false
+
+def iv (table : List Nat) : String :=
+  "{\"tag\": \"iverson\", \"include\": " ++ pyNatListLit table.toArray ++ "}"
 
 #guard gateAdmits iverStep
 #guard gateAdmits iverBase
 #guard gateAdmits noIver
-#guard emitter iverStep == some (.ok (0, 0, 1))
-#guard emitter iverBase == some (.ok (0, 0, 1))
-#guard emitter noIver == some (.error "rendered")
+-- Step block: the stacked `[l, j]` table of `[j ≤ 0]` (one row of `[1, 0]` per step).
+#guard hasOnce iverStep (iv [1, 0, 1, 0])
+-- Base block: the `[j]` table.
+#guard hasOnce iverBase (iv [1, 0])
+-- The neighbour renders and carries no Iverson factor at all.
+#guard (match emitter noIver with | some (.ok s) => (s.splitOn "\"iverson\"").length == 1 | _ => false)
 
 end ScanIversonRefusalTest

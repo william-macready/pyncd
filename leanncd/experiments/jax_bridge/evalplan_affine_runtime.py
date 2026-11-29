@@ -26,7 +26,9 @@ Load-bearing properties (whole-branch review gate):
   NaN spreads). Its factors are explicit `tag: "read"` records with `real_to_bool: false` and no
   `bool_to_tropical` key, or `tag: "iverson"` records whose `include` table (0/1 per coordinate of the
   term's full iteration shape, decided in Lean) becomes `where(include, 1, 0)`; the runtime evaluates
-  no predicate. An Iverson factor in a real or max-plus node fails loud.
+  no predicate. An Iverson factor is admitted in every algebra: the same `include` table becomes
+  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; Boolean: `1` / `0`), so a
+  guard-false contribution is EVALUATED and annihilated, not skipped.
   Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
   and Boolean algebras, `-inf` for max-plus (the factor-product seed stays `0` there).
 * **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
@@ -194,8 +196,6 @@ def _check_factors(terms, algebra):
             if tag not in ("read", "iverson"):
                 raise ValueError(f"unknown factor tag {f['tag']!r}")
             if tag == "iverson":
-                if not boolean:
-                    raise ValueError("iverson factors require boolean algebra")
                 include = f.get("include")
                 if (not isinstance(include, list) or len(include) != _prod(list(term["iteration_shape"]))
                         or any(type(e) is not int or e not in (0, 1) for e in include)):

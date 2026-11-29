@@ -597,15 +597,16 @@ private def renderAffineFactor (iterationShape : Array Nat) (f : ReadPlan)
   else if boolean then ", \"tag\": \"read\", \"real_to_bool\": False" else "") ++ "}"
 
 /-- PRIVATE (Task 4.5): emits one term's semantics; same gate. An Iverson factor lowers to its static
-    include table ONLY in a Boolean-algebra node (`boolean`, the `.booleanReach` profile's node
-    kind); in any other node (real sum-product, max-plus) it keeps the located `iversonFactor`. -/
+    include table in every admitted algebra (real sum-product, max-plus, Boolean): the runtime folds
+    `where(include, factor, reduce_id)`, i.e. guard-false contributions are evaluated and annihilated.
+    (Min-plus is refused by the gate; the einsum candidate path still refuses Iverson through
+    `requireNoIverson`.) -/
 private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (maxPlus : Bool := false)
     (boolean : Bool := false) : Except JaxCodegenError String := do
   let mut facStrs : Array String := #[]
   for h : fi in [0 : t.factors.size] do
     match t.factors[fi] with
     | .iverson b =>
-        unless boolean do throw (.iversonFactor nodeIndex termIndex fi)
         let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b
         facStrs := facStrs.push ("{\"tag\": \"iverson\", \"include\": " ++ pyNatListLit inc ++ "}")
     | .read f => facStrs := facStrs.push (renderAffineFactor t.iterationShape f maxPlus boolean)
@@ -1552,10 +1553,24 @@ def testIversonEinsumRejectedLocated : Bool := iversonRejectedUnder .einsumOnly
 
 #guard testIversonEinsumRejectedLocated
 
-/-- The affine-reference static-plan lowering rejects the same factor with the same located error. -/
-def testIversonAffineRejectedLocated : Bool := iversonRejectedUnder .affineReference
+/-- The affine-reference static-plan lowering ACCEPTS the same real-algebra factor (the JAX Iverson lift): the
+    module carries the factor's static include table, once. -/
+def testIversonAffineAccepted : Bool :=
+  match checkPlan idIversonRaw with
+  | .error _ => false
+  | .ok checkedPlan =>
+    match checkBindings idIversonRaw.inputSlots #[{ name := "x", slot := 0 }] with
+    | .error _ => false
+    | .ok requiredInputs =>
+      let prepared : PreparedPlan :=
+        { plan := checkedPlan
+        , bindings := { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] }
+        , warnings := [] }
+      match generateNamed .affineReference prepared with
+      | .ok s => (s.splitOn "{\"tag\": \"iverson\", \"include\": [1, 1, 1]}").length == 2
+      | .error _ => false
 
-#guard testIversonAffineRejectedLocated
+#guard testIversonAffineAccepted
 
 /-! ### Task 4.5 — the JAX support gate across every public renderer, lowerer, and conversion
 
@@ -2394,14 +2409,15 @@ def f32BoolSourcePrepared? : Option PreparedPlan :=
       rejectedWith f32StorageError (generateNamed .einsumOnly p)
   | none => false)
 
-/-- Iverson factor (clone `idIversonRaw`): the affine door keeps the ORIGINAL all-factor index `1`. -/
+/-- Iverson factor (clone `idIversonRaw`): the affine door ACCEPTS it (the JAX Iverson lift); the candidate
+    conversion keeps the refusal at the ORIGINAL all-factor index `1`. -/
 def f32IversonPrepared? : Option PreparedPlan :=
   preparedOf (retag32Raw idIversonRaw) #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }]
 
 #guard (match f32IversonPrepared? with
   | some p =>
       p.plan.storageKind == .float32 &&
-      rejectedWith (.iversonFactor 0 0 1) (generateNamed .affineReference p) &&
+      accepted (generateNamed .affineReference p) &&
       rejectedWith (.iversonFactor 0 0 1) (lowerCheckPlanToCandidate p) &&
       rejectedWith f32StorageError (generateNamed .einsumOnly p)
   | none => false)
@@ -2810,10 +2826,20 @@ private def withAlgebra (a : AssignPlan) (alg : ContractionAlgebra) : AssignPlan
         has "\"tag\": \"read\", \"real_to_bool\": False") &&
   (match checkAssign idSigs idIversonAssign with
     | .error _ => false
-    | .ok c => rejectedWith (.iversonFactor 0 0 1) (renderAffineAssign idSigs c)) &&
+    | .ok c => match renderAffineAssign idSigs c with
+      | .error _ => false
+      | .ok s =>
+        let has := fun (sub : String) => (s.splitOn sub).length == 2
+        has "{\"tag\": \"iverson\", \"include\": [1, 1, 1]}" &&
+        !(has "\"algebra\"")) &&
   (match checkAssign idSigs (withAlgebra idIversonAssign admittedAlgebraMax) with
     | .error _ => false
-    | .ok c => rejectedWith (.iversonFactor 0 0 1) (renderAffineAssign idSigs c))
+    | .ok c => match renderAffineAssign idSigs c with
+      | .error _ => false
+      | .ok s =>
+        let has := fun (sub : String) => (s.splitOn sub).length == 2
+        has "\"algebra\": \"max_plus\", \"semantics\": \"ordered_max_plus_v1\"" &&
+        has "{\"tag\": \"iverson\", \"include\": [1, 1, 1]}")
 
 /-- `D[i, j] := [pred]` on a 3 x 4 grid: a Boolean destination, one Iverson factor and no read. The
     include table is therefore the predicate's truth table over `(i, j)` in row-major (`allCoords`)
@@ -2832,7 +2858,7 @@ private def gridJ : PosPredArith := .affine ⟨#[0, 1], 0⟩        -- j
 private def gridC (n : Int) : PosPredArith := .affine ⟨#[0, 0], n⟩
 
 /-- One pin: the Boolean node emits `table` EXACTLY (through the renderer, and through
-    `iversonIncludeTable` directly), and the same predicate in a real node is the located refusal. -/
+    `iversonIncludeTable` directly), and the same predicate in a real node emits the same table. -/
 private def gridPin (pred : PosBoolExpr) (table : List Nat) : Bool :=
   (match checkAssign (gridSigs .bool) (gridAssign pred admittedAlgebraBool) with
     | .error _ => false
@@ -2842,7 +2868,9 @@ private def gridPin (pred : PosBoolExpr) (table : List Nat) : Bool :=
   (iversonIncludeTable 0 0 0 #[3, 4] pred).toOption == some table.toArray &&
   (match checkAssign (gridSigs .f64) (gridAssign pred admittedAlgebra) with
     | .error _ => false
-    | .ok c => rejectedWith (.iversonFactor 0 0 0) (renderAffineAssign (gridSigs .f64) c))
+    | .ok c => match renderAffineAssign (gridSigs .f64) c with
+      | .error _ => false
+      | .ok s => (s.splitOn ("{\"tag\": \"iverson\", \"include\": " ++ pyNatListLit table.toArray ++ "}")).length == 2)
 
 -- One table per `PosBoolExpr` family. Every expected table below was computed by an INDEPENDENT python
 -- enumeration of the predicate over the grid (`i` in 0..2 outer, `j` in 0..3 inner) and agrees with the

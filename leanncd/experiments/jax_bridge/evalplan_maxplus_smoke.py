@@ -387,10 +387,8 @@ def verify(precision, checked_path, logic_path=None):
     refusal("bool_include_entry_2", t, lambda n: iverson_factor(n)["include"].__setitem__(0, 2))
     refusal("bool_include_entry_true", t, lambda n: iverson_factor(n)["include"].__setitem__(0, True))
     refusal("bool_read_with_include", t, lambda n: read_factor(n).update(include=[1]))
-    refusal("iverson_in_real_node", "real_dest_reads_bool_source",
-            lambda n: n["terms"][0]["factors"].__setitem__(0, {"tag": "iverson", "include": [1] * 4}))
-    refusal("iverson_in_max_plus_node", "bool_to_tropical_true",
-            lambda n: n["terms"][0]["factors"].__setitem__(0, {"tag": "iverson", "include": [1] * 7}))
+    # (The Iverson lift removed the former refusals `iverson_in_real_node` / `iverson_in_max_plus_node`:
+    # real and max-plus nodes now admit Iverson factors; their values are pinned by the nonlin differential.)
     # Scan-level: an empty step range must still validate the Boolean step block's include table.
     s = "bool_scan_step_iverson"
     refusal("bool_scan_empty_step_bad_include", s, lambda n: (n.update(step_count=0), next(
@@ -412,8 +410,7 @@ def verify(precision, checked_path, logic_path=None):
         "bool_include_short", "bool_include_long", "bool_include_entry_2", "bool_include_entry_true",
         "bool_scan_empty_step_bad_include", "bool_scan_empty_step_include_entry_2")})
     bool_reason.update({"semantics_without_algebra": "legacy metadata-free", "bool_unknown_tag": "unknown factor tag",
-                        "bool_read_with_include": "only valid on an iverson factor",
-                        "iverson_in_real_node": "require boolean algebra", "iverson_in_max_plus_node": "require boolean algebra"})
+                        "bool_read_with_include": "only valid on an iverson factor"})
     assert set(bool_reason) == {name for name, _ in bool_cases}
     # A Boolean scan record carries no `state_init`/`semantics`: zero init, never refused.
     assert "state_init" not in bby[s]["scan" + suffix] and "semantics" not in bby[s]["scan" + suffix]
