@@ -163,6 +163,9 @@
     "new": "false",
     "targets": [
       "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) == some (ScanPlanError.causalityFailure 1 1 0 0)"
     ]
   }
 ]

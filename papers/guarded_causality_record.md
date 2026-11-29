@@ -1,5 +1,10 @@
 # Guarded causality: Lean slice record (2026-11-28)
 
+**Final clearance:** the owner-authorized initializer fix `da6a762a` resolves the
+original soundness finding. The fix's full gate, eight drivers, affected mutations
+and fresh scoped soundness review are green. The historical stop below is
+preserved; the final fix measurements and approved conservative boundary follow it.
+
 Plan: [guarded causality Lean implementation](../leanncd/docs/superpowers/plans/2026-11-28-guarded-causality-lean.md).
 Evidence package: [prototype reports and patches](guarded_causality_files/).
 The four prewritten patches were applied without edits, starting from the five
@@ -32,7 +37,8 @@ state-write escapes. Compile Phase 5 retains one `stepMaskOf` entry per recurren
 the raw checker independently checks the consumer obligation.
 
 `termCausalityGuards` contributes the read's own term's Iverson factors only for
-bare reads. A unary can map the unwritten initializer to a non-absorbed value:
+bare reads with compatible captured-state initialization: finite `zero` or the
+reading assignment's own `algebraStateInit` (`0_K`). A unary can map the unwritten initializer to a non-absorbed value:
 max-plus `sin(-inf)` gives NaN, and the reference witness `gcUnaryIverson` has
 `isNaN = [false, true, true, true]`. Its bare neighbour is accepted. A mask excludes
 cells instead of multiplying them, so its certificate can cover unary reads,
@@ -71,8 +77,9 @@ The targeted command was
 timed with `/usr/bin/time -p`, logged to `leanncd/.cache/t2-build.log`.
 All Lean edits preceded this first build. The test commit and count/fidelity checks
 preceded it, following the owner's explicit order of work.
-Final G1/G2/G3 results and review dispositions are recorded below. Integration is
-BLOCKED by the independent soundness review; green gates do not resolve that finding.
+Original G1/G2/G3 results and review dispositions are recorded below. The first
+soundness review blocked integration; the authorized fix and fresh review later
+resolved that finding, as recorded in the final clearance section.
 
 The values come from `diffEqB`: reference AND compiled-plan approximate equality
 against literals independently computed by [expected_guarded.py](guarded_causality_files/expected_guarded.py).
@@ -111,7 +118,7 @@ First correction/stop: **8** underlying calls plus 2 parallel wrappers. The earl
 stop response incorrectly called this 10 underlying calls; 10 was the total
 including wrappers. Harness events independently confirm the corrected counts below.
 
-## Task 4 outcome: STOP, no integration
+## Task 4 first outcome: STOP (resolved by the authorized fix below)
 
 The independent soundness reviewer reported:
 
@@ -276,3 +283,135 @@ two mandatory preflight stops, the implementation and documentation stages, and
 Task 4. This is surfaced rather than claiming compliance. Reviewer turns are
 within budget. Finalization usage is additional and will be measured in the
 final response; it is not silently included in these snapshot figures.
+
+## Owner-authorized fix and final clearance
+
+The owner confirmed the counterexample is real, fixable and in scope. New
+production commit **`da6a762a`** makes `algebraStateInit` public above the adapter,
+passes the reading `a.algebra` and captured `st.initValue` to `termCausalityGuards`,
+and permits its Iverson half only when the read is bare and the initializer is
+finite `.zero` or the reader's own `0_K`. The mask half remains outside this
+condition. `compileScan` defines its single `stateInitOf` match before Phase 5
+and uses it in both Phase 5 and Phase 6; the derivation is shared, not claimed to
+be evaluated only once. No guard-row, mask-adapter or strict-profile logic changes.
+
+### Regression observations
+
+| Evidence | Before fix | After fix |
+|---|---|---|
+| `ScanTest` guards | 116 at `2c562379` | **123**, +7 |
+| `NonlinCompileTest` guards | 79 at `2c562379` | **81**, +2 |
+| Raw min-plus history, real reader | accepted by the defective adapter | `causalityFailure 1 1 0 0` |
+| Raw min-plus history, max-plus reader | accepted by the defective adapter | `causalityFailure 1 1 0 0` |
+| Real history / real reader neighbour | admitted | admitted and `D = [0, 1, 3]` |
+| Max-plus history / max-plus reader neighbour | admitted | admitted and `D = [0, 1, 2]` |
+| Four reading algebras | bare-read-only filter | finite zero and own `0_K` certify; opposite infinities do not |
+| Incompatible init, unary, sole-consumer mask | mask certificate | mask certificate preserved |
+| Legal source real reader over min-plus history | admitted by defective Phase 5 | `stateReadNotCausal "H" "H" 1 0 0` |
+| Source real-history neighbour | admitted | reference AND compiled `D = [0, 1, 3]` |
+| AGENTS injected tail | 2094 bytes before fix | 2095 bytes, within ~3000 |
+
+Before counts were independently obtained from the exact pre-fix committed
+blobs; after counts were obtained from the restored built files. The seven raw/
+function guards accompany one `run_cmd` that executes both accepted neighbours.
+That runtime block is additional evidence, not another `#guard`.
+Every old guard passed the corrected targeted build and the full G1 gate.
+The unchanged oracle still pins 24,576 / 3,778 / 0 / 2,366 / 569.
+
+### Fix validation commands, in execution order
+
+The commands below ran separately and in the background with timed logs. No
+Lake-using jobs overlapped. `<WT>` has the same absolute meaning as above.
+
+| Step | Command / targets | Wall s | Jobs | Outcome |
+|---|---|---:|---:|---|
+| Targeted attempt 1 | `bash <WT>/leanncd/scripts/lake-build.sh <WT>/leanncd Eval.Plan.ScanTest Eval.Plan.NonlinCompileTest` | 47.01 | 8522 | FAILED: new raw-fixture structure layout; production and new source pins compiled |
+| Targeted attempt 2 | same command | 12.71 | 8522 | FAILED: new fixture's bang-index required an unavailable `Inhabited TensorSignature` |
+| Corrected targeted | same command | **14.31** | **8522** | PASS, all existing and new pins |
+| G1 | `bash <WT>/leanncd/scripts/lake-build.sh <WT>/leanncd Tests JaxExperiment` | **103.05** | **8846** | PASS, zero diagnostic errors, 81 modules rebuilt |
+| G2 | `bash <WT>/leanncd/experiments/jax_bridge/check-lean-drivers.sh` | **63.20** | not exposed | PASS, all eight Lean drivers |
+| GC14 discovery | `env MUTATION_LOG=<WT>/leanncd/.cache/fix-gc14-mutated.log bash <WT>/leanncd/scripts/mutation-cycle.sh 'GC14 (Iverson guards ignore captured-state initialization)' <WT>/leanncd LeanNCD/Eval/Plan/Scan.lean '!(initValue == .zero || initValue == algebraStateInit alg)' 'false' Eval.Plan.ScanTest` | **39.80** | 8495 restored | KILLED; restored build PASS |
+| G3 verification | `bash <WT>/leanncd/scripts/mutation-manifest.sh --out <WT>/papers/guarded_causality_files/mutation_run_fix.md <WT>/leanncd <WT>/papers/guarded_causality_mutations_post.json 'GC8 ' 'GC12 ' 'GC13 ' 'GC14 '` | **170.19** | 8495 / 8521 restored | **4/4 PASS**, every expected failure observed, byte-identical restoration |
+
+Total fix gate wall time, including failed attempts and discovery: **450.27 s**.
+The one-targeted-attempt budget was breached by two controller mistakes, adding
+**59.72 s**. They were fixed only in the new fixture; no old pin was adjusted.
+GC14 ran twice: once to observe its actual diagnostic, once to verify the
+manifest with that observed `expect`. This is explicit additional work, not a
+claim of a single cycle. No extra full build or driver replay ran.
+
+The first and final unfiltered manifest checks reported 13 entries, 13 selected,
+every old string unique. GC8's replacement preserves the initializer condition;
+GC12's find-string was unchanged; GC13's includes the new reader/init arguments.
+GC14's expected failure was copied verbatim from its full discovery diagnostic:
+`gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) == some (ScanPlanError.causalityFailure 1 1 0 0)`.
+The discovery also failed the symmetric raw refusal and opposite-infinity grid;
+it did not fail from a parser/setup error.
+
+| Fix mutation | Restore jobs | Expected failure seen | Result |
+|---|---:|---|---|
+| GC8 | 8495 | `UnaryOp.log` | PASS |
+| GC12 | 8521 | `diffEqB gcKvHist` | PASS |
+| GC13 | 8521 | `diffEqB gcLinHist` | PASS |
+| GC14 | 8495 | observed complete raw counterexample refusal expression | PASS |
+
+The [four-entry results](guarded_causality_files/mutation_run_fix.md) supplement,
+not overwrite, the [original 12-entry run](guarded_causality_files/mutation_run.md).
+After the reruns, an explicit five-file diff against `da6a762a` was empty.
+GC1-4, GC6, GC7 and GC9-11 were **not rerun on the fix**: their mutated regions
+were untouched; the oracle/combinator paths remain unchanged, and their old
+Iverson fixtures use compatible zero initialization or unchanged mask guards.
+All their original killer fixtures passed the corrected targeted and full gates.
+Their original PASS outcomes are carried with this qualification. GC5 remains
+dropped, not silently counted as a pass.
+
+### Fresh soundness disposition
+
+Fresh reviewer session `3944d4da-0e3c-46f7-8593-95b64ce76472` appended its review
+to [review_soundness.md](guarded_causality_files/review_soundness.md), preserving
+the original finding. **APPROVE:** the original and mirrored opposite-infinity
+counterexamples are now refused, both call sites pass the correct reader/captured
+initializer, and masks, unary exclusion and strict predicates are preserved.
+No new blocker was found. The original tests lens was not rerun, as directed.
+Its raw-count and multi-field-neighbour documentation qualifications are corrected.
+
+**Intentional legitimate-program loss:** the exact initializer-only rule also
+refuses some safe cast/Boolean Iverson-only programs previously certified. A
+Boolean reader with `realToBool` over min-plus history maps unwritten `posInf` to
+one, which a false Boolean factor safely removes, but the prescribed condition
+still rejects that initializer. This is accepted owner-authorized conservatism,
+not a claim that no possible legal program lost certification. No old fixture
+flipped, no cast exemption was invented, and the remaining non-finite-future
+qualification is unchanged.
+
+### Final accounting snapshot
+
+Harness `tool.execution_start` events confirm **42** controller fix-implementation
+calls before G1, **29** validation/close-out calls through the measurement point,
+and **25** fresh-review operations. The review's five parallel wrappers are not
+included by that harness; its reported 30 invocations therefore reconciles.
+Later record/integration calls are additional and measured in the final response.
+The metadata accounting probe itself failed once on string-form arguments and
+was corrected; that failed tool call is counted, not omitted.
+
+| Session, at accounting snapshot | Model calls | Cumulative input | Peak input |
+|---|---:|---:|---:|
+| Controller, whole execution | 129 | 23,779,159 | **275,316** |
+| Original SOUNDNESS | 16 | 1,094,134 | 104,355 |
+| Original TESTS | 16 | 973,176 | 98,522 |
+| Fresh fix SOUNDNESS | 8 | 324,263 | 53,579 |
+| Total | 169 | **26,170,732** | — |
+
+Execution is below ~175M at this snapshot. **Controller breaches are explicit:**
+129 model calls exceeds the ~60-turn guideline, and peak 275,316 exceeds ~250k.
+The controller crosses multiple committed stages and mandatory earlier stops,
+but that does not erase the breaches. Fresh review is within its call/context
+budgets. The Claude-only token-report command's lack of a transcript remains
+documented above; these values come from Copilot harness telemetry, with cache
+tokens counted once. Finalization usage is measured separately in the response.
+
+The ledger remains untracked through integration. Only this named branch and
+worktree are eligible for cleanup; evidence is copied before removal. No remote
+push, JAX verifier, gradient run, binary32 guarded fixture or unrelated cleanup
+is part of this close-out. Production passed G1 and the scoped review is clear,
+so local integration is authorized.

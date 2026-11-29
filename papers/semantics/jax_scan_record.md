@@ -2741,14 +2741,40 @@ all eight Lean drivers passed (64.19 s), and the 12 mutants all passed their
 killed/restored/expected-string gates (486.05 s). Full measurements, the mutant
 table and independent review dispositions are in the slice record.
 
-**Integration BLOCKED by independent soundness review.** A bare Iverson read of
+**First soundness finding (now fixed).** A bare Iverson read of
 a min-plus history from a real recurrence can gather its unwritten `+inf`
 initializer and compute `0 * +inf = NaN`, even if the completed future history is
 entirely finite and no unary is present. `checkStateInitTie` validates writers,
 not whether a reading algebra absorbs a captured state's initializer. This is
 outside the owner's fixed non-finite-future caveat. The statically derived raw
-counterexample is in `papers/guarded_causality_files/review_soundness.md`; no
-counterexample probe or production fix was run. The branch was not merged.
+counterexample is in `papers/guarded_causality_files/review_soundness.md`. This was
+the first review outcome; the owner-authorized fix below resolves it.
+
+**Review finding FIXED (`da6a762a`).** The Iverson adapter now additionally
+requires captured initialization to be finite `zero` or the reading assignment's
+own `algebraStateInit` (`0_K`). The existing unary exclusion stays, and masks remain
+independent exclusion certificates. The raw checker passes `a.algebra` and
+`st.initValue`; Compile Phase 5 and Phase 6 use one shared `stateInitOf` match.
+The original real-reader and max-reader raw counterexamples now refuse at
+`causalityFailure 1 1 0 0`. Real and max-plus neighbours execute `[0, 1, 3]` /
+`[0, 1, 2]`. A legal source real reader over min-plus state is also pinned, with
+a real-initializer `diffEqB` neighbour. Counts are ScanTest **116 -> 123** and
+NonlinCompileTest **79 -> 81**, with no existing pin flipped.
+
+Fix gates: corrected targeted **8522 jobs / 14.31 s**, G1 **8846 jobs / 103.05 s**
+(81 rebuilt modules, zero diagnostic errors), G2 **eight drivers / 63.20 s**,
+GC14 discovery **39.80 s**, affected-manifest G3 **4/4 / 170.19 s**.
+Two failed targeted attempts on new-fixture mistakes added **59.72 s**, exceeding
+the one-attempt budget; they are not omitted. GC8, GC12, GC13 and GC14 passed with
+expected diagnostics and byte-identical restoration. Untouched mutants were not
+rerun, with reasons in the slice record; GC5 stays dropped.
+
+The fresh scoped soundness review **APPROVES** the fix and notes intentional
+conservatism: some safe cast/Boolean Iverson-only programs lose certification
+under the owner's exact initializer rule. No exemption was invented. The tests
+lens was not rerun. Patch 0003's raw subgroup is **23**, not 25, and mask neighbours
+may change both mask and context rank. Complete measurements, Rule 6 breaches
+and review dispositions remain in the slice record.
 
 **Limits.** The JAX Iverson lift, history fixtures, min-plus JAX support and
 einsum/candidate changes are the next slice. GC5 stays dropped; the sink leaf,

@@ -46,6 +46,14 @@ clearance, integrate into local main with `--ff-only` if possible, otherwise a
 merge commit, preserve the ledger/log evidence, remove only this worktree and
 delete only this branch. No push. Final rerun measurements belong in the record.
 
+**Fix clearance measured:** the corrected targeted build is 8522 jobs / 14.31 s;
+G1 is 8846 jobs / 103.05 s; G2 is all eight drivers / 63.20 s; GC14 discovery
+is 39.80 s; affected-manifest G3 is 4/4 PASS / 170.19 s. The fresh soundness
+review approves the original-counterexample fix and explicitly accepts the
+specified conservative loss for some safe cast/Boolean Iverson programs.
+All existing pins passed. Guard counts are independently verified 116 -> 123
+and 79 -> 81. Record, preserved logs and final harness counts carry the evidence.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development (recommended) or superpowers:executing-plans. Steps use checkbox syntax. The plan is executor-agnostic (Claude or GPT): no Claude-only tooling, patch-driven, every command is a plain separate shell command.
 
 **Process path: FULL** (soundness surface: the scan checker now ACCEPTS free-axis state reads it used to refuse; about 5 work items, a 24,576-case oracle, 12 mutants). The code was prototyped and verified on branch `worktree-proto-guarded-causality` (prototype tip `f96e6a5a`, production+test tip `ab9db451`, base `a008ae51`) and ships as four patches; the executor re-applies them, it does not re-derive them.
@@ -120,7 +128,7 @@ Stop/report: a `--check` fails; the stat differs; more than ~60 calls.
 
 ## Task 2: Tests and the one targeted build (patches 0003 + 0004; one commit)
 
-**Fixtures 0 JAX; Lean test pins: ScanTest +39, NonlinCompileTest +20 (oracle 24,576 cases, 25 raw-plan pins, 7 combinator pins, 20 source-level `#guard`s); mutant cycles 0 here (12 at G3); builds: the T2 build once.** Same dispatch D1.
+**Fixtures 0 JAX; Lean test pins: ScanTest +39, NonlinCompileTest +20 (oracle 24,576 cases, 23 raw-plan/predicate/function pins, 7 combinator pins, 20 source-level `#guard`s); mutant cycles 0 here (12 at G3); builds: the T2 build once.** Same dispatch D1.
 
 Files: `gcBruteSafe`, `gcCases`, `gcRead`, `gcLeaf` (oracle, 9 checks: count, soundness, lambda-0 parity two ways, certified / in-class-refused / in-class-gap counts, context-coefficient-0 guard never certifies, own-coefficient-1 read never certified), `gcCheck`, `ivScan`, `ivOneLeT`, `ivZeroLeT`, `mhMask`, `mhMaskGe`, `mhRead`, `mhAx`, `mhSigs`, `mhBlock`, `mhScan`, `mhBlockTwoReaders`, `gc2Read` (raw-plan pins on the donors `deepHistoryScan` and `nonAdvancingScan`), `gcS`, `gcT`, `gcOk`, `gcGood`, `gcBad` (combinator pins: `or` needs both sides, `and` either, `not` never, `lt` offset) @ `leanncd/test/Eval/Plan/ScanTest.lean` (end of file, section "Guarded causality oracle" and "raw-plan pins"); `gcKvHist`, `gcWhereLt`, `gcWhereEq`, `gcWindowMask`, `gcUnaryMask`, `gcLinHist`, `gcDpPrefix`, `gcDpSegment`, `gcUnaryIverson` and the refusal programs @ `leanncd/test/Eval/Plan/NonlinCompileTest.lean` (new section "Guarded causality, source level", donors `diffEqB`, `sourceEvalOf`, `sourceCompileCauseOf`, `tl`).
 
