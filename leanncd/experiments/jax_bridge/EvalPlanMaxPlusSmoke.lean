@@ -405,12 +405,42 @@ def booleanRaw : IO (List String) := do
     (blAssign 0 #[] #[{ contextPos := #[], iterationShape := #[0], outputPos := #[], reductionPos := #[0], factors := #[] }]) #[]]
   return out
 
+/-- A scan whose BASE block carries an Iverson factor: `D[j, 0] := max_k X[j,k] · [k ≤ j]`, then
+    `D[j, t+1] := D[j, t] · U[j]` (max-plus `+`). The base statement is one unstacked include table. -/
+def ivBaseProg : TLProgram := tlprog!{
+  iter t = 4
+  tensor f64 X(j, k), U(j), D(j, t)
+  D[j, 0]    := maxreduce(X[j, k] · [k ≤ j])
+  D[j, t +1] := maxreduce(D[j, t] · U[j])
+}
+
+/-- Iverson factors on the UNSTACKED (full iteration shape) include-table path of real and max-plus
+    nodes, which the step-major stacked scan fixtures (`lin_hist`, `dp_segment`) do not exercise:
+    a non-scan max-plus node, a non-scan real node, and a scan base block. Each excluded cell holds a
+    finite value LARGER than the surviving cells, so an ignored guard changes the result. -/
+def ivUnstacked : IO (List String) := do
+  let ij : PosPredArith := .affine ⟨#[1, 0], 0⟩
+  let jj : PosPredArith := .affine ⟨#[0, 1], 0⟩
+  let row (alg : ContractionAlgebra) : AssignPlan :=
+    { blAssign 1 #[3] #[blRow 3 3 #[.read (blId2 0 3 3), .iverson (.rel .le ij jj)]] with algebra := alg }
+  let x := dense [3, 3] #[1, 2, 3, 100, 4.5, 5.25, 90, 80.5, 6]
+  let sigs : Array TensorSignature := #[⟨#[3, 3], .f64⟩, ⟨#[3], .f64⟩]
+  let mut out := []
+  -- `Y[i] := max_j X[i,j] · [i ≤ j]` (max-plus: an excluded cell is `-inf + x`).
+  out := out ++ [← rawFixture "iv_maxplus_node" sigs (row admittedAlgebraMax) #[x]]
+  -- `Y[i] := sum_j X[i,j] · [i ≤ j]` (real: an excluded cell is `0 * x`).
+  out := out ++ [← rawFixture "iv_real_node" sigs (row admittedAlgebra) #[x]]
+  out := out ++ [← blScanFixture "iv_maxplus_scan_base" ivBaseProg
+    (HashMap.ofList [("X", dense [3, 3] #[1, 50, 60, 2, 3, 70, 4, 5, 6]), ("U", dense [3] #[0.5, 1, -2])])]
+  return out
+
 end JaxBridge.MaxPlusSmoke
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
   let adv ← JaxBridge.MaxPlusSmoke.adversarial
   let ctx ← JaxBridge.MaxPlusSmoke.contextFixture
   let bl ← JaxBridge.MaxPlusSmoke.booleanRaw
-  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx]) ++ "\n]\n" ++
+  let iv ← JaxBridge.MaxPlusSmoke.ivUnstacked
+  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx] ++ iv) ++ "\n]\n" ++
     "BOOLEAN = [\n" ++ String.intercalate ",\n" bl ++ "\n]\n")
-  IO.println s!"max-plus: generated {adv.length + 1} checked edge cases, {bl.length} Boolean raw fixtures"
+  IO.println s!"max-plus: generated {adv.length + 1 + iv.length} checked edge cases, {bl.length} Boolean raw fixtures"

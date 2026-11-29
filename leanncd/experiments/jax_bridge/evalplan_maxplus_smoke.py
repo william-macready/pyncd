@@ -205,7 +205,7 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 14
+    assert len(fixtures) == 17
     bool_fixtures = checked_module.BOOLEAN
     assert len(bool_fixtures) == 18
     for f in fixtures + bool_fixtures:
@@ -233,6 +233,27 @@ def verify(precision, checked_path, logic_path=None):
         got = np.asarray(run(multi, jit))
         wanted = np.asarray([2, -np.inf, 5, 7, 9, np.nan], dtype=nd)
         assert np.array_equal(got, wanted, equal_nan=True), ("max_multi_term_winners", jit, got)
+
+    # Iverson factors on the UNSTACKED include-table path (non-scan real / max-plus nodes and a scan BASE
+    # block), against independent numpy loops. Every excluded cell holds a finite value larger than the
+    # surviving ones, so an ignored guard (or a wrong annihilator) changes the result.
+    ivx = np.asarray([[1, 2, 3], [100, 4.5, 5.25], [90, 80.5, 6]], dtype=nd)
+    want_max = np.asarray([max(ivx[i, j] for j in range(3) if i <= j) for i in range(3)], dtype=nd)
+    want_sum = np.asarray([sum((ivx[i, j] for j in range(3) if i <= j), nd(0)) for i in range(3)], dtype=nd)
+    assert not np.array_equal(want_max, ivx.max(axis=1)) and not np.array_equal(want_sum, ivx.sum(axis=1))
+    sx = np.asarray([[1, 50, 60], [2, 3, 70], [4, 5, 6]], dtype=nd)
+    su = np.asarray([.5, 1, -2], dtype=nd)
+    want_scan = np.zeros((3, 4), dtype=nd)
+    want_scan[:, 0] = [max(sx[j, k] for k in range(3) if k <= j) for j in range(3)]
+    for step in range(1, 4):
+        want_scan[:, step] = want_scan[:, step - 1] + su
+    assert not np.array_equal(want_scan[:, 0], sx.max(axis=1))
+    for jit in (False, True):
+        for name, want in (("iv_maxplus_node", want_max), ("iv_real_node", want_sum)):
+            got = np.asarray(run(by[name], jit))
+            assert got.dtype == nd and np.array_equal(got, want), (name, jit, got, want)
+        got = np.asarray(run(by["iv_maxplus_scan_base"], jit)[0])
+        assert got.dtype == nd and np.array_equal(got, want_scan), ("iv_maxplus_scan_base", jit, got, want_scan)
 
     # Validate metadata even for empty domains: no silently ignored invalid tags.
     template = by["bool_to_tropical_true"]
