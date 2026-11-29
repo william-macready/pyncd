@@ -2782,3 +2782,126 @@ not-over-rel flipping, the 569-case gap, excluded-cell loud unary domain errors,
 finer Iverson unary rules and unpinned sibling cells remain explicit parked items
 in the slice record. Binary32, gradients and bit-exact parity are not demonstrated here.
 
+## 32. Iverson factors in real and max-plus nodes on JAX (2026-11-28)
+
+Slice record: [papers/jax_iverson_lift_record.md](../jax_iverson_lift_record.md);
+plan: [JAX Iverson lift](../../leanncd/docs/superpowers/plans/2026-11-28-jax-iverson-lift.md);
+prototype evidence: [report](../jax_iverson_lift_files/report.md).
+All six patches are committed unchanged on branch `jax-iverson-lift`, through `6ceafc2c`.
+Implementation and T1/T2 checks passed; T4 full gates, mutants, whole-branch reviews
+and local merge are PENDING. The earlier dated sections remain historical.
+
+**Two production deletions.** `renderAffineTerm` in `EvalPlanCodegen.lean` no longer
+throws `iversonFactor` for a non-Boolean affine-reference node; `_check_factors` in
+`evalplan_affine_runtime.py` no longer requires Boolean algebra for an Iverson record.
+The record format and `_run_term` / `_run_scan_node` need no change: the term fold
+already selects `where(include, factor_id, reduce_id)`, and the scan runtime already
+stacks Iverson tables step-major and slices row `r` at step `r`. `iversonIncludeTable`
+decides the static 0/1 entries in Lean over the iteration coordinates. Non-scan nodes
+and scan base blocks use the full unstacked iteration-shape table.
+
+Guard-false contributions are EVALUATED, then annihilated; this is not exclusion of
+the whole product. Real factor/reduction identities are `1` / `0` (`0 * stored`);
+max-plus identities are `0` / `-inf` (`-inf + stored`). Thus non-finite stored values
+can still produce NaN. The unchanged checker requires a bare guarded state read
+with finite `zero` or the reader's own `algebraStateInit` (`0_K`) initialization.
+`requireNoIverson`, `einsumOnly`, both candidate conversions and the binary32
+candidate still refuse Iverson; the JAX algebra gate still refuses min-plus.
+
+**Fixtures and exact pins.** Both precisions ship `kv_hist`, `lin_hist`, `dp_segment`
+(binary32 names have the `32` suffix), all with `scans := 1`:
+
+| Fixture | Exact tuple | Intent and T2 result |
+|---|---|---|
+| `kv_hist` / `kv_hist32` | `(7, 0, 1)` | Natural `Kh[k,t+1] := Kn[t,k]` history, masked softmax over `s <= t`; 30-entry step mask table, no production change; values vs independent numpy, pure-JAX and central-difference gradients passed |
+| `lin_hist` / `lin_hist32` | `(9, 0, 0)` | Real Iverson window, iteration shape `[5,2,4,6]` ordered `(t,v,k,s)`; independent numpy values, include-table definition and real gradient pins passed |
+| `dp_segment` / `dp_segment32` | `(2, 0, 0)` | Max-plus window; `iter t = 7` runs 6 steps, iteration shape `[6,3,5]` ordered `(t,j,s)`, `D0 = [0,-inf,-2]`; independent numpy loop and finite eager/JIT gradients passed |
+
+`lin_hist` uses `s <= t and s > t - 3` (OD-4). The original prefix guard was
+value-redundant with zero-initialized unwritten cells: prototype mutant P2 survived
+`lin_hist` and was killed only by `dp_segment`. Patch 0005 makes the guard visible:
+at `t=3` it excludes `s=0`, at `t=4` it excludes `s=0,1`. T2 re-observed the
+window-versus-prefix value gap `1.847e-01` and coordinate-0 gradient gap `9.882e-01`
+in both precisions. The prototype observed P2's first killer become `lin_hist eager Y`;
+the branch's mutant rerun is still T4 work. `W[0,3] = 20` similarly makes the DP
+window non-vacuous. No DP matrix from the old prototype console log is asserted.
+`NEG_INF_FIXTURES` allows only `dp_segment` / `dp_segment32` expected negative
+infinities: the `-inf` pattern must match and NaN / `+inf` are rejected.
+`kv_hist` / `kv_hist32` join `TRANSFORMER_FIXTURES` for the tolerance gate.
+
+**Unstacked-path pins (patch 0006).** These ship in `EvalPlanMaxPlusSmoke` /
+`evalplan_maxplus_smoke.py`, not the fast nonlin runner. Values below are prototype
+observations (independent numpy loops, identical eager/JIT and f64/f32); branch
+runtime validation is pending T4/G-A.
+
+| Fixture | Input / guard | Expected | Guard ignored |
+|---|---|---|---|
+| `iv_maxplus_node` | `max_j X[i,j] . [i <= j]`, `X = [[1,2,3],[100,4.5,5.25],[90,80.5,6]]` | `[3,5.25,6]` | `[3,100,90]` |
+| `iv_real_node` | `sum_j X[i,j] . [i <= j]`, same `X` | `[6,9.75,6]` | `[6,109.75,176.5]` |
+| `iv_maxplus_scan_base` | Base `max_k X[j,k] . [k <= j]`, step `D[j,t] . U[j]`, `iter t = 4`; `X = [[1,50,60],[2,3,70],[4,5,6]]`, `U = [0.5,1,-2]` | `[[1,1.5,2,2.5],[3,4,5,6],[6,4,2,0]]` | Base `[60,70,6]` |
+
+Excluded finite cells exceed survivors, so ignoring the guard changes values.
+The expected max-plus runner count is 70 checked views / 54 refusals per precision
+and 17 checked edge cases / 18 Boolean raw fixtures. These are NOT T2 runtime results.
+D1's non-scan real, non-scan max-plus and max-plus scan-base value gaps are covered
+by the shipped pins; a real-algebra scan base block still has no fixture of its own.
+
+**Cross-algebra pins and conservative gap (OD-3).** `ScanIversonRefusalTest` pins
+`refusalCause realOverMax` at `prepareEvalPlan` as
+`.scan (.stateReadNotCausal "H" "H" 1 0 0)`. `rendersIverson realOverReal` and
+`rendersIverson maxOverMax` accept (their numerical neighbours are the history
+fixtures). `maxOverMin` is source-refused earlier by `sortCastUnsupported "D" "H"`;
+the raw opposite-infinity case is only library-pinned by `gcCheck gcInitSigs
+(gcInitScan admittedAlgebraMin admittedAlgebra)` at `causalityFailure 1 1 0 0`.
+`rawPosInfInit` pins `stateInitAlgebraMismatch`. T2's build passed these guards.
+This is not a blanket ban on cross-algebra reads: max-plus over real-written
+history was accepted in the prototype, but has no dedicated fixture.
+
+No certificate relaxation ships. The three lost program classes and conservative
+costs are: unary `maxreduce(sin(D[j,s]) * W[s,t] * [s <= t])`, refused
+`stateReadNotCausal "D" "D" 0 0 0` (reference NaN from unwritten `-inf`; masked
+softmax neighbour accepted; finer rule 1-2 dispatches); real over max-plus history
+(whole-product exclusion semantics, certificate relaxation and new oracle,
+about 3 dispatches, changing existing Iverson bytes); causal non-normal-form
+`s <= t or s = 0` (about 1 dispatch).
+
+**Case x class coverage (pins shipped; final runtime gates/reviews pending).**
+This is the plan's sibling family: an accepted path silently ignores cells.
+
+| Case | A: accepted pins | R: refusal pins | S: unpinned / judgment |
+|---|---|---|---|
+| 1 real scan step | `lin_hist`, `lin_hist32`, exact `(9,0,0)`, numpy/window/gradients; P1/P2/P4/P5 | — | Real scan BASE fixture absent; `iverBase` renders `[1,0]`, shared path is not a dedicated numerical witness (0.25 dispatch) |
+| 2 max-plus scan step | `dp_segment`, `dp_segment32`, exact `(2,0,0)`, absorbing row/window; P3 | — | — |
+| 3 Boolean scan | Existing `bool_scan_step_iverson`, `bool_scan_step_iverson_ge` | — | Untouched; final runner pending |
+| 4 non-scan real | `iv_real_node`, `testIversonAffineAccepted`, `gridPin`; P7 family | — | D1 pins shipped, T4 value check pending; P7's first killer is max-plus, not this real fixture |
+| 5 non-scan max-plus | `iv_maxplus_node`, `gateMatrix`; P7/P8 | — | D1 pins shipped, T4 value check pending |
+| 6 einsum candidates | — | `testIversonEinsumRejectedLocated`, `loweringToAffineTableCandidate`, `loweringToEinsumCandidate`, `f32IversonPrepared?` (`iversonFactor`) | — |
+| 7 min-plus | — | `gateMatrix` algebra gate | No Iverson-specific pin; refusal before factors is judgment, not separately probed |
+| 8 cross-algebra read | `rendersIverson realOverReal`, `rendersIverson maxOverMax`, history value neighbours | `realOverMax`, `maxOverMin`, `rawPosInfInit`; raw opposite-infinity library pin | Max-plus over real-written history accepted in prototype, unpinned (0.25 dispatch) |
+| 9 unary under Iverson | — | Library `gcUnaryIverson` and NaN witness in `NonlinCompileTest` | No JAX-level refusal pin (0.25 dispatch); raw-record bypass awaits soundness review |
+| 10 mask-only history | `kv_hist`, `kv_hist32`, exact `(7,0,1)`, 30 entries | — | No fixture combining a step-aware mask and an Iverson factor; T4 soundness adjudication pending |
+
+**Mutants.** I1 restores the emitter refusal (`testIversonAffineAccepted`); I2
+ignores the predicate (`gridPin`). P1 swaps select, P2 ignores guard, P4 reads row 0,
+P5 reads shape-major (first killer `lin_hist eager Y`); P3 substitutes max-plus
+annihilator 0 (`dp_segment eager D`); P6 restores the runtime refusal (`ValueError`).
+P7 ignores the unstacked include table and P8 uses unstacked annihilator 0
+(both first killed by `iv_maxplus_node` eager in the prototype). The identical
+P7/P8 first failure reflects positive excluded cells, not distinct oracle coverage.
+T4 must fill actual branch kill/restoration results and review adequacy; none ran in T3.
+
+**Measured gates to date.** T1 builds 80.68 s (8526 jobs, 11 built) / 22.54 s
+(8526 jobs, 3 built), generations 20.00 s / 14.89 s (67 / 58, byte-identical).
+T2 combined build 25.85 s, generation 16.19 s (70 / 61), fast f64/f32
+18.90 s / 18.77 s, all exit 0; prototype diff through the patches was empty.
+Detailed numerics, gate status and accounting are in the [slice record](../jax_iverson_lift_record.md).
+T3 is markdown-only: no Lean/Python edits, builds or runtime gates.
+
+**Parked.** Real scan-base witness (0.25 dispatch); OD-3 relaxations above;
+einsum Iverson and min-plus JAX (separate slices); rank>1 masked shape (2-3),
+zero-step runtime (1 small), stale Lean docstrings (0.25 plus rebuild), `log`/`recip`
+under a mask (1), raw `causalityFailure` through JAX (1), DP gradient oracle (0.5),
+max-plus-over-real witness and JAX unary-refusal pin (0.25 each), all dispatch
+estimates, not measured. `gcLinHist` stays unchanged deliberately. Full parked
+ownership, accounting deviation and remaining review questions are in the slice record.
+

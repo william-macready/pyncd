@@ -1,0 +1,269 @@
+# JAX Iverson lift: slice record
+
+Plan: [2026-11-28-jax-iverson-lift](../leanncd/docs/superpowers/plans/2026-11-28-jax-iverson-lift.md).
+Evidence: [jax_iverson_lift_files](jax_iverson_lift_files/) ([prototype report](jax_iverson_lift_files/report.md),
+`patches/`); manifests: [Lean](jax_iverson_lift_mutations_post.json) and
+[Python](jax_iverson_lift_mutations_python.json).
+Lean prerequisite: [guarded causality record](guarded_causality_record.md);
+scope: [step masks](semantics/jax_step_mask_scope.md) /
+[causality certificates](semantics/jax_causality_certificates_scope.md).
+Technical record: [jax_scan_record section 32](semantics/jax_scan_record.md#32-iverson-factors-in-real-and-max-plus-nodes-on-jax-2026-11-28).
+
+Slice dated 2026-11-28; execution recorded 2026-11-29 on branch `jax-iverson-lift`, worktree
+`/Users/williammacready/code/python/pyncd/.claude/worktrees/jax-iverson-lift`.
+Execution base: `b931e7ba66d1fd907b447b10cc52249dbc53483e` (local main with the plan package);
+production/prototype base: `5c6d203b`. Controller: GitHub Copilot, with task-scoped dispatches.
+The prototype tip `d48087ee029e085fd31b446ebbcb03fe5aaa87f7` is available on main,
+contrary to the plan's normal-checkout assumption. All six patches were applied unchanged.
+**Status: implementation committed through T2 (`6ceafc2c`); Task 3 documents it.
+T4 final gates, mutants, two review lenses and local integration are PENDING.**
+The controller fills the final SHA, gate outcomes and final budgets at closeout.
+Nothing has been pushed; no merge or worktree removal occurred in T3.
+
+Fixed decisions: OD-1 affine-reference only; OD-2 no min-plus JAX; OD-3 no
+cross-algebra/unary/non-normal-form certificate relaxation; OD-4 window the real
+history guard; OD-5 serialize mutants within each family after final verifiers
+and max-plus bundle generation (disjoint Lean/Python families may overlap);
+OD-6 preserve the baseline byte-identity check.
+
+## What landed
+
+Two production deletions lift the non-Boolean Iverson refusal in `renderAffineTerm`
+(`EvalPlanCodegen.lean`) and `_check_factors` (`evalplan_affine_runtime.py`).
+`iversonIncludeTable` already emits static 0/1 tables, stacked step-major in scan
+steps and unstacked in ordinary nodes/base blocks. `_run_term` already folds
+`where(include, factor_id, reduce_id)` and `_run_scan_node` already slices step rows:
+neither needs a change. Real identities are `1` / `0`; max-plus identities are
+`0` / `-inf`. Guard-false contributions are evaluated then annihilated, not skipped.
+The Lean checker and library tests are unchanged; this is experimental JAX rendering,
+not executable-evidence certification. Einsum/candidate paths still refuse Iverson,
+and min-plus remains refused by the algebra gate.
+
+The nonlin fixtures `kv_hist`, `lin_hist`, `dp_segment` and their binary32 siblings
+bring counts from 67 / 58 to 70 / 61, with exact tuples `(7,0,1)`, `(9,0,0)`,
+`(2,0,0)`, each `scans := 1`. `kv_hist` is mask-only (30-entry table);
+`lin_hist` uses `s <= t and s > t - 3`, width 3 at 5 steps and history extent 6.
+`dp_segment` uses the same window, `iter t = 7` running 6 steps, `s` extent 5,
+`j` extent 3, `D0 = [0,-inf,-2]` and `W[0,3] = 20`.
+Independent numpy models, include-table/non-vacuity checks and real gradient
+oracles ship; DP gradients are checked for structure and finiteness, not against
+a pure-JAX or finite-difference oracle (integer ties).
+`NEG_INF_FIXTURES` admits negative-infinity expectations only for the two DP
+fixtures, requiring the identical `-inf` pattern and rejecting NaN / `+inf`.
+`kv_hist` siblings join the transformer tolerance gate.
+
+Patch 0006 adds unstacked-path pins in the max-plus driver pair, not the fast
+nonlin runner. Prototype observations in both precisions, eager/JIT:
+`iv_maxplus_node` -> `[3,5.25,6]` (ignored guard `[3,100,90]`);
+`iv_real_node` -> `[6,9.75,6]` (ignored guard `[6,109.75,176.5]`) on
+`X = [[1,2,3],[100,4.5,5.25],[90,80.5,6]]`, guard `i <= j`.
+`iv_maxplus_scan_base` -> `[[1,1.5,2,2.5],[3,4,5,6],[6,4,2,0]]` on
+`X = [[1,50,60],[2,3,70],[4,5,6]]`, `U = [0.5,1,-2]`, base guard `k <= j`,
+`iter t = 4` (ignored-guard base `[60,70,6]`).
+These independent numpy loops distinguish ignored guards using larger excluded
+cells; their branch runtime gate remains pending. Expected runner counts become
+70 checked views / 54 refusals per precision, 17 checked edge cases / 18 Boolean
+raw fixtures. A real-algebra scan-base fixture is still missing.
+
+| Commit | Task / what |
+|---|---|
+| `70a24a40` | T1 / 0001: lift refusals, preserving einsum and min-plus boundaries |
+| `63d93283` | T2 / 0002: three history fixtures x two precisions, numpy/gradient pins, fast runner |
+| `63e605e0` | T2 / 0003: cross-algebra refusal and accepting-neighbour guards |
+| `360a2df9` | T2 / 0004: README, DSL/Plan AGENTS and Codegen-header stale-claim sweep |
+| `149f264c` | T2 / 0005: `lin_hist` window makes the real guard value-visible |
+| `6ceafc2c` | T2 / 0006: non-scan real/max-plus and max-plus scan-base numerical pins |
+| T3 SHA: controller fills at closeout | Scope notes, parked rows, section 32, live AGENTS corrections and this record |
+| Final/integration SHA: PENDING | Controller fills only after T4 gates and review dispositions |
+
+## Gates
+
+T0-T2 results below are execution observations recorded by their dispatches and
+supplied by the controller, not newly run by this markdown-only task.
+
+| Gate | Result | Wall |
+|---|---|---|
+| T0 worktree/preparation | PASS; base `b931e7ba`, Mathlib 8101/8094 (100%), 490 project oleans; JAX/numpy 0.10.0/2.5.2 | Not measured here |
+| T1 base `JaxExperiment` build | PASS, exit 0, no errors; 8526 reported jobs, 11 built records | 80.68 s |
+| T1 baseline generation | PASS, 67 / 58 | 20.00 s |
+| T1 after-0001 `JaxExperiment` build | PASS, exit 0, no errors; 8526 reported jobs, 3 built records | 22.54 s |
+| T1 after-0001 generation + byte comparison | PASS, 67 / 58; both generated modules byte-identical to baseline | 14.89 s generation |
+| T2 combined build after 0002-0006 | PASS, exit 0, no errors; 8526 jobs, 3 built records; all guards passed | 25.85 s |
+| T2 generation and independent count helper | PASS, 70 binary64 / 61 binary32; fast-runner symlinks verified | 16.19 s |
+| T2 fast differential f64 / f32 | PASS, exit 0, required `run_fixture ok` names; numpy, real gradient pins and finite DP gradients | 18.90 / 18.77 s process wall (17.3 / 17.2 s verifier wall) |
+| T2 guard counts / prototype fidelity | Observed 11 `ScanIversonRefusalTest` guards, 105 `EvalPlanCodegen` guards; diff to `d48087ee` empty for `leanncd/LeanNCD` and `leanncd/experiments/jax_bridge` | Not timed |
+| T3 documentation sweep | Markdown only; stale-value/pointer/identifier checks recorded by T3; no builds or Python execution | Not timed |
+| T4/G-A max-plus runner | PENDING; must observe 70 checked views, 54 refusals, 56 source views, 5 gradient input points, 20 point-forward views, 20 gradient views in each precision; generator 17 checked edge cases / 18 Boolean raw fixtures | PENDING |
+| T4/G-A full nonlin verifiers | PENDING; 70 float64 / 61 float32 fixture summaries required | PENDING |
+| T4/G-A eight Lean drivers | PENDING; Lean-only check, not a Python/JAX pass | PENDING |
+| T4/G-B Lean manifest check and I1-I2 | PENDING; unique old strings, 2/2 killed with expected strings and restored | PENDING |
+| T4/G-B Python P1-P8 | PENDING; 8/8 killed with expected strings and restored; max-plus bundles prerequisite | PENDING |
+| Final clean status / reviews / integration | PENDING; ledger remains untracked and is never committed | PENDING |
+
+T2 re-observed value errors for both real history fixtures: f64 `1.110e-16`
+(9007.2x headroom), f32 `3.902e-08` (25.6x; slightly better than the prototype's
+worst `4.7e-08`, not a defect). Window-versus-prefix gap `1.847e-01` in both
+precisions. `lin_hist` gradient errors versus pure-JAX `2.776e-16 / 1.788e-07`,
+versus central differences `5.606e-11 / 1.721e-07`; coordinate-0 gradient gap
+`9.882e-01`. `kv_hist` gradient errors `8.327e-17 / 5.960e-08` (pure-JAX),
+`5.639e-11 / 2.053e-08` (central differences), non-vacuity gap `3.157e-01`.
+DP matched its independent numpy loop exactly, preserved the absorbing `-inf`
+row with no NaN, and had finite eager/JIT gradients in both precisions
+(`D0` sum 12.0, `W` sum 30.0, zero NaN/infinity gradient entries).
+No obsolete DP console matrix or integer-tie gradient-oracle claim is made.
+
+## Review
+
+T4 soundness and tests/oracle-adequacy lenses are **PENDING**, not passed.
+No formal review/fix round has occurred in T3. The controller must fill
+findings, severity, dispositions, review artifacts and any necessary rerun gates.
+Required unresolved judgments include eager non-finite arithmetic and raw records
+bypassing Lean, unary factors beside Iverson, gradients through `-inf`, every
+einsum/candidate entry, stripped Boolean metadata, `NEG_INF_FIXTURES` strictness,
+unstacked indexing, a block containing both marker and Iverson, and coverage-table
+siblings not listed below.
+
+OD-4 resolves the prototype P2 vacuity finding: zero-initialized unwritten cells
+made the old `[s <= t]` guard redundant. Patch 0005 windows real nonzero history;
+prototype P2 then failed first at `lin_hist eager Y`, and T2's non-vacuity pins
+passed. This is not a claim that the branch's mutants have already run.
+D1's missing unstacked witnesses have shipped in patch 0006; adequacy and actual
+branch execution are still T4 work. P7/P8 have the same prototype first failure
+because excluded cells are positive; the tests lens must judge this, not claim
+distinguishing coverage that has not been measured.
+
+| Mutant | Meaning | Prototype first killer / branch T4 result |
+|---|---|---|
+| I1 | Restore emitter refusal | `testIversonAffineAccepted` / PENDING |
+| I2 | Ignore predicate in Lean include table | `gridPin` / PENDING |
+| P1 | Swap guard select | `lin_hist eager Y` / PENDING |
+| P2 | Ignore runtime guard | `lin_hist eager Y` after 0005 (previously DP only) / PENDING |
+| P3 | Max-plus annihilator becomes 0 | `dp_segment eager D` / PENDING |
+| P4 | Stacked table always row 0 | `lin_hist eager Y` / PENDING |
+| P5 | Stacked table read shape-major | `lin_hist eager Y` / PENDING |
+| P6 | Restore runtime refusal | `ValueError` only; no stronger observed string / PENDING |
+| P7 | Unstacked branch ignores include | `iv_maxplus_node` eager assertion / PENDING |
+| P8 | Unstacked annihilator becomes 0 | Same `iv_maxplus_node` eager assertion / PENDING |
+
+## Conservative-refusal gap (OD-3)
+
+The unchanged certificate allows only bare guarded state reads whose captured
+initializer is finite `zero` or the reader's own `algebraStateInit`, with a guard
+certifying `s <= t`. It does not justify whole-product exclusion. Cross-algebra
+refusal is conservative, not a new blanket rule for every algebra pair:
+`realOverMax` is pinned at `prepareEvalPlan` as
+`.scan (.stateReadNotCausal "H" "H" 1 0 0)`; `realOverReal` / `maxOverMax`
+render Iverson, with numerical neighbours in the history fixtures. `maxOverMin`
+has no legal source spelling (earlier `sourceInvariant (sortCastUnsupported "D" "H")`).
+A raw opposite-infinity plan reaches `causalityFailure 1 1 0 0` only in the
+existing library pin `gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra)`;
+`rawPosInfInit` instead pins `stateInitAlgebraMismatch`.
+Max-plus over real-written history was accepted when prototyped, but is unpinned.
+
+| Lost program class | Why refused / conservative estimated cost |
+|---|---|
+| Unary under Iverson: `maxreduce(sin(D[j,s]) * W[s,t] * [s <= t])` | `stateReadNotCausal "D" "D" 0 0 0`; reference actually yields NaN from unwritten `-inf`, masked-softmax neighbour accepted; finer rule 1-2 dispatches |
+| Real reader of max-plus (`-inf` init) history | `0 * -inf` is NaN; whole-product exclusion, certificate relaxation and new oracle, about 3 dispatches; changes existing Iverson fixture bytes |
+| Non-normal-form causal guard `s <= t or s = 0` | Conservative normal-form refusal; about 1 dispatch |
+
+All remain out of scope; the costs are judgments, not measurements. The newer
+Iverson plan's conservative costs govern this slice, not older scope-note estimates.
+
+## Case x class coverage
+
+Plan family: a path accepts Iverson but silently ignores a cell on a sibling path.
+These are shipped pins and gaps, NOT proof that pending T4 runtime gates passed.
+
+| Case | A: accepted pins | R: refusal pins | S: unpinned / judgment |
+|---|---|---|---|
+| 1 real scan step | `lin_hist`, `lin_hist32`, exact `(9,0,0)`, numpy/window/gradients; P1/P2/P4/P5 | — | Real scan BASE fixture absent; `iverBase` renders `[1,0]`, shared-path coverage only (0.25 dispatch) |
+| 2 max-plus scan step | `dp_segment`, `dp_segment32`, exact `(2,0,0)`, absorbing `-inf`/window; P3 | — | — |
+| 3 Boolean scan | Existing `bool_scan_step_iverson`, `bool_scan_step_iverson_ge` | — | Untouched; final runner pending |
+| 4 non-scan real node | `iv_real_node`, `testIversonAffineAccepted`, `gridPin`; P7 family | — | D1 pins shipped, T4 value check pending; P7's first killer is max-plus, not this real fixture |
+| 5 non-scan max-plus node | `iv_maxplus_node`, `gateMatrix`; P7/P8 | — | D1 pins shipped, T4 value check pending |
+| 6 einsum candidate path | — | `testIversonEinsumRejectedLocated`, `loweringToAffineTableCandidate`, `loweringToEinsumCandidate`, `f32IversonPrepared?` (`iversonFactor`) | — |
+| 7 min-plus | — | `gateMatrix` loops all three algebras; min-plus gate refuses | No Iverson-specific min-plus pin; refusal before factors is judgment, not separately probed |
+| 8 cross-algebra scan read | `rendersIverson realOverReal`, `rendersIverson maxOverMax`, history value neighbours | `realOverMax`, `maxOverMin`, `rawPosInfInit`; raw `causalityFailure` library pin | Max-plus over real-written history accepted in prototype, unpinned (0.25 dispatch) |
+| 9 unary under Iverson | — | Library `gcUnaryIverson` and `NonlinCompileTest` NaN witness | JAX-level refusal unpinned (0.25 dispatch); raw-record bypass awaits review |
+| 10 mask-only history | `kv_hist`, `kv_hist32`, exact `(7,0,1)`, 30-entry table; no production change | — | No fixture combining a step-aware mask and an Iverson factor; T4 soundness adjudication pending |
+
+The max-plus scan-base pin closes that part of D1. The residual real-algebra
+scan-base cell is an empirical coverage gap, not silently declared equivalent.
+Existing Boolean unstacked pins `bool_iverson_base` / `bool_iverson_reduction`
+also share the path; they do not replace the missing real scan-base witness.
+
+## Parked (Does NOT do; one-line costs)
+
+| Item | Owner / estimated cost |
+|---|---|
+| OD-3 unary, cross-algebra and non-normal-form relaxations | Later owner-scoped work: 1-2, about 3, about 1 dispatch respectively |
+| Einsum Iverson (`requireNoIverson`) | Separate slice; cost not measured |
+| Min-plus JAX | Its own slice; cost not measured |
+| D1 non-scan real/max-plus and max-plus scan-base witnesses | CLOSED in implementation by 0006; T4 runtime/adequacy checks pending |
+| Residual real-algebra scan-base fixture | PARKED, 0.25 dispatch; shared unstacked path is judgment, not a dedicated probe |
+| Rank>1 masked-shape fixture | 2-3 dispatches |
+| Zero-step runtime fixture | 1 small dispatch |
+| Stale `RawStep` / `stateReadCausalIn` Lean docstrings | 0.25 dispatch plus rebuild; batch only with a necessary Lean fix |
+| `log` / `recip` under a mask | 1 dispatch |
+| Raw `causalityFailure` through the JAX emitter | 1 dispatch; hand-built min-plus writers needed, library pin exists |
+| DP finite-difference / pure-JAX gradient oracle | 0.5 dispatch; integer ties require care |
+| Max-plus reader of real-written history fixture | 0.25 dispatch; accepted in prototype, unpinned |
+| JAX-level unary-under-Iverson refusal fixture | 0.25 dispatch; library `gcUnaryIverson` exists |
+| Combined step-aware mask + Iverson factor fixture | T4 soundness judgment first; cost not measured |
+| `gcLinHist` in `NonlinCompileTest` | Separate Lean program, intentionally left alone |
+| Unrelated live AGENTS scan-mask coordinate-0 pitfall | Not required for this lift; separate documentation cleanup, roughly 0.25 dispatch; not changed |
+
+## Deviations and honest notes
+
+- T3 is markdown only. No Lean/Python file, evidence report, manifest or plan changed,
+  and no build/runtime gate/mutant/review was run. Historical dated records retain
+  their old 67 / 58 counts and pre-lift refusals; only the requested parked rows
+  and new dated updates change. The new LANDED notes mean implemented on the
+  branch, explicitly not final integration.
+- Prescribed stale-value searches found only historical non-Boolean refusal hits
+  in the dated causality scope and Boolean-reach plan/evidence/patches. Evidence
+  and Iverson manifest artifacts were excluded from that sweep as instructed.
+  No live 67 / 58 count remained in the README or the two specified AGENTS files.
+  Patch 0004 already fixed DSL/Plan AGENTS; T3 corrected the two remaining live
+  `leanncd/AGENTS.md` claims. `test_portfolio.md` Iverson rows describe valid
+  Lean fixtures or explicitly bounded oracle coverage, not the old JAX refusal:
+  no change needed. README's relative lift-record link was already present.
+- Scan headings ended at section 31 before the append; earlier sections stay dated.
+  Before the T3 commit, discoverability passed for all seven required pointer
+  locations, all new relative links resolved, both coverage tables had ten rows,
+  no Lean line references occurred in this record or section 32, and
+  `git diff --check` passed. The standalone identifier grep had no matches
+  (expected exit 1); the documentation validator passed.
+- T2's six window-grep hits were the four intended Iverson programs plus two
+  existing `kvSlide` softmax program lines, not the two comments predicted by
+  the plan. Patches stayed unchanged; this prose mismatch is not a defect.
+- Prototype measurements and mutant kills are not execution-branch final gates.
+  T2 observed prototype byte identity and fast nonlin success, but patch 0006's
+  numerical fixtures are checked only by the pending max-plus gate.
+- No full `Tests` library build is needed for the production diff; the final
+  Lean-driver check may replay that target as prescribed. T3 adds no build.
+
+## Rule 6 budgets
+
+Authoritative controller harness measurements, not agent self-estimates:
+
+| Dispatch | Calls | Turns | Peak input tokens | Cumulative input tokens | Verdict |
+|---|---|---|---|---|---|
+| D1 / T1 | 46 | 40 | 57,092 | 1,919,644 | Within ~60 calls/turns and ~250k peak |
+| D2 / T2 | 55 | 34 | 72,063 | 1,981,898 | Within ~60 calls/turns and ~250k peak |
+| D3 / T3 | Controller fills at closeout | Controller fills | Controller fills | Controller fills | No authoritative measurement claimed by this document |
+| T4 / reviews / fixes / controller / whole execution | PENDING | PENDING | PENDING | PENDING | Controller measures final total against ~175M execution cap |
+
+Agents' self-reports (49 / 60 calls for D1 / D2) differed from the harness;
+the 46 / 55 above are authoritative. Their combined cumulative input is
+3,901,542 tokens, **not the full slice total**. D2 exceeded its preferred call
+aim, not the hard cap. Final controller/authoring/review totals remain unknown.
+
+Necessary accounting deviation: the prescribed `token-report.py` returned
+`no transcript for session 02cbee9a-435f-4ff6-9041-415a0d7dd761`.
+It reads Claude transcripts, not Copilot event logs; this is not a zero-token pass.
+The controller instead measured Copilot `toolRequests` / `copilotUsage`
+`tokenDetails`; `inputTokens` already includes cache, so cache tokens must not
+be added again. The controller fills D3 and final gate/review/fix budgets at
+closeout and surfaces any actual breach. The prototype report's historical
+173-call / 306k-token breach remains recorded there; it is not a D1/D2 pass.

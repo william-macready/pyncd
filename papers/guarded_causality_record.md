@@ -91,7 +91,8 @@ and unary-refusal neighbours. Refusals retain their typed source locators.
 
 | Item | Owner / cost |
 |---|---|
-| JAX Iverson lift, history fixtures, min-plus JAX and einsum/candidate boundaries | next slice; its own plan after this one lands |
+| JAX Iverson lift and history fixtures | CLOSED, record [papers/jax_iverson_lift_record.md](jax_iverson_lift_record.md) (SHA filled by the controller at merge) |
+| Min-plus JAX and einsum/candidate boundaries | OPEN; separate slices, not part of the affine-reference lift |
 | GC5, negative other-context coefficient, no two-axis raw pin | keep dropped; ~0 dispatch to pin conservative refusal, ~0.5 to relax; raw pin ~1 dispatch |
 | `not`-over-`rel` and the `s = 0` sink leaf | later, ~0.5 dispatch plus oracle rows |
 | 569-case completeness gap | no action unless a program needs it |

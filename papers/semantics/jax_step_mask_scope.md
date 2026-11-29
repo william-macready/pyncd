@@ -6,6 +6,8 @@
 
 **Update 2026-11-28: (B) LANDED on the Lean side (record `papers/guarded_causality_record.md`).** `Kh[k, s]` is certified by a sole-consumer masked axiswise guard or by an Iverson guard on the bare read's own term. Sections 4, 5 and 5a, including "if (B) is wanted" and the cost lines, are the pre-slice analysis. The JAX Iverson lift and history fixtures are the next slice.
 
+**Update 2026-11-28: the JAX Iverson lift LANDED (record [papers/jax_iverson_lift_record.md](../jax_iverson_lift_record.md)).** Real and max-plus nodes admit Iverson factors on the affine-reference path. Fixtures `kv_hist`, `lin_hist`, `dp_segment` and their binary32 siblings bring the nonlin corpus to 70 / 61; unstacked-path pins `iv_maxplus_node`, `iv_real_node`, `iv_maxplus_scan_base` bring the max-plus runner's expected count to 70 checked views per precision. The einsum candidate path and min-plus stay refused; incompatible cross-algebra Iverson history reads stay conservatively refused. Implemented on the slice branch; T4 final gates, reviews and local integration are still pending. Earlier dated updates describe their own pre-lift state.
+
 The text below is the pre-implementation scope note and is kept as written (its "Today" columns describe the state before this slice).
 
 Status: PREPARATION ONLY, written 2026-11-25 at local `main` `897b5ca6` while the window-read slice (`jax_kv_window_session_brief.md`) is with an executor. Nothing here was run except greps and file reads; no code was changed. Tags: [read] = read in the source today, [judgment] = my estimate. Per CLAUDE.md Rule 13 no plan is written until the window slice has landed.

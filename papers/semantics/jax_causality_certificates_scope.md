@@ -2,6 +2,8 @@
 
 **LANDED 2026-11-28 (Lean side), record `papers/guarded_causality_record.md`.** The dated sections below remain as written.
 
+**JAX lift LANDED 2026-11-28, record [papers/jax_iverson_lift_record.md](../jax_iverson_lift_record.md).** Real and max-plus Iverson factors now lower on the affine-reference path; the einsum candidate path, min-plus and incompatible cross-algebra history reads remain refused. Implementation is committed on the slice branch; final T4 gates, reviews and integration are pending. The pre-slice table and estimates below remain dated history.
+
 Read-only scoping pass, 2026-11-27, local `main` 047e0947. One scratch probe (four runs of one file
 while fixing its imports; nothing left in the repo). Tags: [read] = read in source, [probe] = observed
 in the scratch run, MEASURED = taken from a recorded run, ESTIMATE / [judgment] = not observed.
@@ -208,6 +210,8 @@ a plain numpy double loop. Inputs are small integers (exact in max-plus, so the 
 with some `−∞` entries in `W` and one `D0[j] = −∞` (absorption), and no `+∞`. Unverified: that `∧` parses
 inside an Iverson bracket, and what the last step does when it writes slot 7 of a 7-slot `D` (the probe's
 4-slot `D` showed 4 values and no error).
+
+**As built (2026-11-28).** `dp_segment` ships with `iter t = 7` running 6 steps, `s` extent 5, `j` extent 3 and `D0 = [0, -inf, -2]`; `W[0,3] = 20` makes the window value-visible. `lin_hist` uses the window `s <= t and s > t - 3`. The planned paragraph above stays as historical analysis; T2 generation and fast pins passed, with final gates pending in the [lift record](../jax_iverson_lift_record.md).
 
 **Recommendation.** First: a Lean slice "guarded causality" with the shared predicate
 `guardCertifiesRow` over ITERATION positions and two thin adapters. The mask adapter re-indexes
