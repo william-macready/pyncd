@@ -1,0 +1,285 @@
+From 8f20e88ebfa62766110400226a033ca2b33ddd28 Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Sat, 28 Nov 2026 18:05:53 -0700
+Subject: [PATCH 1/4] feat(jax): lift the Iverson refusal in real and max-plus
+ nodes (affine-reference path)
+
+renderAffineTerm and the runtime _check_factors no longer refuse an Iverson factor outside a Boolean node;
+the einsum candidate path (requireNoIverson) still refuses. Pins flipped: Slice 5.4 affine door, f32 door,
+the .booleanReach emitter pin (real and max-plus now accepted), gridPin, ScanIversonRefusalTest (value pins
+of the stacked include tables), the max-plus gate matrix and the two Python refusals.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ .../jax_bridge/EvalPlanCodegen.lean           | 52 ++++++++++++++-----
+ .../jax_bridge/EvalPlanMaxPlusSmoke.lean      |  4 +-
+ .../jax_bridge/ScanIversonRefusalTest.lean    | 48 +++++++++--------
+ .../jax_bridge/evalplan_affine_runtime.py     |  6 +--
+ .../jax_bridge/evalplan_maxplus_smoke.py      |  9 ++--
+ 5 files changed, 75 insertions(+), 44 deletions(-)
+
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+index 0758f30a..bace52c5 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+@@ -597,15 +597,16 @@ private def renderAffineFactor (iterationShape : Array Nat) (f : ReadPlan)
+   else if boolean then ", \"tag\": \"read\", \"real_to_bool\": False" else "") ++ "}"
+ 
+ /-- PRIVATE (Task 4.5): emits one term's semantics; same gate. An Iverson factor lowers to its static
+-    include table ONLY in a Boolean-algebra node (`boolean`, the `.booleanReach` profile's node
+-    kind); in any other node (real sum-product, max-plus) it keeps the located `iversonFactor`. -/
++    include table in every admitted algebra (real sum-product, max-plus, Boolean): the runtime folds
++    `where(include, factor, reduce_id)`, i.e. guard-false contributions are evaluated and annihilated.
++    (Min-plus is refused by the gate; the einsum candidate path still refuses Iverson through
++    `requireNoIverson`.) -/
+ private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (maxPlus : Bool := false)
+     (boolean : Bool := false) : Except JaxCodegenError String := do
+   let mut facStrs : Array String := #[]
+   for h : fi in [0 : t.factors.size] do
+     match t.factors[fi] with
+     | .iverson b =>
+-        unless boolean do throw (.iversonFactor nodeIndex termIndex fi)
+         let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b
+         facStrs := facStrs.push ("{\"tag\": \"iverson\", \"include\": " ++ pyNatListLit inc ++ "}")
+     | .read f => facStrs := facStrs.push (renderAffineFactor t.iterationShape f maxPlus boolean)
+@@ -1552,10 +1553,24 @@ def testIversonEinsumRejectedLocated : Bool := iversonRejectedUnder .einsumOnly
+ 
+ #guard testIversonEinsumRejectedLocated
+ 
+-/-- The affine-reference static-plan lowering rejects the same factor with the same located error. -/
+-def testIversonAffineRejectedLocated : Bool := iversonRejectedUnder .affineReference
++/-- The affine-reference static-plan lowering ACCEPTS the same real-algebra factor (the JAX Iverson lift): the
++    module carries the factor's static include table, once. -/
++def testIversonAffineAccepted : Bool :=
++  match checkPlan idIversonRaw with
++  | .error _ => false
++  | .ok checkedPlan =>
++    match checkBindings idIversonRaw.inputSlots #[{ name := "x", slot := 0 }] with
++    | .error _ => false
++    | .ok requiredInputs =>
++      let prepared : PreparedPlan :=
++        { plan := checkedPlan
++        , bindings := { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] }
++        , warnings := [] }
++      match generateNamed .affineReference prepared with
++      | .ok s => (s.splitOn "{\"tag\": \"iverson\", \"include\": [1, 1, 1]}").length == 2
++      | .error _ => false
+ 
+-#guard testIversonAffineRejectedLocated
++#guard testIversonAffineAccepted
+ 
+ /-! ### Task 4.5 — the JAX support gate across every public renderer, lowerer, and conversion
+ 
+@@ -2394,14 +2409,15 @@ def f32BoolSourcePrepared? : Option PreparedPlan :=
+       rejectedWith f32StorageError (generateNamed .einsumOnly p)
+   | none => false)
+ 
+-/-- Iverson factor (clone `idIversonRaw`): the affine door keeps the ORIGINAL all-factor index `1`. -/
++/-- Iverson factor (clone `idIversonRaw`): the affine door ACCEPTS it (the JAX Iverson lift); the candidate
++    conversion keeps the refusal at the ORIGINAL all-factor index `1`. -/
+ def f32IversonPrepared? : Option PreparedPlan :=
+   preparedOf (retag32Raw idIversonRaw) #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }]
+ 
+ #guard (match f32IversonPrepared? with
+   | some p =>
+       p.plan.storageKind == .float32 &&
+-      rejectedWith (.iversonFactor 0 0 1) (generateNamed .affineReference p) &&
++      accepted (generateNamed .affineReference p) &&
+       rejectedWith (.iversonFactor 0 0 1) (lowerCheckPlanToCandidate p) &&
+       rejectedWith f32StorageError (generateNamed .einsumOnly p)
+   | none => false)
+@@ -2810,10 +2826,20 @@ private def withAlgebra (a : AssignPlan) (alg : ContractionAlgebra) : AssignPlan
+         has "\"tag\": \"read\", \"real_to_bool\": False") &&
+   (match checkAssign idSigs idIversonAssign with
+     | .error _ => false
+-    | .ok c => rejectedWith (.iversonFactor 0 0 1) (renderAffineAssign idSigs c)) &&
++    | .ok c => match renderAffineAssign idSigs c with
++      | .error _ => false
++      | .ok s =>
++        let has := fun (sub : String) => (s.splitOn sub).length == 2
++        has "{\"tag\": \"iverson\", \"include\": [1, 1, 1]}" &&
++        !(has "\"algebra\"")) &&
+   (match checkAssign idSigs (withAlgebra idIversonAssign admittedAlgebraMax) with
+     | .error _ => false
+-    | .ok c => rejectedWith (.iversonFactor 0 0 1) (renderAffineAssign idSigs c))
++    | .ok c => match renderAffineAssign idSigs c with
++      | .error _ => false
++      | .ok s =>
++        let has := fun (sub : String) => (s.splitOn sub).length == 2
++        has "\"algebra\": \"max_plus\", \"semantics\": \"ordered_max_plus_v1\"" &&
++        has "{\"tag\": \"iverson\", \"include\": [1, 1, 1]}")
+ 
+ /-- `D[i, j] := [pred]` on a 3 x 4 grid: a Boolean destination, one Iverson factor and no read. The
+     include table is therefore the predicate's truth table over `(i, j)` in row-major (`allCoords`)
+@@ -2832,7 +2858,7 @@ private def gridJ : PosPredArith := .affine ⟨#[0, 1], 0⟩        -- j
+ private def gridC (n : Int) : PosPredArith := .affine ⟨#[0, 0], n⟩
+ 
+ /-- One pin: the Boolean node emits `table` EXACTLY (through the renderer, and through
+-    `iversonIncludeTable` directly), and the same predicate in a real node is the located refusal. -/
++    `iversonIncludeTable` directly), and the same predicate in a real node emits the same table. -/
+ private def gridPin (pred : PosBoolExpr) (table : List Nat) : Bool :=
+   (match checkAssign (gridSigs .bool) (gridAssign pred admittedAlgebraBool) with
+     | .error _ => false
+@@ -2842,7 +2868,9 @@ private def gridPin (pred : PosBoolExpr) (table : List Nat) : Bool :=
+   (iversonIncludeTable 0 0 0 #[3, 4] pred).toOption == some table.toArray &&
+   (match checkAssign (gridSigs .f64) (gridAssign pred admittedAlgebra) with
+     | .error _ => false
+-    | .ok c => rejectedWith (.iversonFactor 0 0 0) (renderAffineAssign (gridSigs .f64) c))
++    | .ok c => match renderAffineAssign (gridSigs .f64) c with
++      | .error _ => false
++      | .ok s => (s.splitOn ("{\"tag\": \"iverson\", \"include\": " ++ pyNatListLit table.toArray ++ "}")).length == 2)
+ 
+ -- One table per `PosBoolExpr` family. Every expected table below was computed by an INDEPENDENT python
+ -- enumeration of the predicate over the grid (`i` in 0..2 outer, `j` in 0..3 inner) and agrees with the
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanMaxPlusSmoke.lean b/leanncd/experiments/jax_bridge/EvalPlanMaxPlusSmoke.lean
+index 2cbe8957..144ac005 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanMaxPlusSmoke.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanMaxPlusSmoke.lean
+@@ -41,8 +41,8 @@ def gateMatrix : Bool := Id.run do
+   unless (match renderAffineAssign (idSigs.modify 0 (fun s => { s with shape := #[4] })) c with
+     | .error (.invalidSignatureContext 0 _) => true | _ => false) do return false
+   let .ok iv := checkAssign idSigs { idIversonAssign with algebra := admittedAlgebraMax } | return false
+-  unless (match renderAffineAssign idSigs iv with
+-    | .error (.iversonFactor 0 0 _) => true | _ => false) do return false
++  -- The Iverson lift: a max-plus Iverson factor renders (it was the located `iversonFactor 0 0 _`).
++  unless (renderAffineAssign idSigs iv).isOk do return false
+   return true
+ 
+ run_cmd unless gateMatrix do throwError "MAX-T3-GATE-MATRIX: render-only admission differs from max-plus and Boolean only"
+diff --git a/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean b/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
+index 8e5e10fa..a2d4c0ce 100644
+--- a/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
++++ b/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
+@@ -4,13 +4,14 @@ import LeanNCD.Eval.Plan.Adapter32
+ import EvalPlanCodegen
+ 
+ /-!
+-# A scan block assignment with an Iverson factor: the gate admits it, the emitter refuses it
++# A scan block assignment with an Iverson factor: gate and emitter both ADMIT it (the JAX Iverson lift)
+ 
+-`checkJaxScanSupport` (the production support gate) does not look at predicate factors, so a scan whose
+-base or step assignment carries an Iverson factor `[j ≤ 1]` passes it; the JAX bridge has no lowering
+-for a predicate, so `renderScanNode` refuses with the located `JaxCodegenError.iversonFactor`. The
+-neighbour without the predicate is accepted by both. Locators are the scan's outer step index
+-(`nodeIndex`), then the term and factor index inside the offending block assignment, as observed.
++`checkJaxScanSupport` (the production support gate) does not look at predicate factors, and since the
++Iverson lift neither does the emitter: `renderScanNode` emits the factor's static `include` table (0/1 per
++iteration coordinate, decided by `iversonIncludeTable`) in a real sum-product scan block. The step block's
++table is the WHOLE step-major iteration box (`[l, j]`, one row per step), which the Python runtime slices
++per step (`_run_scan_node`). The file keeps its historical name (it pinned the former refusal). The
++einsum candidate path (`requireNoIverson`) still refuses; that is pinned in `EvalPlanCodegen.lean`.
+ -/
+ 
+ namespace ScanIversonRefusalTest
+@@ -26,14 +27,14 @@ def iverStep : TLProgram := tlprog!{
+   iter l = 3
+   tensor f64 X(j), S(j, l)
+   S[j, 0]    := X[j]
+-  S[j, l +1] := S[j, l] · [j ≤ 1]
++  S[j, l +1] := S[j, l] · [j ≤ 0]
+ }
+ 
+ /-- Base assignment with an Iverson factor. -/
+ def iverBase : TLProgram := tlprog!{
+   iter l = 3
+   tensor f64 X(j), S(j, l)
+-  S[j, 0]    := X[j] · [j ≤ 1]
++  S[j, 0]    := X[j] · [j ≤ 0]
+   S[j, l +1] := S[j, l]
+ }
+ 
+@@ -61,22 +62,27 @@ def gateAdmits (p : TLProgram) : Bool :=
+   | some (i, c) => (checkJaxScanSupport i c).toOption.isSome
+   | none => false
+ 
+-/-- The emitter's verdict on the scan node: `ok loc` for an `iversonFactor` refusal at `loc`, an `error`
+-    tag if it renders or refuses for another reason, `none` if there is no scan node. -/
+-def emitter (p : TLProgram) : Option (Except String (Nat × Nat × Nat)) :=
+-  match scanOf p with
+-  | none => none
+-  | some (i, c) =>
+-    match renderScanNode i c with
+-    | .ok _ => some (.error "rendered")
+-    | .error (.iversonFactor n t f) => some (.ok (n, t, f))
+-    | .error _ => some (.error "other refusal")
++/-- The emitter's rendering of the scan node (`none`: no scan node; `.error`: a refusal). -/
++def emitter (p : TLProgram) : Option (Except JaxCodegenError String) :=
++  (scanOf p).map fun (i, c) => renderScanNode i c
++
++/-- The rendering contains `sub` exactly once. -/
++def hasOnce (p : TLProgram) (sub : String) : Bool :=
++  match emitter p with
++  | some (.ok s) => (s.splitOn sub).length == 2
++  | _ => false
++
++def iv (table : List Nat) : String :=
++  "{\"tag\": \"iverson\", \"include\": " ++ pyNatListLit table.toArray ++ "}"
+ 
+ #guard gateAdmits iverStep
+ #guard gateAdmits iverBase
+ #guard gateAdmits noIver
+-#guard emitter iverStep == some (.ok (0, 0, 1))
+-#guard emitter iverBase == some (.ok (0, 0, 1))
+-#guard emitter noIver == some (.error "rendered")
++-- Step block: the stacked `[l, j]` table of `[j ≤ 0]` (one row of `[1, 0]` per step).
++#guard hasOnce iverStep (iv [1, 0, 1, 0])
++-- Base block: the `[j]` table.
++#guard hasOnce iverBase (iv [1, 0])
++-- The neighbour renders and carries no Iverson factor at all.
++#guard (match emitter noIver with | some (.ok s) => (s.splitOn "\"iverson\"").length == 1 | _ => false)
+ 
+ end ScanIversonRefusalTest
+diff --git a/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py b/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
+index 16f27b5e..e81cb49a 100644
+--- a/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
++++ b/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
+@@ -26,7 +26,9 @@ Load-bearing properties (whole-branch review gate):
+   NaN spreads). Its factors are explicit `tag: "read"` records with `real_to_bool: false` and no
+   `bool_to_tropical` key, or `tag: "iverson"` records whose `include` table (0/1 per coordinate of the
+   term's full iteration shape, decided in Lean) becomes `where(include, 1, 0)`; the runtime evaluates
+-  no predicate. An Iverson factor in a real or max-plus node fails loud.
++  no predicate. An Iverson factor is admitted in every algebra: the same `include` table becomes
++  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; Boolean: `1` / `0`), so a
++  guard-false contribution is EVALUATED and annihilated, not skipped.
+   Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
+   and Boolean algebras, `-inf` for max-plus (the factor-product seed stays `0` there).
+ * **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
+@@ -194,8 +196,6 @@ def _check_factors(terms, algebra):
+             if tag not in ("read", "iverson"):
+                 raise ValueError(f"unknown factor tag {f['tag']!r}")
+             if tag == "iverson":
+-                if not boolean:
+-                    raise ValueError("iverson factors require boolean algebra")
+                 include = f.get("include")
+                 if (not isinstance(include, list) or len(include) != _prod(list(term["iteration_shape"]))
+                         or any(type(e) is not int or e not in (0, 1) for e in include)):
+diff --git a/leanncd/experiments/jax_bridge/evalplan_maxplus_smoke.py b/leanncd/experiments/jax_bridge/evalplan_maxplus_smoke.py
+index 2e6518d9..7019fc63 100644
+--- a/leanncd/experiments/jax_bridge/evalplan_maxplus_smoke.py
++++ b/leanncd/experiments/jax_bridge/evalplan_maxplus_smoke.py
+@@ -387,10 +387,8 @@ def verify(precision, checked_path, logic_path=None):
+     refusal("bool_include_entry_2", t, lambda n: iverson_factor(n)["include"].__setitem__(0, 2))
+     refusal("bool_include_entry_true", t, lambda n: iverson_factor(n)["include"].__setitem__(0, True))
+     refusal("bool_read_with_include", t, lambda n: read_factor(n).update(include=[1]))
+-    refusal("iverson_in_real_node", "real_dest_reads_bool_source",
+-            lambda n: n["terms"][0]["factors"].__setitem__(0, {"tag": "iverson", "include": [1] * 4}))
+-    refusal("iverson_in_max_plus_node", "bool_to_tropical_true",
+-            lambda n: n["terms"][0]["factors"].__setitem__(0, {"tag": "iverson", "include": [1] * 7}))
++    # (The Iverson lift removed the former refusals `iverson_in_real_node` / `iverson_in_max_plus_node`:
++    # real and max-plus nodes now admit Iverson factors; their values are pinned by the nonlin differential.)
+     # Scan-level: an empty step range must still validate the Boolean step block's include table.
+     s = "bool_scan_step_iverson"
+     refusal("bool_scan_empty_step_bad_include", s, lambda n: (n.update(step_count=0), next(
+@@ -412,8 +410,7 @@ def verify(precision, checked_path, logic_path=None):
+         "bool_include_short", "bool_include_long", "bool_include_entry_2", "bool_include_entry_true",
+         "bool_scan_empty_step_bad_include", "bool_scan_empty_step_include_entry_2")})
+     bool_reason.update({"semantics_without_algebra": "legacy metadata-free", "bool_unknown_tag": "unknown factor tag",
+-                        "bool_read_with_include": "only valid on an iverson factor",
+-                        "iverson_in_real_node": "require boolean algebra", "iverson_in_max_plus_node": "require boolean algebra"})
++                        "bool_read_with_include": "only valid on an iverson factor"})
+     assert set(bool_reason) == {name for name, _ in bool_cases}
+     # A Boolean scan record carries no `state_init`/`semantics`: zero init, never refused.
+     assert "state_init" not in bby[s]["scan" + suffix] and "semantics" not in bby[s]["scan" + suffix]
+-- 
+2.50.1 (Apple Git-155)
+

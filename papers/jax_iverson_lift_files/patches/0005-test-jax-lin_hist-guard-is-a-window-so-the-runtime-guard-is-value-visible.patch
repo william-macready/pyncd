@@ -1,0 +1,138 @@
+From 30a96829a3250440e97592b97b8c032b28c80033 Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Sat, 28 Nov 2026 20:03:53 -0700
+Subject: [PATCH 5/5] test(jax): lin_hist guard is a window so the runtime
+ guard is value-visible
+
+lin_hist's Iverson guard [s <= t] was value-redundant (unwritten history cells are
+zero-initialised), so mutant P2 (runtime ignores the guard) survived it. The guard is
+now the conjunctive window [s <= t and s > t - 3], still certified causal. The numpy
+model, include-table pin, pure-JAX gradient model and docs follow; non-vacuity pin
+against the unwindowed prefix added (gap 1.847e-01). P2 is now killed by lin_hist.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ .../jax_bridge/EvalPlanNonlinSmoke.lean       |  9 ++++----
+ leanncd/experiments/jax_bridge/README.md      |  2 +-
+ .../jax_bridge/evalplan_nonlin_smoke.py       | 22 +++++++++++++------
+ 3 files changed, 21 insertions(+), 12 deletions(-)
+
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean b/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
+index 69d96caf..103acf21 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
+@@ -2293,7 +2293,8 @@ def kvSlideProg32 : TLProgram := tlprog!{
+ 
+ `kv_hist` is the NATURAL history spelling (`Kh[k, t+1] := Kn[t, k]`, attend over the slots `s <= t`
+ through a masked softmax): the Lean guard certificate admits it, JAX needed no production change. `lin_hist`
+-reads the complete history under a real Iverson factor `[s <= t]` (linear attention), and `dp_segment`
++reads the complete history under a real Iverson window `[s <= t and s > t - 3]` (linear attention; the window
++cuts nonzero history, so the guard is value-visible), and `dp_segment`
+ is a max-plus prefix DP with a maximum segment length (`s <= t and s > t - 3`; `iter t = 7` runs 6 steps).
+ Guard-false contributions are EVALUATED and annihilated (real: `0 * stored`; max-plus: `-inf + stored`).
+ Every input is finite except `dp_segment`'s `-inf` entries (an absorbing row, `-inf` in `W`). -/
+@@ -2357,7 +2358,7 @@ def linHistProg : TLProgram := tlprog!{
+   Kn[t, k]    := Wk[k, i] · X[t, i]
+   Vn[t, v]    := Wv[v, i] · X[t, i]
+   Qr[t, k]    := Wq[k, i] · X[t, i]
+-  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t] · Vh[v, s]
++  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
+ }
+ def linHistProg32 : TLProgram := tlprog!{
+   iter t = 6
+@@ -2372,9 +2373,9 @@ def linHistProg32 : TLProgram := tlprog!{
+   Kn[t, k]    := Wk[k, i] · X[t, i]
+   Vn[t, v]    := Wv[v, i] · X[t, i]
+   Qr[t, k]    := Wq[k, i] · X[t, i]
+-  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t] · Vh[v, s]
++  Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
+ }
+-def dpSegmentProg : TLProgram := tlprog!{
++def dpSegmentProg: TLProgram := tlprog!{
+   iter t = 7
+   axis s : ℕ = 5
+   tensor f64 D0(j), W(s, t), D(j, t)
+diff --git a/leanncd/experiments/jax_bridge/README.md b/leanncd/experiments/jax_bridge/README.md
+index 3cbdf932..317ede5a 100644
+--- a/leanncd/experiments/jax_bridge/README.md
++++ b/leanncd/experiments/jax_bridge/README.md
+@@ -625,7 +625,7 @@ stale, and a Python mutation manifest runs against whatever is there. Then, from
+ 
+ ### Iverson factors in real and max-plus scans (the Iverson lift)
+ 
+-`renderAffineTerm` and the runtime's `_check_factors` no longer refuse an Iverson factor outside a Boolean node: the record is the same static 0/1 `include` table (one entry per iteration coordinate, stacked step-major in a scan step block) and the runtime folds `where(include, factor_id, reduce_id)` (real `1`/`0`, max-plus `0`/`-inf`). A guard-false contribution is EVALUATED and annihilated (`0 * stored`, `-inf + stored`), not skipped, so the Lean causality checker (`termCausalityGuards`) certifies a state read under an Iverson guard only for BARE reads whose captured state starts at finite `zero` or the reading algebra's own `0_K`; a real reader of a max-plus history, or a max-plus reader of a min-plus history, is refused (`stateReadNotCausal` at `prepareEvalPlan`; the min-plus history has no legal source spelling, the DSL's `sortCastUnsupported` refuses first; `causalityFailure` for a raw plan; see `ScanIversonRefusalTest`). The einsum candidate path (`einsumOnly`, `requireNoIverson`) still refuses Iverson. Min-plus stays refused by the whole bridge. Fixtures (nonlin differential, `evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE` for a ~15 s run over only these three; it needs the symlinks `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py` to the generated nonlin modules): `kv_hist` (natural history `Kh[k, t+1] := Kn[t, k]`, masked softmax over `s <= t`; no production change), `lin_hist` (real `Y[v, t+1] := Kh[k,s] . Qr[t,k] . [s <= t] . Vh[v,s]`), `dp_segment` (max-plus prefix DP, window 3 via `s <= t and s > t - 3`, `iter t = 7` runs 6 steps, one absorbing `-inf` row; its `-inf` cells are accepted by `require_close` for this fixture only). Value pins against independent numpy models; `jax.grad` through the emitted scan is finite for the max-plus DP (no NaN from `where` + `-inf`) and equals a pure-JAX model and central differences for the real fixtures. Record: [`papers/jax_iverson_lift_record.md`](../../../papers/jax_iverson_lift_record.md) (written at landing).
++`renderAffineTerm` and the runtime's `_check_factors` no longer refuse an Iverson factor outside a Boolean node: the record is the same static 0/1 `include` table (one entry per iteration coordinate, stacked step-major in a scan step block) and the runtime folds `where(include, factor_id, reduce_id)` (real `1`/`0`, max-plus `0`/`-inf`). A guard-false contribution is EVALUATED and annihilated (`0 * stored`, `-inf + stored`), not skipped, so the Lean causality checker (`termCausalityGuards`) certifies a state read under an Iverson guard only for BARE reads whose captured state starts at finite `zero` or the reading algebra's own `0_K`; a real reader of a max-plus history, or a max-plus reader of a min-plus history, is refused (`stateReadNotCausal` at `prepareEvalPlan`; the min-plus history has no legal source spelling, the DSL's `sortCastUnsupported` refuses first; `causalityFailure` for a raw plan; see `ScanIversonRefusalTest`). The einsum candidate path (`einsumOnly`, `requireNoIverson`) still refuses Iverson. Min-plus stays refused by the whole bridge. Fixtures (nonlin differential, `evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE` for a ~15 s run over only these three; it needs the symlinks `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py` to the generated nonlin modules): `kv_hist` (natural history `Kh[k, t+1] := Kn[t, k]`, masked softmax over `s <= t`; no production change), `lin_hist` (real `Y[v, t+1] := Kh[k,s] . Qr[t,k] . [s <= t and s > t - 3] . Vh[v,s]`; the window cuts nonzero history, so the runtime's guard is value-visible), `dp_segment` (max-plus prefix DP, window 3 via `s <= t and s > t - 3`, `iter t = 7` runs 6 steps, one absorbing `-inf` row; its `-inf` cells are accepted by `require_close` for this fixture only). Value pins against independent numpy models; `jax.grad` through the emitted scan is finite for the max-plus DP (no NaN from `where` + `-inf`) and equals a pure-JAX model and central differences for the real fixtures. Record: [`papers/jax_iverson_lift_record.md`](../../../papers/jax_iverson_lift_record.md) (written at landing).
+ 
+ ### Boolean reachability on JAX
+ 
+diff --git a/leanncd/experiments/jax_bridge/evalplan_nonlin_smoke.py b/leanncd/experiments/jax_bridge/evalplan_nonlin_smoke.py
+index 5a85382f..628fd667 100644
+--- a/leanncd/experiments/jax_bridge/evalplan_nonlin_smoke.py
++++ b/leanncd/experiments/jax_bridge/evalplan_nonlin_smoke.py
+@@ -2953,7 +2953,8 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
+ def np_iv_hist(inp: dict, kind: str, live=None) -> dict:
+     """Float64 references of the Iverson-lift fixtures, from the exported inputs only (no plan, no include table).
+     `kv_hist`: Yh[:, t+1] = softmax over the written slots s <= t of Kh[:, s] . q_t (slot 0 = K0, slot s = Wk X[s-1]).
+-    `lin_hist`: Y[:, t+1] = sum_{s <= t} (Kh[:, s] . q_t) Vh[:, s]. `live(s, t)` is the guard, from the English definition."""
++    `lin_hist`: Y[:, t+1] = sum_{s <= t and s > t - 3} (Kh[:, s] . q_t) Vh[:, s]. `live(s, t)` is the guard, from the
++    English definition."""
+     X, Wq, Wk = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk"))
+     n_t = X.shape[0]
+     kh = np.concatenate([np.asarray(inp["K0"], dtype=np.float64)[None], X[:n_t - 1] @ Wk.T])  # slots 0..5
+@@ -2986,13 +2987,14 @@ def np_dp_segment(d0, w, live) -> np.ndarray:
+     return d
+ 
+ 
+-IV_LIVE = {"kv_hist": lambda s, t: s <= t, "lin_hist": lambda s, t: s <= t,
++IV_LIVE = {"kv_hist": lambda s, t: s <= t, "lin_hist": lambda s, t: s <= t and s > t - 3,
+            "dp_segment": lambda s, t: s <= t and s > t - 3}
+ 
+ 
+ def iverson_hist_pins(by: dict, sfx: str) -> None:
+     """Iverson lift on JAX: `kv_hist` (natural KV history under a masked softmax; no production change),
+-    `lin_hist` (real Iverson factor `[s <= t]` over the complete history) and `dp_segment` (max-plus prefix DP,
++    `lin_hist` (real Iverson factor `[s <= t and s > t - 3]`, a window over the complete history: the window cuts
++    nonzero history, so the guard is value-visible) and `dp_segment` (max-plus prefix DP,
+     window 3, `iter t = 7` = 6 steps). Structure (the Iverson include table equals the definition, step-major),
+     value pins of Lean/eager/jit against independent numpy models, non-vacuity against wrong guards, and
+     jax.grad of the emitted scan (finite, equal to a pure-JAX model and to NumPy central differences)."""
+@@ -3027,7 +3029,8 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
+     assert lsc["step_count"] == 5 and "algebra" not in lsc["step"]["nodes"][-1], lname
+     (shape, inc), = ivs(lsc["step"])
+     assert shape == [5, 2, 4, 6], shape
+-    assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for _k in range(4) for s in range(6)], lname
++    llive = IV_LIVE["lin_hist"]
++    assert inc == [int(llive(s, t)) for t in range(5) for _v in range(2) for _k in range(4) for s in range(6)], lname
+     assert not ivs(lsc["base"]), lname
+     # ---- dp_segment: max-plus, stacked over (t, j, s), -inf init -------------------------------------------------
+     dname = "dp_segment" + sfx
+@@ -3049,10 +3052,15 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
+             for n, v in want.items():
+                 check_np(nm, who, n, out[n], v)
+         out_name = "Yh" if kind == "kv_hist" else "Y"
+-        for label, alt in {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
+-                           "strict s < t": lambda s, t: s < t}.items():
++        alts = {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
++                "strict s < t": lambda s, t: s < t}
++        if kind == "lin_hist":  # the window `s > t - 3` cuts nonzero history: dropping it must change the values
++            alts["unwindowed prefix s <= t"] = lambda s, t: s <= t
++        for label, alt in alts.items():
+             gap = scaled(np_iv_hist(inp, kind, alt)[out_name], want[out_name])
+             assert gap > 1e-2, (nm, "vacuous reference", label, gap)
++            if kind == "lin_hist":
++                print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
+         if kind == "kv_hist":
+             yh = conv_views(by, nm)["eager"]["Yh"]
+             assert np.all(yh[np.triu_indices(6, 1)[::-1]] == 0) and np.all(np.abs(yh[:, 1:6].sum(axis=0) - 1) < 1e-5), nm
+@@ -3085,7 +3093,7 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
+         cols = [jnp.zeros(2, JDT)]
+         for t in range(5):
+             q = inp["Wq"] @ inp["X"][t]
+-            cols.append(sum((jnp.dot(kh[s], q) * vh[s] for s in range(t + 1)), jnp.zeros(2, JDT)))
++            cols.append(sum((jnp.dot(kh[s], q) * vh[s] for s in range(max(0, t - 2), t + 1)), jnp.zeros(2, JDT)))
+         return jnp.stack(cols, axis=1)
+ 
+     for stem, inp, hand, out_name, cw, names, kind in (
+-- 
+2.50.1 (Apple Git-155)
+

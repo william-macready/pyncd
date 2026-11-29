@@ -1,0 +1,121 @@
+[
+ {
+  "label": "P1 (runtime swaps the Iverson select: guard-true contributes the annihilator)",
+  "task": "T2",
+  "file": "evalplan_affine_runtime.py",
+  "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
+  "new": "jnp.reshape(jnp.where(include, reduce_id, factor_id), iter_shape)",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
+   "AssertionError: lin_hist eager Y"
+  ]
+ },
+ {
+  "label": "P2 (runtime ignores the guard: guard-false contributes the factor identity)",
+  "task": "T2",
+  "file": "evalplan_affine_runtime.py",
+  "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
+  "new": "jnp.reshape(jnp.where(include, factor_id, factor_id), iter_shape)",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: not within rtol {RTOL[_DT]} / atol {ATOL[_DT]}: {g.tol",
+   "AssertionError: lin_hist eager Y"
+  ]
+ },
+ {
+  "label": "P3 (max-plus annihilator replaced by 0: guard-false cell contributes stored + 0 instead of -inf)",
+  "task": "T2",
+  "file": "evalplan_affine_runtime.py",
+  "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
+  "new": "jnp.reshape(jnp.where(include, factor_id, dtype(0)), iter_shape)",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: not within rtol {RTOL[_DT]} / atol {ATOL[_DT]}: {g.tol",
+   "AssertionError: dp_segment eager D"
+  ]
+ },
+ {
+  "label": "P4 (scan step reads row 0 of the stacked Iverson table at every step)",
+  "task": "T2",
+  "file": "evalplan_affine_runtime.py",
+  "old": "stacked[id(f)] = (None, jnp.reshape(jnp.asarray(f[\"include\"], dtype=bool), (steps, local_size)))",
+  "new": "stacked[id(f)] = (None, jnp.tile(jnp.reshape(jnp.asarray(f[\"include\"], dtype=bool), (steps, local_size))[:1], (steps, 1)))",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: not within rtol {RTOL[_DT]} / atol {ATOL[_DT]}: {g.tol",
+   "AssertionError: lin_hist eager Y"
+  ]
+ },
+ {
+  "label": "P5 (scan step reads the stacked Iverson table shape-major instead of step-major)",
+  "task": "T2",
+  "file": "evalplan_affine_runtime.py",
+  "old": "stacked[id(f)] = (None, jnp.reshape(jnp.asarray(f[\"include\"], dtype=bool), (steps, local_size)))",
+  "new": "stacked[id(f)] = (None, jnp.reshape(jnp.asarray(f[\"include\"], dtype=bool), (local_size, steps)).T)",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: not within rtol {RTOL[_DT]} / atol {ATOL[_DT]}: {g.tol",
+   "AssertionError: lin_hist eager Y"
+  ]
+ },
+ {
+  "label": "P6 (the runtime refusal restored in _check_factors)",
+  "task": "T2",
+  "file": "evalplan_affine_runtime.py",
+  "old": "            if tag == \"iverson\":\n                include = f.get(\"include\")",
+  "new": "            if tag == \"iverson\":\n                if not boolean:\n                    raise ValueError(\"iverson factors require boolean algebra\")\n                include = f.get(\"include\")",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise ValueError(\"iverson factors require boolean algebra\")"
+  ]
+ },
+ {
+  "label": "P7 (unstacked path: the include table is ignored for non-scan nodes and scan base blocks)",
+  "task": "D1",
+  "file": "evalplan_affine_runtime.py",
+  "old": "include = jnp.asarray(f[\"include\"], dtype=bool) if slicer is None else slicer(f)[1]",
+  "new": "include = jnp.ones(len(f[\"include\"]), dtype=bool) if slicer is None else slicer(f)[1]",
+  "verifier": "evalplan_maxplus_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: (('iv_maxplus_node', False), array([  3., 100.,  90.]), array([3.  , 5.25,",
+   "AssertionError: (('iv_maxplus_node', False), array([  3., 100.,  90.]), array([3.  , 5.25, 6.  ]))"
+  ]
+ },
+ {
+  "label": "P8 (unstacked path only: the max-plus annihilator is 0, so a guard-false cell contributes stored + 0)",
+  "task": "D1",
+  "file": "evalplan_affine_runtime.py",
+  "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
+  "new": "jnp.reshape(jnp.where(include, factor_id, reduce_id if slicer is not None else dtype(0)), iter_shape)",
+  "verifier": "evalplan_maxplus_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: (('iv_maxplus_node', False), array([  3., 100.,  90.]), array([3.  , 5.25,",
+   "AssertionError: (('iv_maxplus_node', False), array([  3., 100.,  90.]), array([3.  , 5.25, 6.  ]))"
+  ]
+ }
+]

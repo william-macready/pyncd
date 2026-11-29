@@ -1,0 +1,30 @@
+[
+  {
+    "label": "I1 (the refusal restored: Iverson outside a Boolean node fails again)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "    | .iverson b =>\n        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
+    "new": "    | .iverson b =>\n        unless boolean do throw (.iversonFactor nodeIndex termIndex fi)\n        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
+    "targets": [
+      "EvalPlanCodegen"
+    ],
+    "expect": [
+      "testIversonAffineAccepted",
+      "did not evaluate to `true`"
+    ]
+  },
+  {
+    "label": "I2 (the include table ignores the predicate: every cell included)",
+    "task": "T1",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
+    "new": "        let inc := (← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b).map fun _ => 1",
+    "targets": [
+      "EvalPlanCodegen"
+    ],
+    "expect": [
+      "gridPin",
+      "did not evaluate to `true`"
+    ]
+  }
+]

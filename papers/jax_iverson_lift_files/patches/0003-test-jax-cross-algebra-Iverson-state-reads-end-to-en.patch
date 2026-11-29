@@ -1,0 +1,120 @@
+From dd797c065f7867691889d7910b0cb0904fdc933d Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Sat, 28 Nov 2026 19:47:50 -0700
+Subject: [PATCH 3/4] test(jax): cross-algebra Iverson state reads end to end
+ (refusal and accepting neighbours)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ .../jax_bridge/ScanIversonRefusalTest.lean    | 97 +++++++++++++++++++
+ 1 file changed, 97 insertions(+)
+
+diff --git a/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean b/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
+index a2d4c0ce..525dd048 100644
+--- a/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
++++ b/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
+@@ -85,4 +85,101 @@ def iv (table : List Nat) : String :=
+ -- The neighbour renders and carries no Iverson factor at all.
+ #guard (match emitter noIver with | some (.ok s) => (s.splitOn "\"iverson\"").length == 1 | _ => false)
+ 
++/-! ## Cross-algebra Iverson state reads, end to end (DSL and raw plan)
++
++The Lean causality checker certifies a bare state read under an Iverson guard only when the captured state's
++initial value is finite `zero` or the READING algebra's own `0_K` (`algebraStateInit`), because the unwritten
++cells keep that initial value and a false guard must annihilate them (`-inf * 0` and `+inf + -inf` are NaN).
++So a REAL reader of a max-plus history (init `-inf`) is refused at `prepareEvalPlan`, before any JAX emitter
++runs: a DSL user sees `PlanCompileCause.scan (.stateReadNotCausal state state stmt term factor)`. The same
++program with the history in the reader's own algebra is admitted and RENDERS (values: the nonlin fixtures
++`lin_hist`, `dp_segment`). A max-plus reader of a MIN-plus history has no legal source spelling (the DSL's own
++cast check, `sortCastUnsupported`, refuses it earlier); only a hand-built RAW plan reaches the checker, where
++the refusal is `causalityFailure` (pinned for the library in `ScanTest.lean`, here through `checkPlan`). -/
++
++def xInputs : HashMap String DenseTensor :=
++  HashMap.ofList [("H0", ⟨[1], #[1.0]⟩), ("D0", ⟨[1], #[0.0]⟩), ("W", ⟨[1, 3], #[2.0, 3.0, 4.0]⟩)]
++
++/-- History written in `histAlg`, read under `[s ≤ t]` by a reader in `readAlg` (source spelling). -/
++def realOverMax : TLProgram := tlprog!{ iter t = 3
++  axis s : ℕ = 3
++  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
++  H[j, 0]    := maxreduce(H0[j])
++  H[j, t +1] := maxreduce(W[j, t])
++  D[j, 0]    := D0[j]
++  D[j, t +1] := H[j, s] · [s ≤ t] }
++/-- Accepting neighbour: the same program with the history in the reader's own algebra (real). -/
++def realOverReal : TLProgram := tlprog!{ iter t = 3
++  axis s : ℕ = 3
++  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
++  H[j, 0]    := H0[j]
++  H[j, t +1] := W[j, t]
++  D[j, 0]    := D0[j]
++  D[j, t +1] := H[j, s] · [s ≤ t] }
++/-- Max-plus reader of a max-plus history (own `0_K = -inf`): accepted. -/
++def maxOverMax : TLProgram := tlprog!{ iter t = 3
++  axis s : ℕ = 3
++  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
++  H[j, 0]    := maxreduce(H0[j])
++  H[j, t +1] := maxreduce(W[j, t])
++  D[j, 0]    := D0[j]
++  D[j, t +1] := maxreduce(H[j, s] · [s ≤ t]) }
++/-- Max-plus reader of a MIN-plus history (opposite infinity): no legal source spelling. -/
++def maxOverMin : TLProgram := tlprog!{ iter t = 3
++  axis s : ℕ = 3
++  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
++  H[j, 0]    := minreduce(H0[j])
++  H[j, t +1] := minreduce(W[j, t])
++  D[j, 0]    := D0[j]
++  D[j, t +1] := maxreduce(H[j, s] · [s ≤ t]) }
++
++def prepared? (p : TLProgram) : Option PreparedPlan :=
++  match p.compileToScheduled.run 0 with
++  | .error _ _ => none
++  | .ok s _ => (prepareEvalPlan s (InputSignature.ofDenseInputs xInputs)).toOption
++
++def refusalCause (p : TLProgram) : Option PlanCompileCause :=
++  match p.compileToScheduled.run 0 with
++  | .error _ _ => none
++  | .ok s _ => match prepareEvalPlan s (InputSignature.ofDenseInputs xInputs) with
++    | .error e => some e.cause
++    | .ok _ => none
++
++/-- The JAX emitter's verdict on a prepared plan's scan node, rendering once with one Iverson table. -/
++def rendersIverson (p : TLProgram) : Bool :=
++  match prepared? p with
++  | none => false
++  | some pp => match pp.plan.checkedNodes.toList.zipIdx.findSome? (fun (n, i) => match n with | .scan c => some (i, c) | _ => none) with
++    | none => false
++    | some (i, c) => match renderScanNode i c with
++      | .ok r => (r.splitOn "\"iverson\"").length == 2
++      | .error _ => false
++
++-- REFUSE (source): real reader of a max-plus history; neighbours differ in ONE place (the history's algebra).
++#guard refusalCause realOverMax == some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
++#guard rendersIverson realOverReal
++#guard rendersIverson maxOverMax
++-- No legal source spelling reaches the opposite-infinity refusal: the DSL refuses the cast first.
++#guard (match refusalCause maxOverMin with | some (.sourceInvariant _) => true | _ => false)
++
++/-- RAW plan: the accepted real/real program with every scan state initialised to min-plus `+inf`
++(`algebraStateInit admittedAlgebraMin`) is refused by `checkPlan` before causality is reached: a state's init
++must match its WRITING algebra (`stateInitAlgebraMismatch`). The raw `causalityFailure` for a CONSISTENT
++min-plus history read by a real or max-plus reader needs hand-built min-plus writers and is pinned in the
++library (`ScanTest.lean`, `gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==
++some (ScanPlanError.causalityFailure 1 1 0 0)`); no JAX-level fixture reaches it. -/
++def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
++  (prepared? p).map fun pp =>
++    let raw := pp.plan.raw
++    (raw, { raw with steps := raw.steps.map fun st => match st with
++      | .scan sc => .scan { sc with states := sc.states.map fun s => { s with initValue := algebraStateInit admittedAlgebraMin } }
++      | x => x })
++
++#guard (match rawPosInfInit realOverReal with
++  | some (ok, bad) => (checkPlan ok).isOk &&
++      (match checkPlan bad with
++       | .error e => ((toString (repr e)).splitOn "stateInitAlgebraMismatch").length == 2
++       | .ok _ => false)
++  | none => false)
++
+ end ScanIversonRefusalTest
+-- 
+2.50.1 (Apple Git-155)
+

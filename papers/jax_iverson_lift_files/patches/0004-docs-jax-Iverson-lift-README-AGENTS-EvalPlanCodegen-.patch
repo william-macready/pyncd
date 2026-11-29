@@ -1,0 +1,262 @@
+From 78c67ea66004e19753e346a10609c3a0a7644282 Mon Sep 17 00:00:00 2001
+From: William Macready <william.macready@gmail.com>
+Date: Sat, 28 Nov 2026 19:49:36 -0700
+Subject: [PATCH 4/4] docs(jax): Iverson lift README, AGENTS, EvalPlanCodegen
+ header and stale-claim sweep
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ leanncd/LeanNCD/DSL/AGENTS.md                 |  2 +-
+ leanncd/LeanNCD/Eval/Plan/AGENTS.md           |  5 +-
+ .../jax_bridge/EvalPlanCodegen.lean           | 48 +++++++++----------
+ .../jax_bridge/EvalPlanNonlinSmoke.lean       |  2 +-
+ leanncd/experiments/jax_bridge/README.md      | 30 ++++++------
+ 5 files changed, 44 insertions(+), 43 deletions(-)
+
+diff --git a/leanncd/LeanNCD/DSL/AGENTS.md b/leanncd/LeanNCD/DSL/AGENTS.md
+index f9ebe5de..7ac12632 100644
+--- a/leanncd/LeanNCD/DSL/AGENTS.md
++++ b/leanncd/LeanNCD/DSL/AGENTS.md
+@@ -50,7 +50,7 @@ Cross-layer imports, each deliberate:
+ ### Core Types
+ - `TLProgram { decls, stmts }`; `Stmt = assign | scatter | recurMorphism`; `LHSSlot = free | freeNorm | iterAt | iterNext | affine`; `Nonlin = identity | pointwise PointwiseFn | axiswise AxiswiseFn (Option BoolExpr)`; `AxisKind = real | nat` (no size payload).
+ - `Decl = tensor | typedTensor TensorElementType .. | predicate | linear | typedLinear TensorElementType .. | axis | iter`; `TensorElementType = f32 | f64 | complex64 | complex128` (`f64` is the explicit spelling of the default; the two complex words are JAX/NumPy total-bit names, SPELLED but always REJECTED — see Contracts). **`typedTensor` and `typedLinear` are the typed-declaration constructors** (surface `tensor f32 A(i)` / `linear f64 W(a, b) bias`; the element type applies to every item in the group) — a new element type extends `TensorElementType`, not `Decl`. Each is tensor-bearing everywhere its untyped sibling is, so every traversal must handle it; a wildcard arm silently loses the declaration.
+-- `ScanStmt = plain Stmt | scan name axes base recur isAffine | scanPre` — `finalizeScans`' grouping of coupled recurrences. `finalizeScans` classifies a scan-dependent non-iter statement by ROLE: it is a per-step intermediate (folded into the recurrence body; `l` there is the CURRENT STEP; never published) iff its name is `fed` BY A SCAN COMPONENT IT DEPENDS ON (a state name of that component, or read, through other non-iter statements that depend on that component's axes, by one of its state's base/step statements; fed-ness is per component, so `Pc[j] := S[j, 2]` read only by a LATER scan is not per-step for `S`'s scan); every other scan-dependent non-iter statement is a POST-SCAN consumer emitted as `.plain` AFTER the scan nodes (`schedule` moves it before a later scan that reads it), where `l` is an ordinary axis (free or pinned state reads, `Zf[j] := H[j, 2]`, `y[j, l] := C[j,k]·h[k, l]`, `Y[j] := S[j, 2]·V[l]` summing `l`, masks and Iverson over `l`). A post statement that reads a per-step intermediate is `readsPerStepIntermediate` (checked after the component loop, so `missingBaseCase`, `causalityViolation`, `inconsistentScanAxes` and the multi-component `shapeMismatch` take precedence); `scanProjectionUnsupported` fires only for a per-step statement whose own LHS carries the scan axis; a fed statement that depends on two scans' axes stays `shapeMismatch`. A statement with an iteration slot reading a per-step intermediate of ANOTHER scan (from its step or base) is `readsPerStepIntermediate` too (the intermediate is block-local and never published); `schedule`'s readiness rule would refuse it as a generic `cyclicDataflow` and stays as the backstop. Pinned by `postTwoReadsInterStep`/`postTwoReadsInterBase`, with the state-name exemption at function level (`loweredStateReadByOtherScan`), in `StructuralTest`. A `(where …)` mask may mention the statement's OWN output axes (its `.free`/`.freeNorm` slots) and, in a STEP statement (a state recurrence or a per-step intermediate), its OWN enclosing scan's iteration axes (`stepScanAxes`), which the reference evaluator, the checked plan (`maskContextRank`) and the unrolled differential bind to the LIVE step coordinate (`where s ≤ t` is the causal mask; since 2026-11-26). Any other axis is `maskAxisNotOutput <stmt> <axis>`, because it has no column and used to read coordinate 0 (`where k ≥ 1` over a contracted `k` masked everything, `where k ≤ 5` nothing): contracted axes, unbound axes and a BASE statement's pinned scan axis (an `.iterAt` slot, refused even at 0) stay refused. A POST-SCAN statement ranging over the scan axis (`Sm[j, l.] := softmax(where l ≤ 1)(S[j, l])`) and an EARLIER scan's axis as a free axis of a later scan's state are fine (output axes). The Iverson FACTOR `[s ≤ t]` (value-pinned in `NonlinCompileTest`) and a data mask (an added input) are the other step-dependent forms, and the only ones JAX accepts. The coordinate-0 reading survives only for base-statement and top-level masks (empty context); `seededAxisZero` in `ScanCompileTest` pins the LIVE reading (`maskContextRank = 1`). The JAX renderer renders a step-aware mask as a stacked step-major include table with a `mask_context_rank` marker (`axiswiseContextMask` now only refuses a rank > 0 node with no step contexts, hand-built plans only; multi-axis JAX scans stay refused by `jaxScanSingleAxis`). Pinned by `maskBaseAtOne`/`maskContractedAxis`/`maskUnboundAxis` (refused) and `maskInterScanAxis`/`maskStepScanAxis`/`maskOwnAxisAfterScan` (now accepted) and their neighbours in `StructuralTest`.
++- `ScanStmt = plain Stmt | scan name axes base recur isAffine | scanPre` — `finalizeScans`' grouping of coupled recurrences. `finalizeScans` classifies a scan-dependent non-iter statement by ROLE: it is a per-step intermediate (folded into the recurrence body; `l` there is the CURRENT STEP; never published) iff its name is `fed` BY A SCAN COMPONENT IT DEPENDS ON (a state name of that component, or read, through other non-iter statements that depend on that component's axes, by one of its state's base/step statements; fed-ness is per component, so `Pc[j] := S[j, 2]` read only by a LATER scan is not per-step for `S`'s scan); every other scan-dependent non-iter statement is a POST-SCAN consumer emitted as `.plain` AFTER the scan nodes (`schedule` moves it before a later scan that reads it), where `l` is an ordinary axis (free or pinned state reads, `Zf[j] := H[j, 2]`, `y[j, l] := C[j,k]·h[k, l]`, `Y[j] := S[j, 2]·V[l]` summing `l`, masks and Iverson over `l`). A post statement that reads a per-step intermediate is `readsPerStepIntermediate` (checked after the component loop, so `missingBaseCase`, `causalityViolation`, `inconsistentScanAxes` and the multi-component `shapeMismatch` take precedence); `scanProjectionUnsupported` fires only for a per-step statement whose own LHS carries the scan axis; a fed statement that depends on two scans' axes stays `shapeMismatch`. A statement with an iteration slot reading a per-step intermediate of ANOTHER scan (from its step or base) is `readsPerStepIntermediate` too (the intermediate is block-local and never published); `schedule`'s readiness rule would refuse it as a generic `cyclicDataflow` and stays as the backstop. Pinned by `postTwoReadsInterStep`/`postTwoReadsInterBase`, with the state-name exemption at function level (`loweredStateReadByOtherScan`), in `StructuralTest`. A `(where …)` mask may mention the statement's OWN output axes (its `.free`/`.freeNorm` slots) and, in a STEP statement (a state recurrence or a per-step intermediate), its OWN enclosing scan's iteration axes (`stepScanAxes`), which the reference evaluator, the checked plan (`maskContextRank`) and the unrolled differential bind to the LIVE step coordinate (`where s ≤ t` is the causal mask; since 2026-11-26). Any other axis is `maskAxisNotOutput <stmt> <axis>`, because it has no column and used to read coordinate 0 (`where k ≥ 1` over a contracted `k` masked everything, `where k ≤ 5` nothing): contracted axes, unbound axes and a BASE statement's pinned scan axis (an `.iterAt` slot, refused even at 0) stay refused. A POST-SCAN statement ranging over the scan axis (`Sm[j, l.] := softmax(where l ≤ 1)(S[j, l])`) and an EARLIER scan's axis as a free axis of a later scan's state are fine (output axes). The Iverson FACTOR `[s ≤ t]` (value-pinned in `NonlinCompileTest`) and a data mask (an added input) are the other step-dependent forms; JAX accepts both (a data mask as an added input; the Iverson factor in real and max-plus nodes since the Iverson lift, with the causality certificate `termCausalityGuards`). The coordinate-0 reading survives only for base-statement and top-level masks (empty context); `seededAxisZero` in `ScanCompileTest` pins the LIVE reading (`maskContextRank = 1`). The JAX renderer renders a step-aware mask as a stacked step-major include table with a `mask_context_rank` marker (`axiswiseContextMask` now only refuses a rank > 0 node with no step contexts, hand-built plans only; multi-axis JAX scans stay refused by `jaxScanSingleAxis`). Pinned by `maskBaseAtOne`/`maskContractedAxis`/`maskUnboundAxis` (refused) and `maskInterScanAxis`/`maskStepScanAxis`/`maskOwnAxisAfterScan` (now accepted) and their neighbours in `StructuralTest`.
+ - `ThreadedComposed { steps; routing; nExternal }`; `Wire = external Nat | internal Nat Nat`; `StMatP { domLen codLen; coeffs; bias }` with `.wellFormed`/`.validate`.
+ 
+ ### ScheduledProgram consumers
+diff --git a/leanncd/LeanNCD/Eval/Plan/AGENTS.md b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+index 6445eea8..857b92db 100644
+--- a/leanncd/LeanNCD/Eval/Plan/AGENTS.md
++++ b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+@@ -72,8 +72,9 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
+   with the render profile and private context opt-in for block assignments. Zero and negative-infinity
+   initialization are explicit; multi-axis scans and positive-infinity initialization remain refused.
+   The existing immutable pre-step capture/write geometry is unchanged.
+-  Iverson factors lower (static `include` table, `iversonIncludeTable`) only in Boolean-algebra nodes and
+-  still fail in the emitter (`iversonFactor`) elsewhere. `einsumOnly`, candidate conversions and executable
++  Iverson factors lower (static `include` table, `iversonIncludeTable`) in real, max-plus and Boolean nodes of the
++  affine-reference path (guard-false contributions are evaluated and annihilated, not skipped); the einsum
++  candidate path (`requireNoIverson`) still refuses them (`iversonFactor`). `einsumOnly`, candidate conversions and executable
+   evidence still refuse scans as `unsupportedStep`; rendering max-plus or Boolean is not certification.
+   Inline unary reads render only for affine assignments: real reads apply unary after zero padding,
+   while tropical OOB reads return the tropical pad unapplied. Lean unary-domain success remains an
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+index bace52c5..e6a3d6be 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+@@ -22,8 +22,9 @@ them (plan "Two explicit lowerings"):
+   pass the `.booleanReach` render profile (a superset of `.maxPlus`), so a Boolean destination under
+   `admittedAlgebraBool`, a Boolean source (under the Boolean algebra, under max-plus, and under the
+   graph's real sum-product algebra for a `Closed`-shaped node) and, in Boolean-algebra nodes only,
+-  an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`) are rendered.
+-  Min-plus, an Iverson factor in a real or max-plus node (`iversonFactor`), a `realToBool` cast (a
++  an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`; real, max-plus and Boolean
++  nodes alike) are rendered.
++  Min-plus, a `realToBool` cast (a
+   real source in a Boolean statement) and outer contextual assignments still fail loud with located
+   typed errors (`.scatter`/`.pointwise`/`.axiswise`/`.scan` steps have their own records and gates,
+   see below). Under the default `.realOnly` profile (`einsumOnly`, the candidate conversions, the
+@@ -97,10 +98,10 @@ inductive JaxCodegenError
+   | axiswiseContextMask   (nodeIndex : Nat) (maskContextRank : Nat)
+   -- A `.iverson` predicate factor inside an assignment term that this backend does not lower: the
+   -- term is rejected with its node/term/factor location. Under the `.booleanReach` profile an
+-  -- Iverson factor IS lowered (to a static `include` table, `iversonIncludeTable`) in a
+-  -- Boolean-algebra node, so this error remains for an Iverson factor in a real sum-product or
+-  -- max-plus node, for every Iverson factor under `einsumOnly` and in the candidate conversions
+-  -- (`requireNoIverson`), and for a scatter's compute half. Reads route through the unchanged path.
++  -- Iverson factor IS lowered (to a static `include` table, `iversonIncludeTable`) in every
++  -- affine-reference node (real, max-plus, Boolean), so this error remains for every Iverson factor
++  -- under `einsumOnly` and in the candidate conversions (`requireNoIverson`), and for a scatter's
++  -- compute half. Reads route through the unchanged path.
+   | iversonFactor         (nodeIndex termIndex factorIndex : Nat)
+   -- The `.booleanReach` Iverson lowering (Boolean-algebra nodes only): the dense worker's own
+   -- predicate evaluator (`evalPosBool`) failed at some iteration coordinate while the include table
+@@ -754,8 +755,8 @@ private def renderAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
+     ", \"fn\": " ++ pyStrLit (axiswiseFnName a.raw.fn) ++ incStr ++ "}"
+ 
+ /-- One assignment node's static data: destination slot, output shape, and every term's precomputed
+-    tables in checked term-array order. Rejects a term carrying an Iverson factor with its located
+-    error (via `renderAffineTerm`) unless the node is Boolean-algebra (include table).
++    tables in checked term-array order. Lowers an Iverson factor to its include table in any algebra
++    (via `renderAffineTerm`); only the einsum candidate path refuses it.
+ 
+     PRIVATE (Task 4.5), and the single contextual gate of the whole `affineReference` mode: every
+     public affine emitter — both plan renderers and the standalone `renderAffineAssign` — reaches a
+@@ -898,8 +899,7 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
+     `iteration_shape` (the iteration basis in positional order — for compiled plans context, then
+     output, then reduction positions — `allCoords` order, `1` where the
+     predicate holds; `iversonIncludeTable`), so in a step-block term it is stacked step-major exactly
+-    like that term's `safe_index`/`mask` tables. An Iverson factor in a real or max-plus node stays the
+-    located `iversonFactor` refusal; a real sum-product node reading a Boolean source (`Closed`) is a
++    like that term's `safe_index`/`mask` tables. An Iverson factor in a real or max-plus node lowers the same way (the Iverson lift); a real sum-product node reading a Boolean source (`Closed`) is a
+     plain real record. The
+     runtime (`_run_scan_node`, `_algebra`, `_check_factors` in `evalplan_affine_runtime.py`) validates
+     all of it and fails loud: `state_init` requires the `ordered_scan_v1` marker, one entry per state,
+@@ -1018,10 +1018,10 @@ def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
+     table checks the assignment and gates its rendering, so a Boolean-source or otherwise
+     unsupported fixture fails loud here instead of producing Python. "Unsupported" is the
+     `affineReference` policy (`renderAffineNode` runs `requireJaxSupport` under the `.booleanReach`
+-    profile): min-plus, an Iverson factor in a real or max-plus node, a real source in a Boolean
++    profile): min-plus, a real source in a Boolean
+     statement or a contextual assignment is refused, but a max-plus assignment and its Boolean-source
+     reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors lowered to include
+-    tables) are rendered.
++    tables, here and in real and max-plus nodes) are rendered.
+     `{"name", "kind": "assign", "assign", "store", "expected"}`. The one assign-fixture builder
+     every `jax_bridge` driver needs — shared here, on `EvalPlanCodegen`, so a new driver can call it
+     directly instead of re-deriving the same check→run→render sequence. -/
+@@ -1501,16 +1501,15 @@ def testScanStepRejectedLocated : Bool :=
+ /-! ### Slice 5.4 — Iverson factor JAX rejection gate (`idRaw` family)
+ 
+ The predicate/mask parity thread admits a source Iverson factor into the checked plan (Task 5.2), but
+-this JAX backend lowers an Iverson predicate only in a Boolean-algebra node under the `.booleanReach`
+-profile (a static include table; see the "Boolean-reach emitter pins" section below). In a real
+-sum-product or max-plus node, under `einsumOnly`, and in the candidate conversions a term carrying an
+-Iverson predicate has no JAX lowering and is rejected with the located `JaxCodegenError.iversonFactor`
+-established in Task 5.1; this section pins that refusal (the real-signature `idSigs` fixture,
+-unchanged by `.booleanReach`). The fixture inserts an Iverson at factor index 1 of the identity assignment's
++this JAX backend lowers an Iverson predicate to a static include table in every affine-reference node (real,
++max-plus, Boolean: the Iverson lift; see the "Boolean-reach emitter pins" section below). Under `einsumOnly`
++and in the candidate conversions a term carrying an Iverson predicate has no JAX lowering and is rejected with the located `JaxCodegenError.iversonFactor`
++established in Task 5.1; this section pins the refusal that remains and the flipped affine-reference acceptance (the real-signature
++`idSigs` fixture). The fixture inserts an Iverson at factor index 1 of the identity assignment's
+ single term (`Y[i] := X[i] · [predicate]`, the `idRaw` family), so `checkPlan` admits it (the
+ predicate leaf has width 1 == the term's `iterationShape.size`) but both JAX lowering entry points —
+-the einsum body (`generateNamed .einsumOnly` → `lowerTerm`) and the affine-reference static data
+-(`generateNamed .affineReference` → `renderAffineTerm`) — reject it with `.iversonFactor 0 0 1`
++the einsum body (`generateNamed .einsumOnly` → `lowerTerm`) rejects it with `.iversonFactor 0 0 1`; the affine-reference static data
++(`generateNamed .affineReference` → `renderAffineTerm`) accepts it. Rejected locations:
+ (node 0, term 0, all-factor index 1, NOT the filtered-read index 0). -/
+ 
+ def idIversonPred : PosBoolExpr :=
+@@ -2801,8 +2800,7 @@ run_cmd unless (match ntPreparedNamed scanMinRefusalRaw ntScanInputs #[3, 2] wit
+ /-! ### Boolean-reach emitter pins — Iverson include tables (`.booleanReach`)
+ 
+ Donor: `idIversonAssign` (`Y[i] := X[i] · [0 = 0]`, the Slice 5.4 fixture). An Iverson factor lowers to a
+-static include table ONLY in a Boolean-algebra node; the same factor in a real or max-plus node keeps the
+-located `iversonFactor 0 0 1` refusal. The table itself is decided by `iversonIncludeTable` (the dense
++static include table in a Boolean-algebra node and, since the Iverson lift, in real and max-plus nodes too. The table itself is decided by `iversonIncludeTable` (the dense
+ worker's `evalPosBool` over `allCoords iterationShape`); the `scan` side is pinned in
+ `ScanAffineEmitTest.lean` (`reachProg`, the step-dependent `[j ≤ l]` toy). -/
+ 
+@@ -2812,9 +2810,9 @@ private def bbSigs : Array TensorSignature :=
+ private def withAlgebra (a : AssignPlan) (alg : ContractionAlgebra) : AssignPlan := { a with algebra := alg }
+ 
+ -- Accept: Boolean algebra over Boolean signatures renders the donor with its read tagged and its Iverson
+--- lowered (`[0 = 0]` holds at all three coordinates). Refuse: the identical factor in a real
+--- sum-product node (`idSigs`, the Slice 5.4 refusal, unchanged) and in a max-plus node (the same
+--- assignment under `admittedAlgebraMax`) is `iversonFactor 0 0 1`.
++-- lowered (`[0 = 0]` holds at all three coordinates). Since the Iverson lift the identical factor in a real
++-- sum-product node (`idSigs`) and in a max-plus node (the same assignment under `admittedAlgebraMax`)
++-- is rendered too, with the same include table (and the max-plus node carries its algebra tags).
+ #guard (match checkAssign bbSigs (withAlgebra idIversonAssign admittedAlgebraBool) with
+     | .error _ => false
+     | .ok c => match renderAffineAssign bbSigs c with
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean b/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
+index 7ed56c1c..69d96caf 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanNonlinSmoke.lean
+@@ -1714,7 +1714,7 @@ over a pinned read, a pinned read times an external `V[l]` (summed over `l`), a
+ (summed over `l`), the same product kept (`T[j, l]`), a pinned read broadcast over `l`, and a masked
+ softmax over `l`. The history extent 4 differs from the other extent in the inputs (`j` = 2).
+ 
+-The bridge has no lowering for predicate factors (`JaxCodegenError.iversonFactor`), so `Zc` uses the
++This fixture predates the Iverson lift (the bridge now lowers predicate factors), so `Zc` uses the
+ external 0/1 mask input `M = [0, 1, 1, 1]` where the Lean-level fixtures (`postRoleProg3`/`4` in
+ `ScanCompileTest`) use the Iverson `[l ≥ 1]`; the Iverson itself stays covered there. -/
+ 
+diff --git a/leanncd/experiments/jax_bridge/README.md b/leanncd/experiments/jax_bridge/README.md
+index 53e12d7c..3cbdf932 100644
+--- a/leanncd/experiments/jax_bridge/README.md
++++ b/leanncd/experiments/jax_bridge/README.md
+@@ -233,7 +233,7 @@ rendering (the `.booleanReach` profile, a superset of `.maxPlus`).
+ | `bool` source under max-plus, checked cast flag true or false | required | `affineReference`: required; exact flag preserved | forbidden |
+ | unary read (`ReadPlan.unary`) | required | `affineReference`: required (opt-in `allowUnary`, tolerance-compared, unchecked domain precondition); `einsumOnly` and the candidate conversions: forbidden (`unaryFactor`) | forbidden |
+ | Iverson factor in a Boolean-algebra node | required | `affineReference`: required (static `include` table, `iversonIncludeTable`); `einsumOnly`: forbidden (its Boolean destination is refused first) | forbidden |
+-| Iverson factor in a real or max-plus node | required | forbidden (`iversonFactor`, original all-factor index) | forbidden |
++| Iverson factor in a real or max-plus node | required | `affineReference`: required (static `include` table, guard-false contributions evaluated and annihilated); `einsumOnly` and the candidate conversions: forbidden (`iversonFactor`, original all-factor index) | forbidden |
+ | contextful assignment (`AssignPlan.contextShape` non-empty) | required | forbidden (`unsupportedContext`) | forbidden |
+ | zero-padded read shorter than its iteration basis | required | `einsumOnly` forbidden (`labelExtentMismatch`); `affineReference` required | einsum forbidden, affine required |
+ 
+@@ -405,7 +405,7 @@ that copy's `+0` seed under `jax.jit` (the pitfall above), so a jit run can flip
+ **Domain errors are an unchecked precondition (decision B1, 2026-11-04).** Lean rejects `log` of `v <= 0`, `sqrt` of `v < 0` and reciprocal of `0` with a typed unary-domain error. This backend lowers to plain `jnp` ops, checks nothing, and promises nothing on such inputs (neither NaN nor an error): it agrees with Lean only where Lean returns ok. Do not read "NaN on bad input" into it. Lean's `relu(NaN)` is `+0` and `exp(log 0) = exp(-inf) = 0` is finite, so a violation can come out as an ordinary-looking number. Lean-error inputs are out of contract and are excluded from the differential comparison; the Lean side of the boundary is pinned by `domainPins` in `EvalPlanNonlinSmoke.lean` (`log(0.0)`, `log(-1.0)`, `sqrt(-4.0)` and `recip(0.0)` are typed errors in Dense, binary64 and binary32). The motivating use is a LayerNorm with `eps` (`sqrt(v + eps)`, then division): its `sqrt` argument is at least `eps` and its divisor is non-zero by construction (fixture `unary_ln`). Fixtures: `unary_exp_oob`, `unary_ops`, `unary_mix`, `unary_red`, `unary_ln`, `unary_empty`.
+ 
+ Run: `./run-evalplan-nonlin.sh` (generates `EvalPlanNonlinSmoke.lean`'s binary64 + binary32 fixtures, then
+-`evalplan_nonlin_smoke.py float64|float32`: 67 binary64 and 58 binary32 fixtures (the two newest are `kv_where` and `kv_slide`, each with a `32` sibling; the previous 55
++`evalplan_nonlin_smoke.py float64|float32`: 70 binary64 and 61 binary32 fixtures (the newest are `kv_hist`, `lin_hist` and `dp_segment`, each with a `32` sibling, see "Iverson factors in real and max-plus scans"; before them `kv_where` and `kv_slide`, each with a `32` sibling; the previous 55
+ binary64 count was stale; the pre-layers/time baseline was 56 + 47; 22 + 22 before the scan
+ slice; the added ones are listed under "Scan (affineReference)" below), eager and jit, including the
+ single-layer transformer with every materialized output compared (and the same layer with a real RMSNorm,
+@@ -441,10 +441,9 @@ coordinates of one write landing on one offset (`scanWriteCollision`; the runtim
+ unspecified for duplicates). A Boolean scratch tensor inside a scan is never refused by this gate under
+ `.booleanReach`: the checker admits exactly one algebra for a Boolean destination
+ (`admittedAlgebrasFor` / `admittedAlgebrasForF32` yield only `admittedAlgebraBool`), so a Boolean destination
+-under any other algebra is rejected by the checker before the JAX gate runs. An Iverson (predicate) factor inside a scan block assignment of a real or max-plus node passes the gate and is
+-refused by the emitter with `iversonFactor`, located by the outer node index with block-relative term and factor
+-indices, exactly as for an outer assignment; `ScanIversonRefusalTest` pins both blocks. In a Boolean-algebra node it is
+-lowered to a static `include` table (see "Boolean reachability on JAX" below). `einsumOnly`, both candidate
++under any other algebra is rejected by the checker before the JAX gate runs. An Iverson (predicate) factor inside a scan block assignment of a real, max-plus or Boolean node passes the gate and the emitter
++lowers it to a static `include` table (the Iverson lift; `ScanIversonRefusalTest` pins both blocks and the cross-algebra state-read
++refusals, see "Iverson factors in real and max-plus scans" below). `einsumOnly`, both candidate
+ conversions and the evidence path still refuse a scan with `unsupportedStep`.
+ 
+ Fixtures (in `run-evalplan-nonlin.sh`'s differential): `transformer_scan` / `transformer_scan32`, a two-layer
+@@ -599,7 +598,7 @@ split `[.5, .5, 0]` and `[1/3, 1/3, 1/3]`), because the ordered max keeps the ri
+ `a <= b`. When the output is NaN (for example `+inf` plus `-inf` in one factor product) the gradient
+ is finite and one-hot onto the first NaN-producing entry (the ordered max keeps the first NaN it
+ meets). Neither is part of the winning-path gradient the pins above check.
+-Min-plus, Iverson lowering outside Boolean-algebra nodes, non-real scatter and executable evidence
++Min-plus, non-real scatter and executable evidence
+ remain outside this capability. See [the max-plus plan](../../../papers/semantics/jax_maxplus_plan.md)
+ and, for the Boolean-algebra extension, "Boolean reachability on JAX" below.
+ 
+@@ -615,8 +614,7 @@ the runtime mutants that only these pins catch (all-masked-row NaN gradient, a 1
+ both backends (`iter l = 4`, `S[j,l] = X[j]·G[j]^l`): a sum over `l` against an external tensor
+ (`Ysum := S[j,2]·V[l]`), a free read of the state summed over `l` (`Yfree := S[j,l]·V[l]`, NOT the per-step
+ reading), a read-out table, a broadcast, a masked softmax over `l`, and a count over `l` (`Zc := S[j,2]·M[l]`).
+-The bridge lowers predicate (Iverson) factors only in Boolean-algebra nodes (a real sum-product node still gets
+-`iversonFactor`), so the count uses an input mask `M`; the Iverson form is pinned on the Lean backends in `Eval.Plan.ScanCompileTest`. Every pin recomputes from
++The count uses an input mask `M` (this fixture predates the Iverson lift, which now also lowers predicate factors in real nodes); the Iverson form is pinned on the Lean backends in `Eval.Plan.ScanCompileTest`. Every pin recomputes from
+ the fixture's inputs in numpy, never from a view's own outputs.
+ 
+ Run: `./run-evalplan-nonlin.sh` (and `./run-evalplan-scatter.sh`) first. The generated `.cache` modules go
+@@ -625,6 +623,10 @@ stale, and a Python mutation manifest runs against whatever is there. Then, from
+ (runtime, 6 entries) and `leanncd/scripts/mutation-manifest.sh leanncd papers/semantics/jax_scan_mutations_post.json`
+ (Lean gate and emitter, 11 entries; add `--check` first to validate the pins without building).
+ 
++### Iverson factors in real and max-plus scans (the Iverson lift)
++
++`renderAffineTerm` and the runtime's `_check_factors` no longer refuse an Iverson factor outside a Boolean node: the record is the same static 0/1 `include` table (one entry per iteration coordinate, stacked step-major in a scan step block) and the runtime folds `where(include, factor_id, reduce_id)` (real `1`/`0`, max-plus `0`/`-inf`). A guard-false contribution is EVALUATED and annihilated (`0 * stored`, `-inf + stored`), not skipped, so the Lean causality checker (`termCausalityGuards`) certifies a state read under an Iverson guard only for BARE reads whose captured state starts at finite `zero` or the reading algebra's own `0_K`; a real reader of a max-plus history, or a max-plus reader of a min-plus history, is refused (`stateReadNotCausal` at `prepareEvalPlan`; the min-plus history has no legal source spelling, the DSL's `sortCastUnsupported` refuses first; `causalityFailure` for a raw plan; see `ScanIversonRefusalTest`). The einsum candidate path (`einsumOnly`, `requireNoIverson`) still refuses Iverson. Min-plus stays refused by the whole bridge. Fixtures (nonlin differential, `evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE` for a ~15 s run over only these three; it needs the symlinks `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py` to the generated nonlin modules): `kv_hist` (natural history `Kh[k, t+1] := Kn[t, k]`, masked softmax over `s <= t`; no production change), `lin_hist` (real `Y[v, t+1] := Kh[k,s] . Qr[t,k] . [s <= t] . Vh[v,s]`), `dp_segment` (max-plus prefix DP, window 3 via `s <= t and s > t - 3`, `iter t = 7` runs 6 steps, one absorbing `-inf` row; its `-inf` cells are accepted by `require_close` for this fixture only). Value pins against independent numpy models; `jax.grad` through the emitted scan is finite for the max-plus DP (no NaN from `where` + `-inf`) and equals a pure-JAX model and central differences for the real fixtures. Record: [`papers/jax_iverson_lift_record.md`](../../../papers/jax_iverson_lift_record.md) (written at landing).
++
+ ### Boolean reachability on JAX
+ 
+ The six Boolean reachability fixtures of `EvalPlanLogicSmoke.lean` run through named and positional JAX,
+@@ -652,18 +654,18 @@ fixture alone, in both precisions (every 0/1 fixture still passes under them).
+ **Runtime semantics** (`evalplan_affine_runtime.py`): the factor fold is `_ordered_min` seeded `1`, the reduction
+ and term fold is `_ordered_max` seeded `0`. Both are `where`-based and follow Lean's tie rule: min keeps its first
+ argument on a tie, max its second. NaN spreads. Values are not normalised to {0, 1} (`0.5` propagates) and Boolean
+-inputs are not validated. An Iverson factor contributes `where(include, 1, 0)`; the runtime evaluates no predicate.
+-The runtime fails loud on an Iverson factor in a real or max-plus node, an `include` that is not one 0/1 entry per
++inputs are not validated. An Iverson factor contributes `where(include, factor_id, reduce_id)` (Boolean and real `1`/`0`, max-plus `0`/`-inf`); the runtime evaluates no predicate.
++The runtime fails loud on an `include` that is not one 0/1 entry per
+ iteration coordinate, an `include` key on a read, a `boolean` algebra tag without `ordered_boolean_v1`, a Boolean read
+ missing `tag`/`real_to_bool: false` or carrying `bool_to_tropical`, and a node whose `algebra` tag was dropped while its
+ reads still carry `real_to_bool`/`bool_to_tropical`. It does not catch TOTAL loss of the Boolean metadata: a node with
+-`algebra`, `semantics` and every read key stripped and no Iverson factor is a valid real record and runs as sum-product
++`algebra`, `semantics` and every read key stripped is a valid real record (with an Iverson factor too since the Iverson lift) and runs as sum-product
+ (observed: two empty-factor terms give `2.0` where the Boolean node gives `1.0`; a one-read term over three ones gives
+ `3.0`). That case is guarded by the emitter (the `idIversonAssign` donor pin in `EvalPlanCodegen.lean`, plus the `BR-T2-NO-BOOLEAN-NODE-META` and
+ `BR-T2-NO-BOOLEAN-READ-TAG` mutants), not by the runtime. Gradients through Boolean nodes are unsupported and untested.
+ 
+-**Runner counts** at this slice's tip, per precision (the same in binary64 and binary32): 64 checked views, 58
+-refusals, 56 source views (14 logic fixtures x named/positional x eager/JIT), 5 gradient input points, 20
++**Runner counts** at this slice's tip, per precision (the same in binary64 and binary32): 64 checked views, 54
++refusals (the Iverson lift removed the two `iverson_in_*_node` refusals, four views), 56 source views (14 logic fixtures x named/positional x eager/JIT), 5 gradient input points, 20
+ point-forward views, 20 gradient views.
+ 
+ **Known limitation (pre-existing, not fixed here).** Under `jit` the real sum-product fold `0 + (-0)` gives `-0`
+-- 
+2.50.1 (Apple Git-155)
+
