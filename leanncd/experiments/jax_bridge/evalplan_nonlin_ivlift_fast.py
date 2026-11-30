@@ -27,7 +27,7 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 by = {f["name"]: f for f in mod.FIXTURES}
 sfx = "" if sys.argv[1] == "float64" else "32"
-names = ["kv_hist", "lin_hist", "dp_segment", "kv_nat", "kv_nat_win", "kv_nat_zero", "kv_mh", "kv_mh_dep", "kv_nrm", "kv_l2",
+names = ["kv_hist", "lin_hist", "dp_segment", "kv_nat", "kv_nat_inl", "kv_nat_win", "kv_nat_zero", "kv_mh", "kv_mh_dep", "kv_nrm", "kv_l2",
          "kv_nrm_win", "kv_l2_win", "dp_realhist"]
 for n in names:
     sm.run_fixture(by[n + sfx])
