@@ -56,7 +56,7 @@ Deviations, both found by building it:
 
 Scope as shipped: one scan axis (`historyExtents.size == 1`), real states only. Refused with located errors:
 multi-axis scans (`scanMultiAxis` / `unsupportedScanAxes`; ScanCompileTest `coupledSched`, `multiBaseSched`),
-tropical or other non-real states (`scanNonRealState`), Boolean scratch inside a scan (`unsupportedDestDType`;
+tropical or other non-real states (`scanNonRealState`), Boolean scratch inside a scan (`unsupportedDestDType` under the default profile; see the corrected row in section 5;
 `scratchPredicateSched`).
 
 ## 3. Fixture survey
@@ -104,7 +104,7 @@ Costs are the controller's rough estimates in dispatches (one dispatch is the Ru
 | --- | --- |
 | Multi-axis scans | Gated on the Lean-side F3-b stage 2 work (multi-axis scan slots in the checked path); JAX then needs per-axis step counters. Not estimated until stage 2 lands. **Corrected 2026-11-24 (`jax_grid_scan_scope.md`):** the checked plan and the reference already run multi-axis scans (one step per grid tuple), a grid scan does NOT need F3-b stage 2 (that is multi-axis scatter rows), and the JAX refusal is the single-axis gate plus a table-row-order hazard; a stacked RNN with a layer axis already runs as one skewed scan with no capability change |
 | Tropical / non-real scan states | Needs JAX tropical support first; the gate refuses with `scanNonRealState`. About 3 dispatches, with S2b-style carriers |
-| Boolean scratch inside a scan | Refused with `unsupportedDestDType`; needs a Boolean carry. About 1 to 2 dispatches |
+| Boolean scratch inside a scan | Refused with `unsupportedDestDType` under the default `realOnly` profile only. CORRECTED 2026-11-30 ([named_masks_feasibility.md](../named_masks_feasibility.md), source inspection, not executed): the `booleanReach` profile, which `renderScanNode` selects, admits Boolean-algebra destinations reading Boolean sources, so there is no blanket missing "Boolean carry"; a Boolean scratch that reads REAL values (`scratchPredicateSched`) is still refused. Not useful for source brevity: `where` and `[..]` take only index arithmetic, so a Boolean tensor cannot be a mask without new grammar and a new mask source (4-6 dispatches, a capability not a brevity gain). Original estimate: 1 to 2 dispatches |
 | Evidence path / `einsumOnly` scan | `unsupportedStep` today; needs `ExecutionEvidence` for scan (touches core `Executable.lean`). About 3 dispatches, together with the pointwise/axiswise/scatter evidence work parked earlier |
 | Scalable tables (dynamic context arithmetic instead of stacked tables) | Table memory is unrolled-size today. About 3 to 5 dispatches; changes the emitter contract and the oracle story |
 | ~~Fix `jax_scatter_mutations_post.json`~~ | DONE 2026-11-22 (main `a4552839`, `40b7af4a`): JS-T1-04 re-anchored, all stale pins refreshed, 6/6 cycles pass |
