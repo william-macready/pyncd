@@ -1,7 +1,7 @@
-"""Fast differential for the Iverson-lift fixtures only (`kv_hist`, `lin_hist`, `dp_segment`, `kv_nat`, `kv_nat_win`,
-`kv_nat_zero`, `kv_mh`, `kv_mh_dep`, `kv_nrm`, `kv_l2`, `kv_nrm_win`, `kv_l2_win`, `dp_realhist`).
+"""Fast differential for the Iverson-lift fixtures only (`kv_hist`, `lin_hist`, `dp_segment`, `kv_nat`, `kv_nat_inl`,
+`kv_nat_win`, `kv_nat_zero`, `kv_mh`, `kv_mh_dep`, `kv_nrm`, `kv_l2`, `kv_nrm_win`, `kv_l2_win`, `dp_realhist`).
 
-Runs `run_fixture` (Lean vs JAX eager + jit) on the thirteen fixtures (suffix `32` for binary32), then
+Runs `run_fixture` (Lean vs JAX eager + jit) on the fourteen fixtures (suffix `32` for binary32), then
 `iverson_hist_pins`, `kv_nat_pins`, `kv_mh_pins`, `kv_norm_pins`, `dp_grad_pins`, `kv_nat_zero_pins` and
 `dp_realhist_pins`, from
 `evalplan_nonlin_smoke.py`: the same code the full verifier runs on those fixtures, without the other ~67 fixtures
