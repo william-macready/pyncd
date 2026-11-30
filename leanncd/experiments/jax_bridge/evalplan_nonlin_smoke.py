@@ -3281,7 +3281,7 @@ KV_NAT_LIVE = {"kv_nat": lambda s, t: s <= t, "kv_nat_inl": lambda s, t: s <= t,
 
 
 def np_kv_nat(inp: dict, live) -> dict:
-    """Float64 reference of `kv_nat`/`kv_nat_win`, from the exported inputs only: slot 0 of the key/value history is
+    """Float64 reference of `kv_nat`/`kv_nat_inl`/`kv_nat_win`, from the exported inputs only: slot 0 of the key/value history is
     K0/V0, slot s+1 is Wk X[s] / Wv X[s]; Y[:, 0] = Y0 and Y[:, t+1] = sum over the live slots s of
     softmax_s(Kh[:, s] . (Wq X[t])) Vh[:, s], the softmax taken over the live slots only. `live(s, t)` from the English."""
     X, Wq, Wk, Wv = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk", "Wv"))
@@ -3300,7 +3300,8 @@ def np_kv_nat(inp: dict, live) -> dict:
 
 
 def kv_nat_pins(by: dict, sfx: str) -> None:
-    """`kv_nat` / `kv_nat_win`: the natural softmax KV cache WITH values. `Pa[s.] := softmax(where live)(Kh . Qr)` then
+    """`kv_nat` / `kv_nat_inl` / `kv_nat_win`: the natural softmax KV cache WITH values (`kv_nat_inl` has the key / value
+    projections inlined into the history recurrences, so no `Kn` / `Vn` export and no top-level projection nodes). `Pa[s.] := softmax(where live)(Kh . Qr)` then
     `Yo[v] := Pa[s] . [live] . Vh[v, s]`; the Iverson factor on the value read is value-redundant (Pa is 0 off the mask)
     and exists only for the guard certificate. Pins: the softmax mask table and the Iverson include table equal the
     definition (step-major), Lean/eager/jit values against `np_kv_nat`, non-vacuity against wrong guards and against each
