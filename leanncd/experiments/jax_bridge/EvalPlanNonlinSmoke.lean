@@ -2511,6 +2511,78 @@ def kvL2Prog32 : TLProgram := tlprog!{
   Yo[v]       := Pa[s] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
+/-- `kv_nrm_win` / `kv_l2_win`: `kv_nrm` / `kv_l2` with the 3-slot window of `kv_nat_win` as the producer mask.
+With a pure causal mask the masked slots are unwritten (exactly 0) history cells, so a runtime that ignores the
+mask is value-identical; the window masks WRITTEN, nonzero slots, so ignoring the mask changes the row sum / norm
+and the outputs. Value read stays SHORT: `propagateStepMasks` appends the whole windowed mask. -/
+def kvNrmWinProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := normalize(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNrmWinProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := normalize(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvL2WinProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := l2normalize(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvL2WinProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := l2normalize(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
 def kvNatWinProg : TLProgram := tlprog!{
   iter t = 6
   axis s : ℕ = 6
@@ -3260,6 +3332,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_mh_dep" kvMhDepProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nrm" kvNrmProg kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_l2" kvL2Prog kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nrm_win" kvNrmWinProg kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_l2_win" kvL2WinProg kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture64 "dp_realhist" dpRealProg ivRealEnv64 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "lin_hist" linHistProg ivLinEnv64 0 0 (some (9, 0, 0)) true (scans := 1)).map
@@ -3364,6 +3438,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_mh_dep32" kvMhDepProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nrm32" kvNrmProg32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_l232" kvL2Prog32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nrm_win32" kvNrmWinProg32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_l2_win32" kvL2WinProg32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture32 "dp_realhist32" dpRealProg32 ivRealEnv32 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "lin_hist32" linHistProg32 ivLinEnv32 0 0 (some (9, 0, 0)) true (scans := 1)).map
