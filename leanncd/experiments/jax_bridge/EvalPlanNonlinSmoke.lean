@@ -2324,6 +2324,13 @@ def ivHistEnv64 : HashMap String DenseTensor := env64 (ivHistInputs.map fun (n, 
 def ivHistEnv32 : NamedDenseEnv32 := env32 (ivHistInputs.map fun (n, s, d) => (n, t32 s d))
 def ivLinEnv64 : HashMap String DenseTensor := env64 (ivLinInputs.map fun (n, s, d) => (n, t64 s d))
 def ivLinEnv32 : NamedDenseEnv32 := env32 (ivLinInputs.map fun (n, s, d) => (n, t32 s d))
+/-- `kv_nrm` / `kv_l2` inputs: `ivLinInputs` with every entry replaced by its absolute value, so every live score
+`Kh . Qr` is positive and the live sum `normalize` divides by stays well away from 0 (min 0.90 over the 6 steps;
+the signed stock inputs reach 0.115, which would amplify rounding). -/
+def kvPosInputs : List (String × List Nat × Array Float) :=
+  ivLinInputs.map fun (n, s, d) => (n, s, d.map Float.abs)
+def kvPosEnv64 : HashMap String DenseTensor := env64 (kvPosInputs.map fun (n, s, d) => (n, t64 s d))
+def kvPosEnv32 : NamedDenseEnv32 := env32 (kvPosInputs.map fun (n, s, d) => (n, t32 s d))
 /-- `kv_nat_zero` inputs: `ivLinInputs` with `X` cut to its first token (`[1, 3]`). -/
 def ivZeroInputs : List (String × List Nat × Array Float) :=
   ivLinInputs.map fun (n, s, d) => if n == "X" then (n, [1, 3], gqaGen 1.0 3) else (n, s, d)
@@ -2429,6 +2436,77 @@ def kvNatProg32 : TLProgram := tlprog!{
   Vn[t, v]    := Wv[v, i] · X[t, i]
   Qr[t, k]    := Wq[k, i] · X[t, i]
   Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+/-- `kv_nrm` / `kv_l2`: `kv_nat` with `normalize` / `l2normalize` as the masked producer, same SHORT spelling
+(no written value guard). Masked entries of both are exactly 0 in the reference semantics, so
+`propagateStepMasks` supplies the guard exactly as for softmax. -/
+def kvNrmProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNrmProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvL2Prog : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := l2normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvL2Prog32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := l2normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
   Yo[v]       := Pa[s] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
@@ -3179,6 +3257,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_nat_zero" kvNatZeroProg ivZeroEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_mh" kvMhProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_mh_dep" kvMhDepProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nrm" kvNrmProg kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_l2" kvL2Prog kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture64 "dp_realhist" dpRealProg ivRealEnv64 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "lin_hist" linHistProg ivLinEnv64 0 0 (some (9, 0, 0)) true (scans := 1)).map
@@ -3281,6 +3361,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_nat_zero32" kvNatZeroProg32 ivZeroEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_mh32" kvMhProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_mh_dep32" kvMhDepProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nrm32" kvNrmProg32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_l232" kvL2Prog32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture32 "dp_realhist32" dpRealProg32 ivRealEnv32 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "lin_hist32" linHistProg32 ivLinEnv32 0 0 (some (9, 0, 0)) true (scans := 1)).map

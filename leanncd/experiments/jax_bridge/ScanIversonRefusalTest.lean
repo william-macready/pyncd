@@ -330,6 +330,92 @@ def kvNatWinGuarded : TLProgram := tlprog!{
 -- The window changes the values (the pair above is not just the full-mask pair again).
 #guard runYBits kvNatWinShort kvNatRunInputs != runYBits kvNatUnguarded kvNatRunInputs
 
+/-! ### `normalize` / `l2normalize` producers
+
+The pass propagates the mask of any axiswise producer, not only softmax: masked entries of `normalize` and
+`l2normalize` are exactly 0 in the reference semantics too. Short spelling vs hand-written guard, as above. -/
+
+def kvNrmShort : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNrmGuarded : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvL2Short : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := l2normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvL2Guarded : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := l2normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+
+#guard rendersIverson kvNrmShort kvNatInputs
+#guard rendersIverson kvNrmGuarded kvNatInputs
+#guard nonTrivial (runYBits kvNrmGuarded kvNatRunInputs)
+#guard runYBits kvNrmShort kvNatRunInputs == runYBits kvNrmGuarded kvNatRunInputs
+#guard rendersIverson kvL2Short kvNatInputs
+#guard rendersIverson kvL2Guarded kvNatInputs
+#guard nonTrivial (runYBits kvL2Guarded kvNatRunInputs)
+#guard runYBits kvL2Short kvNatRunInputs == runYBits kvL2Guarded kvNatRunInputs
+-- The three producers are different functions (the pairs above are not softmax again).
+#guard runYBits kvNrmShort kvNatRunInputs != runYBits kvL2Short kvNatRunInputs
+#guard runYBits kvNrmShort kvNatRunInputs != runYBits kvNatUnguarded kvNatRunInputs
+
 /-! ### Refusal neighbours: the pass adds no acceptance
 
 Where the producer's mask does not certify, the unguarded consumer is refused with exactly the cause of the
