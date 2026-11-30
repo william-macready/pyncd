@@ -199,10 +199,12 @@ def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
 /-! ## The natural KV cache (nonlin fixture `kv_nat`): the value read needs its own causality certificate
 
 A masked softmax (`softmax(where s ≤ t)`) certifies only the KEY read `Kh[k, s]` it feeds. The value read
-`Vh[v, s]` of the same history axis is a separate bare state read, so it carries its own `[s ≤ t]` factor.
-That factor is value-redundant (`Pa[s]` is already zero past `t`); it exists for the checker. Without it the
-checker refuses the program with `stateReadNotCausal "Kh" "Vh" 3 0 1`; the two programs below differ in
-exactly that one factor. Only shapes matter for the signature, so the inputs are zero-filled. -/
+`Vh[v, s]` of the same history axis is a separate bare state read, so it needs its own `[s ≤ t]` factor for
+the checker. That factor is value-redundant (`Pa[s]` is already zero past `t`), so `propagateStepMasks`
+appends the producer's mask to such a consumer term: the user may write it (`kvNatGuarded`) or omit it
+(`kvNatUnguarded`), and both are accepted with bit-identical values. The pass only supplies the factor the
+user would have written: where the mask does not certify (no `where`, `where s ≤ t + 1`) the refusal is the
+one the hand-written guard gets. Only shapes matter for the signature, so most inputs are zero-filled. -/
 
 def zeros (shape : List Nat) : DenseTensor :=
   ⟨shape, Array.replicate (shape.foldl (· * ·) 1) 0.0⟩
@@ -229,7 +231,8 @@ def kvNatGuarded : TLProgram := tlprog!{
   Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
-/-- Refused neighbour: the same program without the `[s ≤ t]` factor on the value read. -/
+/-- Accepted neighbour: the same program without the `[s ≤ t]` factor on the value read. The producer's
+mask is propagated onto the consumer term by `propagateStepMasks`, so the checker sees the guard. -/
 def kvNatUnguarded : TLProgram := tlprog!{
   iter t = 6
   axis s : ℕ = 6
@@ -249,7 +252,211 @@ def kvNatUnguarded : TLProgram := tlprog!{
 }
 
 #guard rendersIverson kvNatGuarded kvNatInputs
-#guard refusalCause kvNatUnguarded kvNatInputs == some (.scan (.stateReadNotCausal "Kh" "Vh" 3 0 1))
+-- The short spelling is accepted: `propagateStepMasks` gave the value read the producer's mask.
+#guard rendersIverson kvNatUnguarded kvNatInputs
+
+/-! ### Value neutrality: the short spelling and the hand-written guard compute the same bits
+
+`ramp` fills a tensor with small deterministic non-constant values so the comparison is not vacuous
+(`Pa` and the histories are non-zero). The compared array is `Y`'s data as IEEE bit patterns. -/
+
+def ramp (shape : List Nat) (seed : Nat) : DenseTensor :=
+  ⟨shape, (Array.range (shape.foldl (· * ·) 1)).map fun i => Float.ofNat ((i * 7 + seed * 3) % 11) / 5.0 - 1.0⟩
+
+def kvNatRunInputs : HashMap String DenseTensor :=
+  HashMap.ofList [("X", ramp [6, 3] 1), ("Wq", ramp [4, 3] 2), ("Wk", ramp [4, 3] 3), ("Wv", ramp [2, 3] 4),
+    ("K0", ramp [4] 5), ("V0", ramp [2] 6), ("Y0", ramp [2] 7)]
+
+/-- The reference run (`runPreparedDense` on the prepared plan): `Y`'s data as bit patterns. -/
+def runYBits (p : TLProgram) (ins : HashMap String DenseTensor) : Option (Array UInt64) :=
+  match p.compileToScheduled.run 0 with
+  | .error _ _ => none
+  | .ok s _ => match prepareEvalPlan s (InputSignature.ofDenseInputs ins) with
+    | .error _ => none
+    | .ok pp => match runPreparedDense pp ins with
+      | .error _ => none
+      | .ok r => (r.env["Y"]?).map fun t => t.data.map Float.toBits
+
+/-- `Y` is produced, has the full `[v, t]` size, and is not constant zero (the comparison means something). -/
+def nonTrivial (bits : Option (Array UInt64)) : Bool :=
+  match bits with
+  | some b => b.size == 12 && b.any (· != 0) && b.any (· != 0.0.toBits)
+  | none => false
+
+#guard nonTrivial (runYBits kvNatGuarded kvNatRunInputs)
+#guard runYBits kvNatUnguarded kvNatRunInputs == runYBits kvNatGuarded kvNatRunInputs
+
+/-- Windowed mask, short spelling: the whole conjunction is propagated. -/
+def kvNatWinShort : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t ∧ t - s < 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+/-- Windowed mask, hand-written `[s ≤ t]` consumer guard. -/
+def kvNatWinGuarded : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t ∧ t - s < 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+
+#guard rendersIverson kvNatWinGuarded kvNatInputs
+#guard rendersIverson kvNatWinShort kvNatInputs
+#guard nonTrivial (runYBits kvNatWinGuarded kvNatRunInputs)
+#guard runYBits kvNatWinShort kvNatRunInputs == runYBits kvNatWinGuarded kvNatRunInputs
+-- The window changes the values (the pair above is not just the full-mask pair again).
+#guard runYBits kvNatWinShort kvNatRunInputs != runYBits kvNatUnguarded kvNatRunInputs
+
+/-! ### Refusal neighbours: the pass adds no acceptance
+
+Where the producer's mask does not certify, the unguarded consumer is refused with exactly the cause of the
+hand-written guard. -/
+
+/-- No `where`: there is no mask to propagate. -/
+def kvNatNoWhere : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+/-- The same with the hand-written consumer guard. -/
+def kvNatNoWhereGuarded : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+/-- A look-ahead mask `s ≤ t + 1` does not certify; the unguarded consumer gets the propagated look-ahead. -/
+def kvNatLookahead : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t + 1)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+/-- The same with the hand-written look-ahead guard `[s ≤ t + 1]`. -/
+def kvNatLookaheadGuarded : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t + 1)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t + 1] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+
+/-- Scores from an input, so the producer reads no state and only the consumer's value read is at stake.
+Observed: the checker ADMITS the look-ahead guard `[s ≤ t + 1]` here (hand-written or propagated alike),
+unlike the key read above; the pin is the equality of the two outcomes, not a refusal. -/
+def kvNatScLookahead : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 Sc(t, s), Wv(v, i), X(t, i), V0(v), Y0(v)
+  tensor f64 Vh(v, t), Y(v, t), Vn(t, v), Pa(s), Yo(v)
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t + 1)(Sc[t, s])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+/-- The same with the hand-written look-ahead guard `[s ≤ t + 1]`. -/
+def kvNatScLookaheadGuarded : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 Sc(t, s), Wv(v, i), X(t, i), V0(v), Y0(v)
+  tensor f64 Vh(v, t), Y(v, t), Vn(t, v), Pa(s), Yo(v)
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t + 1)(Sc[t, s])
+  Yo[v]       := Pa[s] · [s ≤ t + 1] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatScInputs : HashMap String DenseTensor :=
+  HashMap.ofList [("Sc", zeros [6, 6]), ("Wv", zeros [2, 3]), ("X", zeros [6, 3]), ("V0", zeros [2]),
+    ("Y0", zeros [2])]
+def causeText (p : TLProgram) (ins : HashMap String DenseTensor) : String :=
+  match refusalCause p ins with
+  | some (.scan (.stateReadNotCausal a b c d e)) => s!"stateReadNotCausal {a} {b} {c} {d} {e}"
+  | some _ => "other"
+  | none => "accepted"
+
+-- (i) no `where`: refused at the producer's key read, as before; the hand-written consumer guard changes nothing.
+#guard refusalCause kvNatNoWhere kvNatInputs == some (.scan (.stateReadNotCausal "Kh" "Kh" 2 0 0))
+#guard refusalCause kvNatNoWhere kvNatInputs == refusalCause kvNatNoWhereGuarded kvNatInputs
+-- (ii) a non-certifying mask: refused, with the cause of the hand-written `[s ≤ t + 1]` variant.
+#guard refusalCause kvNatLookahead kvNatInputs == some (.scan (.stateReadNotCausal "Kh" "Kh" 2 0 0))
+#guard refusalCause kvNatLookahead kvNatInputs == refusalCause kvNatLookaheadGuarded kvNatInputs
+-- (ii') a producer that reads no state: whatever the checker decides for the hand-written look-ahead guard,
+-- the propagated one gets the same verdict.
+#guard refusalCause kvNatScLookahead kvNatScInputs == refusalCause kvNatScLookaheadGuarded kvNatScInputs
+#guard causeText kvNatScLookahead kvNatScInputs == "accepted"
 
 /-! ## A unary read under an Iverson guard is refused; under a mask it is accepted
 
