@@ -2375,6 +2375,77 @@ def linHistProg32 : TLProgram := tlprog!{
   Qr[t, k]    := Wq[k, i] · X[t, i]
   Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
 }
+/-- `kv_nat`: the natural softmax KV cache with values. The `[s ≤ t]` factor on the value read is
+value-redundant (`Pa` is 0 off the mask); it exists for the causality certificate only (without it the
+checker refuses with `stateReadNotCausal`). `kv_nat_win` windows both the mask and the guard to 3 slots. -/
+def kvNatProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatWinProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatWinProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
 def dpSegmentProg: TLProgram := tlprog!{
   iter t = 7
   axis s : ℕ = 5
@@ -2943,6 +3014,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_where" kvWhereProg kvWhereEnv64 0 1 (some (13, 0, 1)) true (scans := 1),
     ← fixture64 "kv_slide" kvSlideProg kvSlideEnv64 0 1 (some (15, 0, 1)) true (scans := 1),
     ← fixture64 "kv_hist" kvHistProg ivHistEnv64 0 1 (some (7, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nat" kvNatProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nat_win" kvNatWinProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture64 "lin_hist" linHistProg ivLinEnv64 0 0 (some (9, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "dp_segment" dpSegmentProg ivDpEnv64 0 0 (some (2, 0, 0)) true (scans := 1)).map
@@ -3038,6 +3111,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_where32" kvWhereProg32 kvWhereEnv32 0 1 (some (13, 0, 1)) true (scans := 1),
     ← fixture32 "kv_slide32" kvSlideProg32 kvSlideEnv32 0 1 (some (15, 0, 1)) true (scans := 1),
     ← fixture32 "kv_hist32" kvHistProg32 ivHistEnv32 0 1 (some (7, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nat32" kvNatProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nat_win32" kvNatWinProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture32 "lin_hist32" linHistProg32 ivLinEnv32 0 0 (some (9, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "dp_segment32" dpSegmentProg32 ivDpEnv32 0 0 (some (2, 0, 0)) true (scans := 1)).map
