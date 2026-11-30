@@ -3168,8 +3168,10 @@ def hand_alt(kind, m):
 
 
 def dp_grad_pins(by: dict, sfx: str) -> None:
-    """Gradient oracle for the max-plus DP `dp_segment`. The fixture's integer inputs make the max TIE, where a
-    finite-difference gradient is invalid and jax.grad's tie convention is an implementation choice. So the emitted plan
+    """Gradient oracle for the max-plus DP `dp_segment`. Integer inputs COULD make a max tie, where a finite-difference
+    gradient is invalid and jax.grad's tie convention is an implementation choice (on the fixture's own point the finite
+    candidates of the loss rows measured best-vs-second gaps of at least 1.0, so it does not tie there; the perturbation
+    is insurance and also makes the claim robust to editing the fixture). So the emitted plan
     is differentiated at a TIE-FREE PERTURBED POINT (every finite entry of W and D0 gets a distinct small
     perturbation, `-inf` cells stay `-inf`), where the gradient is unambiguous: the tie-freedom is asserted from an
     independent plain-loop model (minimum best-vs-second candidate gap), the weighted gradient equals a pure-JAX
