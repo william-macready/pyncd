@@ -2324,11 +2324,12 @@ def ivHistEnv64 : HashMap String DenseTensor := env64 (ivHistInputs.map fun (n, 
 def ivHistEnv32 : NamedDenseEnv32 := env32 (ivHistInputs.map fun (n, s, d) => (n, t32 s d))
 def ivLinEnv64 : HashMap String DenseTensor := env64 (ivLinInputs.map fun (n, s, d) => (n, t64 s d))
 def ivLinEnv32 : NamedDenseEnv32 := env32 (ivLinInputs.map fun (n, s, d) => (n, t32 s d))
-/-- `kv_nrm` / `kv_l2` inputs: `ivLinInputs` with every entry replaced by its absolute value, so every live score
-`Kh . Qr` is positive and the live sum `normalize` divides by stays well away from 0 (min 0.90 over the 6 steps;
-the signed stock inputs reach 0.115, which would amplify rounding). -/
+/-- `kv_nrm` / `kv_l2` inputs: `ivLinInputs` with every entry replaced by 1.5 times its absolute value, so every
+live score `Kh . Qr` is positive and the live sum `normalize` divides by stays well away from 0 (min 3.05 over the
+steps; the signed stock inputs reach 0.115, which would amplify rounding). The factor 1.5 separates `normalize`
+from `softmax` (at factor 1 the scores are so small that softmax is nearly normalize: scaled gap 0.005). -/
 def kvPosInputs : List (String × List Nat × Array Float) :=
-  ivLinInputs.map fun (n, s, d) => (n, s, d.map Float.abs)
+  ivLinInputs.map fun (n, s, d) => (n, s, d.map fun x => 1.5 * Float.abs x)
 def kvPosEnv64 : HashMap String DenseTensor := env64 (kvPosInputs.map fun (n, s, d) => (n, t64 s d))
 def kvPosEnv32 : NamedDenseEnv32 := env32 (kvPosInputs.map fun (n, s, d) => (n, t32 s d))
 /-- `kv_nat_zero` inputs: `ivLinInputs` with `X` cut to its first token (`[1, 3]`). -/

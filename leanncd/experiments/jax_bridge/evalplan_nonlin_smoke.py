@@ -3393,6 +3393,93 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
               f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
 
 
+KV_NORM_FN = {"kv_nrm": "normalize", "kv_l2": "l2normalize"}
+
+
+def np_axis_row(fn: str, z):
+    """One masked row over its LIVE entries only (masked entries are 0 outside this function), as `LeanNCD.Eval.Nonlin`
+    states it: normalize = z / sum z, l2normalize = z / sqrt(sum z^2), softmax; a zero-sum / zero-norm row is zeros."""
+    if fn == "softmax":
+        return np_softmax_last(z)
+    s = float(np.sum(z)) if fn == "normalize" else float(np.sqrt(np.sum(z * z)))
+    return z / s if s != 0.0 else np.zeros_like(z)
+
+
+def np_kv_norm(inp: dict, fn: str, live=lambda s, t: s <= t) -> dict:
+    """Float64 reference of `kv_nrm`/`kv_l2` (and, with fn="softmax", of `kv_nat`), from the exported inputs only: slot 0 of
+    the key/value history is K0/V0, slot s+1 is Wk X[s] / Wv X[s]; Y[:, 0] = Y0 and Y[:, t+1] = sum over the live slots s of
+    row_fn(Kh[:, s] . (Wq X[t]) over the live slots)[s] Vh[:, s]; masked entries are zero and the row function sees the live
+    slots only."""
+    X, Wq, Wk, Wv = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk", "Wv"))
+    n_t = X.shape[0]
+    kh = np.concatenate([np.asarray(inp["K0"], dtype=np.float64)[None], X[:n_t - 1] @ Wk.T])
+    vh = np.concatenate([np.asarray(inp["V0"], dtype=np.float64)[None], X[:n_t - 1] @ Wv.T])
+    y = np.zeros((Wv.shape[0], n_t))
+    y[:, 0] = np.asarray(inp["Y0"], dtype=np.float64)
+    for t in range(n_t - 1):
+        slots = [s for s in range(n_t) if live(s, t)]
+        if slots:
+            p = np_axis_row(fn, np.array([kh[s] @ (Wq @ X[t]) for s in slots]))
+            for w, s in zip(p, slots):
+                y[:, t + 1] += w * vh[s]
+    return dict(Y=y, Kn=X @ Wk.T, Vn=X @ Wv.T, Qr=X @ Wq.T, Kh=kh.T, Vh=vh.T)
+
+
+def kv_norm_pins(by: dict, sfx: str) -> None:
+    """`kv_nrm` / `kv_l2`: `kv_nat` with `normalize(where s <= t)` / `l2normalize(where s <= t)` as the masked producer and the
+    SHORT spelling `Yo[v] := Pa[s] . Vh[v, s]`. Masked entries of both are exactly 0 in the reference semantics, so
+    `propagateStepMasks` supplies the value guard. Pins: exactly one axiswise node with the expected `fn` and the row-major
+    `[step, s]` table of `s <= t`; exactly one Iverson factor (the PROPAGATED guard, absent from the source) whose include
+    table is the same; Lean/eager/jit values against `np_kv_norm`; conditioning of the inputs (every live sum / norm well away
+    from 0); non-vacuity against softmax, no guard, strict `s < t` and between the two fixtures. Gradients are not pinned."""
+    def scaled(a, b):
+        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+    live = lambda s, t: s <= t
+    ys = {}
+    for stem, fn in KV_NORM_FN.items():
+        nm = stem + sfx
+        fx = by[nm]
+        inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        assert set(inp) == {"X", "Wq", "Wk", "Wv", "K0", "V0", "Y0"} and all(np.all(np.isfinite(a)) for a in inp.values()), nm
+        scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+        assert len(scans) == 1, nm
+        sc = scans[0]
+        aw = [n for n in sc["step"]["nodes"] if n.get("kind") == "axiswise"]
+        assert sc["step_count"] == 5 and len(aw) == 1 and aw[0].get("mask_context_rank") == 1, nm
+        assert aw[0]["fn"] == fn, (nm, "axiswise fn", aw[0]["fn"])
+        assert aw[0]["include"] == [int(live(s, t)) for t in range(5) for s in range(6)], (nm, fn, "mask table")
+        ivs = [(t["iteration_shape"], fac["include"]) for n in sc["step"]["nodes"] for t in n.get("terms", [])
+               for fac in t["factors"] if fac.get("tag") == "iverson"]
+        (shape, inc), = ivs  # the PROPAGATED guard on the Yo value read, stacked step-major over (t, v, s)
+        assert shape == [5, 2, 6], (nm, shape)
+        assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for s in range(6)], (nm, "Iverson include table")
+        want = np_kv_norm(inp, fn)
+        for who, out in conv_views(by, nm).items():
+            for n in ("Y", "Kn", "Vn", "Qr", "Kh", "Vh"):
+                check_np(nm, who, n, out[n], want[n])
+        # conditioning: the stored scores of every live row, from the exported inputs
+        X, Wq, Wk = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk"))
+        kh = np.concatenate([np.asarray(inp["K0"], dtype=np.float64)[None], X[:5] @ Wk.T])
+        rows = [np.array([kh[s] @ (Wq @ X[t]) for s in range(t + 1)]) for t in range(5)]
+        cond = min(abs(float(r.sum())) if fn == "normalize" else float(np.sqrt(np.sum(r * r))) for r in rows)
+        assert cond > 0.2, (nm, "ill-conditioned live row", cond)
+        print(f"{nm}: min over steps of |live sum| (normalize) / live L2 norm (l2normalize): {cond:.4f}", flush=True)
+        alts = {"softmax producer": ("softmax", live), "no guard (full history)": (fn, lambda s, t: True),
+                "strict s < t": (fn, lambda s, t: s < t)}
+        for label, (afn, alive) in alts.items():
+            gap = scaled(np_kv_norm(inp, afn, alive)["Y"], want["Y"])
+            assert gap > 1e-2, (nm, "vacuous reference", label, gap)
+            print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
+        y = ys[stem] = conv_views(by, nm)["eager"]["Y"]
+        assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
+        print_conv_stats(nm)
+    gap = scaled(ys["kv_l2"], ys["kv_nrm"])
+    assert gap > 1e-2, ("kv_l2" + sfx, "indistinguishable from kv_nrm", gap)
+    print(f"kv_l2{sfx} vs kv_nrm{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
+
+
 KV_MH_LIVE = {"kv_mh": lambda s, t, h: s <= t,
               "kv_mh_dep": lambda s, t, h: s <= t and (h == 0 or t - s < 2)}
 
@@ -5199,6 +5286,7 @@ def main() -> None:
     iverson_hist_pins(by, sfx)
     kv_nat_pins(by, sfx)
     kv_mh_pins(by, sfx)
+    kv_norm_pins(by, sfx)
     dp_grad_pins(by, sfx)
     kv_nat_zero_pins(by, sfx)
     dp_realhist_pins(by, sfx)

@@ -131,5 +131,19 @@
   "expect": [
    "AssertionError: kv_mh eager Y: exact-zero pattern differs from Lean"
   ]
+ },
+ {
+  "label": "P10 (masked normalize: the row sum treats live slot 0 as masked; dropping the mask entirely is an equivalent mutant here because unwritten history slots are 0)",
+  "task": "NORM",
+  "file": "evalplan_affine_runtime.py",
+  "old": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))",
+  "new": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i] & (i > 0), acc + xm[..., i], acc))",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: kv_nrm eager Y: exact-zero pattern differs from Lean"
+  ]
  }
 ]

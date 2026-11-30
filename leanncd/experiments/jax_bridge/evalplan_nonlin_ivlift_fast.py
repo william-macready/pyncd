@@ -1,8 +1,9 @@
 """Fast differential for the Iverson-lift fixtures only (`kv_hist`, `lin_hist`, `dp_segment`, `kv_nat`, `kv_nat_win`,
-`kv_nat_zero`, `kv_mh`, `kv_mh_dep`, `dp_realhist`).
+`kv_nat_zero`, `kv_mh`, `kv_mh_dep`, `kv_nrm`, `kv_l2`, `dp_realhist`).
 
-Runs `run_fixture` (Lean vs JAX eager + jit) on the nine fixtures (suffix `32` for binary32), then
-`iverson_hist_pins`, `kv_nat_pins`, `kv_mh_pins`, `dp_grad_pins`, `kv_nat_zero_pins` and `dp_realhist_pins`, from
+Runs `run_fixture` (Lean vs JAX eager + jit) on the eleven fixtures (suffix `32` for binary32), then
+`iverson_hist_pins`, `kv_nat_pins`, `kv_mh_pins`, `kv_norm_pins`, `dp_grad_pins`, `kv_nat_zero_pins` and
+`dp_realhist_pins`, from
 `evalplan_nonlin_smoke.py`: the same code the full verifier runs on those fixtures, without the other ~67 fixtures
 (seconds per precision instead of about 460 s).
 
@@ -26,13 +27,15 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 by = {f["name"]: f for f in mod.FIXTURES}
 sfx = "" if sys.argv[1] == "float64" else "32"
-names = ["kv_hist", "lin_hist", "dp_segment", "kv_nat", "kv_nat_win", "kv_nat_zero", "kv_mh", "kv_mh_dep", "dp_realhist"]
+names = ["kv_hist", "lin_hist", "dp_segment", "kv_nat", "kv_nat_win", "kv_nat_zero", "kv_mh", "kv_mh_dep", "kv_nrm", "kv_l2",
+         "dp_realhist"]
 for n in names:
     sm.run_fixture(by[n + sfx])
 print(f"run_fixture ok: {[n + sfx for n in names]}")
 sm.iverson_hist_pins(by, sfx)
 sm.kv_nat_pins(by, sfx)
 sm.kv_mh_pins(by, sfx)
+sm.kv_norm_pins(by, sfx)
 sm.dp_grad_pins(by, sfx)
 sm.kv_nat_zero_pins(by, sfx)
 sm.dp_realhist_pins(by, sfx)
