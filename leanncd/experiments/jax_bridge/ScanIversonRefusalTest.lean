@@ -257,8 +257,10 @@ The Iverson adapter certifies BARE state reads only. The max-plus history's unwr
 false guard annihilates them only if nothing was applied to them first: `sin(-inf)` is NaN (the reference
 evaluator really produces NaN), so `unaryUnderIverson` is refused at `prepareEvalPlan`, before any emitter runs.
 `bareUnderIverson` differs in exactly one place (no `sin`) and is accepted. `unaryUnderMask` shows the unary read
-is fine when a MASK (`softmax(where s ≤ t)`) certifies it instead: an excluded cell never reaches the result
-whatever function it went through. Only shapes matter for the signature, so the inputs are zero-filled. -/
+is accepted when a MASK (`softmax(where s ≤ t)`) certifies it instead: the masked softmax removes the excluded
+cells after the function was applied, which is harmless for `exp` (`exp(0) = 1` is finite, then masked out). A
+function that FAILS on the unwritten value (`log` or `recip` of `0`) still fails loudly there: that is a parked
+gap, not covered by this pin. Only shapes matter for the signature, so the inputs are zero-filled. -/
 
 def unaryIverIns : HashMap String DenseTensor :=
   HashMap.ofList [("D0", zeros [1]), ("W", zeros [4, 4])]
