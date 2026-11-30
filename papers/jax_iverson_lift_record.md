@@ -222,16 +222,16 @@ also share the path; they do not replace the missing real scan-base witness.
 | Einsum Iverson (`requireNoIverson`) | Separate slice; cost not measured |
 | Min-plus JAX | Its own slice; cost not measured |
 | D1 non-scan real/max-plus and max-plus scan-base witnesses | CLOSED by 0006; T4 runtime and adequacy checks passed |
-| Residual real-algebra scan-base fixture | PARKED, 0.25 dispatch; shared unstacked path is judgment, not a dedicated probe |
+| Residual real-algebra scan-base fixture | PARKED, 0.25 dispatch; shared unstacked path is judgment, not a dedicated probe; CLOSED, addendum 2026-11-29 (2) |
 | Rank>1 masked-shape fixture | 2-3 dispatches |
-| Zero-step runtime fixture | 1 small dispatch |
+| Zero-step runtime fixture | 1 small dispatch; CLOSED, addendum 2026-11-29 (2) |
 | Stale `RawStep` / `stateReadCausalIn` Lean docstrings | 0.25 dispatch plus rebuild; batch only with a necessary Lean fix |
 | `log` / `recip` under a mask | 1 dispatch |
 | Raw `causalityFailure` through the JAX emitter | 1 dispatch; hand-built min-plus writers needed, library pin exists |
-| DP finite-difference / pure-JAX gradient oracle | 0.5 dispatch; integer ties require care |
-| Max-plus reader of real-written history fixture | 0.25 dispatch; accepted in prototype, unpinned |
-| JAX-level unary-under-Iverson refusal fixture | 0.25 dispatch; library `gcUnaryIverson` exists |
-| Combined step-aware mask + Iverson factor fixture | Static soundness judgment accepted; dedicated fixture parked, cost not measured |
+| DP finite-difference / pure-JAX gradient oracle | 0.5 dispatch; integer ties require care; CLOSED, addendum 2026-11-29 (2) |
+| Max-plus reader of real-written history fixture | 0.25 dispatch; accepted in prototype, unpinned; CLOSED, addendum 2026-11-29 (2) |
+| JAX-level unary-under-Iverson refusal fixture | 0.25 dispatch; library `gcUnaryIverson` exists; CLOSED, addendum 2026-11-29 (2) |
+| Combined step-aware mask + Iverson factor fixture | Static soundness judgment accepted; dedicated fixture parked, cost not measured; CLOSED, addendum 2026-11-29 (2) (already closed by the `kv_nat` work: a step-aware masked softmax and an Iverson-guarded value read share one scan step of `kv_nat`, both pinned numerically) |
 | `gcLinHist` in `NonlinCompileTest` | Separate Lean program, intentionally left alone |
 | Unrelated live AGENTS scan-mask coordinate-0 pitfall | Not required for this lift; separate documentation cleanup, roughly 0.25 dispatch; not changed |
 
@@ -326,3 +326,17 @@ Pins:
 - Gradient for `kv_nat`: against pure JAX 5.6e-17 / 6.0e-8 (f64 / f32), against central differences 1.5e-10 / 1.0e-7.
 
 Hand mutation checks (restored afterwards): changing the window bound fails `('kv_nat_win', 'softmax mask table')`; a corrupted `np_kv_nat` fails `pin numpy model: kv_nat lean Y`.
+
+## Addendum 2026-11-29 (2): parked-item batch
+
+Five parked items from the table above were taken as three small direct-path dispatches (D1 Lean/driver pins, D2 gradient oracle, D3 fixtures and docs). Nonlin counts are now 74 binary64 / 65 binary32 (from 72 / 63). The full verifiers, mutation manifests and `check-lean-drivers.sh` were NOT run in this batch; the controller runs them as the final gates.
+
+- Unary under Iverson: pinned at the bridge. `unaryUnderIverson` is refused `stateReadNotCausal "D" "D" 0 0 0`; the accepting neighbours are `bareUnderIverson` and `unaryUnderMask`. The mask neighbour does NOT cover `log` / `recip` of an unwritten `0` (the guard annihilates after evaluation), so `log` / `recip` under a mask stays parked.
+- Max-plus reader of a real-written history: the Lean accept pin `maxOverReal` (in `ScanIversonRefusalTest`) now has a numeric twin, fixtures `dp_realhist` / `dp_realhist32` (exact pin `(4, 0, 0)`, `scans := 1`, `linear_ok`). `H` is real-written (scan `state_init` `["zero", "neg_inf"]`), every input in `H0` and `W` is negative and distinct, so an ignored guard would read the unwritten real `0`. Pins: the Iverson include table is `s <= t`, stacked step-major over `[5, 3, 6]`; values bit-identical to `np_dp_realhist` (Lean, eager, jit); non-vacuity gaps (scaled, capped by the `max(1, |b|)` denominator) 1.000 against the unguarded max and 2.500 against a coordinate-0 guard; gradient of a weighted loss w.r.t. `W` and `H0`: eager = jit, minimum best-vs-second gap 0.48, against NumPy central differences 2.44e-10 (f64) and 1.645e-9 (f32).
+- Real-algebra scan base: `iv_real_scan_base` in the max-plus driver pair; the runner is now 72 checked views, 54 refusals, 18 edge cases. Values from the driver and numpy: X = [[1, 50, 60], [2, 3, 70], [4, 5, 6]], U = [0.5, 2, -1].
+- DP gradient oracle `dp_grad_pins` (commit 30ffbce4): evaluated at a perturbed point, minimum best-vs-second gap 9.944e-01; weighted gradient against pure JAX 0 and against central differences 8.09e-10 (f64) / 7.99e-8 (f32); the unit-weight gradient entries are integer path counts (W in [0, 10], sum 30; D0 = [6, 0, 6]).
+- CORRECTION of the tie claim. The landing record (What landed, and the parked row above) and the scope notes say DP gradients were not value-pinned because of "integer ties". In fact the finite candidates of the loss rows have best-vs-second gaps of at least 1.0 at the fixture's own integer point (an untied gap between integers is at least 1; the perturbed minimum 0.994 shows the original was exactly 1), so there was no tie there. The perturbation is insurance, not a necessity.
+- Zero-step fixture: LANDED as `kv_nat_zero` / `kv_nat_zero32` (`kv_nat` with `iter t = 1`, `axis s = 1`, `X` of shape `[1, 3]`; exact pin `(11, 0, 1)`). Lean accepts it; the emitted scan has `step_count` 0 and every step-block include table is empty (softmax mask `[]`, Iverson `[]` with iteration shape `[0, 2, 1]`). `Y == Y0`, `Kh == K0`, `Vh == V0` exactly in Lean, eager and jit; the other exports match `np_kv_nat`.
+- Combined step-aware mask + Iverson fixture: already closed by the `kv_nat` work (a step-aware masked softmax and an Iverson-guarded value read sit in one scan step, both pinned numerically).
+
+Observed by the implementers: D2 mutations (hand-model window dropped) fail `gradient vs pure-JAX`; `_ordered_add_jvp` tangent `da + db` -> `da` fails on D0. D1's temporary string mutations all failed their `#guard`s; D1 skipped the hand mutation for `iv_real_scan_base`. D3 did NOT run hand mutations for `kv_nat_zero` / `dp_realhist` (tool-call budget exhausted; parked, about 0.25 dispatch: `iter t = 2` must fail the `step_count == 0` pin, `s < t` in `np_dp_realhist` must fail the value pin). Fast differential: PASS in both precisions, 33.0 s each.
