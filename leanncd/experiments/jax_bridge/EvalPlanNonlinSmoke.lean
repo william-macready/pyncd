@@ -2475,6 +2475,161 @@ def kvNatInlProg32 : TLProgram := tlprog!{
   Yo[v]       := Pa[s] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
+/-! ### Inlined-projection variants of the KV-cache family (`kv_nat_inl` and its siblings)
+
+Each program below is the corresponding `kv_*` program with the `Kn` / `Vn` statements removed and their right-hand
+sides written into the `Kh` / `Vh` recurrences (generated from the source text, not retyped): `kv_nat_inl_win`
+(window `s ≤ t ∧ s > t - 3`, short value read: `propagateStepMasks` appends the whole window), `kv_mh_inl`
+(two heads), `kv_nrm_inl` / `kv_l2_inl` (`normalize` / `l2normalize` producers on `kvPosEnv`). `kv_nat_qinl` is
+`kv_nat_inl` with `Qr` also inlined into the softmax argument (`Kh[k, s] · Wq[k, i] · X[t, i]`). -/
+def kvNatInlWinProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvMhInlProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(h, k, i), Wk(h, k, i), Wv(h, v, i), K0(h, k), V0(h, v), Y0(h, v)
+  tensor f64 Kh(h, k, t), Vh(h, v, t), Y(h, v, t), Qr(t, h, k), Pa(h, s), Yo(h, v)
+  Kh[h, k, 0]    := K0[h, k]
+  Kh[h, k, t +1] := Wk[h, k, i] · X[t, i]
+  Vh[h, v, 0]    := V0[h, v]
+  Vh[h, v, t +1] := Wv[h, v, i] · X[t, i]
+  Y[h, v, 0]     := Y0[h, v]
+  Qr[t, h, k]    := Wq[h, k, i] · X[t, i]
+  Pa[h, s.]      := softmax(where s ≤ t)(Kh[h, k, s] · Qr[t, h, k])
+  Yo[h, v]       := Pa[h, s] · Vh[h, v, s]
+  Y[h, v, t +1]  := Yo[h, v]
+}
+def kvNrmInlProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvL2InlProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := l2normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatQInlProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Wq[k, i] · X[t, i])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatInlWinProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvMhInlProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(h, k, i), Wk(h, k, i), Wv(h, v, i), K0(h, k), V0(h, v), Y0(h, v)
+  tensor Kh(h, k, t), Vh(h, v, t), Y(h, v, t), Qr(t, h, k), Pa(h, s), Yo(h, v)
+  Kh[h, k, 0]    := K0[h, k]
+  Kh[h, k, t +1] := Wk[h, k, i] · X[t, i]
+  Vh[h, v, 0]    := V0[h, v]
+  Vh[h, v, t +1] := Wv[h, v, i] · X[t, i]
+  Y[h, v, 0]     := Y0[h, v]
+  Qr[t, h, k]    := Wq[h, k, i] · X[t, i]
+  Pa[h, s.]      := softmax(where s ≤ t)(Kh[h, k, s] · Qr[t, h, k])
+  Yo[h, v]       := Pa[h, s] · Vh[h, v, s]
+  Y[h, v, t +1]  := Yo[h, v]
+}
+def kvNrmInlProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvL2InlProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := l2normalize(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatQInlProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Wq[k, i] · X[t, i])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
 /-- `kv_nrm` / `kv_l2`: `kv_nat` with `normalize` / `l2normalize` as the masked producer, same SHORT spelling
 (no written value guard). Masked entries of both are exactly 0 in the reference semantics, so
 `propagateStepMasks` supplies the guard exactly as for softmax. -/
@@ -3362,6 +3517,11 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_hist" kvHistProg ivHistEnv64 0 1 (some (7, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat" kvNatProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_inl" kvNatInlProg ivLinEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nat_inl_win" kvNatInlWinProg ivLinEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_mh_inl" kvMhInlProg mhEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nrm_inl" kvNrmInlProg kvPosEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_l2_inl" kvL2InlProg kvPosEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nat_qinl" kvNatQInlProg ivLinEnv64 0 1 (some (8, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_win" kvNatWinProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_zero" kvNatZeroProg ivZeroEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_mh" kvMhProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
@@ -3469,6 +3629,11 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_hist32" kvHistProg32 ivHistEnv32 0 1 (some (7, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat32" kvNatProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_inl32" kvNatInlProg32 ivLinEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nat_inl_win32" kvNatInlWinProg32 ivLinEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_mh_inl32" kvMhInlProg32 mhEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nrm_inl32" kvNrmInlProg32 kvPosEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_l2_inl32" kvL2InlProg32 kvPosEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nat_qinl32" kvNatQInlProg32 ivLinEnv32 0 1 (some (8, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_win32" kvNatWinProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_zero32" kvNatZeroProg32 ivZeroEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_mh32" kvMhProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
