@@ -55,7 +55,7 @@ Notes. Full text: `papers/jax_step_mask_files/review_soundness.md`, `review_runt
 | soundness F5 (`smGridProg` pin would pass with the mask deleted) | FIXED `7180fbe5` (comment) |
 | runtime F6 (dangling link to this record, symlink prerequisite) | FIXED here (this file) + README sentence on the two `.cache` symlinks |
 | runtime F2 (numpy pins never the thing that kills; shared worker `axiswiseIncluded`) | PARKED, see below |
-| runtime F5 (only a rank-1 masked shape runs) | PARKED |
+| runtime F5 (only a rank-1 masked shape runs) | CLOSED by the 2026-11-30 addendum of papers/jax_iverson_lift_record.md |
 | soundness S rows 138, 141, 146, 147, 154 | accepted with the reasons in `review_soundness.md` |
 | soundness S rows 150, 151 (marker without slicer / wrong-length table untested) | now PINNED by the negative cases |
 | soundness S row 152 (marker value) | now validated as an int >= 1; still not cross-checked against the table width (accepted, the length check is independent) |
@@ -66,7 +66,7 @@ Notes. Full text: `papers/jax_step_mask_files/review_soundness.md`, `review_runt
 | Item | Cost |
 |---|---|
 | A mutant in the shared worker `axiswiseIncluded` (`LeanNCD/Eval/Plan/Nonlin.lean`) to show the numpy pins and the table-equals-definition assertion can fail | 1 dispatch + a ~6 min library rebuild |
-| A fixture with a masked shape of rank above 1 (for example `[heads, s]` under one scan axis), so the row-major row order has a runtime witness | 2-3 dispatches |
+| A fixture with a masked shape of rank above 1 (for example `[heads, s]` under one scan axis), so the row-major row order has a runtime witness | 2-3 dispatches. CLOSED, see papers/jax_iverson_lift_record.md addendum 2026-11-30 |
 | A zero-step scan with a marker executed in Python (renderer is pinned; the runtime branch only by a negative case) | 1 small dispatch |
 | A fixture with two step-aware masked nodes in one step block; a dead-step (all-masked row) fixture | 1-2 dispatches each |
 | A Python mutant on the marker-validation `raise` lines | 0.25 dispatch |
