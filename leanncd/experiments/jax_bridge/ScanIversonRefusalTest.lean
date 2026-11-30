@@ -133,21 +133,22 @@ def maxOverMin : TLProgram := tlprog!{ iter t = 3
   D[j, 0]    := D0[j]
   D[j, t +1] := maxreduce(H[j, s] · [s ≤ t]) }
 
-def prepared? (p : TLProgram) : Option PreparedPlan :=
+/-- The input signature is built from `ins` (default `xInputs`): the plan depends only on the shapes. -/
+def prepared? (p : TLProgram) (ins : HashMap String DenseTensor := xInputs) : Option PreparedPlan :=
   match p.compileToScheduled.run 0 with
   | .error _ _ => none
-  | .ok s _ => (prepareEvalPlan s (InputSignature.ofDenseInputs xInputs)).toOption
+  | .ok s _ => (prepareEvalPlan s (InputSignature.ofDenseInputs ins)).toOption
 
-def refusalCause (p : TLProgram) : Option PlanCompileCause :=
+def refusalCause (p : TLProgram) (ins : HashMap String DenseTensor := xInputs) : Option PlanCompileCause :=
   match p.compileToScheduled.run 0 with
   | .error _ _ => none
-  | .ok s _ => match prepareEvalPlan s (InputSignature.ofDenseInputs xInputs) with
+  | .ok s _ => match prepareEvalPlan s (InputSignature.ofDenseInputs ins) with
     | .error e => some e.cause
     | .ok _ => none
 
 /-- The JAX emitter's verdict on a prepared plan's scan node, rendering once with one Iverson table. -/
-def rendersIverson (p : TLProgram) : Bool :=
-  match prepared? p with
+def rendersIverson (p : TLProgram) (ins : HashMap String DenseTensor := xInputs) : Bool :=
+  match prepared? p ins with
   | none => false
   | some pp => match pp.plan.checkedNodes.toList.zipIdx.findSome? (fun (n, i) => match n with | .scan c => some (i, c) | _ => none) with
     | none => false
@@ -181,5 +182,60 @@ def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
        | .error e => ((toString (repr e)).splitOn "stateInitAlgebraMismatch").length == 2
        | .ok _ => false)
   | none => false)
+
+/-! ## The natural KV cache (nonlin fixture `kv_nat`): the value read needs its own causality certificate
+
+A masked softmax (`softmax(where s ≤ t)`) certifies only the KEY read `Kh[k, s]` it feeds. The value read
+`Vh[v, s]` of the same history axis is a separate bare state read, so it carries its own `[s ≤ t]` factor.
+That factor is value-redundant (`Pa[s]` is already zero past `t`); it exists for the checker. Without it the
+checker refuses the program with `stateReadNotCausal "Kh" "Vh" 3 0 1`; the two programs below differ in
+exactly that one factor. Only shapes matter for the signature, so the inputs are zero-filled. -/
+
+def zeros (shape : List Nat) : DenseTensor :=
+  ⟨shape, Array.replicate (shape.foldl (· * ·) 1) 0.0⟩
+
+def kvNatInputs : HashMap String DenseTensor :=
+  HashMap.ofList [("X", zeros [6, 3]), ("Wq", zeros [4, 3]), ("Wk", zeros [4, 3]), ("Wv", zeros [2, 3]),
+    ("K0", zeros [4]), ("V0", zeros [2]), ("Y0", zeros [2])]
+
+/-- Natural softmax KV cache with values: both history reads are guarded (accepted). -/
+def kvNatGuarded : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+/-- Refused neighbour: the same program without the `[s ≤ t]` factor on the value read. -/
+def kvNatUnguarded : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+
+#guard rendersIverson kvNatGuarded kvNatInputs
+#guard refusalCause kvNatUnguarded kvNatInputs == some (.scan (.stateReadNotCausal "Kh" "Vh" 3 0 1))
 
 end ScanIversonRefusalTest
