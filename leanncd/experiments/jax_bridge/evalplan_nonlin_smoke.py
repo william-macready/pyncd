@@ -3393,7 +3393,9 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
               f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
 
 
-KV_NORM_FN = {"kv_nrm": "normalize", "kv_l2": "l2normalize"}
+KV_NORM_FN = {"kv_nrm": "normalize", "kv_l2": "l2normalize", "kv_nrm_win": "normalize", "kv_l2_win": "l2normalize"}
+KV_NORM_LIVE = {"kv_nrm": lambda s, t: s <= t, "kv_l2": lambda s, t: s <= t,
+                "kv_nrm_win": lambda s, t: s <= t and s > t - 3, "kv_l2_win": lambda s, t: s <= t and s > t - 3}
 
 
 def np_axis_row(fn: str, z):
@@ -3431,14 +3433,18 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
     `propagateStepMasks` supplies the value guard. Pins: exactly one axiswise node with the expected `fn` and the row-major
     `[step, s]` table of `s <= t`; exactly one Iverson factor (the PROPAGATED guard, absent from the source) whose include
     table is the same; Lean/eager/jit values against `np_kv_norm`; conditioning of the inputs (every live sum / norm well away
-    from 0); non-vacuity against softmax, no guard, strict `s < t` and between the two fixtures. Gradients are not pinned."""
+    from 0); non-vacuity against softmax, no guard, strict `s < t` and between the two fixtures. Gradients are not pinned.
+    `kv_nrm_win` / `kv_l2_win` replace the mask by the 3-slot window `s <= t and s > t - 3` of `kv_nat_win` and get the same
+    pins (window tables, `live` = the window in the numpy model), with the causal mask `s <= t` in place of `s < t` as an
+    alternative: a pure causal mask only hides unwritten (zero) history cells, so it is value-invisible to the row sum / norm,
+    while the window hides WRITTEN slots and is what makes a runtime that ignores the mask produce different values."""
     def scaled(a, b):
         a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
         return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
 
-    live = lambda s, t: s <= t
     ys = {}
     for stem, fn in KV_NORM_FN.items():
+        live = KV_NORM_LIVE[stem]
         nm = stem + sfx
         fx = by[nm]
         inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
@@ -3455,19 +3461,22 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
         (shape, inc), = ivs  # the PROPAGATED guard on the Yo value read, stacked step-major over (t, v, s)
         assert shape == [5, 2, 6], (nm, shape)
         assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for s in range(6)], (nm, "Iverson include table")
-        want = np_kv_norm(inp, fn)
+        want = np_kv_norm(inp, fn, live)
         for who, out in conv_views(by, nm).items():
             for n in ("Y", "Kn", "Vn", "Qr", "Kh", "Vh"):
                 check_np(nm, who, n, out[n], want[n])
         # conditioning: the stored scores of every live row, from the exported inputs
         X, Wq, Wk = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk"))
         kh = np.concatenate([np.asarray(inp["K0"], dtype=np.float64)[None], X[:5] @ Wk.T])
-        rows = [np.array([kh[s] @ (Wq @ X[t]) for s in range(t + 1)]) for t in range(5)]
+        rows = [np.array([kh[s] @ (Wq @ X[t]) for s in range(6) if live(s, t)]) for t in range(5)]
         cond = min(abs(float(r.sum())) if fn == "normalize" else float(np.sqrt(np.sum(r * r))) for r in rows)
         assert cond > 0.2, (nm, "ill-conditioned live row", cond)
         print(f"{nm}: min over steps of |live sum| (normalize) / live L2 norm (l2normalize): {cond:.4f}", flush=True)
-        alts = {"softmax producer": ("softmax", live), "no guard (full history)": (fn, lambda s, t: True),
-                "strict s < t": (fn, lambda s, t: s < t)}
+        alts = {"softmax producer": ("softmax", live), "no guard (full history)": (fn, lambda s, t: True)}
+        if stem.endswith("_win"):
+            alts["plain causal mask s <= t"] = (fn, lambda s, t: s <= t)
+        else:
+            alts["strict s < t"] = (fn, lambda s, t: s < t)
         for label, (afn, alive) in alts.items():
             gap = scaled(np_kv_norm(inp, afn, alive)["Y"], want["Y"])
             assert gap > 1e-2, (nm, "vacuous reference", label, gap)
@@ -3475,9 +3484,10 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
         y = ys[stem] = conv_views(by, nm)["eager"]["Y"]
         assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
         print_conv_stats(nm)
-    gap = scaled(ys["kv_l2"], ys["kv_nrm"])
-    assert gap > 1e-2, ("kv_l2" + sfx, "indistinguishable from kv_nrm", gap)
-    print(f"kv_l2{sfx} vs kv_nrm{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
+    for suf in ("", "_win"):
+        gap = scaled(ys["kv_l2" + suf], ys["kv_nrm" + suf])
+        assert gap > 1e-2, ("kv_l2" + suf + sfx, "indistinguishable from kv_nrm" + suf, gap)
+        print(f"kv_l2{suf}{sfx} vs kv_nrm{suf}{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
 
 
 KV_MH_LIVE = {"kv_mh": lambda s, t, h: s <= t,

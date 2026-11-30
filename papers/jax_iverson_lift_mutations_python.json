@@ -133,7 +133,7 @@
   ]
  },
  {
-  "label": "P10 (masked normalize: the row sum treats live slot 0 as masked; dropping the mask entirely is an equivalent mutant here because unwritten history slots are 0)",
+  "label": "P10 (masked normalize: the row sum treats live slot 0 as masked; dropping the mask entirely is equivalent on the pure causal fixtures because unwritten history slots are 0; P11 kills it through the windowed fixture)",
   "task": "NORM",
   "file": "evalplan_affine_runtime.py",
   "old": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))",
@@ -144,6 +144,34 @@
   ],
   "expect": [
    "AssertionError: kv_nrm eager Y: exact-zero pattern differs from Lean"
+  ]
+ },
+ {
+  "label": "P11 (masked normalize ignores its mask: the row sum adds every entry; value-invisible under a pure causal mask, killed by the windowed kv_nrm_win)",
+  "task": "NORM",
+  "file": "evalplan_affine_runtime.py",
+  "old": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))",
+  "new": "s = _row_fold(n, row0, lambda i, acc: acc + xm[..., i])",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: kv_nrm_win eager Y: not within rtol 1e-12 / atol 1e-14"
+  ]
+ },
+ {
+  "label": "P12 (masked l2normalize ignores its mask: the sum of squares adds every entry; killed by the windowed kv_l2_win)",
+  "task": "NORM",
+  "file": "evalplan_affine_runtime.py",
+  "old": "ss = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i] * xm[..., i], acc))",
+  "new": "ss = _row_fold(n, row0, lambda i, acc: acc + xm[..., i] * xm[..., i])",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: kv_l2_win eager Y: not within rtol 1e-12 / atol 1e-14"
   ]
  }
 ]
