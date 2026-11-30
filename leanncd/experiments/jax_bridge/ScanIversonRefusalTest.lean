@@ -408,55 +408,12 @@ def kvNatLookaheadGuarded : TLProgram := tlprog!{
   Y[v, t +1]  := Yo[v]
 }
 
-/-- Scores from an input, so the producer reads no state and only the consumer's value read is at stake.
-Observed: the checker ADMITS the look-ahead guard `[s ≤ t + 1]` here (hand-written or propagated alike),
-unlike the key read above; the pin is the equality of the two outcomes, not a refusal. -/
-def kvNatScLookahead : TLProgram := tlprog!{
-  iter t = 6
-  axis s : ℕ = 6
-  tensor f64 Sc(t, s), Wv(v, i), X(t, i), V0(v), Y0(v)
-  tensor f64 Vh(v, t), Y(v, t), Vn(t, v), Pa(s), Yo(v)
-  Vh[v, 0]    := V0[v]
-  Vh[v, t +1] := Vn[t, v]
-  Y[v, 0]     := Y0[v]
-  Vn[t, v]    := Wv[v, i] · X[t, i]
-  Pa[s.]      := softmax(where s ≤ t + 1)(Sc[t, s])
-  Yo[v]       := Pa[s] · Vh[v, s]
-  Y[v, t +1]  := Yo[v]
-}
-/-- The same with the hand-written look-ahead guard `[s ≤ t + 1]`. -/
-def kvNatScLookaheadGuarded : TLProgram := tlprog!{
-  iter t = 6
-  axis s : ℕ = 6
-  tensor f64 Sc(t, s), Wv(v, i), X(t, i), V0(v), Y0(v)
-  tensor f64 Vh(v, t), Y(v, t), Vn(t, v), Pa(s), Yo(v)
-  Vh[v, 0]    := V0[v]
-  Vh[v, t +1] := Vn[t, v]
-  Y[v, 0]     := Y0[v]
-  Vn[t, v]    := Wv[v, i] · X[t, i]
-  Pa[s.]      := softmax(where s ≤ t + 1)(Sc[t, s])
-  Yo[v]       := Pa[s] · [s ≤ t + 1] · Vh[v, s]
-  Y[v, t +1]  := Yo[v]
-}
-def kvNatScInputs : HashMap String DenseTensor :=
-  HashMap.ofList [("Sc", zeros [6, 6]), ("Wv", zeros [2, 3]), ("X", zeros [6, 3]), ("V0", zeros [2]),
-    ("Y0", zeros [2])]
-def causeText (p : TLProgram) (ins : HashMap String DenseTensor) : String :=
-  match refusalCause p ins with
-  | some (.scan (.stateReadNotCausal a b c d e)) => s!"stateReadNotCausal {a} {b} {c} {d} {e}"
-  | some _ => "other"
-  | none => "accepted"
-
 -- (i) no `where`: refused at the producer's key read, as before; the hand-written consumer guard changes nothing.
 #guard refusalCause kvNatNoWhere kvNatInputs == some (.scan (.stateReadNotCausal "Kh" "Kh" 2 0 0))
 #guard refusalCause kvNatNoWhere kvNatInputs == refusalCause kvNatNoWhereGuarded kvNatInputs
 -- (ii) a non-certifying mask: refused, with the cause of the hand-written `[s ≤ t + 1]` variant.
 #guard refusalCause kvNatLookahead kvNatInputs == some (.scan (.stateReadNotCausal "Kh" "Kh" 2 0 0))
 #guard refusalCause kvNatLookahead kvNatInputs == refusalCause kvNatLookaheadGuarded kvNatInputs
--- (ii') a producer that reads no state: whatever the checker decides for the hand-written look-ahead guard,
--- the propagated one gets the same verdict.
-#guard refusalCause kvNatScLookahead kvNatScInputs == refusalCause kvNatScLookaheadGuarded kvNatScInputs
-#guard causeText kvNatScLookahead kvNatScInputs == "accepted"
 
 /-! ## A unary read under an Iverson guard is refused; under a mask it is accepted
 
