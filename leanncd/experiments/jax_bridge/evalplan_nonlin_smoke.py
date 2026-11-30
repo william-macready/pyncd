@@ -50,7 +50,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "transformer_scan", "transformer_scan32",
                         "transformer_head", "transformer_head32", "scan_postrole", "scan_postrole32",
                         "transformer_unrolled", "transformer_unrolled32",
-                        "kv_hist", "kv_hist32",
+                        "kv_hist", "kv_hist32", "kv_nat", "kv_nat32", "kv_nat_win", "kv_nat_win32",
                         "transformer_window", "transformer_window32", "transformer_strict", "transformer_strict32",
                         "transformer_sink", "transformer_sink32", "transformer_mqa", "transformer_mqa32",
                         "transformer_gqa", "transformer_gqa32", "transformer_gqa_split", "transformer_gqa_split32",
@@ -3167,6 +3167,123 @@ def hand_alt(kind, m):
     return jnp.stack(cols, axis=1)
 
 
+KV_NAT_LIVE = {"kv_nat": lambda s, t: s <= t, "kv_nat_win": lambda s, t: s <= t and s > t - 3}
+
+
+def np_kv_nat(inp: dict, live) -> dict:
+    """Float64 reference of `kv_nat`/`kv_nat_win`, from the exported inputs only: slot 0 of the key/value history is
+    K0/V0, slot s+1 is Wk X[s] / Wv X[s]; Y[:, 0] = Y0 and Y[:, t+1] = sum over the live slots s of
+    softmax_s(Kh[:, s] . (Wq X[t])) Vh[:, s], the softmax taken over the live slots only. `live(s, t)` from the English."""
+    X, Wq, Wk, Wv = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk", "Wv"))
+    n_t = X.shape[0]
+    kh = np.concatenate([np.asarray(inp["K0"], dtype=np.float64)[None], X[:n_t - 1] @ Wk.T])
+    vh = np.concatenate([np.asarray(inp["V0"], dtype=np.float64)[None], X[:n_t - 1] @ Wv.T])
+    y = np.zeros((Wv.shape[0], n_t))
+    y[:, 0] = np.asarray(inp["Y0"], dtype=np.float64)
+    for t in range(n_t - 1):
+        slots = [s for s in range(n_t) if live(s, t)]
+        if slots:
+            p = np_softmax_last(np.array([kh[s] @ (Wq @ X[t]) for s in slots]))
+            for w, s in zip(p, slots):
+                y[:, t + 1] += w * vh[s]
+    return dict(Y=y, Kn=X @ Wk.T, Vn=X @ Wv.T, Qr=X @ Wq.T, Kh=kh.T, Vh=vh.T)
+
+
+def kv_nat_pins(by: dict, sfx: str) -> None:
+    """`kv_nat` / `kv_nat_win`: the natural softmax KV cache WITH values. `Pa[s.] := softmax(where live)(Kh . Qr)` then
+    `Yo[v] := Pa[s] . [live] . Vh[v, s]`; the Iverson factor on the value read is value-redundant (Pa is 0 off the mask)
+    and exists only for the guard certificate. Pins: the softmax mask table and the Iverson include table equal the
+    definition (step-major), Lean/eager/jit values against `np_kv_nat`, non-vacuity against wrong guards and against each
+    other, and gradients (finite, eager = jit = pure-JAX model, and NumPy central differences)."""
+    def scaled(a, b):
+        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+    ins = {}
+    for stem in KV_NAT_LIVE:
+        nm, live = stem + sfx, KV_NAT_LIVE[stem]
+        fx = by[nm]
+        inp = ins[stem] = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        assert set(inp) == {"X", "Wq", "Wk", "Wv", "K0", "V0", "Y0"} and all(np.all(np.isfinite(a)) for a in inp.values()), nm
+        scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+        assert len(scans) == 1, nm
+        sc = scans[0]
+        aw = [n for n in sc["step"]["nodes"] if n.get("kind") == "axiswise"]
+        assert sc["step_count"] == 5 and len(aw) == 1 and aw[0].get("mask_context_rank") == 1, nm
+        assert aw[0]["include"] == [int(live(s, t)) for t in range(5) for s in range(6)], (nm, "softmax mask table")
+        ivs = [(t["iteration_shape"], fac["include"]) for n in sc["step"]["nodes"] for t in n.get("terms", [])
+               for fac in t["factors"] if fac.get("tag") == "iverson"]
+        (shape, inc), = ivs  # the Yo value read, stacked step-major over (t, v, s)
+        assert shape == [5, 2, 6], (nm, shape)
+        assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for s in range(6)], (nm, "Iverson include table")
+        want = np_kv_nat(inp, live)
+        for who, out in conv_views(by, nm).items():
+            for n in ("Y", "Kn", "Vn", "Qr", "Kh", "Vh"):
+                check_np(nm, who, n, out[n], want[n])
+        alts = {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
+                "strict s < t": lambda s, t: s < t}
+        if stem == "kv_nat_win":  # the window cuts nonzero history: the unwindowed prefix and a 2-slot window must differ
+            alts["unwindowed prefix s <= t"] = KV_NAT_LIVE["kv_nat"]
+            alts["window 2 (s > t - 2)"] = lambda s, t: s <= t and s > t - 2
+        for label, alt in alts.items():
+            gap = scaled(np_kv_nat(inp, alt)["Y"], want["Y"])
+            assert gap > 1e-2, (nm, "vacuous reference", label, gap)
+            print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
+        y = conv_views(by, nm)["eager"]["Y"]
+        assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
+        print_conv_stats(nm)
+    assert all(np.array_equal(ins["kv_nat"][n], ins["kv_nat_win"][n]) for n in ins["kv_nat"]), "inputs differ"
+    gap = scaled(conv_views(by, "kv_nat_win" + sfx)["eager"]["Y"], conv_views(by, "kv_nat" + sfx)["eager"]["Y"])
+    assert gap > 1e-2, ("kv_nat_win" + sfx, "indistinguishable from kv_nat", gap)
+    print(f"kv_nat_win{sfx} vs kv_nat{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
+
+    # ---- gradients: jax.grad of the emitted scan vs a pure-JAX model and NumPy central differences -------------------
+    cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5], [-1.1, 0.8, -0.6, 0.4, 1.3]], dtype=NDT)
+    names = ("X", "Wq", "Wk", "Wv", "K0", "V0")
+
+    def hand(m, live):
+        kh = [m["K0"]] + [m["Wk"] @ m["X"][s] for s in range(5)]
+        vh = [m["V0"]] + [m["Wv"] @ m["X"][s] for s in range(5)]
+        cols = [jnp.zeros(2, JDT)]
+        for t in range(5):
+            slots = [s for s in range(6) if live(s, t)]
+            p = jax.nn.softmax(jnp.stack([jnp.dot(kh[s], m["Wq"] @ m["X"][t]) for s in slots]))
+            cols.append(sum((p[i] * vh[s] for i, s in enumerate(slots)), jnp.zeros(2, JDT)))
+        return jnp.stack(cols, axis=1)
+
+    for stem, live in KV_NAT_LIVE.items():
+        nm, inp = stem + sfx, ins[stem]
+        plan = by[nm]["plan"]
+        jin = {n: jnp.asarray(a) for n, a in inp.items()}
+        model_in = {n: jin[n] for n in names}
+        grad_plan = jax.grad(lambda m: jnp.sum(cw * rt.run_named(plan, {**jin, **m}, JDT)["Y"][:, 1:6]))
+        ref = jax.grad(lambda m: jnp.sum(cw * hand(m, live)[:, 1:6]))(model_in)
+        errors = {}
+        for who, g in (("eager", grad_plan(model_in)), ("jit", jax.jit(grad_plan)(model_in))):
+            assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values()), (nm, who, "non-finite gradient")
+            for n in names:
+                assert float(np.max(np.abs(np.asarray(ref[n])))) > 0, (nm, n, "vacuous gradient")
+                errors[(who, n)] = scaled(g[n], ref[n])
+                assert errors[(who, n)] < GRAD_TOL[_DT], (nm, who, n, "gradient vs pure-JAX", errors[(who, n)])
+        base = {n: inp[n].astype(np.float64) for n in names}
+        rest = {n: a for n, a in inp.items() if n not in names}
+        cw64 = cw.astype(np.float64)
+        loss_np = lambda m: float(np.sum(cw64 * np_kv_nat({**rest, **m}, live)["Y"][:, 1:6]))
+        rng = np.random.default_rng(11)
+        g_eager = grad_plan(model_in)
+        fd_err = 0.0
+        for n in names:
+            d = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in names}
+            eps = 1e-6
+            fd = (loss_np({m: base[m] + eps * d[m] for m in base}) - loss_np({m: base[m] - eps * d[m] for m in base})) / (2 * eps)
+            dot = float(np.sum(np.asarray(g_eager[n], dtype=np.float64) * d[n]))
+            assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
+            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
+        print(f"{nm}: grad vs pure-JAX max scaled {max(errors.values()):.3e} (tol {GRAD_TOL[_DT]:.0e}); "
+              f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
+
+
 def kv_history_grad_pins(by: dict, sfx: str) -> None:
     """Final prior-history attention loss; Mk is autodiff-only, frozen in references/FD."""
     def scaled(a, b):
@@ -4724,6 +4841,7 @@ def main() -> None:
     kv_history_pins(by, sfx)
     kv_stepmask_pins(by, sfx)
     iverson_hist_pins(by, sfx)
+    kv_nat_pins(by, sfx)
     kv_history_grad_pins(by, sfx)
     time_layer_pins(by, sfx)
     rnn_skew_pins(by, sfx)
