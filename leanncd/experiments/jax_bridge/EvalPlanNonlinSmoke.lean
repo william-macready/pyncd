@@ -2297,7 +2297,13 @@ reads the complete history under a real Iverson window `[s <= t and s > t - 3]` 
 cuts nonzero history, so the guard is value-visible), and `dp_segment`
 is a max-plus prefix DP with a maximum segment length (`s <= t and s > t - 3`; `iter t = 7` runs 6 steps).
 Guard-false contributions are EVALUATED and annihilated (real: `0 * stored`; max-plus: `-inf + stored`).
-Every input is finite except `dp_segment`'s `-inf` entries (an absorbing row, `-inf` in `W`). -/
+Every input is finite except `dp_segment`'s `-inf` entries (an absorbing row, `-inf` in `W`).
+
+`kv_nat` and `kv_nat_win` (natural softmax KV cache with values, the latter windowed) put the value read
+`Yo[v] := Pa[s] . [s <= t] . Vh[v, s]` next to the masked key read. The `[s <= t]` factor is value-redundant
+(`Pa[s]` is already zero past `t`) and exists for the causality certificate: a masked softmax certifies only
+the key read it feeds, so without that factor the checker refuses `stateReadNotCausal` (pinned at the Lean
+level in `ScanIversonRefusalTest`). -/
 def ivHistInputs : List (String × List Nat × Array Float) :=
   [("X", [6, 3], gqaGen 1.0 18), ("Wq", [4, 3], gqaGen 2.0 12), ("Wk", [4, 3], gqaGen 3.0 12),
    ("K0", [4], gqaGen 5.0 4), ("Y0", [6], Array.replicate 6 0.0)]

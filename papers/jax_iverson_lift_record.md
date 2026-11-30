@@ -312,3 +312,17 @@ follow-up about 59 and D1 authoring 55 (over their assigned budgets), plus
 the plan writer; the prototype report records its 306k-token figure. These
 breaches remain historical, not execution passes. This execution cannot
 independently establish the earlier authoring total or the ~50M target.
+
+## Addendum 2026-11-29: kv_nat natural KV cache fixtures
+
+Added after the lift landed: four nonlin fixtures `kv_nat`, `kv_nat_win` and their `32` siblings, bringing the counts from 70 / 61 to 72 / 63. Exact pins are `(11, 0, 1)` for each, with `scans := 1`; they have 11 statements, against 14 for `kv_cache`, 15 for `kv_slide` and 13 for `kv_where`. `kv_nat` is a SIBLING model (history slot `s` written at step `t+1`, one initial `K0` / `V0` slot), not a rewrite of `kv_cache`; the old `kv_cache`, `kv_where` and `kv_slide` fixtures stay on purpose, because their exact pins and mutants depend on the slot-cache spelling. `kv_nat*` joined `TRANSFORMER_FIXTURES` like `kv_hist`.
+
+Findings:
+- The value read needs its own certificate. Without the `[s <= t]` factor on `Yo[v] := Pa[s] . Vh[v, s]`, `prepareEvalPlan` refuses `stateReadNotCausal "Kh" "Vh" 3 0 1` (a masked softmax certifies only the key read it feeds). Pinned with its accepting neighbour in `ScanIversonRefusalTest`; the two programs differ in exactly that factor.
+- The guard is value-redundant (`Pa[s]` is already zero past `t`), so these fixtures pin the certificate and the numerics but cannot detect a runtime that ignores the guard; that is `lin_hist`'s job (mutant P2).
+
+Pins:
+- Independent numpy model `np_kv_nat`, the softmax-mask table and the Iverson include table. Non-vacuity gaps: 7.03e-1 / 4.09e-1 / 5.93e-1 for `kv_nat`, and 2.633e-1 for the windowed against the unwindowed prefix.
+- Gradient for `kv_nat`: against pure JAX 5.6e-17 / 6.0e-8 (f64 / f32), against central differences 1.5e-10 / 1.0e-7.
+
+Hand mutation checks (restored afterwards): changing the window bound fails `('kv_nat_win', 'softmax mask table')`; a corrupted `np_kv_nat` fails `pin numpy model: kv_nat lean Y`.
