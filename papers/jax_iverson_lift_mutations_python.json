@@ -117,5 +117,19 @@
    "AssertionError: (('iv_maxplus_node', False), array([  3., 100.,  90.]), array([3.  , 5.25,",
    "AssertionError: (('iv_maxplus_node', False), array([  3., 100.,  90.]), array([3.  , 5.25, 6.  ]))"
   ]
+ },
+ {
+  "label": "P9 (step-mask table read in the wrong layout at masked-shape rank 2: the row is reshaped to reversed(shape) and transposed)",
+  "task": "MH",
+  "file": "evalplan_affine_runtime.py",
+  "old": "inc = jnp.reshape(slicer(node)[1], shape)",
+  "new": "inc = jnp.reshape(slicer(node)[1], tuple(reversed(shape))).T",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: kv_mh eager Y: exact-zero pattern differs from Lean"
+  ]
  }
 ]
