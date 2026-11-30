@@ -2440,6 +2440,41 @@ def kvNatProg32 : TLProgram := tlprog!{
   Yo[v]       := Pa[s] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
+/-- `kv_nat_inl`: `kv_nat` with the key/value projections inlined into the history recurrences
+(`Kh[k, t +1] := Wk[k, i] · X[t, i]`, no `Kn` / `Vn` statements): 9 statements instead of 11. The projection is now a
+contraction over `i` INSIDE the scan step instead of a producer feeding the scan, and `Kn` / `Vn` are not exported.
+Values are bit-identical to `kv_nat` (probed 2026-11-30); the guard on the value read is still supplied by
+`propagateStepMasks`. -/
+def kvNatInlProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatInlProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
 /-- `kv_nrm` / `kv_l2`: `kv_nat` with `normalize` / `l2normalize` as the masked producer, same SHORT spelling
 (no written value guard). Masked entries of both are exactly 0 in the reference semantics, so
 `propagateStepMasks` supplies the guard exactly as for softmax. -/
@@ -3326,6 +3361,7 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_slide" kvSlideProg kvSlideEnv64 0 1 (some (15, 0, 1)) true (scans := 1),
     ← fixture64 "kv_hist" kvHistProg ivHistEnv64 0 1 (some (7, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat" kvNatProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nat_inl" kvNatInlProg ivLinEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_win" kvNatWinProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_zero" kvNatZeroProg ivZeroEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_mh" kvMhProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
@@ -3432,6 +3468,7 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_slide32" kvSlideProg32 kvSlideEnv32 0 1 (some (15, 0, 1)) true (scans := 1),
     ← fixture32 "kv_hist32" kvHistProg32 ivHistEnv32 0 1 (some (7, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat32" kvNatProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nat_inl32" kvNatInlProg32 ivLinEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_win32" kvNatWinProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_zero32" kvNatZeroProg32 ivZeroEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_mh32" kvMhProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
