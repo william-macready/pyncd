@@ -3392,6 +3392,121 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
               f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
 
 
+def kv_nat_zero_pins(by: dict, sfx: str) -> None:
+    """`kv_nat_zero`: `kv_nat` at one token (`iter t = 1`, `axis s = 1`), a scan with ZERO steps. The runtime returns the
+    base overlay (`Y = Y0`, `Kh = K0`, `Vh = V0`) after validating the step block's assignment factors and step-mask
+    markers, a path no other Lean-generated fixture reaches. Pins: the emitted scan has `step_count == 0` and every
+    step-block include table (the softmax mask and the Iverson factor) is EMPTY; Y/Kh/Vh are the base values EXACTLY in
+    all three views; the other exports match the `kv_nat` numpy model (which yields no step for one token)."""
+    nm = "kv_nat_zero" + sfx
+    fx = by[nm]
+    inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    assert set(inp) == {"X", "Wq", "Wk", "Wv", "K0", "V0", "Y0"} and inp["X"].shape == (1, 3), nm
+    assert all(np.all(np.isfinite(a)) for a in inp.values()) and float(np.max(np.abs(inp["V0"]))) > 0, nm
+    (sc,) = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+    assert sc["step_count"] == 0, (nm, "not a zero-step scan", sc["step_count"])
+    (aw,) = [n for n in sc["step"]["nodes"] if n.get("kind") == "axiswise"]
+    assert aw["include"] == [] and aw.get("mask_context_rank") == 1, (nm, "softmax mask table", aw)
+    ivs = [(t["iteration_shape"], fac["include"]) for n in sc["step"]["nodes"] for t in n.get("terms", [])
+           for fac in t["factors"] if fac.get("tag") == "iverson"]
+    assert ivs == [([0, 2, 1], [])], (nm, "Iverson include table", ivs)
+    want = np_kv_nat(inp, KV_NAT_LIVE["kv_nat"])
+    for who, out in conv_views(by, nm).items():
+        for n in ("Y", "Kn", "Vn", "Qr", "Kh", "Vh"):
+            check_np(nm, who, n, out[n], want[n])
+        for n, base in (("Y", "Y0"), ("Kh", "K0"), ("Vh", "V0")):
+            assert np.array_equal(np.asarray(out[n], dtype=np.float64), inp[base].astype(np.float64)[:, None]), (nm, who, n, "not the base value")
+    print(f"{nm}: step_count 0, mask table {aw['include']}, Iverson table {ivs[0][1]} (shape {ivs[0][0]}); Y == Y0, Kh == K0, Vh == V0 exactly in lean/eager/jit", flush=True)
+    print_conv_stats(nm)
+
+
+DP_REAL_LIVE = lambda s, t: s <= t
+
+
+def np_dp_realhist(inp: dict, live=DP_REAL_LIVE) -> dict:
+    """Plain-numpy `dp_realhist`: H[:, 0] = H0, H[:, s+1] = W[:, s] (REAL history, unwritten cells hold 0); D[:, 0] = D0 and
+    D[:, t+1] = max over the slots s with `live(s, t)` of the history AS IT STANDS at step t (slot s is written iff
+    s <= t, otherwise it still holds the real 0)."""
+    h0, w, d0 = (np.asarray(inp[n], dtype=np.float64) for n in ("H0", "W", "D0"))
+    n_j, n_t = w.shape
+    h = np.zeros((n_j, n_t))
+    h[:, 0] = h0
+    h[:, 1:] = w[:, : n_t - 1]
+    d = np.full((n_j, n_t), -np.inf)
+    d[:, 0] = d0
+    for t in range(n_t - 1):
+        for j in range(n_j):
+            c = [h[j, s] if s <= t else 0.0 for s in range(n_t) if live(s, t)]
+            d[j, t + 1] = max(c) if c else -np.inf
+    return dict(H=h, D=d)
+
+
+def dp_realhist_pins(by: dict, sfx: str) -> None:
+    """`dp_realhist`: a MAX-PLUS reader of a REAL-written history (numeric twin of the Lean accept pin `maxOverReal`).
+    All of H0 and W are negative and distinct, so an ignored guard would pick up the unwritten real 0 above every written
+    value. Pins: state inits (real history `zero`, max-plus `D` `neg_inf`), the Iverson include table equals `s <= t`
+    (step-major over (t, j, s)), Lean/eager/jit values against `np_dp_realhist`, non-vacuity against the unguarded max
+    (which sees the unwritten zeros) and a coordinate-0 guard, and the gradient of a weighted loss w.r.t. W and H0
+    (eager = jit = NumPy central differences, at a point where every max has a distinct winner)."""
+    def scaled(a, b):
+        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+    nm = "dp_realhist" + sfx
+    fx = by[nm]
+    inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    assert set(inp) == {"H0", "W", "D0"} and inp["W"].shape == (3, 6), nm
+    assert all(np.all(np.isfinite(a)) for a in inp.values()) and np.all(inp["H0"] < 0) and np.all(inp["W"] < 0), nm
+    assert len(set(np.concatenate([inp["H0"], inp["W"].ravel()]).tolist())) == 21, (nm, "H0/W not distinct")
+    (sc,) = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+    assert sc["step_count"] == 5 and sc["state_init"] == ["zero", "neg_inf"], (nm, sc["step_count"], sc.get("state_init"))
+    (rd,) = [n for n in sc["step"]["nodes"] if n.get("algebra") == "max_plus"]
+    (term,) = rd["terms"]
+    (inc,) = [f["include"] for f in term["factors"] if f.get("tag") == "iverson"]
+    assert term["iteration_shape"] == [5, 3, 6], (nm, term["iteration_shape"])
+    assert inc == [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)], (nm, "Iverson include table")
+    want = np_dp_realhist(inp)
+    for who, out in conv_views(by, nm).items():
+        for n in ("H", "D"):
+            check_np(nm, who, n, out[n], want[n])
+    alts = {"no guard (the unwritten zeros are live)": lambda s, t: True, "coordinate-0 guard": lambda s, t: s == 0}
+    for label, alt in alts.items():
+        gap = scaled(np_dp_realhist(inp, alt)["D"][:, 1:], want["D"][:, 1:])
+        assert gap > 1e-2, (nm, "vacuous reference", label, gap)
+        print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
+    print_conv_stats(nm)
+
+    # ---- gradient of sum(cw * D[:, 1:]) w.r.t. W and H0: tie-free (independent plain loop), eager = jit = central differences
+    h = want["H"]
+    gaps = []
+    for t in range(5):
+        for j in range(3):
+            c = sorted((h[j, s] for s in range(t + 1)), reverse=True)
+            if len(c) >= 2:
+                gaps.append(c[0] - c[1])
+    assert len(gaps) >= 9 and min(gaps) > 1e-2, (nm, "not tie-free", min(gaps))
+    cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5], [-1.1, 0.8, -0.6, 0.4, 1.3], [0.6, 1.2, -0.8, 0.3, -0.9]], dtype=NDT)
+    jin = {n: jnp.asarray(a) for n, a in inp.items()}
+    grad_plan = jax.grad(lambda m: jnp.sum(cw * rt.run_named(fx["plan"], {**jin, **m}, JDT)["D"][:, 1:6]))
+    model_in = {n: jin[n] for n in ("H0", "W")}
+    g_eager, g_jit = grad_plan(model_in), jax.jit(grad_plan)(model_in)
+    loss_np = lambda m: float(np.sum(cw.astype(np.float64) * np_dp_realhist({**inp, **m})["D"][:, 1:6]))
+    base = {n: inp[n].astype(np.float64) for n in ("H0", "W")}
+    rng, fd_err = np.random.default_rng(17), 0.0
+    for n in ("H0", "W"):
+        ge, gj = np.asarray(g_eager[n], dtype=np.float64), np.asarray(g_jit[n], dtype=np.float64)
+        assert np.all(np.isfinite(ge)) and float(np.max(np.abs(ge))) > 0, (nm, n, "non-finite / vacuous gradient")
+        assert scaled(gj, ge) < GRAD_TOL[_DT], (nm, n, "jit vs eager gradient", scaled(gj, ge))
+        dirn = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in base}
+        eps = 1e-6
+        fd = (loss_np({m: base[m] + eps * dirn[m] for m in base}) - loss_np({m: base[m] - eps * dirn[m] for m in base})) / (2 * eps)
+        dot = float(np.sum(ge * dirn[n]))
+        assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
+        fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
+    print(f"{nm}: minimum best-vs-second gap {min(gaps):.3e}; grad eager = jit, vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
+
+
 def kv_history_grad_pins(by: dict, sfx: str) -> None:
     """Final prior-history attention loss; Mk is autodiff-only, frozen in references/FD."""
     def scaled(a, b):
@@ -4951,6 +5066,8 @@ def main() -> None:
     iverson_hist_pins(by, sfx)
     kv_nat_pins(by, sfx)
     dp_grad_pins(by, sfx)
+    kv_nat_zero_pins(by, sfx)
+    dp_realhist_pins(by, sfx)
     kv_history_grad_pins(by, sfx)
     time_layer_pins(by, sfx)
     rnn_skew_pins(by, sfx)

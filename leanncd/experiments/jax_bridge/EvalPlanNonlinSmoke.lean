@@ -2324,6 +2324,18 @@ def ivHistEnv64 : HashMap String DenseTensor := env64 (ivHistInputs.map fun (n, 
 def ivHistEnv32 : NamedDenseEnv32 := env32 (ivHistInputs.map fun (n, s, d) => (n, t32 s d))
 def ivLinEnv64 : HashMap String DenseTensor := env64 (ivLinInputs.map fun (n, s, d) => (n, t64 s d))
 def ivLinEnv32 : NamedDenseEnv32 := env32 (ivLinInputs.map fun (n, s, d) => (n, t32 s d))
+/-- `kv_nat_zero` inputs: `ivLinInputs` with `X` cut to its first token (`[1, 3]`). -/
+def ivZeroInputs : List (String × List Nat × Array Float) :=
+  ivLinInputs.map fun (n, s, d) => if n == "X" then (n, [1, 3], gqaGen 1.0 3) else (n, s, d)
+def ivZeroEnv64 : HashMap String DenseTensor := env64 (ivZeroInputs.map fun (n, s, d) => (n, t64 s d))
+def ivZeroEnv32 : NamedDenseEnv32 := env32 (ivZeroInputs.map fun (n, s, d) => (n, t32 s d))
+/-- `dp_realhist` inputs: all of `H0` and `W` negative and pairwise distinct (`W[j, t]` is entry `m = 6 j + t`,
+scrambled by `7 m mod 19`, a bijection, so no two weights tie); `D0` is finite and unread by the max. -/
+def ivRealInputs : List (String × List Nat × Array Float) :=
+  [("H0", [3], #[-3.0, -1.5, -2.25]), ("D0", [3], #[0.5, -0.25, 1.0]),
+   ("W", [3, 6], (List.range 18).toArray.map fun m => -(0.5 + 0.37 * Float.ofNat ((7 * m) % 19)))]
+def ivRealEnv64 : HashMap String DenseTensor := env64 (ivRealInputs.map fun (n, s, d) => (n, t64 s d))
+def ivRealEnv32 : NamedDenseEnv32 := env32 (ivRealInputs.map fun (n, s, d) => (n, t32 s d))
 def ivDpEnv64 : HashMap String DenseTensor := env64 (ivDpInputs.map fun (n, s, d) => (n, t64 s d))
 def ivDpEnv32 : NamedDenseEnv32 := env32 (ivDpInputs.map fun (n, s, d) => (n, t32 s d))
 
@@ -2451,6 +2463,65 @@ def kvNatWinProg32 : TLProgram := tlprog!{
   Pa[s.]      := softmax(where s ≤ t ∧ s > t - 3)(Kh[k, s] · Qr[t, k])
   Yo[v]       := Pa[s] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
+}
+/-- `kv_nat_zero`: `kv_nat` at one token (`iter t = 1`, `axis s = 1`): the scan has ZERO steps, so the runtime
+returns the base overlay (`Y = Y0`, `Kh = K0`, `Vh = V0`) after validating the step block's assignment factors
+and step-mask markers. The one-token prefill of a KV cache. -/
+def kvNatZeroProg : TLProgram := tlprog!{
+  iter t = 1
+  axis s : ℕ = 1
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatZeroProg32 : TLProgram := tlprog!{
+  iter t = 1
+  axis s : ℕ = 1
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), K0(k), V0(v), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Kn(t, k), Vn(t, v), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := K0[k]
+  Kh[k, t +1] := Kn[t, k]
+  Vh[v, 0]    := V0[v]
+  Vh[v, t +1] := Vn[t, v]
+  Y[v, 0]     := Y0[v]
+  Kn[t, k]    := Wk[k, i] · X[t, i]
+  Vn[t, v]    := Wv[v, i] · X[t, i]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+/-- `dp_realhist`: a MAX-PLUS reader of a REAL-written history (the numeric twin of the Lean accept pin
+`maxOverReal`). `H` is written in the real algebra, so its unwritten cells hold real `0`; the `[s ≤ t]` guard
+annihilates them under `maxreduce`. Every input in `H0` and `W` is negative and distinct, so an ignored guard would
+pick up the unwritten `0` above every written value. -/
+def dpRealProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 H0(j), W(j, t), D0(j), H(j, t), D(j, t)
+  H[j, 0]    := H0[j]
+  H[j, t +1] := W[j, t]
+  D[j, 0]    := D0[j]
+  D[j, t +1] := maxreduce(H[j, s] · [s ≤ t])
+}
+def dpRealProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor H0(j), W(j, t), D0(j), H(j, t), D(j, t)
+  H[j, 0]    := H0[j]
+  H[j, t +1] := W[j, t]
+  D[j, 0]    := D0[j]
+  D[j, t +1] := maxreduce(H[j, s] · [s ≤ t])
 }
 def dpSegmentProg: TLProgram := tlprog!{
   iter t = 7
@@ -3022,6 +3093,9 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_hist" kvHistProg ivHistEnv64 0 1 (some (7, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat" kvNatProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_win" kvNatWinProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nat_zero" kvNatZeroProg ivZeroEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← (fixture64 "dp_realhist" dpRealProg ivRealEnv64 0 0 (some (4, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "lin_hist" linHistProg ivLinEnv64 0 0 (some (9, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "dp_segment" dpSegmentProg ivDpEnv64 0 0 (some (2, 0, 0)) true (scans := 1)).map
@@ -3119,6 +3193,9 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_hist32" kvHistProg32 ivHistEnv32 0 1 (some (7, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat32" kvNatProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_win32" kvNatWinProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nat_zero32" kvNatZeroProg32 ivZeroEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← (fixture32 "dp_realhist32" dpRealProg32 ivRealEnv32 0 0 (some (4, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "lin_hist32" linHistProg32 ivLinEnv32 0 0 (some (9, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "dp_segment32" dpSegmentProg32 ivDpEnv32 0 0 (some (2, 0, 0)) true (scans := 1)).map
