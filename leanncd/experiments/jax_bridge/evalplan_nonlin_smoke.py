@@ -3167,6 +3167,112 @@ def hand_alt(kind, m):
     return jnp.stack(cols, axis=1)
 
 
+def dp_grad_pins(by: dict, sfx: str) -> None:
+    """Gradient oracle for the max-plus DP `dp_segment`. The fixture's integer inputs make the max TIE, where a
+    finite-difference gradient is invalid and jax.grad's tie convention is an implementation choice. So the emitted plan
+    is differentiated at a TIE-FREE PERTURBED POINT (every finite entry of W and D0 gets a distinct small
+    perturbation, `-inf` cells stay `-inf`), where the gradient is unambiguous: the tie-freedom is asserted from an
+    independent plain-loop model (minimum best-vs-second candidate gap), the weighted gradient equals a pure-JAX
+    hand model and NumPy central differences, and the unit-weight gradient has the exact max-plus structure (the number
+    of times each weight lies on an argmax path)."""
+    def scaled(a, b):
+        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+    nm = "dp_segment" + sfx
+    fx = by[nm]
+    inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    assert set(inp) == {"D0", "W"}, nm
+    live = IV_LIVE["dp_segment"]
+    rows = [0, 2]  # the finite output rows; row 1 is the absorbing -inf row (D0[1] = -inf)
+    # a deterministic, distinct perturbation of every finite entry (fractional parts of multiples of the golden ratio)
+    base, k = {}, 0
+    for n in ("D0", "W"):
+        a = inp[n].astype(np.float64).copy()
+        for idx in np.ndindex(*a.shape):
+            if np.isfinite(a[idx]):
+                a[idx] += 1e-2 * (1.0 + (k * 0.6180339887498949) % 1.0)
+                k += 1
+        base[n] = a
+    assert all(np.array_equal(np.isneginf(base[n]), np.isneginf(inp[n])) for n in base), nm
+    d0, w = base["D0"], base["W"]
+    n_s, n_t = w.shape
+    assert w.shape == (5, 7) and len(d0) == 3, (nm, w.shape)  # 6 steps: D is (3, 7)
+
+    # tie-freedom, independent of the runtime: best-vs-second finite candidate gap of every max the loss depends on
+    d = np.full((len(d0), n_t), -np.inf)
+    d[:, 0] = d0
+    gaps = []
+    for t in range(n_t - 1):
+        for j in rows:
+            c = sorted((d[j, s] + w[s, t] for s in range(n_s) if live(s, t)), reverse=True)
+            d[j, t + 1] = c[0] if c else -np.inf
+            fin = [x for x in c if np.isfinite(x)]
+            if len(fin) >= 2:
+                gaps.append(fin[0] - fin[1])
+    want = np_dp_segment(d0, w, live)
+    assert np.array_equal(want[rows], d[rows]), (nm, "plain loop vs np_dp_segment")
+    assert len(gaps) >= 6, (nm, "too few multi-candidate maxes", len(gaps))
+    print(f"{nm}: perturbed point: {len(gaps)} multi-candidate maxes, minimum finite best-vs-second gap {min(gaps):.3e}", flush=True)
+    assert min(gaps) > 1e-3, (nm, "perturbed point is not tie-free", min(gaps))
+
+    cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5, 1.3], [-1.1, 0.8, -0.6, 0.4, 1.3, -0.7]], dtype=NDT)
+    cw64 = cw.astype(np.float64)
+    jin = {n: jnp.asarray(base[n].astype(NDT)) for n in base}
+    run = lambda m: rt.run_named(fx["plan"], m, JDT)["D"]
+    got = np.asarray(run(jin), dtype=np.float64)
+    assert np.array_equal(np.isneginf(got), np.isneginf(want)) and scaled(got[rows], want[rows]) < GRAD_TOL[_DT], (nm, "values at the perturbed point")
+
+    def hand(m):  # pure JAX: jnp.max over the live candidates in a plain python loop, rows 0 and 2 only
+        out = []
+        for j in rows:
+            dd = [m["D0"][j]]
+            for t in range(n_t - 1):
+                dd.append(jnp.max(jnp.stack([dd[s] + m["W"][s, t] for s in range(n_s) if live(s, t)])))
+            out.append(jnp.stack(dd[1:]))
+        return jnp.stack(out)
+
+    loss_plan = lambda m: jnp.sum(cw * run(m)[jnp.asarray(rows)][:, 1:])
+    loss_hand = lambda m: jnp.sum(cw * hand(m))
+    ref = jax.grad(loss_hand)(jin)
+    errors = {}
+    for who, g in (("eager", jax.grad(loss_plan)(jin)), ("jit", jax.jit(jax.grad(loss_plan))(jin))):
+        for n in ("D0", "W"):
+            gn = np.asarray(g[n])
+            assert np.all(np.isfinite(gn)) and float(np.max(np.abs(np.asarray(ref[n])))) > 0, (nm, who, n, "non-finite / vacuous")
+            errors[(who, n)] = scaled(gn, ref[n])
+            assert errors[(who, n)] < GRAD_TOL[_DT], (nm, who, n, "gradient vs pure-JAX", errors[(who, n)])
+    g_eager = jax.grad(loss_plan)(jin)
+    loss_np = lambda m: float(np.sum(cw64 * np_dp_segment(m["D0"], m["W"], live)[rows][:, 1:]))
+    rng = np.random.default_rng(13)
+    fd_err = 0.0
+    for n in ("D0", "W"):
+        dirn = {m: (rng.standard_normal(base[m].shape) * np.isfinite(base[m]) if m == n else np.zeros_like(base[m])) for m in base}
+        eps = 1e-6
+        fd = (loss_np({m: base[m] + eps * dirn[m] for m in base}) - loss_np({m: base[m] - eps * dirn[m] for m in base})) / (2 * eps)
+        dot = float(np.sum(np.where(np.isfinite(base[n]), np.asarray(g_eager[n], dtype=np.float64), 0.0) * dirn[n]))
+        assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
+        fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
+    print(f"{nm}: weighted grad vs pure-JAX max scaled {max(errors.values()):.3e} (tol {GRAD_TOL[_DT]:.0e}); "
+          f"vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
+
+    # exact structure of the unit-weight gradient: the number of times each entry lies on an argmax path
+    gu = jax.grad(lambda m: jnp.sum(run(m)[jnp.asarray(rows)][:, 1:]))(jin)
+    gw, g0 = np.asarray(gu["W"], dtype=np.float64), np.asarray(gu["D0"], dtype=np.float64)
+    tol = GRAD_TOL[_DT]
+    for n, g in (("W", gw), ("D0", g0)):
+        assert np.all(np.isfinite(g)) and np.all(g > -tol) and np.all(np.abs(g - np.round(g)) < tol), (nm, n, "not non-negative integers", g.tolist())
+    assert np.all(gw[np.isneginf(base["W"])] == 0) and np.all(g0[np.isneginf(base["D0"])] == 0), (nm, "gradient on -inf cells")
+    n_terms = int(np.isfinite(want[rows][:, 1:]).sum())
+    assert abs(g0.sum() - n_terms) < tol and np.all(g0[[i for i in range(len(d0)) if i not in rows]] == 0), (nm, "D0 path count", g0.tolist(), n_terms)
+    fin_w = np.isfinite(base["W"])
+    assert gw[fin_w].max() > 0 and (gw[fin_w] == 0).any(), (nm, "trivial W gradient", gw.tolist())
+    print(f"{nm}: unit-weight gradient is integer path counts: W in [{gw.min():.0f}, {gw.max():.0f}] "
+          f"(sum {gw.sum():.0f}, {int((gw[fin_w] == 0).sum())} finite cells off every argmax path), "
+          f"D0 = {g0.tolist()} (sum {g0.sum():.0f} = {n_terms} finite loss terms), exactly 0 on -inf cells", flush=True)
+
+
 KV_NAT_LIVE = {"kv_nat": lambda s, t: s <= t, "kv_nat_win": lambda s, t: s <= t and s > t - 3}
 
 
@@ -4842,6 +4948,7 @@ def main() -> None:
     kv_stepmask_pins(by, sfx)
     iverson_hist_pins(by, sfx)
     kv_nat_pins(by, sfx)
+    dp_grad_pins(by, sfx)
     kv_history_grad_pins(by, sfx)
     time_layer_pins(by, sfx)
     rnn_skew_pins(by, sfx)

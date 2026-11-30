@@ -30,4 +30,5 @@ for n in names:
 print(f"run_fixture ok: {[n + sfx for n in names]}")
 sm.iverson_hist_pins(by, sfx)
 sm.kv_nat_pins(by, sfx)
+sm.dp_grad_pins(by, sfx)
 print(f"wall {time.time() - t0:.1f}s")
