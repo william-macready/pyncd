@@ -2464,6 +2464,87 @@ def kvNatWinProg32 : TLProgram := tlprog!{
   Yo[v]       := Pa[s] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
+/-- `kv_mh`: the natural softmax KV cache with HEADS (`h = 2`). The step mask `s ≤ t` is independent of the
+head, but the masked shape of the key read is `[h, s]` (rank 2), so the emitted step-mask row has `h * s`
+entries: the first fixture whose mask table is read at masked-shape rank 2. `kv_mh_dep` makes the mask
+head-dependent (head 0 attends every causal slot, head 1 only the last two): a row read in the wrong layout
+(`[s, h]` instead of `[h, s]`) then changes the values, not only the zero pattern. The value guard stays
+`[s ≤ t]` (a masked softmax certifies only the key read it feeds, see `kv_nat`). -/
+def kvMhProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(h, k, i), Wk(h, k, i), Wv(h, v, i), K0(h, k), V0(h, v), Y0(h, v)
+  tensor f64 Kh(h, k, t), Vh(h, v, t), Y(h, v, t), Kn(t, h, k), Vn(t, h, v), Qr(t, h, k), Pa(h, s), Yo(h, v)
+  Kh[h, k, 0]    := K0[h, k]
+  Kh[h, k, t +1] := Kn[t, h, k]
+  Vh[h, v, 0]    := V0[h, v]
+  Vh[h, v, t +1] := Vn[t, h, v]
+  Y[h, v, 0]     := Y0[h, v]
+  Kn[t, h, k]    := Wk[h, k, i] · X[t, i]
+  Vn[t, h, v]    := Wv[h, v, i] · X[t, i]
+  Qr[t, h, k]    := Wq[h, k, i] · X[t, i]
+  Pa[h, s.]      := softmax(where s ≤ t)(Kh[h, k, s] · Qr[t, h, k])
+  Yo[h, v]       := Pa[h, s] · [s ≤ t] · Vh[h, v, s]
+  Y[h, v, t +1]  := Yo[h, v]
+}
+def kvMhProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(h, k, i), Wk(h, k, i), Wv(h, v, i), K0(h, k), V0(h, v), Y0(h, v)
+  tensor Kh(h, k, t), Vh(h, v, t), Y(h, v, t), Kn(t, h, k), Vn(t, h, v), Qr(t, h, k), Pa(h, s), Yo(h, v)
+  Kh[h, k, 0]    := K0[h, k]
+  Kh[h, k, t +1] := Kn[t, h, k]
+  Vh[h, v, 0]    := V0[h, v]
+  Vh[h, v, t +1] := Vn[t, h, v]
+  Y[h, v, 0]     := Y0[h, v]
+  Kn[t, h, k]    := Wk[h, k, i] · X[t, i]
+  Vn[t, h, v]    := Wv[h, v, i] · X[t, i]
+  Qr[t, h, k]    := Wq[h, k, i] · X[t, i]
+  Pa[h, s.]      := softmax(where s ≤ t)(Kh[h, k, s] · Qr[t, h, k])
+  Yo[h, v]       := Pa[h, s] · [s ≤ t] · Vh[h, v, s]
+  Y[h, v, t +1]  := Yo[h, v]
+}
+def kvMhDepProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(h, k, i), Wk(h, k, i), Wv(h, v, i), K0(h, k), V0(h, v), Y0(h, v)
+  tensor f64 Kh(h, k, t), Vh(h, v, t), Y(h, v, t), Kn(t, h, k), Vn(t, h, v), Qr(t, h, k), Pa(h, s), Yo(h, v)
+  Kh[h, k, 0]    := K0[h, k]
+  Kh[h, k, t +1] := Kn[t, h, k]
+  Vh[h, v, 0]    := V0[h, v]
+  Vh[h, v, t +1] := Vn[t, h, v]
+  Y[h, v, 0]     := Y0[h, v]
+  Kn[t, h, k]    := Wk[h, k, i] · X[t, i]
+  Vn[t, h, v]    := Wv[h, v, i] · X[t, i]
+  Qr[t, h, k]    := Wq[h, k, i] · X[t, i]
+  Pa[h, s.]      := softmax(where s ≤ t ∧ (h = 0 ∨ t - s < 2))(Kh[h, k, s] · Qr[t, h, k])
+  Yo[h, v]       := Pa[h, s] · [s ≤ t] · Vh[h, v, s]
+  Y[h, v, t +1]  := Yo[h, v]
+}
+def kvMhDepProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(h, k, i), Wk(h, k, i), Wv(h, v, i), K0(h, k), V0(h, v), Y0(h, v)
+  tensor Kh(h, k, t), Vh(h, v, t), Y(h, v, t), Kn(t, h, k), Vn(t, h, v), Qr(t, h, k), Pa(h, s), Yo(h, v)
+  Kh[h, k, 0]    := K0[h, k]
+  Kh[h, k, t +1] := Kn[t, h, k]
+  Vh[h, v, 0]    := V0[h, v]
+  Vh[h, v, t +1] := Vn[t, h, v]
+  Y[h, v, 0]     := Y0[h, v]
+  Kn[t, h, k]    := Wk[h, k, i] · X[t, i]
+  Vn[t, h, v]    := Wv[h, v, i] · X[t, i]
+  Qr[t, h, k]    := Wq[h, k, i] · X[t, i]
+  Pa[h, s.]      := softmax(where s ≤ t ∧ (h = 0 ∨ t - s < 2))(Kh[h, k, s] · Qr[t, h, k])
+  Yo[h, v]       := Pa[h, s] · [s ≤ t] · Vh[h, v, s]
+  Y[h, v, t +1]  := Yo[h, v]
+}
+/-- Inputs of `kv_mh` / `kv_mh_dep`: two heads, `k = 4`, `v = 3`, `i = 3`. -/
+def mhInputs : List (String × List Nat × Array Float) :=
+  [("X", [6, 3], gqaGen 1.0 18), ("Wq", [2, 4, 3], gqaGen 2.0 24), ("Wk", [2, 4, 3], gqaGen 3.0 24),
+   ("Wv", [2, 3, 3], gqaGen 4.0 18), ("K0", [2, 4], gqaGen 5.0 8), ("V0", [2, 3], gqaGen 6.0 6),
+   ("Y0", [2, 3], Array.replicate 6 0.0)]
+def mhEnv64 : HashMap String DenseTensor := env64 (mhInputs.map fun (n, s, d) => (n, t64 s d))
+def mhEnv32 : NamedDenseEnv32 := env32 (mhInputs.map fun (n, s, d) => (n, t32 s d))
 /-- `kv_nat_zero`: `kv_nat` at one token (`iter t = 1`, `axis s = 1`): the scan has ZERO steps, so the runtime
 returns the base overlay (`Y = Y0`, `Kh = K0`, `Vh = V0`) after validating the step block's assignment factors
 and step-mask markers. The one-token prefill of a KV cache. -/
@@ -3094,6 +3175,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_nat" kvNatProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_win" kvNatWinProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_zero" kvNatZeroProg ivZeroEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_mh" kvMhProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_mh_dep" kvMhDepProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture64 "dp_realhist" dpRealProg ivRealEnv64 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "lin_hist" linHistProg ivLinEnv64 0 0 (some (9, 0, 0)) true (scans := 1)).map
@@ -3194,6 +3277,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_nat32" kvNatProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_win32" kvNatWinProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_zero32" kvNatZeroProg32 ivZeroEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_mh32" kvMhProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_mh_dep32" kvMhDepProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture32 "dp_realhist32" dpRealProg32 ivRealEnv32 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "lin_hist32" linHistProg32 ivLinEnv32 0 0 (some (9, 0, 0)) true (scans := 1)).map
