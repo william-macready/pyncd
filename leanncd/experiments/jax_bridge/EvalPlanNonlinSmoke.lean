@@ -2393,9 +2393,11 @@ def linHistProg32 : TLProgram := tlprog!{
   Qr[t, k]    := Wq[k, i] · X[t, i]
   Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
 }
-/-- `kv_nat`: the natural softmax KV cache with values. The `[s ≤ t]` factor on the value read is
-value-redundant (`Pa` is 0 off the mask); it exists for the causality certificate only (without it the
-checker refuses with `stateReadNotCausal`). `kv_nat_win` windows both the mask and the guard to 3 slots. -/
+/-- `kv_nat`: the natural softmax KV cache with values. The value read `Pa[s] · Vh[v, s]` carries no guard of
+its own: the `[s ≤ t]` factor the causality certificate needs there is value-redundant (`Pa` is 0 off the mask),
+so `propagateStepMasks` appends the producer's mask. `kv_nat_win` windows both the mask and the guard to 3 slots
+and keeps the guard WRITTEN (a user-written guard is left untouched; the same program without it is pinned in
+`ScanIversonRefusalTest`). -/
 def kvNatProg : TLProgram := tlprog!{
   iter t = 6
   axis s : ℕ = 6
@@ -2410,7 +2412,7 @@ def kvNatProg : TLProgram := tlprog!{
   Vn[t, v]    := Wv[v, i] · X[t, i]
   Qr[t, k]    := Wq[k, i] · X[t, i]
   Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
-  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Yo[v]       := Pa[s] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
 def kvNatProg32 : TLProgram := tlprog!{
@@ -2427,7 +2429,7 @@ def kvNatProg32 : TLProgram := tlprog!{
   Vn[t, v]    := Wv[v, i] · X[t, i]
   Qr[t, k]    := Wq[k, i] · X[t, i]
   Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
-  Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
+  Yo[v]       := Pa[s] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
 def kvNatWinProg : TLProgram := tlprog!{
@@ -2468,8 +2470,8 @@ def kvNatWinProg32 : TLProgram := tlprog!{
 head, but the masked shape of the key read is `[h, s]` (rank 2), so the emitted step-mask row has `h * s`
 entries: the first fixture whose mask table is read at masked-shape rank 2. `kv_mh_dep` makes the mask
 head-dependent (head 0 attends every causal slot, head 1 only the last two): a row read in the wrong layout
-(`[s, h]` instead of `[h, s]`) then changes the values, not only the zero pattern. The value guard stays
-`[s ≤ t]` (a masked softmax certifies only the key read it feeds, see `kv_nat`). -/
+(`[s, h]` instead of `[h, s]`) then changes the values, not only the zero pattern. `kv_mh` omits the value guard
+(`propagateStepMasks` supplies it, see `kv_nat`); `kv_mh_dep` keeps `[s ≤ t]` WRITTEN. -/
 def kvMhProg : TLProgram := tlprog!{
   iter t = 6
   axis s : ℕ = 6
@@ -2484,7 +2486,7 @@ def kvMhProg : TLProgram := tlprog!{
   Vn[t, h, v]    := Wv[h, v, i] · X[t, i]
   Qr[t, h, k]    := Wq[h, k, i] · X[t, i]
   Pa[h, s.]      := softmax(where s ≤ t)(Kh[h, k, s] · Qr[t, h, k])
-  Yo[h, v]       := Pa[h, s] · [s ≤ t] · Vh[h, v, s]
+  Yo[h, v]       := Pa[h, s] · Vh[h, v, s]
   Y[h, v, t +1]  := Yo[h, v]
 }
 def kvMhProg32 : TLProgram := tlprog!{
@@ -2501,7 +2503,7 @@ def kvMhProg32 : TLProgram := tlprog!{
   Vn[t, h, v]    := Wv[h, v, i] · X[t, i]
   Qr[t, h, k]    := Wq[h, k, i] · X[t, i]
   Pa[h, s.]      := softmax(where s ≤ t)(Kh[h, k, s] · Qr[t, h, k])
-  Yo[h, v]       := Pa[h, s] · [s ≤ t] · Vh[h, v, s]
+  Yo[h, v]       := Pa[h, s] · Vh[h, v, s]
   Y[h, v, t +1]  := Yo[h, v]
 }
 def kvMhDepProg : TLProgram := tlprog!{
