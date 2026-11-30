@@ -414,6 +414,15 @@ def ivBaseProg : TLProgram := tlprog!{
   D[j, t +1] := maxreduce(D[j, t] · U[j])
 }
 
+/-- The real-algebra twin of `ivBaseProg`: `D[j, 0] := sum_k X[j,k] · [k ≤ j]`, then
+    `D[j, t+1] := D[j, t] · U[j]` (real product). -/
+def ivRealBaseProg : TLProgram := tlprog!{
+  iter t = 4
+  tensor f64 X(j, k), U(j), D(j, t)
+  D[j, 0]    := X[j, k] · [k ≤ j]
+  D[j, t +1] := D[j, t] · U[j]
+}
+
 /-- Iverson factors on the UNSTACKED (full iteration shape) include-table path of real and max-plus
     nodes, which the step-major stacked scan fixtures (`lin_hist`, `dp_segment`) do not exercise:
     a non-scan max-plus node, a non-scan real node, and a scan base block. Each excluded cell holds a
@@ -432,6 +441,9 @@ def ivUnstacked : IO (List String) := do
   out := out ++ [← rawFixture "iv_real_node" sigs (row admittedAlgebra) #[x]]
   out := out ++ [← blScanFixture "iv_maxplus_scan_base" ivBaseProg
     (HashMap.ofList [("X", dense [3, 3] #[1, 50, 60, 2, 3, 70, 4, 5, 6]), ("U", dense [3] #[0.5, 1, -2])])]
+  -- Real algebra: an excluded cell is `0 * x` (X as above; U chosen non-degenerate).
+  out := out ++ [← blScanFixture "iv_real_scan_base" ivRealBaseProg
+    (HashMap.ofList [("X", dense [3, 3] #[1, 50, 60, 2, 3, 70, 4, 5, 6]), ("U", dense [3] #[0.5, 2, -1])])]
   return out
 
 end JaxBridge.MaxPlusSmoke

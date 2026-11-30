@@ -664,9 +664,9 @@ reads still carry `real_to_bool`/`bool_to_tropical`. It does not catch TOTAL los
 `3.0`). That case is guarded by the emitter (the `idIversonAssign` donor pin in `EvalPlanCodegen.lean`, plus the `BR-T2-NO-BOOLEAN-NODE-META` and
 `BR-T2-NO-BOOLEAN-READ-TAG` mutants), not by the runtime. Gradients through Boolean nodes are unsupported and untested.
 
-**Runner counts** at this slice's tip, per precision (the same in binary64 and binary32): 70 checked views (six
-are `iv_maxplus_node`, `iv_real_node` and `iv_maxplus_scan_base`, eager and jit: the Iverson factor on the
-UNSTACKED include-table path of a non-scan max-plus node, a non-scan real node and a scan base block, pinned against
+**Runner counts** at this slice's tip, per precision (the same in binary64 and binary32): 72 checked views (eight
+are `iv_maxplus_node`, `iv_real_node`, `iv_maxplus_scan_base` and `iv_real_scan_base`, eager and jit: the Iverson factor on the
+UNSTACKED include-table path of a non-scan max-plus node, a non-scan real node and a max-plus and a real scan base block, pinned against
 numpy loops whose excluded cells hold larger finite values), 54
 refusals (the Iverson lift removed the two `iverson_in_*_node` refusals, four views), 56 source views (14 logic fixtures x named/positional x eager/JIT), 5 gradient input points, 20
 point-forward views, 20 gradient views.

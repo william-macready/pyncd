@@ -205,7 +205,7 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 17
+    assert len(fixtures) == 18
     bool_fixtures = checked_module.BOOLEAN
     assert len(bool_fixtures) == 18
     for f in fixtures + bool_fixtures:
@@ -248,12 +248,21 @@ def verify(precision, checked_path, logic_path=None):
     for step in range(1, 4):
         want_scan[:, step] = want_scan[:, step - 1] + su
     assert not np.array_equal(want_scan[:, 0], sx.max(axis=1))
+    # REAL-algebra scan base block: `D[j, 0] := sum_k X[j,k] · [k <= j]`, then `D[j, t+1] := D[j, t] · U[j]`.
+    ru = np.asarray([.5, 2, -1], dtype=nd)
+    want_real_scan = np.zeros((3, 4), dtype=nd)
+    want_real_scan[:, 0] = [sum((sx[j, k] for k in range(3) if k <= j), nd(0)) for j in range(3)]
+    for step in range(1, 4):
+        want_real_scan[:, step] = want_real_scan[:, step - 1] * ru
+    assert not np.array_equal(want_real_scan[:, 0], sx.sum(axis=1))
     for jit in (False, True):
         for name, want in (("iv_maxplus_node", want_max), ("iv_real_node", want_sum)):
             got = np.asarray(run(by[name], jit))
             assert got.dtype == nd and np.array_equal(got, want), (name, jit, got, want)
         got = np.asarray(run(by["iv_maxplus_scan_base"], jit)[0])
         assert got.dtype == nd and np.array_equal(got, want_scan), ("iv_maxplus_scan_base", jit, got, want_scan)
+        got = np.asarray(run(by["iv_real_scan_base"], jit)[0])
+        assert got.dtype == nd and np.array_equal(got, want_real_scan), ("iv_real_scan_base", jit, got, want_real_scan)
 
     # Validate metadata even for empty domains: no silently ignored invalid tags.
     template = by["bool_to_tropical_true"]
