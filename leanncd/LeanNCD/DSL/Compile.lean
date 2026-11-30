@@ -1,5 +1,6 @@
 import LeanNCD.DSL.Pipeline.Structural
 import LeanNCD.DSL.Pipeline.Lowering
+import LeanNCD.DSL.Pipeline.MaskPropagation
 import LeanNCD.DSL.Elab     -- elabTLProgram, tl_program syntax
 
 /-!
@@ -30,6 +31,7 @@ def TLProgram.compile (p : TLProgram) : FreshM ThreadedComposed := do
   let b ← checkScatterNonlin b
   let d ← lowerArith b
   let e ← finalizeScans d
+  let e := propagateStepMasks e
   let g ← schedule e
   route g
 
@@ -41,7 +43,8 @@ def TLProgram.compile (p : TLProgram) : FreshM ThreadedComposed := do
     generated `%nl…` name — nonlinearities reach Eval on the statement that owns them. -/
 def TLProgram.compileToScheduled : TLProgram → FreshM ScheduledProgram :=
   assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=>
-    checkScatterNonlin >=> lowerArith >=> finalizeScans >=> schedule
+    checkScatterNonlin >=> lowerArith >=> finalizeScans >=>
+      (fun sp => pure (propagateStepMasks sp)) >=> schedule
 
 /-- Stage 1 (parse) + Stage 2 (compile) at elaboration time; embed the computable
     `ThreadedComposed` presentation via `ToExpr`. -/

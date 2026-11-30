@@ -39,7 +39,7 @@ theorem compile_eq_physical_route {p : TLProgram} {s : Nat} {tc : ThreadedCompos
       tc.nExternal = physical.scheduled.extNames.card ∧
       tc.wellFormedDom = true := by
   have hcr : TLProgram.compile p = TLProgram.compileToScheduled p >>= route := by
-    simp only [TLProgram.compile, TLProgram.compileToScheduled, Bind.kleisliRight, bind_assoc]
+    simp only [TLProgram.compile, TLProgram.compileToScheduled, Bind.kleisliRight, bind_assoc, pure_bind]
   rw [hcr, EStateM.run_bind] at h
   cases hcs : (TLProgram.compileToScheduled p).run s with
   | error e s₁ => rw [hcs] at h; simp at h
