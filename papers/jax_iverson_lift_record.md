@@ -219,6 +219,7 @@ also share the path; they do not replace the missing real scan-base witness.
 | Item | Owner / estimated cost |
 |---|---|
 | OD-3 unary, cross-algebra and non-normal-form relaxations | Later owner-scoped work: 1-2, about 3, about 1 dispatch respectively |
+| Sink-window natural KV cache: pin `kv_nat_sink` on JAX, and the `s = 0` sink-leaf completeness gap in the guard certificate | OPEN, about 0.5 dispatch each. The sink spelling `s ≤ t ∧ (s = 0 ∨ window)` already works (probed Lean-side 2026-11-30, JAX numerics not checked); only the outer-disjunction spelling is refused, and the `or` rule itself is sound. Details and the soundness caveat for any fix: the Parked table of [guarded_causality_record.md](guarded_causality_record.md) |
 | Einsum Iverson (`requireNoIverson`) | Separate slice; cost not measured |
 | Min-plus JAX | Its own slice; cost not measured |
 | D1 non-scan real/max-plus and max-plus scan-base witnesses | CLOSED by 0006; T4 runtime and adequacy checks passed |
