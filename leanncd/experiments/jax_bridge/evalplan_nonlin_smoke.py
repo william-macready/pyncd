@@ -52,7 +52,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "transformer_unrolled", "transformer_unrolled32",
                         "kv_hist", "kv_hist32", "kv_nat", "kv_nat32", "kv_nat_inl", "kv_nat_inl32", "kv_nat_win", "kv_nat_win32",
                         "kv_nat_inl_win", "kv_nat_inl_win32", "kv_nat_qinl", "kv_nat_qinl32",
-                        "kv_mh_inl", "kv_mh_inl32", "kv_nrm_inl", "kv_nrm_inl32", "kv_l2_inl", "kv_l2_inl32",
+                        "kv_mh_inl", "kv_mh_inl32",
                         "kv_mh", "kv_mh32", "kv_mh_dep", "kv_mh_dep32",
                         "transformer_window", "transformer_window32", "transformer_strict", "transformer_strict32",
                         "transformer_sink", "transformer_sink32", "transformer_mqa", "transformer_mqa32",
@@ -3296,13 +3296,23 @@ def kv_shape_outputs(nm: str, fx: dict, stem: str) -> tuple:
     return tuple(n for n in names if n not in gone)
 
 
+def kv_inl_equal(by: dict, sfx: str, stems) -> None:
+    """Every inlined fixture among `stems` computes the same eager `Y` as its original (`KV_INL_BASE`) within MODEL_TOL."""
+    for inl, base in KV_INL_BASE.items():
+        if inl in stems:
+            a, b = (np.asarray(conv_views(by, n + sfx)["eager"]["Y"], dtype=np.float64) for n in (inl, base))
+            gap = float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+            assert gap < MODEL_TOL[_DT], (inl + sfx, "inlined projections must compute the same Y as " + base, gap)
+            print(f"{inl}{sfx} vs {base}{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
+
+
 KV_NAT_LIVE = {"kv_nat": lambda s, t: s <= t, "kv_nat_inl": lambda s, t: s <= t,
                "kv_nat_qinl": lambda s, t: s <= t, "kv_nat_win": lambda s, t: s <= t and s > t - 3,
                "kv_nat_inl_win": lambda s, t: s <= t and s > t - 3}
 
 
 def np_kv_nat(inp: dict, live) -> dict:
-    """Float64 reference of `kv_nat`/`kv_nat_inl`/`kv_nat_win`, from the exported inputs only: slot 0 of the key/value history is
+    """Float64 reference of `kv_nat` and its variants (`kv_nat_inl`, `kv_nat_qinl`, `kv_nat_win`, `kv_nat_inl_win`), from the exported inputs only: slot 0 of the key/value history is
     K0/V0, slot s+1 is Wk X[s] / Wv X[s]; Y[:, 0] = Y0 and Y[:, t+1] = sum over the live slots s of
     softmax_s(Kh[:, s] . (Wq X[t])) Vh[:, s], the softmax taken over the live slots only. `live(s, t)` from the English."""
     X, Wq, Wk, Wv = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk", "Wv"))
@@ -3321,8 +3331,9 @@ def np_kv_nat(inp: dict, live) -> dict:
 
 
 def kv_nat_pins(by: dict, sfx: str) -> None:
-    """`kv_nat` / `kv_nat_inl` / `kv_nat_win`: the natural softmax KV cache WITH values (`kv_nat_inl` has the key / value
-    projections inlined into the history recurrences, so no `Kn` / `Vn` export and no top-level projection nodes). `Pa[s.] := softmax(where live)(Kh . Qr)` then
+    """`kv_nat` / `kv_nat_win` and their inlined-projection variants `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`: the natural softmax
+    KV cache WITH values (`*_inl` have the key / value projections inlined into the history recurrences, so no `Kn` / `Vn`
+    export and no top-level projection nodes; `kv_nat_qinl` also inlines `Qr`, so the scan is the only top-level node). `Pa[s.] := softmax(where live)(Kh . Qr)` then
     `Yo[v] := Pa[s] . [live] . Vh[v, s]`; the Iverson factor on the value read is value-redundant (Pa is 0 off the mask)
     and exists only for the guard certificate. Pins: the softmax mask table and the Iverson include table equal the
     definition (step-major), Lean/eager/jit values against `np_kv_nat`, non-vacuity against wrong guards and against each
@@ -3366,11 +3377,7 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
         assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
         print_conv_stats(nm)
     assert all(np.array_equal(ins["kv_nat"][n], ins[o][n]) for o in ins for n in ins["kv_nat"]), "inputs differ"
-    for inl, base in KV_INL_BASE.items():
-        if inl in ins:
-            gap = scaled(conv_views(by, inl + sfx)["eager"]["Y"], conv_views(by, base + sfx)["eager"]["Y"])
-            assert gap < MODEL_TOL[_DT], (inl + sfx, "inlined projections must compute the same Y as " + base, gap)
-            print(f"{inl}{sfx} vs {base}{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
+    kv_inl_equal(by, sfx, ins)
     gap = scaled(conv_views(by, "kv_nat_win" + sfx)["eager"]["Y"], conv_views(by, "kv_nat" + sfx)["eager"]["Y"])
     assert gap > 1e-2, ("kv_nat_win" + sfx, "indistinguishable from kv_nat", gap)
     print(f"kv_nat_win{sfx} vs kv_nat{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
@@ -3459,7 +3466,7 @@ def np_kv_norm(inp: dict, fn: str, live=lambda s, t: s <= t) -> dict:
 
 
 def kv_norm_pins(by: dict, sfx: str) -> None:
-    """`kv_nrm` / `kv_l2`: `kv_nat` with `normalize(where s <= t)` / `l2normalize(where s <= t)` as the masked producer and the
+    """`kv_nrm` / `kv_l2` (and `kv_nrm_inl` / `kv_l2_inl` with the projections inlined): `kv_nat` with `normalize(where s <= t)` / `l2normalize(where s <= t)` as the masked producer and the
     SHORT spelling `Yo[v] := Pa[s] . Vh[v, s]`. Masked entries of both are exactly 0 in the reference semantics, so
     `propagateStepMasks` supplies the value guard. Pins: exactly one axiswise node with the expected `fn` and the row-major
     `[step, s]` table of `s <= t`; exactly one Iverson factor (the PROPAGATED guard, absent from the source) whose include
@@ -3516,10 +3523,7 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
         y = ys[stem] = conv_views(by, nm)["eager"]["Y"]
         assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
         print_conv_stats(nm)
-    for inl, base in ((k, v) for k, v in KV_INL_BASE.items() if k in ys):
-        gap = scaled(ys[inl], ys[base])
-        assert gap < MODEL_TOL[_DT], (inl + sfx, "inlined projections must compute the same Y as " + base, gap)
-        print(f"{inl}{sfx} vs {base}{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
+    kv_inl_equal(by, sfx, ys)
     for suf in ("", "_win", "_inl"):
         gap = scaled(ys["kv_l2" + suf], ys["kv_nrm" + suf])
         assert gap > 1e-2, ("kv_l2" + suf + sfx, "indistinguishable from kv_nrm" + suf, gap)
@@ -3553,7 +3557,7 @@ def np_kv_mh(inp: dict, live) -> dict:
 
 
 def kv_mh_pins(by: dict, sfx: str) -> None:
-    """`kv_mh` / `kv_mh_dep`: the multi-head natural softmax KV cache, the first fixtures whose step-mask row is read
+    """`kv_mh` / `kv_mh_dep` (and `kv_mh_inl`, `kv_mh` with the projections inlined): the multi-head natural softmax KV cache, the first fixtures whose step-mask row is read
     at masked-shape rank 2 (`[h, s]`, 12 entries per step). `kv_mh`'s mask `s <= t` ignores the head; `kv_mh_dep`'s is
     `s <= t and (h == 0 or t - s < 2)`. Pins: the softmax mask table is the row-major `[step, h, s]` table of the
     definition and its masked shape is `[2, 6]`; the Iverson include table of the value read (iteration `[t, h, v, s]`)
@@ -3601,9 +3605,7 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
         assert np.all(y[:, :, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, :, 1:]))) > 0, nm
         print_conv_stats(nm)
     assert all(np.array_equal(ins["kv_mh"][n], ins[o][n]) for o in ins for n in ins["kv_mh"]), "inputs differ"
-    gap = scaled(conv_views(by, "kv_mh_inl" + sfx)["eager"]["Y"], conv_views(by, "kv_mh" + sfx)["eager"]["Y"])
-    assert gap < MODEL_TOL[_DT], ("kv_mh_inl" + sfx, "inlined projections must compute the same Y as kv_mh", gap)
-    print(f"kv_mh_inl{sfx} vs kv_mh{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
+    kv_inl_equal(by, sfx, ins)
     y_mh, y_dep = (conv_views(by, s + sfx)["eager"]["Y"] for s in ("kv_mh", "kv_mh_dep"))
     assert np.array_equal(y_dep[0], y_mh[0]), ("kv_mh_dep" + sfx, "head 0 differs from kv_mh head 0")
     gap = scaled(y_dep[1], y_mh[1])
