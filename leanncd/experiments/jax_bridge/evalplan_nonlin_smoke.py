@@ -51,6 +51,8 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "transformer_head", "transformer_head32", "scan_postrole", "scan_postrole32",
                         "transformer_unrolled", "transformer_unrolled32",
                         "kv_hist", "kv_hist32", "kv_nat", "kv_nat32", "kv_nat_inl", "kv_nat_inl32", "kv_nat_win", "kv_nat_win32",
+                        "kv_nat_inl_win", "kv_nat_inl_win32", "kv_nat_qinl", "kv_nat_qinl32",
+                        "kv_mh_inl", "kv_mh_inl32", "kv_nrm_inl", "kv_nrm_inl32", "kv_l2_inl", "kv_l2_inl32",
                         "kv_mh", "kv_mh32", "kv_mh_dep", "kv_mh_dep32",
                         "transformer_window", "transformer_window32", "transformer_strict", "transformer_strict32",
                         "transformer_sink", "transformer_sink32", "transformer_mqa", "transformer_mqa32",
@@ -3276,8 +3278,27 @@ def dp_grad_pins(by: dict, sfx: str) -> None:
           f"D0 = {g0.tolist()} (sum {g0.sum():.0f} = {n_terms} finite loss terms), exactly 0 on -inf cells", flush=True)
 
 
+# Inlined-projection fixtures -> the original they must agree with. `*_inl`: `Kn` / `Vn` removed, their right-hand sides
+# written into the `Kh` / `Vh` recurrences (a contraction over `i` inside the scan step); `*_qinl`: `Qr` inlined as well.
+KV_INL_BASE = {"kv_nat_inl": "kv_nat", "kv_nat_inl_win": "kv_nat_win", "kv_nat_qinl": "kv_nat", "kv_mh_inl": "kv_mh",
+               "kv_nrm_inl": "kv_nrm", "kv_l2_inl": "kv_l2"}
+
+
+def kv_shape_outputs(nm: str, fx: dict, stem: str) -> tuple:
+    """Assert the exported tensors and the number of top-level plan nodes of a KV-cache fixture for its shape and return
+    the output names the numpy model is checked on. Original: `Kn`, `Vn`, `Qr` and the scan (4 nodes); `*_inl`: no `Kn` /
+    `Vn` (`Qr` and the scan, 2 nodes); `*_qinl`: no `Kn` / `Vn` / `Qr` (the scan alone)."""
+    qinl, inl = stem.endswith("_qinl"), "_inl" in stem or stem.endswith("_qinl")
+    names = ("Y", "Qr", "Kh", "Vh", "Kn", "Vn")
+    gone = ({"Kn", "Vn"} if inl else set()) | ({"Qr"} if qinl else set())
+    assert set(fx["expected"]) == set(names) - gone, (nm, "exported tensors", sorted(fx["expected"]))
+    assert len(fx["plan"]["nodes"]) == 4 - 2 * inl - qinl, (nm, "top-level plan nodes", len(fx["plan"]["nodes"]))
+    return tuple(n for n in names if n not in gone)
+
+
 KV_NAT_LIVE = {"kv_nat": lambda s, t: s <= t, "kv_nat_inl": lambda s, t: s <= t,
-               "kv_nat_win": lambda s, t: s <= t and s > t - 3}
+               "kv_nat_qinl": lambda s, t: s <= t, "kv_nat_win": lambda s, t: s <= t and s > t - 3,
+               "kv_nat_inl_win": lambda s, t: s <= t and s > t - 3}
 
 
 def np_kv_nat(inp: dict, live) -> dict:
@@ -3316,9 +3337,7 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
         fx = by[nm]
         inp = ins[stem] = {n: lean_array(e) for n, e in fx["inputs"].items()}
         assert set(inp) == {"X", "Wq", "Wk", "Wv", "K0", "V0", "Y0"} and all(np.all(np.isfinite(a)) for a in inp.values()), nm
-        inl = stem == "kv_nat_inl"  # projections inlined into the recurrences: no Kn / Vn statements, exports or top-level nodes
-        assert set(fx["expected"]) == {"Y", "Qr", "Kh", "Vh"} | (set() if inl else {"Kn", "Vn"}), (nm, "exported tensors")
-        assert len(fx["plan"]["nodes"]) == (2 if inl else 4), (nm, "top-level nodes (Qr + scan inlined; Kn, Vn, Qr, scan otherwise)")
+        outs = kv_shape_outputs(nm, fx, stem)
         scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
         assert len(scans) == 1, nm
         sc = scans[0]
@@ -3332,11 +3351,11 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
         assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for s in range(6)], (nm, "Iverson include table")
         want = np_kv_nat(inp, live)
         for who, out in conv_views(by, nm).items():
-            for n in ("Y", "Qr", "Kh", "Vh") + (() if inl else ("Kn", "Vn")):
+            for n in outs:
                 check_np(nm, who, n, out[n], want[n])
         alts = {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
                 "strict s < t": lambda s, t: s < t}
-        if stem == "kv_nat_win":  # the window cuts nonzero history: the unwindowed prefix and a 2-slot window must differ
+        if stem.endswith("_win"):  # the window cuts nonzero history: the unwindowed prefix and a 2-slot window must differ
             alts["unwindowed prefix s <= t"] = KV_NAT_LIVE["kv_nat"]
             alts["window 2 (s > t - 2)"] = lambda s, t: s <= t and s > t - 2
         for label, alt in alts.items():
@@ -3346,10 +3365,12 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
         y = conv_views(by, nm)["eager"]["Y"]
         assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
         print_conv_stats(nm)
-    assert all(np.array_equal(ins["kv_nat"][n], ins[o][n]) for o in ("kv_nat_inl", "kv_nat_win") for n in ins["kv_nat"]), "inputs differ"
-    gap = scaled(conv_views(by, "kv_nat_inl" + sfx)["eager"]["Y"], conv_views(by, "kv_nat" + sfx)["eager"]["Y"])
-    assert gap < MODEL_TOL[_DT], ("kv_nat_inl" + sfx, "inlined projections must compute the same Y as kv_nat", gap)
-    print(f"kv_nat_inl{sfx} vs kv_nat{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
+    assert all(np.array_equal(ins["kv_nat"][n], ins[o][n]) for o in ins for n in ins["kv_nat"]), "inputs differ"
+    for inl, base in KV_INL_BASE.items():
+        if inl in ins:
+            gap = scaled(conv_views(by, inl + sfx)["eager"]["Y"], conv_views(by, base + sfx)["eager"]["Y"])
+            assert gap < MODEL_TOL[_DT], (inl + sfx, "inlined projections must compute the same Y as " + base, gap)
+            print(f"{inl}{sfx} vs {base}{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
     gap = scaled(conv_views(by, "kv_nat_win" + sfx)["eager"]["Y"], conv_views(by, "kv_nat" + sfx)["eager"]["Y"])
     assert gap > 1e-2, ("kv_nat_win" + sfx, "indistinguishable from kv_nat", gap)
     print(f"kv_nat_win{sfx} vs kv_nat{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
@@ -3401,9 +3422,11 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
               f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
 
 
-KV_NORM_FN = {"kv_nrm": "normalize", "kv_l2": "l2normalize", "kv_nrm_win": "normalize", "kv_l2_win": "l2normalize"}
+KV_NORM_FN = {"kv_nrm": "normalize", "kv_l2": "l2normalize", "kv_nrm_win": "normalize", "kv_l2_win": "l2normalize",
+              "kv_nrm_inl": "normalize", "kv_l2_inl": "l2normalize"}
 KV_NORM_LIVE = {"kv_nrm": lambda s, t: s <= t, "kv_l2": lambda s, t: s <= t,
-                "kv_nrm_win": lambda s, t: s <= t and s > t - 3, "kv_l2_win": lambda s, t: s <= t and s > t - 3}
+                "kv_nrm_win": lambda s, t: s <= t and s > t - 3, "kv_l2_win": lambda s, t: s <= t and s > t - 3,
+                "kv_nrm_inl": lambda s, t: s <= t, "kv_l2_inl": lambda s, t: s <= t}
 
 
 def np_axis_row(fn: str, z):
@@ -3457,6 +3480,7 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
         fx = by[nm]
         inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
         assert set(inp) == {"X", "Wq", "Wk", "Wv", "K0", "V0", "Y0"} and all(np.all(np.isfinite(a)) for a in inp.values()), nm
+        outs = kv_shape_outputs(nm, fx, stem)
         scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
         assert len(scans) == 1, nm
         sc = scans[0]
@@ -3471,7 +3495,7 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
         assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for s in range(6)], (nm, "Iverson include table")
         want = np_kv_norm(inp, fn, live)
         for who, out in conv_views(by, nm).items():
-            for n in ("Y", "Kn", "Vn", "Qr", "Kh", "Vh"):
+            for n in outs:
                 check_np(nm, who, n, out[n], want[n])
         # conditioning: the stored scores of every live row, from the exported inputs
         X, Wq, Wk = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk"))
@@ -3492,13 +3516,17 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
         y = ys[stem] = conv_views(by, nm)["eager"]["Y"]
         assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
         print_conv_stats(nm)
-    for suf in ("", "_win"):
+    for inl, base in ((k, v) for k, v in KV_INL_BASE.items() if k in ys):
+        gap = scaled(ys[inl], ys[base])
+        assert gap < MODEL_TOL[_DT], (inl + sfx, "inlined projections must compute the same Y as " + base, gap)
+        print(f"{inl}{sfx} vs {base}{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
+    for suf in ("", "_win", "_inl"):
         gap = scaled(ys["kv_l2" + suf], ys["kv_nrm" + suf])
         assert gap > 1e-2, ("kv_l2" + suf + sfx, "indistinguishable from kv_nrm" + suf, gap)
         print(f"kv_l2{suf}{sfx} vs kv_nrm{suf}{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
 
 
-KV_MH_LIVE = {"kv_mh": lambda s, t, h: s <= t,
+KV_MH_LIVE = {"kv_mh": lambda s, t, h: s <= t, "kv_mh_inl": lambda s, t, h: s <= t,
               "kv_mh_dep": lambda s, t, h: s <= t and (h == 0 or t - s < 2)}
 
 
@@ -3546,6 +3574,7 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
         inp = ins[stem] = {n: lean_array(e) for n, e in fx["inputs"].items()}
         assert set(inp) == {"X", "Wq", "Wk", "Wv", "K0", "V0", "Y0"} and all(np.all(np.isfinite(a)) for a in inp.values()), nm
         assert inp["Wq"].shape == (2, 4, 3) and inp["Wv"].shape == (2, 3, 3), nm
+        outs = kv_shape_outputs(nm, fx, stem)
         scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
         assert len(scans) == 1, nm
         sc = scans[0]
@@ -3560,7 +3589,7 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
         assert inc == [int(s <= t) for t in range(5) for _h in range(2) for _v in range(3) for s in range(6)], (nm, "Iverson include table")
         want = np_kv_mh(inp, live)
         for who, out in conv_views(by, nm).items():
-            for n in ("Y", "Kn", "Vn", "Qr", "Kh", "Vh"):
+            for n in outs:
                 check_np(nm, who, n, out[n], want[n])
         alts = {"coordinate-0 guard": lambda s, t, h: s == 0, "no guard (full history)": lambda s, t, h: True,
                 "strict s < t": lambda s, t, h: s < t, "table in the wrong layout (transposed)": transposed(live)}
@@ -3571,7 +3600,10 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
         y = conv_views(by, nm)["eager"]["Y"]
         assert np.all(y[:, :, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, :, 1:]))) > 0, nm
         print_conv_stats(nm)
-    assert all(np.array_equal(ins["kv_mh"][n], ins["kv_mh_dep"][n]) for n in ins["kv_mh"]), "inputs differ"
+    assert all(np.array_equal(ins["kv_mh"][n], ins[o][n]) for o in ins for n in ins["kv_mh"]), "inputs differ"
+    gap = scaled(conv_views(by, "kv_mh_inl" + sfx)["eager"]["Y"], conv_views(by, "kv_mh" + sfx)["eager"]["Y"])
+    assert gap < MODEL_TOL[_DT], ("kv_mh_inl" + sfx, "inlined projections must compute the same Y as kv_mh", gap)
+    print(f"kv_mh_inl{sfx} vs kv_mh{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
     y_mh, y_dep = (conv_views(by, s + sfx)["eager"]["Y"] for s in ("kv_mh", "kv_mh_dep"))
     assert np.array_equal(y_dep[0], y_mh[0]), ("kv_mh_dep" + sfx, "head 0 differs from kv_mh head 0")
     gap = scaled(y_dep[1], y_mh[1])
