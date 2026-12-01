@@ -246,6 +246,7 @@ partial def elabTLRHS : Syntax → MetaM RHSExpr
       return { body := (← elabTLSumExpr s), nonlin := .identity, agg := (← elabTLAgg ag) }
   | `(tl_rhs| $s:tl_sum_expr) =>
       return { body := (← elabTLSumExpr s), nonlin := .identity }
+  | `(tl_rhs| ∅) => return { body := { terms := [] }, nonlin := .identity }
   | _ => throwUnsupportedSyntax
 
 /-! ## Layers 5–6: LHS slots, statements, whole program (Task E1.5) -/
@@ -304,9 +305,14 @@ partial def elabTLLHSSlot : Syntax → MetaM LHSSlot
     E2's `lowerArith`; the `scatter` constructor exists for E2 to produce.
     REPORTED simplification. -/
 partial def elabTLStmt : Syntax → MetaM Stmt
-  | `(tl_stmt| $name:ident [ $slots,* ] := $rhs:tl_rhs) =>
-      return .assign (identStr name)
-        (← slots.getElems.toList.mapM elabTLLHSSlot) (← elabTLRHS rhs)
+  | `(tl_stmt| $name:ident [ $slots,* ] := $rhs:tl_rhs) => do
+      let lhs ← slots.getElems.toList.mapM elabTLLHSSlot
+      let r ← elabTLRHS rhs
+      -- The empty marker `∅` only means "this scan state starts empty": legal solely on a
+      -- scan base statement (an LHS with a numeric `iterAt` slot).
+      if r.body.terms.isEmpty && !lhs.any (fun s => match s with | .iterAt _ _ => true | _ => false) then
+        throwErrorAt rhs "`∅` is only allowed on a scan base statement (an LHS with a numeric slot, e.g. `H[j, 0] := ∅`)"
+      return .assign (identStr name) lhs r
   | _ => throwUnsupportedSyntax
 
 /-- Elaborate a whole `tl_program` = `(tl_decl <|> tl_stmt)*`.
