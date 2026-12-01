@@ -1,0 +1,47 @@
+[
+ {
+  "label": "P1 (empty-term node returns the multiplicative constant 1 instead of the sort's reduce identity: an empty base is not the empty sum)",
+  "task": "T3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
+  "new": "return jnp.ones(output_shape, dtype=dtype)",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
+   "AssertionError: kv_nat_empty eager Kh"
+  ]
+ },
+ {
+  "label": "P2 (empty-term node returns zeros whatever the sort: right for the real KV state, wrong for the max-plus DP state)",
+  "task": "T3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
+  "new": "return jnp.zeros(output_shape, dtype=dtype)",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: -inf pattern differs from Lean: {g.tolist()} vs {w.tol",
+   "AssertionError: dp_empty eager H"
+  ]
+ },
+ {
+  "label": "P3 (empty-term node returns -inf whatever the sort: right for the max-plus DP state, wrong for the real KV state)",
+  "task": "T3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
+  "new": "return jnp.full(output_shape, -math.inf, dtype=dtype)",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: non-finite value: {g.tolist()} vs {w.tolist()}\")",
+   "AssertionError: kv_nat_empty eager Kh"
+  ]
+ }
+]

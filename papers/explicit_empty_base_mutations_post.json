@@ -1,0 +1,88 @@
+[
+  {
+    "label": "EB1 (empty sum is not sort-neutral)",
+    "task": "EB",
+    "file": "LeanNCD/DSL/Ast.lean",
+    "old": "      | [] => true\n      | [t] =>",
+    "new": "      | [] => false\n      | [t] =>",
+    "targets": [
+      "Eval.PropertyOracle.ScanOracle",
+      "ScanEmptyBaseTest"
+    ],
+    "expect": [
+      "ScanOracle.lean:278:0: Expression",
+      "ScanEmptyBaseTest.lean:137:0: Expression",
+      "ScanEmptyBaseTest.lean:147:0: Expression"
+    ]
+  },
+  {
+    "label": "EB2 (elaborator accepts the marker anywhere)",
+    "task": "EB",
+    "file": "LeanNCD/DSL/Elab.lean",
+    "old": "      if r.body.terms.isEmpty && !lhs.any (fun s => match s with | .iterAt _ _ => true | _ => false) then",
+    "new": "      if false then",
+    "targets": [
+      "DSL.EmptyMarkerTest"
+    ],
+    "expect": [
+      "EmptyMarkerTest.lean:41:0: ❌️ Docstring on `#guard_msgs` does not match generated message"
+    ]
+  },
+  {
+    "label": "EB3 (restriction looks for the recurrence slot instead of the base slot)",
+    "task": "EB",
+    "file": "LeanNCD/DSL/Elab.lean",
+    "old": "!lhs.any (fun s => match s with | .iterAt _ _ => true | _ => false)",
+    "new": "!lhs.any (fun s => match s with | .iterNext _ => true | _ => false)",
+    "targets": [
+      "DSL.EmptyMarkerTest"
+    ],
+    "expect": [
+      "EmptyMarkerTest.lean:15:16: `∅` is only allowed on a scan base statement",
+      "LeanNCD.baseLast' uses 'sorry'"
+    ]
+  },
+  {
+    "label": "EB4 (restriction demands every slot be a numeric base slot)",
+    "task": "EB",
+    "file": "LeanNCD/DSL/Elab.lean",
+    "old": "!lhs.any (fun s => match s with | .iterAt _ _ => true | _ => false)",
+    "new": "!lhs.all (fun s => match s with | .iterAt _ _ => true | _ => false)",
+    "targets": [
+      "DSL.EmptyMarkerTest"
+    ],
+    "expect": [
+      "EmptyMarkerTest.lean:15:16: `∅` is only allowed on a scan base statement",
+      "LeanNCD.baseLast' uses 'sorry'"
+    ]
+  },
+  {
+    "label": "EB5 (marker elaborates with a max annotation instead of the default)",
+    "task": "EB",
+    "file": "LeanNCD/DSL/Elab.lean",
+    "old": "  | `(tl_rhs| ∅) => return { body := { terms := [] }, nonlin := .identity }",
+    "new": "  | `(tl_rhs| ∅) => return { body := { terms := [] }, nonlin := .identity, agg := .max }",
+    "targets": [
+      "DSL.EmptyMarkerTest",
+      "ScanEmptyBaseTest"
+    ],
+    "expect": [
+      "EmptyMarkerTest.lean:17:0: Expression",
+      "ScanEmptyBaseTest.lean:133:0: Expression",
+      "ScanEmptyBaseTest.lean:189:0: Expression"
+    ]
+  },
+  {
+    "label": "EB6 (test-side neutrality oracle rejects the empty sum)",
+    "task": "EB",
+    "file": "test/Eval/PropertyOracle/Neutral.lean",
+    "old": "(factorCounts == [] || (factorCounts == [1] && readFactors.length == 1))",
+    "new": "(factorCounts == [1] && readFactors.length == 1)",
+    "targets": [
+      "Eval.PropertyOracle.ScanOracle"
+    ],
+    "expect": [
+      "ScanOracle.lean:278:0: Expression"
+    ]
+  }
+]

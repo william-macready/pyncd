@@ -1,0 +1,115 @@
+diff --git a/leanncd/LeanNCD/DSL/Elab.lean b/leanncd/LeanNCD/DSL/Elab.lean
+index f1847ec9..37645eba 100644
+--- a/leanncd/LeanNCD/DSL/Elab.lean
++++ b/leanncd/LeanNCD/DSL/Elab.lean
+@@ -246,6 +246,7 @@ partial def elabTLRHS : Syntax → MetaM RHSExpr
+       return { body := (← elabTLSumExpr s), nonlin := .identity, agg := (← elabTLAgg ag) }
+   | `(tl_rhs| $s:tl_sum_expr) =>
+       return { body := (← elabTLSumExpr s), nonlin := .identity }
++  | `(tl_rhs| ∅) => return { body := { terms := [] }, nonlin := .identity }
+   | _ => throwUnsupportedSyntax
+ 
+ /-! ## Layers 5–6: LHS slots, statements, whole program (Task E1.5) -/
+@@ -304,9 +305,14 @@ partial def elabTLLHSSlot : Syntax → MetaM LHSSlot
+     E2's `lowerArith`; the `scatter` constructor exists for E2 to produce.
+     REPORTED simplification. -/
+ partial def elabTLStmt : Syntax → MetaM Stmt
+-  | `(tl_stmt| $name:ident [ $slots,* ] := $rhs:tl_rhs) =>
+-      return .assign (identStr name)
+-        (← slots.getElems.toList.mapM elabTLLHSSlot) (← elabTLRHS rhs)
++  | `(tl_stmt| $name:ident [ $slots,* ] := $rhs:tl_rhs) => do
++      let lhs ← slots.getElems.toList.mapM elabTLLHSSlot
++      let r ← elabTLRHS rhs
++      -- The empty marker `∅` only means "this scan state starts empty": legal solely on a
++      -- scan base statement (an LHS with a numeric `iterAt` slot).
++      if r.body.terms.isEmpty && !lhs.any (fun s => match s with | .iterAt _ _ => true | _ => false) then
++        throwErrorAt rhs "`∅` is only allowed on a scan base statement (an LHS with a numeric slot, e.g. `H[j, 0] := ∅`)"
++      return .assign (identStr name) lhs r
+   | _ => throwUnsupportedSyntax
+ 
+ /-- Elaborate a whole `tl_program` = `(tl_decl <|> tl_stmt)*`.
+diff --git a/leanncd/LeanNCD/DSL/Syntax.lean b/leanncd/LeanNCD/DSL/Syntax.lean
+index 64f20625..fbdd72ef 100644
+--- a/leanncd/LeanNCD/DSL/Syntax.lean
++++ b/leanncd/LeanNCD/DSL/Syntax.lean
+@@ -210,6 +210,8 @@ syntax "minreduce" : tl_agg
+ syntax tl_nonlin "(" tl_sum_expr ")"   : tl_rhs
+ syntax tl_agg    "(" tl_sum_expr ")"   : tl_rhs
+ syntax tl_sum_expr                      : tl_rhs
++-- Explicit empty scan base: `H[j, 0] := ∅` says "this state starts at its sort's identity 0_K".
++syntax "∅"                              : tl_rhs
+ 
+ -- Layer 5: statements
+ syntax ident "[" tl_lhs_slot,* "]" ":=" tl_rhs : tl_stmt
+diff --git a/leanncd/lakefile.toml b/leanncd/lakefile.toml
+index 7673349a..f98aaded 100644
+--- a/leanncd/lakefile.toml
++++ b/leanncd/lakefile.toml
+@@ -30,7 +30,7 @@ globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
+          "DSL.SizeExprTest", "DSL.AstTest", "DSL.TraverseAxesSpike", "DSL.TraverseAxesEquiv", "DSL.SyntaxTest", "DSL.ParseLayer1Test",
+          "DSL.ParseLayer34Test", "DSL.ParseNaryTest", "DSL.ParseProgramTest",
+          "DSL.ParseExamplesTest", "DSL.ParsePredicatesTest",
+-         "DSL.IterDeclTest",
++         "DSL.IterDeclTest", "DSL.EmptyMarkerTest",
+          "DSL.Pipeline.TargetTest", "DSL.Pipeline.TraverseTest",
+          "DSL.Pipeline.StructuralTest", "DSL.Pipeline.LoweringTest",
+          "DSL.MaxReduceTest",
+diff --git a/leanncd/test/DSL/EmptyMarkerTest.lean b/leanncd/test/DSL/EmptyMarkerTest.lean
+new file mode 100644
+index 00000000..4e9d0a14
+--- /dev/null
++++ b/leanncd/test/DSL/EmptyMarkerTest.lean
+@@ -0,0 +1,53 @@
++import LeanNCD.DSL.Compile
++namespace LeanNCD
++
++/-!
++# The `∅` empty marker
++
++`∅` is a `tl_rhs` alternative that elaborates to an empty-terms identity RHS.  It means "this scan
++state starts empty", so the elaborator accepts it only on a scan BASE statement (an LHS with a
++numeric slot) and rejects it anywhere else.
++-/
++
++-- Accepted: the marker as a scan base, in every position of the numeric slot.
++private def baseLast : TLProgram := tlprog!{ iter t = 3
++  tensor f64 W(j, t), H(j, t)
++  H[j, 0]    := ∅
++  H[j, t +1] := H[j, t] + W[j, t] }
++#guard match baseLast.stmts.head? with
++  | some (.assign "H" [_, .iterAt _ 0] r) => r == { body := ⟨[]⟩, nonlin := .identity }
++  | _ => false
++
++private def baseFirst : TLProgram := tlprog!{ iter t = 3
++  tensor f64 W(t, k), K(t, k)
++  K[0, k]    := ∅
++  K[t +1, k] := K[t, k] + W[t, k] }
++#guard baseFirst.stmts.length == 2
++
++private def baseOnlySlot : TLProgram := tlprog!{ iter t = 3
++  tensor f64 W(t), H(t)
++  H[0]    := ∅
++  H[t +1] := H[t] + W[t] }
++#guard baseOnlySlot.stmts.length == 2
++
++private def baseMulti : TLProgram := tlprog!{ iter r = 2, c = 2
++  tensor f64 W(r, c, j), S(r, c, j)
++  S[0, c, j] := ∅
++  S[r +1, c, j] := S[r, c, j] + W[r, c, j] }
++#guard baseMulti.stmts.length == 2
++
++-- Rejected: top level, no numeric slot.
++/-- error: `∅` is only allowed on a scan base statement (an LHS with a numeric slot, e.g. `H[j, 0] := ∅`) -/
++#guard_msgs (error) in
++private def topLevel : TLProgram := tlprog!{ tensor f64 Y(i)
++  Y[i] := ∅ }
++
++-- Rejected: as the recurrence (the silent-zero-state hazard).
++/-- error: `∅` is only allowed on a scan base statement (an LHS with a numeric slot, e.g. `H[j, 0] := ∅`) -/
++#guard_msgs (error) in
++private def asRecurrence : TLProgram := tlprog!{ iter t = 3
++  tensor f64 H0(j), H(j, t)
++  H[j, 0]    := H0[j]
++  H[j, t +1] := ∅ }
++
++end LeanNCD
