@@ -23,7 +23,7 @@ private def oracleSlotUids : LHSSlot → List UID
 
 /-- Sort-neutral writer, stated test-side from the plan's TEXT and deliberately in a different shape
     from production's neutrality predicate (which nests `match`es on the first term and factor): the
-    statement has exactly one factor in total, that factor is a read (so no Iverson factor), the
+    statement has no term at all (the `∅` marker) or exactly one factor in total, that factor is a read (so no Iverson factor), the
     nonlinearity is the identity, the CONTRACTED axes (the read's axes minus the LHS axes) are none,
     and no LHS slot mentions two distinct axes (such a slot writes one cell from many axis points, so
     those writes combine). Such a statement has nothing to combine and so says nothing about its state's sort. Public
@@ -42,7 +42,7 @@ def oracleNeutral (s : Stmt) : Bool :=
       let lhsAxes := ls.flatMap oracleSlotUids
       let contracted := readAxes.filter (fun u => !lhsAxes.contains u)
       let collidingSlot := ls.any (fun sl => (oracleSlotUids sl).eraseDups.length > 1)
-      factorCounts == [1] && readFactors.length == 1 && r.nonlin == .identity && contracted.isEmpty
-        && !collidingSlot
+      (factorCounts == [] || (factorCounts == [1] && readFactors.length == 1)) && r.nonlin == .identity
+        && contracted.isEmpty && !collidingSlot
 
 end LeanNCD.PropertyOracle
