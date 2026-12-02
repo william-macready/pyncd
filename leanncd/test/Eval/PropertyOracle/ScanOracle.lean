@@ -276,6 +276,11 @@ private def neutralShapes : List (Stmt × Bool) :=
   , (nbStmt [.free nbJ, .free nbK] [[nbRead [.axis nbJ, .axis nbK]]], true)
   , (nbStmt [.free nbJ, .free nbK] [[nbRead [.axis nbJ, .axis nbK]]] .identity .max, true) ]
 #guard neutralShapes.all (fun (s, expected) => oracleNeutral s == expected && s.isSortNeutral == expected)
+-- An EMPTY statement (the `∅` marker) is neutral whatever its LHS slot: it writes only the identity, so
+-- colliding writes combine identities into the identity. A standalone pin (not a `neutralShapes` row,
+-- which would move the line numbers the mutation manifest quotes); a slot over two axes, one term-less.
+#guard oracleNeutral (nbStmt [.affine (.affine 0 [(1, nbJ), (1, nbK)])] [])
+  && (nbStmt [.affine (.affine 0 [(1, nbJ), (1, nbK)])] []).isSortNeutral
 
 -- S3b-ii T1 (D2): the state's sort rule, the part that depends on neutrality, is compared here too.
 -- `localStateAgg` (a first-hit search in `ScanUnroll`, never calling the production vote helper) must
