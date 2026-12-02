@@ -297,4 +297,77 @@ def baseAgg? (p : TLProgram) (adopt : Bool) : Option AggOp :=
 #guard baseAgg? (copyM "min") true == some .min
 #guard baseAgg? (copyM "sum") true == some .sum
 
+/-! ## The reverse trap: the marker cannot pick a tropical sort by itself
+
+`∅` abstains from the sort vote, so with a plain-`sum` copy recurrence NOTHING votes tropical and the
+state is REAL (slot 0 = `0`). Writing the max-plus identity as an explicit base (`maxreduce(N0[j])`)
+makes the same recurrence max-plus (slot 0 = `-inf`). The tropical annotation has to sit on the
+recurrence, as `copyM "max"` / `dp_empty` do. -/
+
+def copyTropE : TLProgram := tlprog!{ iter t = 3
+  tensor f64 N0(j), W(j, t), H(j, t)
+  H[j, 0] := maxreduce(N0[j])
+  H[j, t +1] := W[j, t] }
+def copyTropIns : HashMap String DenseTensor := env [("N0", mk [1] [ninf]), ("W", mk [1, 3] [2, 3, 4])]
+
+-- Row 14: same recurrence, different base: real `0` against the explicit tropical identity.
+#guard valuesAre (copyM "sum") wIns "H" [0, 2, 3]
+#guard valuesAre copyTropE copyTropIns "H" [ninf, 2, 3]
+#guard refVals (copyM "sum") wIns "H" != refVals copyTropE copyTropIns "H"
+
+/-! ## A conflict among NON-neutral voters survives the marker
+
+The marker abstains, but a `minreduce` base and a `maxreduce` recurrence still disagree: the state is
+refused with the same cause as the program without the marker (`prepareEvalPlan`; `compileToScheduled`
+succeeds for both). -/
+
+def conflictM : TLProgram := tlprog!{ iter t = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t)
+  H[j, 0] := ∅
+  H[j, 0] := minreduce(H0[j] + D0[j])
+  H[j, t +1] := maxreduce(H[j, t] + W[j, t]) }
+def conflictCtl : TLProgram := tlprog!{ iter t = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t)
+  H[j, 0] := minreduce(H0[j] + D0[j])
+  H[j, t +1] := maxreduce(H[j, t] + W[j, t]) }
+def conflictIns : HashMap String DenseTensor :=
+  env [("H0", mk [1] [1]), ("D0", mk [1] [0]), ("W", mk [1, 3] [2, 3, 4])]
+
+-- Row 15: both refused, same cause; the marker alone (no min base) is accepted, so the refusal is the conflict.
+#guard refusalCause conflictM conflictIns == some (.sourceInvariant (.scanStateAlgebraMismatch "H"))
+#guard refusalCause conflictCtl conflictIns == some (.sourceInvariant (.scanStateAlgebraMismatch "H"))
+#guard (prepared? (copyM "max") wIns).isSome
+
+/-! ## The categorical lowering (`TLProgram.compile`, what `tl!{ … }` runs)
+
+`compile = compileToScheduled >>= route`; the routed term (`ThreadedComposed`) cannot be evaluated, it
+collapses scan bodies, so only its shape is pinned. A marker scan routes like its explicit twin minus the
+base input: the base reads nothing, so the scan step has exactly one external wire fewer (no phantom
+initial-state wire and no compile error). The routed op is the same `scanAffine` whatever the state's
+sort (the term carries neither the sort nor the initial value of a scan, with or without the marker). -/
+
+def routed? (p : TLProgram) : Option ThreadedComposed :=
+  match p.compile.run 0 with
+  | .ok tc _ => some tc
+  | .error _ _ => none
+
+def copyMaxE : TLProgram := tlprog!{ iter t = 3
+  tensor f64 N0(j), W(j, t), H(j, t)
+  H[j, 0] := maxreduce(N0[j])
+  H[j, t +1] := maxreduce(W[j, t]) }
+
+/-- Both programs route, with the same number of steps and operators, and the marker one has one external
+    input fewer than its explicit twin. -/
+def routesMinusBase (marker twin : TLProgram) : Bool :=
+  match routed? marker, routed? twin with
+  | some m, some e => m.steps.length == e.steps.length && m.steps.map (·.op) == e.steps.map (·.op)
+      && m.nExternal + 1 == e.nExternal
+  | _, _ => false
+
+-- Row 16: a max-plus state read through a scan, the real-reader pair `maxOverMax`, and the Boolean state.
+#guard routesMinusBase (copyM "max") copyMaxE
+#guard routesMinusBase maxOverMaxM maxOverMaxE
+#guard routesMinusBase boolSeedM boolSeedE
+#guard (routed? (copyM "max")).map (·.nExternal) == some 1 && (routed? copyMaxE).map (·.nExternal) == some 2
+
 end ScanEmptyBaseTest
