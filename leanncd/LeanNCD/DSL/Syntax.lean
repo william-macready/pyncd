@@ -210,6 +210,8 @@ syntax "minreduce" : tl_agg
 syntax tl_nonlin "(" tl_sum_expr ")"   : tl_rhs
 syntax tl_agg    "(" tl_sum_expr ")"   : tl_rhs
 syntax tl_sum_expr                      : tl_rhs
+-- Explicit empty scan base: `H[j, 0] := ∅` says "this state starts at its sort's identity 0_K".
+syntax "∅"                              : tl_rhs
 
 -- Layer 5: statements
 syntax ident "[" tl_lhs_slot,* "]" ":=" tl_rhs : tl_stmt

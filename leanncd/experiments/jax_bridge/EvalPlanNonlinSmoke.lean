@@ -2475,6 +2475,40 @@ def kvNatInlProg32 : TLProgram := tlprog!{
   Yo[v]       := Pa[s] · Vh[v, s]
   Y[v, t +1]  := Yo[v]
 }
+/-- `kv_nat_empty`: `kv_nat_inl` with the slot-0 base statements replaced by the explicit empty-base marker
+(`Kh[k, 0] := ∅`, `Vh[v, 0] := ∅`) and the `K0` / `V0` inputs dropped, so slot 0 of the key / value history is the
+state's `0_K` (zeros), a sink slot that scores 0, holds the value 0 and still takes softmax weight (`s ≤ t` includes
+slot 0). Run on `ivLinEnv64`, which still carries the unused `K0` / `V0` (only the required inputs are exported). -/
+def kvNatEmptyProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Y0(v)
+  tensor f64 Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := ∅
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := ∅
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
+def kvNatEmptyProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor X(t, i), Wq(k, i), Wk(k, i), Wv(v, i), Y0(v)
+  tensor Kh(k, t), Vh(v, t), Y(v, t), Qr(t, k), Pa(s), Yo(v)
+  Kh[k, 0]    := ∅
+  Kh[k, t +1] := Wk[k, i] · X[t, i]
+  Vh[v, 0]    := ∅
+  Vh[v, t +1] := Wv[v, i] · X[t, i]
+  Y[v, 0]     := Y0[v]
+  Qr[t, k]    := Wq[k, i] · X[t, i]
+  Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
+  Yo[v]       := Pa[s] · Vh[v, s]
+  Y[v, t +1]  := Yo[v]
+}
 /-! ### Inlined-projection variants of the KV-cache family (`kv_nat_inl` and its siblings)
 
 Each program below is the corresponding `kv_*` program with the `Kn` / `Vn` statements removed and their right-hand
@@ -2960,6 +2994,30 @@ def dpSegmentProg32 : TLProgram := tlprog!{
   tensor D0(j), W(s, t), D(j, t)
   D[j, 0]    := D0[j]
   D[j, t +1] := maxreduce(D[j, s] · W[s, t] · [s ≤ t ∧ s > t - 3])
+}
+/-- `dp_empty`: a max-plus history whose slot-0 base is the explicit empty marker (`H[j, 0] := ∅`, meaning `-inf`), read by a
+max-plus guarded max (`D[j, t+1] = max over s ≤ t of H[j, s]`). The `maxreduce` annotation on the neutral recurrence
+`H[j, t +1] := maxreduce(W[j, t])` decides the state's sort (the marker abstains from the vote). Every `W` entry is
+negative, so slot 0 is value-visible at EVERY step: the correct `-inf` loses to every written entry (and is the whole
+answer at `t = 0`, `D[j, 1] = -inf`), while a state silently flipped to real (slot 0 = `0`) would win every max. Run on
+`ivRealEnv64` (carries an unused `H0`; only the required `D0` and `W` are exported). -/
+def dpEmptyProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 W(j, t), D0(j), H(j, t), D(j, t)
+  H[j, 0]    := ∅
+  H[j, t +1] := maxreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := maxreduce(H[j, s] · [s ≤ t])
+}
+def dpEmptyProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor W(j, t), D0(j), H(j, t), D(j, t)
+  H[j, 0]    := ∅
+  H[j, t +1] := maxreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := maxreduce(H[j, s] · [s ≤ t])
 }
 
 def timeLayerInputs : List (String × List Nat × Array Float) :=
@@ -3522,6 +3580,7 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_nrm_inl" kvNrmInlProg kvPosEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture64 "kv_l2_inl" kvL2InlProg kvPosEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_qinl" kvNatQInlProg ivLinEnv64 0 1 (some (8, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nat_empty" kvNatEmptyProg ivLinEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_win" kvNatWinProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_zero" kvNatZeroProg ivZeroEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_mh" kvMhProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
@@ -3531,6 +3590,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_nrm_win" kvNrmWinProg kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_l2_win" kvL2WinProg kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture64 "dp_realhist" dpRealProg ivRealEnv64 0 0 (some (4, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture64 "dp_empty" dpEmptyProg ivRealEnv64 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "lin_hist" linHistProg ivLinEnv64 0 0 (some (9, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
@@ -3634,6 +3695,7 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_nrm_inl32" kvNrmInlProg32 kvPosEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture32 "kv_l2_inl32" kvL2InlProg32 kvPosEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_qinl32" kvNatQInlProg32 ivLinEnv32 0 1 (some (8, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nat_empty32" kvNatEmptyProg32 ivLinEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_win32" kvNatWinProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_zero32" kvNatZeroProg32 ivZeroEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_mh32" kvMhProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
@@ -3643,6 +3705,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_nrm_win32" kvNrmWinProg32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_l2_win32" kvL2WinProg32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← (fixture32 "dp_realhist32" dpRealProg32 ivRealEnv32 0 0 (some (4, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture32 "dp_empty32" dpEmptyProg32 ivRealEnv32 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "lin_hist32" linHistProg32 ivLinEnv32 0 0 (some (9, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),

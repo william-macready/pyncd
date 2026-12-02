@@ -51,7 +51,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "transformer_head", "transformer_head32", "scan_postrole", "scan_postrole32",
                         "transformer_unrolled", "transformer_unrolled32",
                         "kv_hist", "kv_hist32", "kv_nat", "kv_nat32", "kv_nat_inl", "kv_nat_inl32", "kv_nat_win", "kv_nat_win32",
-                        "kv_nat_inl_win", "kv_nat_inl_win32", "kv_nat_qinl", "kv_nat_qinl32",
+                        "kv_nat_inl_win", "kv_nat_inl_win32", "kv_nat_qinl", "kv_nat_qinl32", "kv_nat_empty", "kv_nat_empty32",
                         "kv_mh_inl", "kv_mh_inl32",
                         "kv_mh", "kv_mh32", "kv_mh_dep", "kv_mh_dep32",
                         "transformer_window", "transformer_window32", "transformer_strict", "transformer_strict32",
@@ -342,7 +342,7 @@ def trim_nan_time(a: np.ndarray, label: str) -> np.ndarray:
     return np.ascontiguousarray(a[:5])
 
 
-NEG_INF_FIXTURES = {"dp_segment", "dp_segment32"}  # max-plus DP: `-inf` cells are legitimate outputs
+NEG_INF_FIXTURES = {"dp_segment", "dp_segment32", "dp_empty", "dp_empty32"}  # max-plus DP: `-inf` cells are legitimate outputs
 
 
 def require_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool = False, nan_time: bool = False) -> None:
@@ -3288,7 +3288,7 @@ def kv_shape_outputs(nm: str, fx: dict, stem: str) -> tuple:
     """Assert the exported tensors and the number of top-level plan nodes of a KV-cache fixture for its shape and return
     the output names the numpy model is checked on. Original: `Kn`, `Vn`, `Qr` and the scan (4 nodes); `*_inl`: no `Kn` /
     `Vn` (`Qr` and the scan, 2 nodes); `*_qinl`: no `Kn` / `Vn` / `Qr` (the scan alone)."""
-    qinl, inl = stem.endswith("_qinl"), "_inl" in stem or stem.endswith("_qinl")
+    qinl, inl = stem.endswith("_qinl"), "_inl" in stem or stem.endswith(("_qinl", "_empty"))
     names = ("Y", "Qr", "Kh", "Vh", "Kn", "Vn")
     gone = ({"Kn", "Vn"} if inl else set()) | ({"Qr"} if qinl else set())
     assert set(fx["expected"]) == set(names) - gone, (nm, "exported tensors", sorted(fx["expected"]))
@@ -3308,17 +3308,21 @@ def kv_inl_equal(by: dict, sfx: str, stems) -> None:
 
 KV_NAT_LIVE = {"kv_nat": lambda s, t: s <= t, "kv_nat_inl": lambda s, t: s <= t,
                "kv_nat_qinl": lambda s, t: s <= t, "kv_nat_win": lambda s, t: s <= t and s > t - 3,
-               "kv_nat_inl_win": lambda s, t: s <= t and s > t - 3}
+               "kv_nat_inl_win": lambda s, t: s <= t and s > t - 3,
+               "kv_nat_empty": lambda s, t: s <= t}
 
 
 def np_kv_nat(inp: dict, live) -> dict:
     """Float64 reference of `kv_nat` and its variants (`kv_nat_inl`, `kv_nat_qinl`, `kv_nat_win`, `kv_nat_inl_win`), from the exported inputs only: slot 0 of the key/value history is
     K0/V0, slot s+1 is Wk X[s] / Wv X[s]; Y[:, 0] = Y0 and Y[:, t+1] = sum over the live slots s of
-    softmax_s(Kh[:, s] . (Wq X[t])) Vh[:, s], the softmax taken over the live slots only. `live(s, t)` from the English."""
+    softmax_s(Kh[:, s] . (Wq X[t])) Vh[:, s], the softmax taken over the live slots only. `live(s, t)` from the English. Without K0 / V0 in `inp` (`kv_nat_empty`, base `∅`) slot 0 is
+    zeros: a sink that scores 0, holds the value 0 and still takes softmax weight."""
     X, Wq, Wk, Wv = (np.asarray(inp[n], dtype=np.float64) for n in ("X", "Wq", "Wk", "Wv"))
     n_t = X.shape[0]
-    kh = np.concatenate([np.asarray(inp["K0"], dtype=np.float64)[None], X[:n_t - 1] @ Wk.T])
-    vh = np.concatenate([np.asarray(inp["V0"], dtype=np.float64)[None], X[:n_t - 1] @ Wv.T])
+    k0 = np.asarray(inp["K0"], dtype=np.float64) if "K0" in inp else np.zeros(Wk.shape[0])  # no K0 / V0 export: the empty marker (zeros)
+    v0 = np.asarray(inp["V0"], dtype=np.float64) if "V0" in inp else np.zeros(Wv.shape[0])
+    kh = np.concatenate([k0[None], X[:n_t - 1] @ Wk.T])
+    vh = np.concatenate([v0[None], X[:n_t - 1] @ Wv.T])
     y = np.zeros((Wv.shape[0], n_t))
     y[:, 0] = np.asarray(inp["Y0"], dtype=np.float64)
     for t in range(n_t - 1):
@@ -3331,7 +3335,7 @@ def np_kv_nat(inp: dict, live) -> dict:
 
 
 def kv_nat_pins(by: dict, sfx: str) -> None:
-    """`kv_nat` / `kv_nat_win` and their inlined-projection variants `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`: the natural softmax
+    """`kv_nat` / `kv_nat_win` and their inlined-projection variants `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`, and `kv_nat_empty` (`kv_nat_inl` with the slot-0 base `∅`, no K0 / V0): the natural softmax
     KV cache WITH values (`*_inl` have the key / value projections inlined into the history recurrences, so no `Kn` / `Vn`
     export and no top-level projection nodes; `kv_nat_qinl` also inlines `Qr`, so the scan is the only top-level node). `Pa[s.] := softmax(where live)(Kh . Qr)` then
     `Yo[v] := Pa[s] . [live] . Vh[v, s]`; the Iverson factor on the value read is value-redundant (Pa is 0 off the mask)
@@ -3347,7 +3351,9 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
         nm, live = stem + sfx, KV_NAT_LIVE[stem]
         fx = by[nm]
         inp = ins[stem] = {n: lean_array(e) for n, e in fx["inputs"].items()}
-        assert set(inp) == {"X", "Wq", "Wk", "Wv", "K0", "V0", "Y0"} and all(np.all(np.isfinite(a)) for a in inp.values()), nm
+        # `kv_nat_empty` has the slot-0 base `Kh[k, 0] := ∅` / `Vh[v, 0] := ∅`: no K0 / V0 input, slot 0 is zeros
+        assert set(inp) == {"X", "Wq", "Wk", "Wv", "Y0"} | ({"K0", "V0"} if not stem.endswith("_empty") else set()) and all(
+            np.all(np.isfinite(a)) for a in inp.values()), (nm, sorted(inp))
         outs = kv_shape_outputs(nm, fx, stem)
         scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
         assert len(scans) == 1, nm
@@ -3366,6 +3372,10 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
                 check_np(nm, who, n, out[n], want[n])
         alts = {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
                 "strict s < t": lambda s, t: s < t}
+        if stem.endswith("_empty"):  # slot 0 is a SINK: zero key (score 0), zero value, still takes softmax weight (`s <= t` includes it)
+            alts["sink slot 0 dropped (1 <= s <= t)"] = lambda s, t: 1 <= s <= t
+            kh0, vh0 = (np.asarray(conv_views(by, nm)["eager"][n])[:, 0] for n in ("Kh", "Vh"))
+            assert np.all(kh0 == 0) and np.all(vh0 == 0), (nm, "slot 0 is not the empty base", kh0, vh0)
         if stem.endswith("_win"):  # the window cuts nonzero history: the unwindowed prefix and a 2-slot window must differ
             alts["unwindowed prefix s <= t"] = KV_NAT_LIVE["kv_nat"]
             alts["window 2 (s > t - 2)"] = lambda s, t: s <= t and s > t - 2
@@ -3376,19 +3386,23 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
         y = conv_views(by, nm)["eager"]["Y"]
         assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
         print_conv_stats(nm)
-    assert all(np.array_equal(ins["kv_nat"][n], ins[o][n]) for o in ins for n in ins["kv_nat"]), "inputs differ"
+    assert all(np.array_equal(ins["kv_nat"][n], ins[o][n]) for o in ins for n in ins[o]), "inputs differ"
     kv_inl_equal(by, sfx, ins)
+    a, b = (np.asarray(conv_views(by, n + sfx)["eager"]["Y"], dtype=np.float64) for n in ("kv_nat_empty", "kv_nat_inl"))
+    gap = float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+    assert gap > 1e-2, ("kv_nat_empty" + sfx, "indistinguishable from kv_nat_inl, whose slot 0 is K0 / V0", gap)
+    print(f"kv_nat_empty{sfx} vs kv_nat_inl{sfx} (eager Y; zero slot 0 against K0 / V0): scaled gap {gap:.3e}", flush=True)
     gap = scaled(conv_views(by, "kv_nat_win" + sfx)["eager"]["Y"], conv_views(by, "kv_nat" + sfx)["eager"]["Y"])
     assert gap > 1e-2, ("kv_nat_win" + sfx, "indistinguishable from kv_nat", gap)
     print(f"kv_nat_win{sfx} vs kv_nat{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
 
     # ---- gradients: jax.grad of the emitted scan vs a pure-JAX model and NumPy central differences -------------------
     cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5], [-1.1, 0.8, -0.6, 0.4, 1.3]], dtype=NDT)
-    names = ("X", "Wq", "Wk", "Wv", "K0", "V0")
+    all_names = ("X", "Wq", "Wk", "Wv", "K0", "V0")
 
     def hand(m, live):
-        kh = [m["K0"]] + [m["Wk"] @ m["X"][s] for s in range(5)]
-        vh = [m["V0"]] + [m["Wv"] @ m["X"][s] for s in range(5)]
+        kh = [m["K0"] if "K0" in m else jnp.zeros(m["Wk"].shape[0], JDT)] + [m["Wk"] @ m["X"][s] for s in range(5)]
+        vh = [m["V0"] if "V0" in m else jnp.zeros(m["Wv"].shape[0], JDT)] + [m["Wv"] @ m["X"][s] for s in range(5)]
         cols = [jnp.zeros(2, JDT)]
         for t in range(5):
             slots = [s for s in range(6) if live(s, t)]
@@ -3398,6 +3412,7 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
 
     for stem, live in KV_NAT_LIVE.items():
         nm, inp = stem + sfx, ins[stem]
+        names = tuple(n for n in all_names if n in inp)
         plan = by[nm]["plan"]
         jin = {n: jnp.asarray(a) for n, a in inp.items()}
         model_in = {n: jin[n] for n in names}
@@ -3777,6 +3792,76 @@ def dp_realhist_pins(by: dict, sfx: str) -> None:
         fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
         assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
     print(f"{nm}: minimum best-vs-second gap {min(gaps):.3e}; grad eager = jit, vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
+
+
+def np_dp_empty(inp: dict, slot0: float = -np.inf, live=DP_REAL_LIVE) -> dict:
+    """Plain-numpy `dp_empty`: a MAX-PLUS history, H[:, 0] = `slot0` (the explicit empty base: `-inf`, the max-plus 0_K),
+    H[:, s+1] = W[:, s], unwritten cells `-inf`; D[:, 0] = D0 and D[:, t+1] = max over the slots s with `live(s, t)` of H[:, s]."""
+    w, d0 = (np.asarray(inp[n], dtype=np.float64) for n in ("W", "D0"))
+    n_j, n_t = w.shape
+    h = np.full((n_j, n_t), -np.inf)
+    h[:, 0] = slot0
+    h[:, 1:] = w[:, : n_t - 1]
+    d = np.full((n_j, n_t), -np.inf)
+    d[:, 0] = d0
+    for t in range(n_t - 1):
+        for j in range(n_j):
+            c = [h[j, s] for s in range(n_t) if live(s, t)]
+            d[j, t + 1] = max(c) if c else -np.inf
+    return dict(H=h, D=d)
+
+
+def dp_empty_pins(by: dict, sfx: str) -> None:
+    """`dp_empty`: a max-plus history whose base is the explicit empty marker (`H[j, 0] := ∅`) and whose recurrence is
+    `maxreduce(W[j, t])`; the marker abstains from the sort vote, so the state is max-plus and slot 0 is `-inf`, not the
+    real `0` a state flipped to real would hold. Every W entry is negative, so slot 0 is value-visible at every step. Pins:
+    both state inits `neg_inf`, the Iverson include table, exact (bitwise, incl. the `-inf` cells, no NaN) Lean / eager / jit
+    values against `np_dp_empty`, non-vacuity against the flipped-to-real slot 0 (`0.0`, wins every max), and the
+    gradient of a weighted loss over the finite columns w.r.t. W (eager = jit = the analytic argmax-count gradient)."""
+    def scaled(a, b):
+        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+    nm = "dp_empty" + sfx
+    fx = by[nm]
+    inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    assert set(inp) == {"W", "D0"} and inp["W"].shape == (3, 6), (nm, sorted(inp))
+    assert all(np.all(np.isfinite(a)) for a in inp.values()) and np.all(inp["W"] < 0), nm
+    assert len(set(inp["W"].ravel().tolist())) == 18, (nm, "W not distinct")
+    (sc,) = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+    assert sc["step_count"] == 5 and sc["state_init"] == ["neg_inf", "neg_inf"], (nm, sc["step_count"], sc.get("state_init"))
+    (rd,) = [n for n in sc["step"]["nodes"] if n.get("algebra") == "max_plus" and any(
+        f.get("tag") == "iverson" for t in n.get("terms", []) for f in t["factors"])]
+    (term,) = rd["terms"]
+    (inc,) = [f["include"] for f in term["factors"] if f.get("tag") == "iverson"]
+    assert term["iteration_shape"] == [5, 3, 6], (nm, term["iteration_shape"])
+    assert inc == [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)], (nm, "Iverson include table")
+    want = np_dp_empty(inp)
+    assert np.all(np.isneginf(want["H"][:, 0])) and np.all(np.isneginf(want["D"][:, 1])) and np.all(np.isfinite(want["D"][:, 2:])), nm
+    for who, out in conv_views(by, nm).items():
+        for n in ("H", "D"):
+            got = np.asarray(out[n], dtype=np.float64)
+            assert not np.any(np.isnan(got)) and np.array_equal(got, want[n]), (nm, who, n, got.tolist(), want[n].tolist())
+    trap = np_dp_empty(inp, slot0=0.0)
+    assert np.all(trap["D"][:, 1:] != want["D"][:, 1:]) and np.all(trap["D"][:, 1:] == 0.0), (nm, "slot 0 not value-visible at every step")
+    print(f"{nm}: H, D equal the numpy model exactly (Lean, eager, jit; slot 0 = -inf, D[:, 1] = -inf, no NaN); "
+          f"a slot 0 flipped to real 0 changes every column of D[:, 1:] (trap D = {trap['D'][0, 1:].tolist()}, correct D = {want['D'][0, 1:].tolist()})", flush=True)
+
+    # ---- gradient of sum(cw * D[:, 2:6]) w.r.t. W: D[j, t+1] = max W[j, 0..t-1] for t >= 1, so the gradient is cw at the argmax
+    cw = np.asarray([[0.7, -0.3, 0.9, -1.1], [-1.1, 0.8, -0.6, 0.4], [0.6, 1.2, -0.8, 0.3]], dtype=NDT)
+    ref = np.zeros((3, 6))
+    for j in range(3):
+        for t in range(1, 5):
+            ref[j, int(np.argmax(inp["W"][j, :t]))] += float(cw[j, t - 1])
+    jin = {n: jnp.asarray(a) for n, a in inp.items()}
+    grad_plan = jax.grad(lambda m: jnp.sum(cw * rt.run_named(fx["plan"], {**jin, **m}, JDT)["D"][:, 2:6]))
+    model_in = {"W": jin["W"]}
+    for who, g in (("eager", grad_plan(model_in)), ("jit", jax.jit(grad_plan)(model_in))):
+        ge = np.asarray(g["W"], dtype=np.float64)
+        assert np.all(np.isfinite(ge)) and float(np.max(np.abs(ge))) > 0, (nm, who, "non-finite / vacuous gradient")
+        assert scaled(ge, ref) < GRAD_TOL[_DT], (nm, who, "gradient vs argmax model", scaled(ge, ref))
+    print(f"{nm}: grad W (eager = jit) equals the analytic argmax gradient, scaled {scaled(np.asarray(grad_plan(model_in)['W']), ref):.3e} "
+          f"(tol {GRAD_TOL[_DT]:.0e}), no NaN from the -inf slot", flush=True)
 
 
 def kv_history_grad_pins(by: dict, sfx: str) -> None:
@@ -5342,6 +5427,7 @@ def main() -> None:
     dp_grad_pins(by, sfx)
     kv_nat_zero_pins(by, sfx)
     dp_realhist_pins(by, sfx)
+    dp_empty_pins(by, sfx)
     kv_history_grad_pins(by, sfx)
     time_layer_pins(by, sfx)
     rnn_skew_pins(by, sfx)

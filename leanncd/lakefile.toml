@@ -30,7 +30,7 @@ globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
          "DSL.SizeExprTest", "DSL.AstTest", "DSL.TraverseAxesSpike", "DSL.TraverseAxesEquiv", "DSL.SyntaxTest", "DSL.ParseLayer1Test",
          "DSL.ParseLayer34Test", "DSL.ParseNaryTest", "DSL.ParseProgramTest",
          "DSL.ParseExamplesTest", "DSL.ParsePredicatesTest",
-         "DSL.IterDeclTest",
+         "DSL.IterDeclTest", "DSL.EmptyMarkerTest",
          "DSL.Pipeline.TargetTest", "DSL.Pipeline.TraverseTest",
          "DSL.Pipeline.StructuralTest", "DSL.Pipeline.LoweringTest",
          "DSL.MaxReduceTest",
@@ -138,7 +138,7 @@ globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
 [[lean_lib]]
 name = "JaxExperiment"
 srcDir = "experiments/jax_bridge"
-globs = ["EvalPlanCodegen", "ScanAffineEmitTest", "ScanIversonRefusalTest"]
+globs = ["EvalPlanCodegen", "ScanAffineEmitTest", "ScanIversonRefusalTest", "ScanEmptyBaseTest"]
 
 # Non-default semantic feasibility experiment; not imported by LeanNCD.
 [[lean_lib]]

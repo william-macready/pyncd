@@ -582,12 +582,15 @@ def LHSSlot.axisUids : LHSSlot → List UID
     axis (every read axis is on the LHS) and no LHS slot over two axes (`Out[i+j]` writes one cell
     from many `(i, j)`, so those writes combine), with an identity nonlinearity (a statement
     carrying a nonlinearity is never neutral: it must keep its own sort so `tropicalNonlin` sees
-    it). With nothing to combine, such a statement has no aggregation sort of its own; a scan state's neutral
+    it). The empty sum (no term at all: the `∅` marker, `H[j, 0] := ∅`) is neutral too: it is the `0_K` of
+    whatever sort its state ends up with, so it must not vote for the default `sum`. With nothing to
+    combine, such a statement has no aggregation sort of its own; a scan state's neutral
     base adopts the annotation of the state's other statements. -/
 def Stmt.isSortNeutral : Stmt → Bool
   | .assign _ ls r | .scatter _ ls r =>
       r.nonlin == .identity &&
       match r.body.terms with
+      | [] => true
       | [t] =>
           match t.factors with
           | [f] =>
