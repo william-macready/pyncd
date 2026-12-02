@@ -297,4 +297,45 @@ def baseAgg? (p : TLProgram) (adopt : Bool) : Option AggOp :=
 #guard baseAgg? (copyM "min") true == some .min
 #guard baseAgg? (copyM "sum") true == some .sum
 
+/-! ## The reverse trap: the marker cannot pick a tropical sort by itself
+
+`∅` abstains from the sort vote, so with a plain-`sum` copy recurrence NOTHING votes tropical and the
+state is REAL (slot 0 = `0`). Writing the max-plus identity as an explicit base (`maxreduce(N0[j])`)
+makes the same recurrence max-plus (slot 0 = `-inf`). The tropical annotation has to sit on the
+recurrence, as `copyM "max"` / `dp_empty` do. -/
+
+def copyTropE : TLProgram := tlprog!{ iter t = 3
+  tensor f64 N0(j), W(j, t), H(j, t)
+  H[j, 0] := maxreduce(N0[j])
+  H[j, t +1] := W[j, t] }
+def copyTropIns : HashMap String DenseTensor := env [("N0", mk [1] [ninf]), ("W", mk [1, 3] [2, 3, 4])]
+
+-- Row 14: same recurrence, different base: real `0` against the explicit tropical identity.
+#guard valuesAre (copyM "sum") wIns "H" [0, 2, 3]
+#guard valuesAre copyTropE copyTropIns "H" [ninf, 2, 3]
+#guard refVals (copyM "sum") wIns "H" != refVals copyTropE copyTropIns "H"
+
+/-! ## A conflict among NON-neutral voters survives the marker
+
+The marker abstains, but a `minreduce` base and a `maxreduce` recurrence still disagree: the state is
+refused with the same cause as the program without the marker (`prepareEvalPlan`; `compileToScheduled`
+succeeds for both). -/
+
+def conflictM : TLProgram := tlprog!{ iter t = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t)
+  H[j, 0] := ∅
+  H[j, 0] := minreduce(H0[j] + D0[j])
+  H[j, t +1] := maxreduce(H[j, t] + W[j, t]) }
+def conflictCtl : TLProgram := tlprog!{ iter t = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t)
+  H[j, 0] := minreduce(H0[j] + D0[j])
+  H[j, t +1] := maxreduce(H[j, t] + W[j, t]) }
+def conflictIns : HashMap String DenseTensor :=
+  env [("H0", mk [1] [1]), ("D0", mk [1] [0]), ("W", mk [1, 3] [2, 3, 4])]
+
+-- Row 15: both refused, same cause; the marker alone (no min base) is accepted, so the refusal is the conflict.
+#guard refusalCause conflictM conflictIns == some (.sourceInvariant (.scanStateAlgebraMismatch "H"))
+#guard refusalCause conflictCtl conflictIns == some (.sourceInvariant (.scanStateAlgebraMismatch "H"))
+#guard (prepared? (copyM "max") wIns).isSome
+
 end ScanEmptyBaseTest
