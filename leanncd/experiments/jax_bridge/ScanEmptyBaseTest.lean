@@ -338,4 +338,36 @@ def conflictIns : HashMap String DenseTensor :=
 #guard refusalCause conflictCtl conflictIns == some (.sourceInvariant (.scanStateAlgebraMismatch "H"))
 #guard (prepared? (copyM "max") wIns).isSome
 
+/-! ## The categorical lowering (`TLProgram.compile`, what `tl!{ … }` runs)
+
+`compile = compileToScheduled >>= route`; the routed term (`ThreadedComposed`) cannot be evaluated, it
+collapses scan bodies, so only its shape is pinned. A marker scan routes like its explicit twin minus the
+base input: the base reads nothing, so the scan step has exactly one external wire fewer (no phantom
+initial-state wire and no compile error). The routed op is the same `scanAffine` whatever the state's
+sort (the term carries neither the sort nor the initial value of a scan, with or without the marker). -/
+
+def routed? (p : TLProgram) : Option ThreadedComposed :=
+  match p.compile.run 0 with
+  | .ok tc _ => some tc
+  | .error _ _ => none
+
+def copyMaxE : TLProgram := tlprog!{ iter t = 3
+  tensor f64 N0(j), W(j, t), H(j, t)
+  H[j, 0] := maxreduce(N0[j])
+  H[j, t +1] := maxreduce(W[j, t]) }
+
+/-- Both programs route, with the same number of steps and operators, and the marker one has one external
+    input fewer than its explicit twin. -/
+def routesMinusBase (marker twin : TLProgram) : Bool :=
+  match routed? marker, routed? twin with
+  | some m, some e => m.steps.length == e.steps.length && m.steps.map (·.op) == e.steps.map (·.op)
+      && m.nExternal + 1 == e.nExternal
+  | _, _ => false
+
+-- Row 16: a max-plus state read through a scan, the real-reader pair `maxOverMax`, and the Boolean state.
+#guard routesMinusBase (copyM "max") copyMaxE
+#guard routesMinusBase maxOverMaxM maxOverMaxE
+#guard routesMinusBase boolSeedM boolSeedE
+#guard (routed? (copyM "max")).map (·.nExternal) == some 1 && (routed? copyMaxE).map (·.nExternal) == some 2
+
 end ScanEmptyBaseTest
