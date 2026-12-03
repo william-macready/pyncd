@@ -1,0 +1,310 @@
+diff --git a/papers/f32_jax_mutations_post.json b/papers/f32_jax_mutations_post.json
+index aed0f1b6..26c063b3 100644
+--- a/papers/f32_jax_mutations_post.json
++++ b/papers/f32_jax_mutations_post.json
+@@ -187,17 +187,17 @@
+     ]
+   },
+   {
+-    "label": "J15 (affine Iverson rejection dropped)",
++    "label": "J15 (requireNoIverson: the einsum-candidate Iverson rejection dropped)",
+     "task": "1",
+     "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+-    "old": "        unless boolean do throw (.iversonFactor nodeIndex termIndex fi)\n",
+-    "new": "        pure ()\n",
++    "old": "throw (.iversonFactor nodeIndex ti fi)",
++    "new": "pure ()",
+     "targets": [
+       "JaxExperiment"
+     ],
+     "expect": [
+-      "EvalPlanCodegen.lean:1519:0: Expression",
+-      "EvalPlanCodegen.lean:2362:0: Expression"
++      "EvalPlanCodegen.lean:1742:0: Expression",
++      "EvalPlanCodegen.lean:2442:0: Expression"
+     ]
+   }
+ ]
+diff --git a/papers/min_plus_jax_mutations_post.json b/papers/min_plus_jax_mutations_post.json
+new file mode 100644
+index 00000000..4554eaa3
+--- /dev/null
++++ b/papers/min_plus_jax_mutations_post.json
+@@ -0,0 +1,168 @@
++[
++  {
++    "label": "E-a (TropicalDir.algebra: the min float32 arm returns the f64 algebra)",
++    "task": "MP",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "  | .min, .float32 => admittedAlgebraF32Min\n",
++    "new": "  | .min, .float32 => admittedAlgebraMin\n",
++    "targets": [
++      "Eval.Plan.ExecutableTest"
++    ],
++    "expect": [
++      "ExecutableTest.lean:2159:0: Expression",
++      "ExecutableTest.lean:2184:0: Expression"
++    ]
++  },
++  {
++    "label": "E-b (TropicalDir.initValue: min starts at -inf)",
++    "task": "MP",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "  | .min => .posInf\n",
++    "new": "  | .min => .negInf\n",
++    "targets": [
++      "Eval.Plan.ExecutableTest"
++    ],
++    "expect": [
++      "ExecutableTest.lean:2047:0: Expression",
++      "ExecutableTest.lean:2048:0: Expression"
++    ]
++  },
++  {
++    "label": "E-c (tropicalAlgebraTag: min renders the max-plus tag)",
++    "task": "MP",
++    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
++    "old": "  | .min => \"min_plus\"\n",
++    "new": "  | .min => \"max_plus\"\n",
++    "targets": [
++      "JaxExperiment"
++    ],
++    "expect": [
++      "MAX-T1-SCAN-MIN: rendering must accept checked min-plus",
++      "MIN-T1-SCAN-F32: rendering must accept checked binary32 min-plus",
++      "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
++      "MIN-T2-NODE-KEYS: a checked min-plus assignment must carry the min_plus tags once and bool_to_tropical on each read"
++    ]
++  },
++  {
++    "label": "E-d (tropicalSemantics: min renders the max-plus semantics)",
++    "task": "MP",
++    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
++    "old": "  | .min => \"ordered_min_plus_v1\"\n",
++    "new": "  | .min => \"ordered_max_plus_v1\"\n",
++    "targets": [
++      "JaxExperiment"
++    ],
++    "expect": [
++      "MAX-T1-SCAN-MIN: rendering must accept checked min-plus",
++      "MIN-T1-SCAN-F32: rendering must accept checked binary32 min-plus",
++      "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
++      "MIN-T2-NODE-KEYS: a checked min-plus assignment must carry the min_plus tags once and bool_to_tropical on each read"
++    ]
++  },
++  {
++    "label": "E-e (stateInitMarker: a posInf state renders as zero)",
++    "task": "MP",
++    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
++    "old": "  | .posInf => \"pos_inf\"\n",
++    "new": "  | .posInf => \"zero\"\n",
++    "targets": [
++      "JaxExperiment"
++    ],
++    "expect": [
++      "MAX-T1-SCAN-MIN: rendering must accept checked min-plus",
++      "MIN-T1-SCAN-F32: rendering must accept checked binary32 min-plus",
++      "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state"
++    ]
++  },
++  {
++    "label": "E-f (TropicalDir.ofAlgebra? searches only the max direction)",
++    "task": "MP",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "  TropicalDir.all.find? fun d => alg == d.algebra .float64",
++    "new": "  [TropicalDir.max].find? fun d => alg == d.algebra .float64",
++    "targets": [
++      "JaxExperiment",
++      "Eval.Plan.ExecutableTest"
++    ],
++    "expect": [
++      "MAX-T1-SCAN-MIN: rendering must accept checked min-plus",
++      "MIN-T1-SCAN-F32: rendering must accept checked binary32 min-plus",
++      "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
++      "MIN-T2-NODE-KEYS: a checked min-plus assignment must carry the min_plus tags once and bool_to_tropical on each read"
++    ]
++  },
++  {
++    "label": "E-g (TropicalDir.all drops min)",
++    "task": "MP",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "def TropicalDir.all : List TropicalDir := [.max, .min]",
++    "new": "def TropicalDir.all : List TropicalDir := [.max]",
++    "targets": [
++      "Eval.Plan.ExecutableTest"
++    ],
++    "expect": [
++      "ExecutableTest.lean:2047:0: Expression",
++      "ExecutableTest.lean:2048:0: Expression",
++      "ExecutableTest.lean:2147:0: Expression",
++      "ExecutableTest.lean:2148:0: Expression",
++      "ExecutableTest.lean:2152:0: Expression",
++      "ExecutableTest.lean:2153:0: Expression",
++      "ExecutableTest.lean:2159:0: Expression",
++      "ExecutableTest.lean:2184:0: Expression",
++      "ExecutableTest.lean:2201:0: Expression"
++    ]
++  },
++  {
++    "label": "G-a (boolSourceOk loses the tropical flag)",
++    "task": "MP",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "  let boolSourceOk := tropical || boolean ||",
++    "new": "  let boolSourceOk := boolean ||",
++    "targets": [
++      "Eval.Plan.ExecutableTest"
++    ],
++    "expect": [
++      "ExecutableTest.lean:2143:0: Expression",
++      "ExecutableTest.lean:2144:0: Expression",
++      "ExecutableTest.lean:2152:0: Expression",
++      "ExecutableTest.lean:2153:0: Expression",
++      "ExecutableTest.lean:2184:0: Expression"
++    ]
++  },
++  {
++    "label": "G-b (the default realOnly profile admits tropical)",
++    "task": "MP",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "  | .realOnly => false\n  | .maxPlus => true\n",
++    "new": "  | .realOnly => true\n  | .maxPlus => true\n",
++    "targets": [
++      "Eval.Plan.ExecutableTest"
++    ],
++    "expect": [
++      "ExecutableTest.lean:665:0: Expression",
++      "ExecutableTest.lean:667:0: Expression",
++      "ExecutableTest.lean:669:0: Expression",
++      "ExecutableTest.lean:671:0: Expression",
++      "ExecutableTest.lean:1276:0: Expression",
++      "ExecutableTest.lean:1686:0: Expression",
++      "ExecutableTest.lean:1938:0: Expression",
++      "ExecutableTest.lean:2000:0: Expression",
++      "ExecutableTest.lean:2041:0: Expression",
++      "ExecutableTest.lean:2049:0: Expression"
++    ]
++  },
++  {
++    "label": "G-c (admitsStateInit stops admitting posInf)",
++    "task": "MP",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "  | .negInf | .posInf => profile.admitsTropical && TropicalDir.all.any",
++    "new": "  | .negInf | .posInf => profile.admitsTropical && init != .posInf && TropicalDir.all.any",
++    "targets": [
++      "Eval.Plan.ExecutableTest"
++    ],
++    "expect": [
++      "ExecutableTest.lean:2047:0: Expression",
++      "ExecutableTest.lean:2048:0: Expression"
++    ]
++  }
++]
+diff --git a/papers/min_plus_jax_mutations_python.json b/papers/min_plus_jax_mutations_python.json
+new file mode 100644
+index 00000000..44300b8b
+--- /dev/null
++++ b/papers/min_plus_jax_mutations_python.json
+@@ -0,0 +1,77 @@
++[
++ {
++  "label": "R1 (the min_plus row of _TROPICAL has reduce identity -inf instead of +inf: the min fold starts below every value)",
++  "task": "MP",
++  "file": "evalplan_affine_runtime.py",
++  "old": "\"min_plus\": (\"ordered_min_plus_v1\", _ordered_min, math.inf, \"min-plus\")}",
++  "new": "\"min_plus\": (\"ordered_min_plus_v1\", _ordered_min, -math.inf, \"min-plus\")}",
++  "verifier": "evalplan_nonlin_ivlift_fast",
++  "runs": [
++   "float64"
++  ],
++  "expect": [
++   "    raise AssertionError(f\"{label}: +inf pattern differs from Lean: {g.tolist()} vs {w.tol",
++   "AssertionError: dp_min_segment eager D"
++  ]
++ },
++ {
++  "label": "R2 (_STATE_INIT pos_inf starts a min-plus scan state at -inf instead of +inf)",
++  "task": "MP",
++  "file": "evalplan_affine_runtime.py",
++  "old": "\"pos_inf\": math.inf}",
++  "new": "\"pos_inf\": -math.inf}",
++  "verifier": "evalplan_nonlin_ivlift_fast",
++  "runs": [
++   "float64"
++  ],
++  "expect": [
++   "    raise AssertionError(f\"{label}: +inf pattern differs from Lean: {g.tolist()} vs {w.tol",
++   "AssertionError: dp_min_segment eager D"
++  ]
++ },
++ {
++  "label": "R3 (the empty-term fill returns zeros under min-plus: an empty min-plus base is +inf, not 0)",
++  "task": "MP",
++  "file": "evalplan_affine_runtime.py",
++  "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
++  "new": "return jnp.zeros(output_shape, dtype=dtype) if reduce_op is _ordered_min else jnp.full(output_shape, reduce_id, dtype=dtype)",
++  "verifier": "evalplan_nonlin_ivlift_fast",
++  "runs": [
++   "float64"
++  ],
++  "expect": [
++   "    raise AssertionError(f\"{label}: +inf pattern differs from Lean: {g.tolist()} vs {w.tol",
++   "AssertionError: dp_min_empty eager H"
++  ]
++ },
++ {
++  "label": "R4 (_ordered_min is jnp.minimum: loses Lean's first-operand tie rule min(+0,-0) = +0)",
++  "task": "MP",
++  "file": "evalplan_affine_runtime.py",
++  "old": "jnp.where(jnp.isnan(a), a, jnp.where(jnp.isnan(b), b, jnp.where(a <= b, a, b)))",
++  "new": "jnp.minimum(a, b)",
++  "verifier": "evalplan_maxplus_smoke",
++  "runs": [
++   "float64"
++  ],
++  "expect": [
++   "AssertionError: (('bool_min_tie_order', False), array([-0., -0.]), array([ 0., -0.]))",
++   "AssertionError: (('bool_min_tie_order', False), array([-0., -0.]), array([ 0., -0.]))"
++  ]
++ },
++ {
++  "label": "R5 (a false Boolean source casts to -inf under every tropical algebra, wrong for min-plus where it is +inf)",
++  "task": "MP",
++  "file": "evalplan_affine_runtime.py",
++  "old": "gathered = jnp.where(gathered != dtype(0), factor_id, reduce_id)",
++  "new": "gathered = jnp.where(gathered != dtype(0), factor_id, dtype(-math.inf))",
++  "verifier": "evalplan_maxplus_smoke",
++  "runs": [
++   "float64"
++  ],
++  "expect": [
++   "AssertionError: (('bool_to_tropical_min_true', False), array([-inf, -inf,   0.,   0.,   0.",
++   "AssertionError: (('bool_to_tropical_min_true', False), array([-inf, -inf,   0.,   0.,   0.,   0.,   0.]), array([inf, inf,  0.,  0.,  0.,  0.,  0.]))"
++  ]
++ }
++]
+diff --git a/papers/semantics/jax_scan_mutations_post.json b/papers/semantics/jax_scan_mutations_post.json
+index 8d30b9c5..f8d21ac3 100644
+--- a/papers/semantics/jax_scan_mutations_post.json
++++ b/papers/semantics/jax_scan_mutations_post.json
+@@ -114,7 +114,7 @@
+    "JaxExperiment"
+   ],
+   "expect": [
+-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2665:0: MAX-T1-SCAN-MIN: checked min-plus scan must remain refused"
++   "error: experiments/jax_bridge/ScanAffineEmitTest.lean:315:0: Expression"
+   ]
+  },
+  {
+diff --git a/papers/semantics/jax_boolean_reach_mutations_post.json b/papers/semantics/jax_boolean_reach_mutations_post.json
+index 2416ddca..6ff56d6f 100644
+--- a/papers/semantics/jax_boolean_reach_mutations_post.json
++++ b/papers/semantics/jax_boolean_reach_mutations_post.json
+@@ -88,7 +88,7 @@
+    "JaxExperiment"
+   ],
+   "expect": [
+-   "experiments/jax_bridge/EvalPlanCodegen.lean:2856:0: Expression"
++   "experiments/jax_bridge/EvalPlanCodegen.lean:2961:0: Expression"
+   ]
+  },
+  {

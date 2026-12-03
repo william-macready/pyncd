@@ -1,0 +1,816 @@
+diff --git a/leanncd/LeanNCD/Eval/Plan/Executable.lean b/leanncd/LeanNCD/Eval/Plan/Executable.lean
+index 8ca61db6..7f60d869 100644
+--- a/leanncd/LeanNCD/Eval/Plan/Executable.lean
++++ b/leanncd/LeanNCD/Eval/Plan/Executable.lean
+@@ -33,7 +33,7 @@ decision GO B):
+   `.realOnly` profile) a Boolean destination, a Boolean source, tropical max/min algebra, an inline
+   unary read (only the `affineReference` assignment renderer opts in, via `allowUnary`), and (Task
+   4.5 closure) a CONTEXTFUL assignment. The `.maxPlus` render profile (`JaxRenderProfile`) admits
+-  the tropical statements, one per `TropicalDir` (only max-plus today), `.booleanReach` admits those
++  the tropical statements, one per `TropicalDir` (max-plus and min-plus), `.booleanReach` admits those
+   plus the Boolean-reachability statements, and only the `affineReference` renderers pass them.
+   Rejection happens BEFORE any candidate, evidence label,
+   or Python emission.
+@@ -217,8 +217,8 @@ inductive JaxSupportError
+   -- A scan state whose cells start at an `initValue` the active profile does not admit: `.zero` is
+   -- always admitted, and a tropical init only under the `.maxPlus` profile and its superset
+   -- `.booleanReach` and only when some `TropicalDir` starts its states there (`TropicalDir.initValue`:
+-  -- max-plus at `.negInf`, the ordered-max identity), so under `.realOnly` any non-`zero` state is
+-  -- refused and a `.posInf` state (no direction starts there yet) is refused under every profile. A
++  -- max-plus at `.negInf`, the ordered-max identity; min-plus at `.posInf`, the ordered-min identity),
++  -- so under `.realOnly` any non-`zero` state is refused. A
+   -- Boolean state with a non-`zero` init never reaches the gate (`checkScanPlan` refuses it first, as
+   -- `stateInitNotAdmitted`). Located at the scan's outer step index
+   -- and the state's index in `RawScanPlan.states`.
+@@ -246,23 +246,28 @@ private def jaxRealCarrier : LeanNCD.StorageKind → ScalarDType × ContractionA
+     start at (`TropicalDir.initValue`, the algebra's `0_K`). The gate below and the emitter look a
+     direction up through these functions instead of naming an algebra, and every match on
+     `TropicalDir` is wildcard-free, so adding a direction is a compile-guided table row rather than a
+-    new predicate in each consumer. Only `max` (max-plus) exists; min-plus has no member and so stays
+-    refused by the gate. -/
++    new predicate in each consumer. Two directions: `max` (max-plus, states at `.negInf`) and `min`
++    (min-plus, states at `.posInf`). -/
+ inductive TropicalDir
+   | max
++  | min
+   deriving DecidableEq, BEq, Repr
+ 
+ /-- The admitted algebra of direction `d` for a plan of storage kind `kind`. No wildcard arm. -/
+ private def TropicalDir.algebra : TropicalDir → LeanNCD.StorageKind → ContractionAlgebra
+   | .max, .float64 => admittedAlgebraMax
+   | .max, .float32 => admittedAlgebraF32Max
++  | .min, .float64 => admittedAlgebraMin
++  | .min, .float32 => admittedAlgebraF32Min
+ 
+ /-- The `StateInit` a scan state of direction `d` starts at (its algebra's `0_K`). No wildcard arm. -/
+ private def TropicalDir.initValue : TropicalDir → StateInit
+   | .max => .negInf
++  | .min => .posInf
+ 
+-/-- Every direction, in declaration order. -/
+-private def TropicalDir.all : List TropicalDir := [.max]
++/-- Every direction, in declaration order. A list literal is NOT exhaustiveness-checked: a new
++    constructor must be added here by hand (the lookups below scan this list). -/
++def TropicalDir.all : List TropicalDir := [.max, .min]
+ 
+ /-- The direction whose algebra `alg` is, under EITHER storage kind (storage-agnostic: the emitter
+     picks record keys from the algebra alone, after the gate has already tied it to the plan's
+@@ -278,7 +283,7 @@ private def TropicalDir.ofAlgebraFor? (kind : LeanNCD.StorageKind) (alg : Contra
+ 
+ /-- Additive render-only policy. Evidence, candidates, einsum and scatter use `realOnly`.
+     `maxPlus` admits the tropical statements, one per `TropicalDir` (the constructor keeps its
+-    historical name; only max-plus exists today), each with its Boolean-source reads and its
++    historical name; max-plus and min-plus), each with its Boolean-source reads and its
+     `TropicalDir.initValue` scan states.
+     `booleanReach` is a SUPERSET of `maxPlus` (everything `maxPlus` admits, verbatim) that also admits
+     the Boolean-reachability statements: a Boolean destination under `admittedAlgebraBool` over
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+index c368f6ae..4dd43986 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+@@ -12,20 +12,20 @@ them (plan "Two explicit lowerings"):
+ * `einsumOnly` — the completed smoke path. Recognizes a projection-only contraction and emits a real
+   `jnp.einsum` call, rejecting every non-projection read with a closed `JaxCodegenError`.
+ * `affineReference` — accepts the context-free `f64`/`f32` real sum-product and tropical
+-  (`TropicalDir.algebra`; only max-plus, `admittedAlgebraMax`/`admittedAlgebraF32Max`, today)
+-  assignments, with every present factor an affine
++  (`TropicalDir.algebra`: max-plus `admittedAlgebraMax`/`admittedAlgebraF32Max`, min-plus
++  `admittedAlgebraMin`/`admittedAlgebraF32Min`) assignments, with every present factor an affine
+   read (an inline unary read is rendered as a `"unary"` key on the factor record; `einsumOnly` and
+-  the evidence path still reject it; under max-plus a Boolean-source read is admitted and carries its
++  the evidence path still reject it; under a tropical algebra a Boolean-source read is admitted and carries its
+   checked cast flag). It precomputes exact per-factor affine lookup tables
+   (safe index + validity mask) in Lean using the shared coordinate primitives
+   (`Eval.Plan.Coordinates`), and emits static plan DATA that the committed generic runtime
+   (`evalplan_affine_runtime.py`) interprets with ordered factor/reduction/term folds. The renderers
+   pass the `.booleanReach` render profile (a superset of `.maxPlus`), so a Boolean destination under
+-  `admittedAlgebraBool`, a Boolean source (under the Boolean algebra, under max-plus, and under the
++  `admittedAlgebraBool`, a Boolean source (under the Boolean algebra, under max-plus or min-plus, and under the
+   graph's real sum-product algebra for a `Closed`-shaped node) and, in Boolean-algebra nodes only,
+-  an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`; real, max-plus and Boolean
++  an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`; real, tropical and Boolean
+   nodes alike) are rendered.
+-  Min-plus (no `TropicalDir` member yet), a `realToBool` cast (a
++  A `realToBool` cast (a
+   real source in a Boolean statement) and outer contextual assignments still fail loud with located
+   typed errors (`.scatter`/`.pointwise`/`.axiswise`/`.scan` steps have their own records and gates,
+   see below). Under the default `.realOnly` profile (`einsumOnly`, the candidate conversions, the
+@@ -100,11 +100,11 @@ inductive JaxCodegenError
+   -- A `.iverson` predicate factor inside an assignment term that this backend does not lower: the
+   -- term is rejected with its node/term/factor location. Under the `.booleanReach` profile an
+   -- Iverson factor IS lowered (to a static `include` table, `iversonIncludeTable`) in every
+-  -- affine-reference node (real, max-plus, Boolean), so this error remains for every Iverson factor
++  -- affine-reference node (real, tropical, Boolean), so this error remains for every Iverson factor
+   -- under `einsumOnly` and in the candidate conversions (`requireNoIverson`).
+   -- A real scatter's affine compute half also admits Iverson factors.
+   | iversonFactor         (nodeIndex termIndex factorIndex : Nat)
+-  -- The affine-reference Iverson lowering (real, max-plus, Boolean): the dense worker's own
++  -- The affine-reference Iverson lowering (real, tropical, Boolean): the dense worker's own
+   -- predicate evaluator (`evalPosBool`) failed at some iteration coordinate while the include table
+   -- was being built. Unreachable for a checked plan (`checkAssign` rejects a width-mismatched
+   -- predicate), so this is the codegen's own located backstop: a table is never emitted with a
+@@ -586,14 +586,15 @@ def unaryOpName : UnaryOp → String
+     JAX strings live here, not in the production descriptor `TropicalDir`. No wildcard arm. -/
+ private def tropicalAlgebraTag : TropicalDir → String
+   | .max => "max_plus"
++  | .min => "min_plus"
+ 
+ /-- The node record's `"semantics"` marker of a tropical direction. No wildcard arm. -/
+ private def tropicalSemantics : TropicalDir → String
+   | .max => "ordered_max_plus_v1"
++  | .min => "ordered_min_plus_v1"
+ 
+ /-- The scan record's `state_init` marker of one state. No wildcard arm, so a new `StateInit`
+-    constructor is a compile error here instead of a silent `"zero"`. The `.posInf` arm is
+-    unreachable today (the gate refuses `.posInf`: no `TropicalDir` starts there). -/
++    constructor is a compile error here instead of a silent `"zero"` (`.posInf` is min-plus's). -/
+ private def stateInitMarker : StateInit → String
+   | .zero => "zero"
+   | .negInf => "neg_inf"
+@@ -621,8 +622,7 @@ private def renderAffineFactor (iterationShape : Array Nat) (f : ReadPlan)
+ /-- PRIVATE (Task 4.5): emits one term's semantics; same gate. An Iverson factor lowers to its static
+     include table in every admitted algebra (real sum-product, tropical, Boolean): the runtime folds
+     `where(include, factor, reduce_id)`, i.e. guard-false contributions are evaluated and annihilated.
+-    (Only max-plus is a `TropicalDir` today, so min-plus is refused by the gate; the einsum candidate
+-    path still refuses Iverson through `requireNoIverson`.) -/
++    (The einsum candidate path still refuses Iverson through `requireNoIverson`.) -/
+ private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (tropical : Bool := false)
+     (boolean : Bool := false) : Except JaxCodegenError String := do
+   let mut facStrs : Array String := #[]
+@@ -893,21 +893,22 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
+                "index": [flat offsets into the complete state, row-major]}
+     ```
+ 
+-    Tropical keys (emitted only for tropical content, one `TropicalDir` per node; only max-plus
+-    today; a real-only scan keeps the record above byte-for-byte):
++    Tropical keys (emitted only for tropical content, one `TropicalDir` per node, so the states of
++    one scan may mix directions; a real-only scan keeps the record above byte-for-byte):
+ 
+     ```
+-    scan record  += "state_init": ["zero" | "neg_inf", ...]   -- one marker per state, states order
++    scan record  += "state_init": ["zero" | "neg_inf" | "pos_inf", ...]   -- one marker per state, states order
+                     "semantics": "ordered_scan_v1"
+-    assign NODE  += "algebra": "max_plus", "semantics": "ordered_max_plus_v1"
++    assign NODE  += "algebra": "max_plus" | "min_plus",
++                    "semantics": "ordered_max_plus_v1" | "ordered_min_plus_v1"
+     FACTOR       += "tag": "read", "bool_to_tropical": True | False, "real_to_bool": False
+     ```
+ 
+     The scan record carries the `state_init` pair exactly when some state's `initValue` is not
+-    `.zero` (each state's marker is `stateInitMarker`: `"neg_inf"` for `.negInf`, `"zero"` for the
+-    rest; the gate refuses `.posInf`); a node record carries `algebra`/`semantics` (`tropicalAlgebraTag`/
++    `.zero` (each state's marker is `stateInitMarker`: `"zero"`, `"neg_inf"` or `"pos_inf"`); a node
++    record carries `algebra`/`semantics` (`tropicalAlgebraTag`/
+     `tropicalSemantics`) exactly when `TropicalDir.ofAlgebra?` knows its assignment's algebra (under
+-    either storage kind; for max-plus `admittedAlgebraMax`/`admittedAlgebraF32Max`), and then every one of its factors carries
++    either storage kind; `TropicalDir.algebra`), and then every one of its factors carries
+     `tag`/`bool_to_tropical`/`real_to_bool` (`real_to_bool` is always `False`: not supported).
+ 
+     Boolean keys (the `.booleanReach` profile; emitted exactly when the assignment's algebra is
+@@ -924,7 +925,7 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
+     `iteration_shape` (the iteration basis in positional order — for compiled plans context, then
+     output, then reduction positions — `allCoords` order, `1` where the
+     predicate holds; `iversonIncludeTable`), so in a step-block term it is stacked step-major exactly
+-    like that term's `safe_index`/`mask` tables. An Iverson factor in a real or max-plus node lowers the same way (the Iverson lift); a real sum-product node reading a Boolean source (`Closed`) is a
++    like that term's `safe_index`/`mask` tables. An Iverson factor in a real or tropical node lowers the same way (the Iverson lift); a real sum-product node reading a Boolean source (`Closed`) is a
+     plain real record. The
+     runtime (`_run_scan_node`, `_algebra`, `_check_factors` in `evalplan_affine_runtime.py`) validates
+     all of it and fails loud: `state_init` requires the `ordered_scan_v1` marker, one entry per state,
+@@ -1043,10 +1044,10 @@ def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
+     table checks the assignment and gates its rendering, so a Boolean-source or otherwise
+     unsupported fixture fails loud here instead of producing Python. "Unsupported" is the
+     `affineReference` policy (`renderAffineNode` runs `requireJaxSupport` under the `.booleanReach`
+-    profile): min-plus (no `TropicalDir` member yet), a real source in a Boolean
+-    statement or a contextual assignment is refused, but a max-plus assignment and its Boolean-source
+-    reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors lowered to include
+-    tables, here and in real and max-plus nodes) are rendered.
++    profile): a real source in a Boolean
++    statement or a contextual assignment is refused, but a max-plus or min-plus assignment and its
++    Boolean-source reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors
++    lowered to include tables, here and in real and tropical nodes) are rendered.
+     `{"name", "kind": "assign", "assign", "store", "expected"}`. The one assign-fixture builder
+     every `jax_bridge` driver needs — shared here, on `EvalPlanCodegen`, so a new driver can call it
+     directly instead of re-deriving the same check→run→render sequence. -/
+@@ -1070,7 +1071,7 @@ def buildAssignFixture (name : String) (sigs : Array TensorSignature) (a : Assig
+ 
+ /-- Generate the named-plan representation for a source/corpus `PreparedPlan` under an explicit
+     mode. `einsumOnly` returns the `forward(inputs)` body (or a closed `JaxCodegenError` rejection);
+-    `affineReference` returns static plan DATA for the `f64`/`f32` real sum-product, max-plus and
++    `affineReference` returns static plan DATA for the `f64`/`f32` real sum-product, tropical and
+     (`.booleanReach`) Boolean-reachability fragment described at the top of this file (plain/unary
+     reads, Boolean-source reads, Boolean-destination assignments with Iverson include tables,
+     real-only scatters, pointwise/axiswise steps and single-axis scans, no outer contextual
+@@ -1527,7 +1528,7 @@ def testScanStepRejectedLocated : Bool :=
+ 
+ The predicate/mask parity thread admits a source Iverson factor into the checked plan (Task 5.2), but
+ this JAX backend lowers an Iverson predicate to a static include table in every affine-reference node (real,
+-max-plus, Boolean: the Iverson lift; see the "Boolean-reach emitter pins" section below). Under `einsumOnly`
++tropical, Boolean: the Iverson lift; see the "Boolean-reach emitter pins" section below). Under `einsumOnly`
+ and in the candidate conversions a term carrying an Iverson predicate has no JAX lowering and is rejected with the located `JaxCodegenError.iversonFactor`
+ established in Task 5.1; this section pins the refusal that remains and the flipped affine-reference acceptance (the real-signature
+ `idSigs` fixture). The fixture inserts an Iverson at factor index 1 of the identity assignment's
+@@ -2606,6 +2607,18 @@ def b5FirstScatter : Option (Nat × CheckedScatterPlan × Array TensorSignature)
+         | .error _ => false
+     | _ => false)
+ 
++-- The min-plus twin of the scatter support guard above (the max-plus compute clone): tropical
++-- scatter stays refused in BOTH directions (scatter support is `.realOnly`), although the assignment
++-- renderers now admit min-plus.
++#guard (match b5FirstScatter with
++  | none => false
++  | some (ni, s, sigs) =>
++    match checkScatter sigs { s.plan with compute := { s.plan.compute with algebra := admittedAlgebraMin } } with
++    | .error _ => false
++    | .ok cs => match requireJaxScatterSupport sigs ni cs with
++        | .error (.unsupportedAlgebra 0) => true
++        | _ => false)
++
+ /-! ## 11. Pointwise and axiswise rendering (JAX pointwise slice, tolerance-compared)
+ 
+ `affineReference` now RENDERS `.pointwise`/`.axiswise` steps (`renderPointwiseNode`/
+@@ -2765,7 +2778,11 @@ run_cmd unless (match checkAssign idSigs { idAssign with algebra := admittedAlge
+       | .error (.unsupportedAlgebra 7 _) => true | _ => false)
+   | _ => false) do throwError "MAX-T1-DEFAULT: shared support must remain real-only"
+ 
+-def scanMinRefusalRaw : RawEvalPlan :=
++-- The min-plus twin of `scanTropicalRaw`: the state starts at `.posInf` (the ordered-min identity)
++-- and the step algebra is min-plus. The rendered scan record must carry `"pos_inf"`, and its step
++-- node the `min_plus` keys and the tropical cast metadata on every read factor: without them the
++-- runtime would run the node as REAL (multiply/add) and start the state at `0`, silently.
++def scanMinRaw : RawEvalPlan :=
+   { scanRejectRaw with
+     steps := #[PlanStep.assign scanAssign
+               , PlanStep.scan
+@@ -2773,10 +2790,19 @@ def scanMinRefusalRaw : RawEvalPlan :=
+                     states := #[{ scanState with initValue := .posInf }]
+                     stepBlock := { scanStepBlock with
+                       steps := #[.assign { scanStepAssign with algebra := admittedAlgebraMin }] } }] }
+-run_cmd unless (match ntPreparedNamed scanMinRefusalRaw ntScanInputs #[3, 2] with
++
++/-- The three record fragments a rendered min-plus scan must carry (state marker, node keys, and the
++    cast metadata of the step node's two read factors), each counted exactly. -/
++def minScanRendered (s : String) (marker : String) : Bool :=
++  (s.splitOn marker).length == 2 &&
++  (s.splitOn "\"algebra\": \"min_plus\", \"semantics\": \"ordered_min_plus_v1\"").length == 2 &&
++  (s.splitOn "\"tag\": \"read\", \"bool_to_tropical\": False, \"real_to_bool\": False").length == 3
++
++run_cmd unless (match ntPreparedNamed scanMinRaw ntScanInputs #[3, 2] with
+   | some p => (match renderAffinePlanNamed p with
+-      | .error (.unsupportedScanState 1 0) => true | _ => false)
+-  | none => false) do throwError "MAX-T1-SCAN-MIN: checked min-plus scan must remain refused"
++      | .ok s => minScanRendered s "\"state_init\": [\"pos_inf\"]"
++      | _ => false)
++  | none => false) do throwError "MAX-T1-SCAN-MIN: rendering must accept checked min-plus"
+ 
+ -- Node keys of a checked max-plus ASSIGNMENT (`TropicalDir.ofAlgebra?` routes them; the scan pins
+ -- above see only `state_init`): the record carries `"algebra": "max_plus", "semantics":
+@@ -2793,6 +2819,85 @@ run_cmd unless (match checkAssign idSigs maxPlusTwoReadAssign with
+       | .error _ => false)
+   | .error _ => false) do throwError "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read"
+ 
++run_cmd unless (match checkAssign idSigs { idAssign with algebra := admittedAlgebraMin } with
++  | .ok c => (match checkJaxAssignSupport idSigs 7 c with
++      | .error (.unsupportedAlgebra 7 _) => true | _ => false)
++  | _ => false) do throwError "MIN-T1-DEFAULT: shared support must refuse min-plus"
++
++-- Binary32 twin: every scan slot `f32`, step algebra `admittedAlgebraF32Min`, the step-0 assign
++-- `admittedAlgebraF32`. The record is the binary64 one (dtype is never emitted).
++def scanMinRaw32 : RawEvalPlan :=
++  { retag32Raw scanRejectRaw with
++    steps := #[PlanStep.assign (retag32Assign scanAssign)
++              , PlanStep.scan
++                  { scanPlanStep with
++                    states := #[{ scanState with initValue := .posInf }]
++                    baseBlock := { scanBaseBlock with tensorSigs := retag32Sigs scanBaseBlock.tensorSigs }
++                    stepBlock := { scanStepBlock with
++                      tensorSigs := retag32Sigs scanStepBlock.tensorSigs
++                      steps := #[.assign { scanStepAssign with algebra := admittedAlgebraF32Min }] } }] }
++def scanMinRaw32Renders : Bool :=
++  match ntPreparedNamed scanMinRaw32 ntScanInputs #[3, 2] with
++  | some p => p.plan.storageKind == .float32 && (match renderAffinePlanNamed p with
++      | .ok s => minScanRendered s "\"state_init\": [\"pos_inf\"]"
++      | _ => false)
++  | none => false
++run_cmd unless scanMinRaw32Renders do
++  throwError "MIN-T1-SCAN-F32: rendering must accept checked binary32 min-plus"
++
++-- Mixed directions in ONE scan: state 0 = `S` max-plus (`.negInf`, the `scanTropicalRaw` step) and
++-- state 1 = `R` (outer slot 4) min-plus (`.posInf`), stepped `R[l+1] := min(X[l], R[l])`. The
++-- `state_init` markers are per state, in state order; a trigger on `.negInf` alone, or a marker that
++-- maps every non-`zero` init to one string, renders `"zero"` or `"neg_inf"` for `R`.
++def scanMixedRaw : RawEvalPlan :=
++  { scanRejectRaw with
++    tensorSigs := scanRejectSigs.push { shape := #[3], dtype := .f64 }
++    steps := #[PlanStep.assign scanAssign
++              , PlanStep.scan
++                  { scanPlanStep with
++                    states := #[{ scanState with initValue := .negInf }
++                              , { scanState with destSlot := 4, initValue := .posInf }]
++                    -- one base output per state (an output feeds at most one state write)
++                    baseBlock := { scanBaseBlock with
++                      tensorSigs := #[{ shape := #[], dtype := .f64 }, { shape := #[], dtype := .f64 }]
++                      inputs := #[0, 1], outputs := #[0, 1] }
++                    baseCaptures := #[scanBaseCapture, { inputSlot := 1, source := .external 0 }]
++                    baseWrites := #[scanBaseWrite, { scanBaseWrite with outputSlot := 1, stateIndex := 1 }]
++                    stepBlock := { scanStepBlock with
++                      tensorSigs := scanStepBlock.tensorSigs ++
++                        #[{ shape := #[3], dtype := .f64 }, { shape := #[], dtype := .f64 }]
++                      inputs := #[0, 1, 3]
++                      steps := #[.assign { scanStepAssign with algebra := admittedAlgebraMax }
++                               , .assign { scanStepAssign with
++                                   destinationSlot := 4, algebra := admittedAlgebraMin
++                                   terms := #[scanTermX, { scanTermS with
++                                     factors := #[.read { scanStepReadS with sourceSlot := 3 }] }] }]
++                      outputs := #[2, 4] }
++                    stepCaptures := #[scanStepCaptureX, scanStepCaptureS, { inputSlot := 3, source := .state 1 }]
++                    stepWrites := #[scanStepWrite, { scanStepWrite with outputSlot := 4, stateIndex := 1 }] }] }
++run_cmd unless (match ntPreparedNamed scanMixedRaw ntScanInputs #[3, 2, 4] with
++  | some p => (match renderAffinePlanNamed p with
++      | .ok s => (s.splitOn "\"state_init\": [\"neg_inf\", \"pos_inf\"]").length == 2 &&
++          (s.splitOn "\"algebra\": \"max_plus\", \"semantics\": \"ordered_max_plus_v1\"").length == 2 &&
++          (s.splitOn "\"algebra\": \"min_plus\", \"semantics\": \"ordered_min_plus_v1\"").length == 2
++      | _ => false)
++  | none => false) do throwError "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state"
++
++-- The min-plus twin of `MAX-T1-NODE-KEYS` (clone of `maxPlusTwoReadAssign`, only the algebra changed):
++-- the record carries `"algebra": "min_plus", "semantics": "ordered_min_plus_v1"` exactly once and the
++-- `bool_to_tropical` cast key on EACH of its two reads.
++def minPlusTwoReadAssign : AssignPlan :=
++  { idAssign with
++    terms := #[{ idAssign.terms[0]! with factors := #[.read idRead, .read idRead] }]
++    algebra := admittedAlgebraMin }
++run_cmd unless (match checkAssign idSigs minPlusTwoReadAssign with
++  | .ok c => (match renderAffineAssign idSigs c with
++      | .ok s =>
++        (s.splitOn "\"algebra\": \"min_plus\", \"semantics\": \"ordered_min_plus_v1\"").length == 2 &&
++        (s.splitOn "\"bool_to_tropical\"").length == 3
++      | .error _ => false)
++  | .error _ => false) do throwError "MIN-T2-NODE-KEYS: a checked min-plus assignment must carry the min_plus tags once and bool_to_tropical on each read"
++
+ -- Write-index backstop on a hand-built out-of-range write (state `[3]`, bias 3): located error, no
+ -- table. Accept neighbour: the same write with bias 2 places at 2.
+ #guard (match buildScanWriteIndex 4 0 [3] [] { scanStepWrite with map := { coeffs := #[#[]], bias := #[3] } } [[]] with
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanMaxPlusSmoke.lean b/leanncd/experiments/jax_bridge/EvalPlanMaxPlusSmoke.lean
+index 2da83997..3be8c26e 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanMaxPlusSmoke.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanMaxPlusSmoke.lean
+@@ -21,12 +21,9 @@ def gateMatrix : Bool := Id.run do
+     let sigs := if alg == admittedAlgebraBool then
+       idSigs.map (fun s => { s with dtype := .bool }) else idSigs
+     let .ok c := checkAssign sigs { idAssign with algebra := alg } | return false
+-    -- Render-only admission: max-plus, and (the `.booleanReach` profile) a Boolean statement over
+-    -- Boolean signatures. Min-plus stays refused; every other door below stays closed for all three.
+-    if alg == admittedAlgebraMax || alg == admittedAlgebraBool then
+-      unless (renderAffineAssign sigs c).isOk do return false
+-    else
+-      unless (renderAffineAssign sigs c).toOption.isNone do return false
++    -- Render-only admission: max-plus, min-plus, and (the `.booleanReach` profile) a Boolean statement
++    -- over Boolean signatures. Every other door below stays closed for all three.
++    unless (renderAffineAssign sigs c).isOk do return false
+     unless (checkJaxAssignSupport sigs 7 c).toOption.isNone &&
+       (loweringToAffineTableCandidate sigs 7 c).toOption.isNone &&
+       (loweringToEinsumCandidate sigs 7 c).toOption.isNone do return false
+@@ -43,9 +40,11 @@ def gateMatrix : Bool := Id.run do
+   let .ok iv := checkAssign idSigs { idIversonAssign with algebra := admittedAlgebraMax } | return false
+   -- The Iverson lift: a max-plus Iverson factor renders (it was the located `iversonFactor 0 0 _`).
+   unless (renderAffineAssign idSigs iv).isOk do return false
++  let .ok ivMin := checkAssign idSigs { idIversonAssign with algebra := admittedAlgebraMin } | return false
++  unless (renderAffineAssign idSigs ivMin).isOk do return false
+   return true
+ 
+-run_cmd unless gateMatrix do throwError "MAX-T3-GATE-MATRIX: render-only admission differs from max-plus and Boolean only"
++run_cmd unless gateMatrix do throwError "MAX-T3-GATE-MATRIX: render-only admission differs from max-plus, min-plus and Boolean only"
+ 
+ def pyTensor32 (t : DenseTensor32) : String :=
+   "{\"shape\": " ++ pyShapeTuple t.shape.toArray ++ ", \"bits\": [" ++
+@@ -54,6 +53,7 @@ def pyTensor32 (t : DenseTensor32) : String :=
+ def rawFixture (name : String) (sigs : Array TensorSignature) (a : AssignPlan)
+     (store : Array DenseTensor) : IO String := do
+   let a32 := { a with algebra := if a.algebra == admittedAlgebraMax then admittedAlgebraF32Max
++    else if a.algebra == admittedAlgebraMin then admittedAlgebraF32Min
+     else if a.algebra == admittedAlgebra then admittedAlgebraF32 else a.algebra }
+   let sigs32 := sigs.map fun s => { s with dtype := if s.dtype == .f64 then .f32 else s.dtype }
+   let c ← match checkAssign sigs a with
+@@ -89,12 +89,35 @@ def mixedContextProg : TLProgram := tlprog!{
+   R[i, t +1] := maxreduce(Y[t, i])
+ }
+ 
+-def mixedContextFixture : IO String := do
+-  let name := "scan_mixed_init_holes"
++/-- Min-plus twin of `mixedContextProg`: the second state is min-plus (init `+inf`). -/
++def mixedMinProg : TLProgram := tlprog!{
++  axis i : ℕ = 2
++  iter t = 4
++  tensor f64 X(i), Y(t, i), S(i, t), R(i, t)
++  S[i, 0] := X[i]
++  R[i, 0] := minreduce(X[i])
++  S[i, t +1] := Y[t, i]
++  R[i, t +1] := minreduce(Y[t, i])
++}
++
++/-- Three states with three distinct inits: real (`0`), max-plus (`-inf`), min-plus (`+inf`). -/
++def mixedMaxMinProg : TLProgram := tlprog!{
++  axis i : ℕ = 2
++  iter t = 4
++  tensor f64 X(i), Y(t, i), S(i, t), R(i, t), Q(i, t)
++  S[i, 0] := X[i]
++  R[i, 0] := maxreduce(X[i])
++  Q[i, 0] := minreduce(X[i])
++  S[i, t +1] := Y[t, i]
++  R[i, t +1] := maxreduce(Y[t, i])
++  Q[i, t +1] := minreduce(Y[t, i])
++}
++
++def mixedContextFixtureOf (name : String) (prog : TLProgram) (inits : List StateInit) : IO String := do
+   let inputs : NamedDenseEnv := HashMap.ofList [("X", dense [2] #[3, 5]), ("Y", dense [4, 2] #[7, 11, 13, 17, 19, 23, 29, 31])]
+   let mut fields := []
+   for is32 in [false, true] do
+-    let s ← compile name (if is32 then retag32 mixedContextProg else mixedContextProg)
++    let s ← compile name (if is32 then retag32 prog else prog)
+     let inputs32 : NamedDenseEnv32 := inputs.map fun _ t => ⟨t.shape, t.data.map Float.toFloat32⟩
+     let sig ← if is32 then match InputSignature.ofDenseInputs32ForDecls s.decls inputs32 with
+       | .ok x => pure x | .error e => throw (IO.userError s!"{repr e}")
+@@ -102,9 +125,8 @@ def mixedContextFixture : IO String := do
+       | .ok x => pure x | .error e => throw (IO.userError s!"{repr e}")
+     let p ← prepare name s sig
+     let #[.scan sc] := p.plan.raw.steps | throw (IO.userError "mixed: expected one scan")
+-    unless sc.states.size == 2 && sc.states.any (·.initValue == .zero) &&
+-        sc.states.any (·.initValue == .negInf) do
+-      throw (IO.userError "mixed: expected two states with distinct zero/negInf init")
++    unless sc.states.size == inits.length && inits.all fun i => sc.states.any (·.initValue == i) do
++      throw (IO.userError s!"mixed: expected {inits.length} states with the distinct inits {repr inits}")
+     let sigs := p.plan.raw.tensorSigs
+     let steps := sc.baseBlock.steps.map fun step => match step with
+       | .assign base => .assign { base with outputShape := #[], terms := base.terms.map fun t =>
+@@ -141,55 +163,74 @@ def mixedContextFixture : IO String := do
+       pyStrLit ("expected" ++ suffix) ++ ": " ++ result]
+   pure ("{\"name\": " ++ pyStrLit name ++ ", " ++ String.intercalate ", " fields ++ "}")
+ 
+-def adversarial : IO (List String) := do
++def mixedContextFixture : IO String :=
++  mixedContextFixtureOf "scan_mixed_init_holes" mixedContextProg [.zero, .negInf]
++
++/-- The tropical raw assignment fixtures of one direction: `alg` is `admittedAlgebraMax` with `tag`
++    `"max"` or `admittedAlgebraMin` with `"min"`. The max-plus names are historical
++    (`bool_to_tropical_{flag}`, `false_source_opposing_infinity`); the min-plus ones carry the tag. The
++    min-plus value data mirrors the max-plus data (negated, NaN kept) so that each fixture isolates the
++    same reading in the opposite direction. -/
++def tropicalRaw (alg : ContractionAlgebra) (tag : String) : IO (List String) := do
+   let nan : Float := 0.0 / 0.0
+   let inf : Float := 1.0 / 0.0
+   let nz : Float := Float.ofBits 9223372036854775808
++  let isMax := alg == admittedAlgebraMax
++  -- The data of a min-plus fixture is the max-plus data negated (NaN kept).
++  let mir (xs : Array Float) : Array Float :=
++    if isMax then xs else xs.map fun x => if x.isNaN then x else -x
+   let values := #[0, nz, -2, 0.25, nan, inf, -inf]
+   let r : ReadPlan := { sourceSlot := 0, sourceShape := #[7], map := LeanNCD.Eval.Plan.AffineMap.mk #[#[1]] #[0], oobPolicy := .zeroPad }
+   let mut out := []
+   for flag in [true, false] do
+-    out := out ++ [← rawFixture s!"bool_to_tropical_{flag}" #[⟨#[7], .bool⟩, ⟨#[7], .f64⟩]
+-      (vectorRaw admittedAlgebraMax { r with boolToTropical := flag } 7) #[dense [7] values]]
+-  let empty : AssignPlan := { contextShape := #[], destinationSlot := 0, outputShape := #[], algebra := admittedAlgebraMax, terms := #[] }
+-  out := out ++ [← rawFixture "max_empty_terms" #[⟨#[], .f64⟩] empty #[]]
+-  out := out ++ [← rawFixture "max_empty_factors" #[⟨#[], .f64⟩]
++    out := out ++ [← rawFixture (if isMax then s!"bool_to_tropical_{flag}" else s!"bool_to_tropical_{tag}_{flag}")
++      #[⟨#[7], .bool⟩, ⟨#[7], .f64⟩]
++      (vectorRaw alg { r with boolToTropical := flag } 7) #[dense [7] values]]
++  let empty : AssignPlan := { contextShape := #[], destinationSlot := 0, outputShape := #[], algebra := alg, terms := #[] }
++  out := out ++ [← rawFixture s!"{tag}_empty_terms" #[⟨#[], .f64⟩] empty #[]]
++  out := out ++ [← rawFixture s!"{tag}_empty_factors" #[⟨#[], .f64⟩]
+     { empty with terms := #[{ contextPos := #[], iterationShape := #[], outputPos := #[], reductionPos := #[], factors := #[] }] } #[]]
+-  out := out ++ [← rawFixture "max_zero_reduction" #[⟨#[], .f64⟩]
++  out := out ++ [← rawFixture s!"{tag}_zero_reduction" #[⟨#[], .f64⟩]
+     { empty with terms := #[{ contextPos := #[], iterationShape := #[0], outputPos := #[], reductionPos := #[0], factors := #[] }] } #[]]
+   let oob : ReadPlan := { r with sourceShape := #[1] }
+-  out := out ++ [← rawFixture "max_bare_oob" #[⟨#[1], .f64⟩, ⟨#[3], .f64⟩]
+-    (vectorRaw admittedAlgebraMax oob 3) #[dense [1] #[2]]]
+-  out := out ++ [← rawFixture "max_log_oob_bypass" #[⟨#[0], .f64⟩, ⟨#[3], .f64⟩]
+-    (vectorRaw admittedAlgebraMax { oob with sourceShape := #[0], unary := some .log } 3) #[dense [0] #[]]]
+-  let poison := vectorRaw admittedAlgebraMax { r with sourceShape := #[1] } 1
++  out := out ++ [← rawFixture s!"{tag}_bare_oob" #[⟨#[1], .f64⟩, ⟨#[3], .f64⟩]
++    (vectorRaw alg oob 3) #[dense [1] #[2]]]
++  out := out ++ [← rawFixture s!"{tag}_log_oob_bypass" #[⟨#[0], .f64⟩, ⟨#[3], .f64⟩]
++    (vectorRaw alg { oob with sourceShape := #[0], unary := some .log } 3) #[dense [0] #[]]]
++  let poison := vectorRaw alg { r with sourceShape := #[1] } 1
+   let term := poison.terms[0]!
+-  out := out ++ [← rawFixture "false_source_opposing_infinity"
++  -- A false Boolean source is the algebra's zero (`-inf` max-plus, `+inf` min-plus); the real source
++  -- carries the OPPOSITE infinity, so the product is NaN.
++  out := out ++ [← rawFixture (if isMax then "false_source_opposing_infinity" else s!"false_source_opposing_infinity_{tag}")
+     #[⟨#[1], .bool⟩, ⟨#[1], .f64⟩, ⟨#[1], .f64⟩]
+     { poison with destinationSlot := 2, terms := #[{ term with factors :=
+       #[.read { r with sourceShape := #[1], boolToTropical := true },
+         .read { r with sourceSlot := 1, sourceShape := #[1] }] }] }
+-    #[dense [1] #[0], dense [1] #[inf]]]
+-  out := out ++ [← rawFixture "max_empty_output" #[⟨#[0], .f64⟩]
++    #[dense [1] #[0], dense [1] (mir #[inf])]]
++  out := out ++ [← rawFixture s!"{tag}_empty_output" #[⟨#[0], .f64⟩]
+     { empty with outputShape := #[0], terms := #[{ contextPos := #[], iterationShape := #[0], outputPos := #[0], reductionPos := #[], factors := #[] }] } #[]]
+   let scalarRead : ReadPlan := { sourceSlot := 0, sourceShape := #[], map := LeanNCD.Eval.Plan.AffineMap.mk #[] #[], oobPolicy := .zeroPad }
+-  out := out ++ [← rawFixture "max_factor_order_cancellation"
++  out := out ++ [← rawFixture s!"{tag}_factor_order_cancellation"
+     #[⟨#[], .f64⟩, ⟨#[], .f64⟩, ⟨#[], .f64⟩, ⟨#[], .f64⟩]
+     { empty with destinationSlot := 3, terms := #[{ contextPos := #[], iterationShape := #[], outputPos := #[], reductionPos := #[], factors := #[.read scalarRead,
+         .read { scalarRead with sourceSlot := 1 }, .read { scalarRead with sourceSlot := 2 }] }] }
+     #[dense [] #[18014398509481984], dense [] #[-18014398509481984], dense [] #[1]]]
+-  out := out ++ [← rawFixture "max_reciprocal_partial_oob" #[⟨#[1], .f64⟩, ⟨#[3], .f64⟩]
+-    (vectorRaw admittedAlgebraMax { oob with unary := some .recip } 3) #[dense [1] #[2]]]
++  out := out ++ [← rawFixture s!"{tag}_reciprocal_partial_oob" #[⟨#[1], .f64⟩, ⟨#[3], .f64⟩]
++    (vectorRaw alg { oob with unary := some .recip } 3) #[dense [1] #[2]]]
+   -- Three max-plus terms; a different term wins at coordinates 0 (B), 2 (A), 3 (C), 4 (A, -inf in a non-last term), 5 (NaN in a non-last term propagates).
+-  let multiBase := vectorRaw admittedAlgebraMax { r with sourceShape := #[6] } 6
++  -- (Min-plus: the negated data, so the winners are the same terms and `-inf` becomes `+inf`.)
++  let multiBase := vectorRaw alg { r with sourceShape := #[6] } 6
+   let multiTerm := multiBase.terms[0]!
+   let multi : AssignPlan := { multiBase with destinationSlot := 3, terms := #[0, 1, 2].map fun s =>
+     { multiTerm with factors := #[.read { r with sourceSlot := s, sourceShape := #[6] }] } }
+-  out := out ++ [← rawFixture "max_multi_term_winners" #[⟨#[6], .f64⟩, ⟨#[6], .f64⟩, ⟨#[6], .f64⟩, ⟨#[6], .f64⟩] multi
+-    #[dense [6] #[1, -inf, 5, -inf, 9, 1], dense [6] #[2, -inf, 4, 3, -inf, nan], dense [6] #[0, -inf, 3, 7, 2, 2]]]
+-  out := out ++ [← mixedContextFixture]
++  out := out ++ [← rawFixture s!"{tag}_multi_term_winners" #[⟨#[6], .f64⟩, ⟨#[6], .f64⟩, ⟨#[6], .f64⟩, ⟨#[6], .f64⟩] multi
++    #[dense [6] (mir #[1, -inf, 5, -inf, 9, 1]), dense [6] (mir #[2, -inf, 4, 3, -inf, nan]),
++      dense [6] (mir #[0, -inf, 3, 7, 2, 2])]]
+   return out
+ 
++def adversarial : IO (List String) := do
++  return (← tropicalRaw admittedAlgebraMax "max") ++ [← mixedContextFixture]
++
+ def contextProg : TLProgram := tlprog!{
+   axis i : ℕ = 2
+   iter t = 4
+@@ -198,17 +239,26 @@ def contextProg : TLProgram := tlprog!{
+   S[i, t +1] := maxreduce(Y[t, i])
+ }
+ 
+-def contextFixture : IO String := do
++/-- Min-plus twin of `contextProg`: one state, initialised at `+inf`. -/
++def contextMinProg : TLProgram := tlprog!{
++  axis i : ℕ = 2
++  iter t = 4
++  tensor f64 X(i), Y(t, i), S(i, t)
++  S[i, 0] := X[i]
++  S[i, t +1] := minreduce(Y[t, i])
++}
++
++def contextFixtureOf (name : String) (prog : TLProgram) : IO String := do
+   let inputs : NamedDenseEnv := HashMap.ofList [("X", dense [2] #[3, 5]), ("Y", dense [4, 2] #[7, 11, 13, 17, 19, 23, 29, 31])]
+   let mut fields := []
+   for is32 in [false, true] do
+-    let s ← compile "context_holes" (if is32 then retag32 contextProg else contextProg)
++    let s ← compile name (if is32 then retag32 prog else prog)
+     let inputs32 : NamedDenseEnv32 := inputs.map fun _ t => ⟨t.shape, t.data.map Float.toFloat32⟩
+     let sig ← if is32 then match InputSignature.ofDenseInputs32ForDecls s.decls inputs32 with
+       | .ok x => pure x | .error e => throw (IO.userError s!"{repr e}")
+       else match InputSignature.ofDenseInputsForDecls s.decls inputs with
+       | .ok x => pure x | .error e => throw (IO.userError s!"{repr e}")
+-    let p ← prepare "context_holes" s sig
++    let p ← prepare name s sig
+     let #[.scan sc] := p.plan.raw.steps | throw (IO.userError "expected scan")
+     let sigs := p.plan.raw.tensorSigs
+     let #[.assign base] := sc.baseBlock.steps | throw (IO.userError "expected base assign")
+@@ -241,7 +291,9 @@ def contextFixture : IO String := do
+       pyStrLit ("store" ++ suffix) ++ ": [" ++ String.intercalate ", "
+         (store.toList.map fun t => if is32 then pyTensor32 ⟨t.shape, t.data.map Float.toFloat32⟩ else pyTensorEntry t) ++ "]",
+       pyStrLit ("expected" ++ suffix) ++ ": " ++ result]
+-  pure ("{\"name\": \"scan_context_holes\", " ++ String.intercalate ", " fields ++ "}")
++  pure ("{\"name\": " ++ pyStrLit name ++ ", " ++ String.intercalate ", " fields ++ "}")
++
++def contextFixture : IO String := contextFixtureOf "scan_context_holes" contextProg
+ 
+ /-! ### Boolean (`ordered_boolean_v1`) raw fixtures
+ 
+@@ -446,6 +498,37 @@ def ivUnstacked : IO (List String) := do
+     (HashMap.ofList [("X", dense [3, 3] #[1, 50, 60, 2, 3, 70, 4, 5, 6]), ("U", dense [3] #[0.5, 2, -1])])]
+   return out
+ 
++/-- Min-plus twin of `ivBaseProg`: `D[j, 0] := min_k X[j,k] · [k ≤ j]`, then `D[j, t+1] := D[j, t] · U[j]`. -/
++def ivMinBaseProg : TLProgram := tlprog!{
++  iter t = 4
++  tensor f64 X(j, k), U(j), D(j, t)
++  D[j, 0]    := minreduce(X[j, k] · [k ≤ j])
++  D[j, t +1] := minreduce(D[j, t] · U[j])
++}
++
++/-- The min-plus twins of the max-plus Iverson fixtures: the data is negated, so each excluded cell
++    holds a finite value SMALLER than the surviving cells and an ignored guard changes the result. -/
++def ivMinUnstacked : IO (List String) := do
++  let ij : PosPredArith := .affine ⟨#[1, 0], 0⟩
++  let jj : PosPredArith := .affine ⟨#[0, 1], 0⟩
++  let row : AssignPlan :=
++    { blAssign 1 #[3] #[blRow 3 3 #[.read (blId2 0 3 3), .iverson (.rel .le ij jj)]] with algebra := admittedAlgebraMin }
++  let sigs : Array TensorSignature := #[⟨#[3, 3], .f64⟩, ⟨#[3], .f64⟩]
++  return [← rawFixture "iv_minplus_node" sigs row #[dense [3, 3] #[-1, -2, -3, -100, -4.5, -5.25, -90, -80.5, -6]],
++    ← blScanFixture "iv_minplus_scan_base" ivMinBaseProg
++      (HashMap.ofList [("X", dense [3, 3] #[-1, -50, -60, -2, -3, -70, -4, -5, -6]), ("U", dense [3] #[0.5, 1, -2])])]
++
++/-- Every min-plus case, appended AFTER the max-plus ones: the raw assignment fixtures (real and Boolean
++    sources, both precisions inside each record), the mixed scans (real + min; real + max + min), the
++    one-`+inf`-state scan, and the Iverson twins. -/
++def minCases : IO (List String) := do
++  let raw ← tropicalRaw admittedAlgebraMin "min"
++  let mixed ← mixedContextFixtureOf "scan_mixed_init_holes_min" mixedMinProg [.zero, .posInf]
++  let mixed3 ← mixedContextFixtureOf "scan_mixed_init_holes_maxmin" mixedMaxMinProg [.zero, .negInf, .posInf]
++  let ctx ← contextFixtureOf "scan_context_holes_min" contextMinProg
++  let iv ← ivMinUnstacked
++  return raw ++ [mixed, mixed3, ctx] ++ iv
++
+ end JaxBridge.MaxPlusSmoke
+ def main (args : List String) : IO Unit := do
+   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
+@@ -453,6 +536,7 @@ def main (args : List String) : IO Unit := do
+   let ctx ← JaxBridge.MaxPlusSmoke.contextFixture
+   let bl ← JaxBridge.MaxPlusSmoke.booleanRaw
+   let iv ← JaxBridge.MaxPlusSmoke.ivUnstacked
+-  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx] ++ iv) ++ "\n]\n" ++
++  let mn ← JaxBridge.MaxPlusSmoke.minCases
++  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx] ++ iv ++ mn) ++ "\n]\n" ++
+     "BOOLEAN = [\n" ++ String.intercalate ",\n" bl ++ "\n]\n")
+-  IO.println s!"max-plus: generated {adv.length + 1 + iv.length} checked edge cases, {bl.length} Boolean raw fixtures"
++  IO.println s!"max-plus: generated {adv.length + 1 + iv.length} checked edge cases, {mn.length} min-plus cases, {bl.length} Boolean raw fixtures"
+diff --git a/leanncd/experiments/jax_bridge/ScanEmptyBaseTest.lean b/leanncd/experiments/jax_bridge/ScanEmptyBaseTest.lean
+index 2f62ca8d..ea067d48 100644
+--- a/leanncd/experiments/jax_bridge/ScanEmptyBaseTest.lean
++++ b/leanncd/experiments/jax_bridge/ScanEmptyBaseTest.lean
+@@ -203,7 +203,7 @@ def minOverMinM : TLProgram := tlprog!{ iter t = 3
+   D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
+ def minIns : HashMap String DenseTensor := env [("D0", mk [1] [0]), ("W", mk [1, 3] [2, 3, 4])]
+ 
+--- Row 8: accepted, `H` starts at `+inf`. (The JAX renderer does not take min-plus, with or without the marker.)
++-- Row 8: accepted, `H` starts at `+inf`. (The JAX renderer takes it too: Row 17 pins the render.)
+ #guard (prepared? minOverMinM minIns).isSome
+ #guard valuesAre minOverMinM minIns "H" [inf, 2, 3]
+ #guard valuesAre minOverMinM minIns "D" [0, inf, 2]
+@@ -370,4 +370,26 @@ def routesMinusBase (marker twin : TLProgram) : Bool :=
+ #guard routesMinusBase boolSeedM boolSeedE
+ #guard (routed? (copyM "max")).map (·.nExternal) == some 1 && (routed? copyMaxE).map (·.nExternal) == some 2
+ 
++/-! ## The min-plus history on the JAX renderer (Row 8's program)
++
++The gate admits `.posInf` states and min-plus statements, so the `∅` min-plus program of Row 8 renders: one
++Iverson table, the min-plus node keys, and a `pos_inf` marker on `H` (the identity of the state's sort, as
++the Lean backends evaluate it: Row 8's `[inf, 2, 3]`). Without the marker the renderer would start the
++state at `0`, silently. -/
++
++def renderedScan? (p : TLProgram) (ins : HashMap String DenseTensor) : Option String :=
++  (prepared? p ins).bind fun pp =>
++    (pp.plan.checkedNodes.toList.zipIdx.findSome? fun (n, i) => match n with | .scan c => some (i, c) | _ => none).bind
++      fun (i, c) => (renderScanNode i c).toOption
++
++-- Row 17.
++#guard rendersIverson minOverMinM minIns
++#guard (renderedScan? minOverMinM minIns).any fun s =>
++  (s.splitOn "\"state_init\": [\"pos_inf\", \"pos_inf\"]").length == 2 &&
++  (s.splitOn "\"algebra\": \"min_plus\", \"semantics\": \"ordered_min_plus_v1\"").length > 1 &&
++  (s.splitOn "neg_inf").length == 1
++-- The max-plus twin keeps `neg_inf` (the marker is the state's own sort, not a constant).
++#guard (renderedScan? maxOverMaxM xIns).any fun s =>
++  (s.splitOn "\"state_init\": [\"neg_inf\", \"neg_inf\"]").length == 2 && (s.splitOn "pos_inf").length == 1
++
+ end ScanEmptyBaseTest
+diff --git a/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean b/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
+index f3c99b06..b65a3bf3 100644
+--- a/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
++++ b/leanncd/experiments/jax_bridge/ScanIversonRefusalTest.lean
+@@ -196,6 +196,52 @@ def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
+        | .ok _ => false)
+   | none => false)
+ 
++/-! ### The min-plus half of the matrix (the support gate admits `.posInf` states and min-plus statements)
++
++The certificate is symmetric: a history in the reader's own algebra, or a REAL-written history (finite `0`
++init, annihilated by the min-plus guard `0 + +inf = +inf`), is accepted AND renders; a real reader of a
++min-plus history (init `+inf`) is refused at the same place as the max-plus case (`stateReadNotCausal`,
++a plan-layer rule the gate flip does not touch); a min-plus reader of a max-plus history has no legal source
++spelling (`sourceInvariant`), as the converse `maxOverMin` above. -/
++
++/-- Min-plus reader of a min-plus history (own `0_K = +inf`): accepted. -/
++def minOverMin : TLProgram := tlprog!{ iter t = 3
++  axis s : ℕ = 3
++  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
++  H[j, 0]    := minreduce(H0[j])
++  H[j, t +1] := minreduce(W[j, t])
++  D[j, 0]    := D0[j]
++  D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
++/-- Min-plus reader of a REAL-written history: accepted. -/
++def minOverReal : TLProgram := tlprog!{ iter t = 3
++  axis s : ℕ = 3
++  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
++  H[j, 0]    := H0[j]
++  H[j, t +1] := W[j, t]
++  D[j, 0]    := D0[j]
++  D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
++/-- Real reader of a min-plus history: refused (the unwritten cells hold `+inf`; `+inf * 0` is NaN). -/
++def realOverMin : TLProgram := tlprog!{ iter t = 3
++  axis s : ℕ = 3
++  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
++  H[j, 0]    := minreduce(H0[j])
++  H[j, t +1] := minreduce(W[j, t])
++  D[j, 0]    := D0[j]
++  D[j, t +1] := H[j, s] · [s ≤ t] }
++/-- Min-plus reader of a MAX-plus history (opposite infinity): no legal source spelling. -/
++def minOverMax : TLProgram := tlprog!{ iter t = 3
++  axis s : ℕ = 3
++  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
++  H[j, 0]    := maxreduce(H0[j])
++  H[j, t +1] := maxreduce(W[j, t])
++  D[j, 0]    := D0[j]
++  D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
++
++#guard refusalCause realOverMin == some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
++#guard rendersIverson minOverMin
++#guard rendersIverson minOverReal
++#guard (match refusalCause minOverMax with | some (.sourceInvariant _) => true | _ => false)
++
+ /-! ## The natural KV cache (nonlin fixture `kv_nat`): the value read needs its own causality certificate
+ 
+ A masked softmax (`softmax(where s ≤ t)`) certifies only the KEY read `Kh[k, s]` it feeds. The value read
+diff --git a/leanncd/test/Eval/Plan/ExecutableTest.lean b/leanncd/test/Eval/Plan/ExecutableTest.lean
+index b2126d9b..13662a1f 100644
+--- a/leanncd/test/Eval/Plan/ExecutableTest.lean
++++ b/leanncd/test/Eval/Plan/ExecutableTest.lean
+@@ -2033,9 +2033,9 @@ def scanVerdictP (profile : JaxRenderProfile) (sigs : Array TensorSignature) (ra
+ #guard scanVerdictP .maxPlus outerSigsBool linearScanBool == some (.destinationDType 5 1 .bool)
+ #guard scanVerdictP .realOnly outerSigsBool linearScanBool == some (.destinationDType 5 1 .bool)
+ 
+--- The max-plus half of the superset: `tropicalScan` (`.negInf` state, max-plus step) is admitted by
+--- `.maxPlus` and `.booleanReach`, refused by `.realOnly` (`scanNonRealState`, pinned above). A
+--- min-plus scan (`.posInf` state) is refused by every profile at its state.
++-- The tropical half of the superset: `tropicalScan` (`.negInf` state, max-plus step) and its
++-- min-plus twin `minPlusScan` (`.posInf` state, min-plus step) are admitted by `.maxPlus` and
++-- `.booleanReach`, refused by `.realOnly` at the state (`scanNonRealState`).
+ #guard scanVerdictP .maxPlus outerSigs tropicalScan == none
+ #guard scanVerdictP .booleanReach outerSigs tropicalScan == none
+ #guard scanVerdictP .realOnly outerSigs tropicalScan == some (.scanNonRealState 5 0)
+@@ -2044,8 +2044,9 @@ def minPlusScan : RawScanPlan :=
+     states := #[{ stateS with initValue := .posInf }]
+     stepBlock := { stepBlock with steps := #[.assign { stepAssign with algebra := admittedAlgebraMin }] } }
+ #guard scanChecks outerSigs minPlusScan
+-#guard scanVerdictP .maxPlus outerSigs minPlusScan == some (.scanNonRealState 5 0)
+-#guard scanVerdictP .booleanReach outerSigs minPlusScan == some (.scanNonRealState 5 0)
++#guard scanVerdictP .maxPlus outerSigs minPlusScan == none
++#guard scanVerdictP .booleanReach outerSigs minPlusScan == none
++#guard scanVerdictP .realOnly outerSigs minPlusScan == some (.scanNonRealState 5 0)
+ 
+ -- A Boolean state cannot start at `±∞`: the CHECKER refuses it (`stateInitNotAdmitted`), so no checked
+ -- Boolean scan with a non-zero `initValue` exists for the gate to see — which is why the gate carries no
+@@ -2135,17 +2136,29 @@ def boolCastAssign : AssignPlan :=
+ #guard !profChecks false boolBoolSigs { boolDestAssign with algebra := admittedAlgebraMax }
+ #guard (match profVerdict .booleanReach false boolBoolSigs { boolDestAssign with algebra := admittedAlgebraMax } with
+   | some (.scanMultiAxis 999) => true | _ => false)
+--- The max-plus half of the superset keeps its verdicts: a max-plus statement with a Boolean source is
+--- admitted by `.maxPlus` AND `.booleanReach`, refused by `.realOnly`; min-plus is refused by all three.
++-- The tropical half of the superset, in BOTH directions: a max-plus or min-plus statement, over a
++-- real source or a Boolean source (a `boolToTropical` read, spellable in the DSL for either
++-- direction), is admitted by `.maxPlus` AND `.booleanReach` and refused by `.realOnly` at the algebra.
+ #guard profChecks false boolSourceSigs { idAssign with algebra := admittedAlgebraMax }
+ #guard profVerdict .maxPlus false boolSourceSigs { idAssign with algebra := admittedAlgebraMax } == none
+ #guard profVerdict .booleanReach false boolSourceSigs { idAssign with algebra := admittedAlgebraMax } == none
+ #guard profVerdict .realOnly false boolSourceSigs { idAssign with algebra := admittedAlgebraMax }
+   == some (.unsupportedAlgebra 7 admittedAlgebraMax)
+-#guard profVerdict .maxPlus false idSigs { idAssign with algebra := admittedAlgebraMin }
++#guard profVerdict .maxPlus false idSigs { idAssign with algebra := admittedAlgebraMin } == none
++#guard profVerdict .booleanReach false idSigs { idAssign with algebra := admittedAlgebraMin } == none
++#guard profVerdict .realOnly false idSigs { idAssign with algebra := admittedAlgebraMin }
+   == some (.unsupportedAlgebra 7 admittedAlgebraMin)
+-#guard profVerdict .booleanReach false idSigs { idAssign with algebra := admittedAlgebraMin }
++#guard profChecks false boolSourceSigs { idAssign with algebra := admittedAlgebraMin }
++#guard profVerdict .maxPlus false boolSourceSigs { idAssign with algebra := admittedAlgebraMin } == none
++#guard profVerdict .booleanReach false boolSourceSigs { idAssign with algebra := admittedAlgebraMin } == none
++#guard profVerdict .realOnly false boolSourceSigs { idAssign with algebra := admittedAlgebraMin }
+   == some (.unsupportedAlgebra 7 admittedAlgebraMin)
++-- Binary32 min-plus: the profile compares against `admittedAlgebraF32Min` (`TropicalDir.algebra .min .float32`),
++-- over a real source here and over a Boolean source in Pin 7 below.
++#guard profChecks true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min }
++#guard profVerdict .maxPlus true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min } == none
++#guard profVerdict .realOnly true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min }
++  == some (.unsupportedAlgebra 7 admittedAlgebraF32Min)
+ -- A real source under real sum-product keeps being admitted by every profile (the unchanged control).
+ #guard profVerdict .realOnly false idSigs idAssign == none
+ #guard profVerdict .maxPlus false idSigs idAssign == none
+@@ -2166,6 +2179,10 @@ def closedAssign32 : AssignPlan := { idAssign with algebra := admittedAlgebraF32
+ #guard profVerdict .booleanReach true boolSourceSigs32 closedAssign32 == none
+ #guard profVerdict .realOnly true boolSourceSigs32 closedAssign32 == some (.sourceDType 7 0 0 .bool)
+ #guard profVerdict .maxPlus true boolSourceSigs32 closedAssign32 == some (.sourceDType 7 0 0 .bool)
++-- The same Boolean source read by a binary32 MIN-plus statement is admitted (`boolToTropical`).
++#guard profChecks true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebraF32Min }
++#guard profVerdict .maxPlus true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebraF32Min }
++  == none
+ -- A binary32 real source in a Boolean statement is refused; an f64 source in the binary32 graph is a
+ -- checker-level mismatch (never the gate's), and the binary64 sum-product algebra is not the binary32 one.
+ #guard profVerdict .booleanReach true boolDestSigs32 boolDestAssign == some (.sourceDType 7 0 0 .f32)
+@@ -2173,4 +2190,14 @@ def closedAssign32 : AssignPlan := { idAssign with algebra := admittedAlgebraF32
+ #guard profVerdict .booleanReach true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebra }
+   == some (.scanMultiAxis 999)
+ 
++-- Pin 8 (`TropicalDir.all` exhaustiveness). The compiler checks every `match` on `TropicalDir` but not the
++-- list literal `TropicalDir.all`, which the gate (`admitsStateInit`) scans: a direction missing from it would
++-- silently have its scan init refused. `tropicalDirListed` is wildcard-free, so a new constructor breaks THIS
++-- build until it gets an arm here (and a `#guard` below); the guard then checks the constructor is in `all`.
++def tropicalDirListed : TropicalDir → Bool
++  | .max => TropicalDir.all.contains .max
++  | .min => TropicalDir.all.contains .min
++#guard tropicalDirListed .max
++#guard tropicalDirListed .min
++
+ end LeanNCD.Eval.Plan.ExecutableTest

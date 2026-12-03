@@ -1,0 +1,418 @@
+diff --git a/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py b/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
+index a1d5b2fa..8da242ef 100644
+--- a/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
++++ b/leanncd/experiments/jax_bridge/evalplan_affine_runtime.py
+@@ -15,13 +15,16 @@ Load-bearing properties (whole-branch review gate):
+   comparison. Float64 values are created only during execution, after that gate can have been
+   enabled; importing this module while x64 is disabled cannot cache a silently narrowed scalar.
+   Float32 needs no x64 (its callers run with x64 DISABLED, so no float64 can arise at all).
+-* **Three algebras, chosen per node by `_algebra`** (which returns `(factor_op, factor_id, reduce_op,
++* **Four algebras, chosen per node by `_algebra`** (which returns `(factor_op, factor_id, reduce_op,
+   reduce_id, tropical)`; the tropical algebras are rows of the `_TROPICAL` table keyed by the tag, the
+   scan state-init markers rows of `_STATE_INIT`). A node without an `"algebra"` key is the real
+   sum-product (factor op `multiply` seeded `1`, reduction/term op `add` seeded `0`, pad `0`). A node
+   with `"algebra": "max_plus"` (which requires `"semantics": "ordered_max_plus_v1"`) uses factor op
+   `_ordered_add` seeded `0` and reduction/term op `_ordered_max` seeded and padded with `-inf`; its
+   factors must carry explicit `bool_to_tropical`/`real_to_bool` cast metadata (`_check_factors`).
++  `"algebra": "min_plus"` (requires `"semantics": "ordered_min_plus_v1"`) is the mirror: the same factor op
++  `_ordered_add` seeded `0`, reduction/term op `_ordered_min` seeded and padded with `+inf` (a false
++  Boolean source casts to `+inf`, a true one to `0`); the tropical cast-metadata rule applies unchanged.
+   A node with `"algebra": "boolean"` (requires `"semantics": "ordered_boolean_v1"`) runs over the
+   real carrier with factor op `_ordered_min` seeded `1` and reduction/term op `_ordered_max` seeded
+   and padded with `0`; values are NOT normalised to {0, 1} (mirrors Lean: 0.5 propagates, 2.0 clamps,
+@@ -29,10 +32,10 @@ Load-bearing properties (whole-branch review gate):
+   `bool_to_tropical` key, or `tag: "iverson"` records whose `include` table (0/1 per coordinate of the
+   term's full iteration shape, decided in Lean) becomes `where(include, 1, 0)`; the runtime evaluates
+   no predicate. An Iverson factor is admitted in every algebra: the same `include` table becomes
+-  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; Boolean: `1` / `0`), so a
++  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; min-plus: `0` / `+inf`; Boolean: `1` / `0`), so a
+   guard-false contribution is EVALUATED and annihilated, not skipped.
+   Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
+-  and Boolean algebras, `-inf` for max-plus (the factor-product seed stays `0` there).
++  and Boolean algebras, `-inf` for max-plus, `+inf` for min-plus (the factor-product seed stays `0` there).
+ * **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
+   (invalid entries carry the placeholder `0`) and re-pads invalid entries with `jnp.where(mask, …,
+   pad)` (`0.0` real, `-inf` max-plus). It never relies on JAX's own out-of-bounds gather, which may
+@@ -44,9 +47,9 @@ Load-bearing properties (whole-branch review gate):
+   source-declared `reference64`/`reference32` fold order rather than an XLA-chosen tree reduction.
+ * **Empty/zero boundaries.** An empty factor array yields the factor identity (ones; `0` under
+   max-plus); an empty term array yields an output filled with the reduction identity (zeros; `-inf`
+-  under max-plus); a zero reduction extent yields that same identity; a zero output extent yields
++  under max-plus, `+inf` under min-plus); a zero reduction extent yields that same identity; a zero output extent yields
+   empty storage. A scan state starts at the `_STATE_INIT` value of its marker (`0` for `"zero"`,
+-  `-inf` for `"neg_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
++  `-inf` for `"neg_inf"`, `+inf` for `"pos_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
+   produces for a scan with no `-inf` state, max-plus statements or not.
+ * **Graph order.** Positional nodes execute in checked order, each writing its destination slot
+   before any later node reads it.
+@@ -72,7 +75,8 @@ Load-bearing properties (whole-branch review gate):
+ * **Differentiable** with respect to the floating input tensors (integer gather + `where` + loops).
+   `_ordered_add` carries a custom JVP (tangent `da + db`) so its IEEE signed-zero primal correction
+   does not erase the ordinary finite-input addition derivative; the max-plus fold's gradient goes
+-  through `_ordered_max`'s `where` selection.
++  through `_ordered_max`'s `where` selection, the min-plus fold's through `_ordered_min`'s (a tie keeps
++  the FIRST operand, so the first minimal element takes the gradient).
+ """
+ 
+ from __future__ import annotations
+@@ -173,9 +177,10 @@ def _ordered_add_jvp(primals, tangents):
+ 
+ # Tropical algebras by tag: (required semantics, reduce op, reduce identity, name in the semantics error).
+ # Every tropical algebra shares factor op `_ordered_add` seeded `0`; only the reduction side varies.
+-_TROPICAL = {"max_plus": ("ordered_max_plus_v1", _ordered_max, -math.inf, "max-plus")}
++_TROPICAL = {"max_plus": ("ordered_max_plus_v1", _ordered_max, -math.inf, "max-plus"),
++             "min_plus": ("ordered_min_plus_v1", _ordered_min, math.inf, "min-plus")}
+ # Scan `state_init` marker -> initial value of every state element it names.
+-_STATE_INIT = {"zero": 0, "neg_inf": -math.inf}
++_STATE_INIT = {"zero": 0, "neg_inf": -math.inf, "pos_inf": math.inf}
+ 
+ 
+ def _algebra(node, dtype):
+diff --git a/leanncd/experiments/jax_bridge/evalplan_maxplus_smoke.py b/leanncd/experiments/jax_bridge/evalplan_maxplus_smoke.py
+index dca46f29..5ab6f73b 100644
+--- a/leanncd/experiments/jax_bridge/evalplan_maxplus_smoke.py
++++ b/leanncd/experiments/jax_bridge/evalplan_maxplus_smoke.py
+@@ -205,7 +205,7 @@ def verify(precision, checked_path, logic_path=None):
+ 
+     checked_module = load(checked_path)
+     fixtures = checked_module.ADVERSARIAL
+-    assert len(fixtures) == 18
++    assert len(fixtures) == 35, "18 max-plus/real fixtures followed by the 17 min-plus ones"
+     bool_fixtures = checked_module.BOOLEAN
+     assert len(bool_fixtures) == 18
+     for f in fixtures + bool_fixtures:
+@@ -221,33 +221,50 @@ def verify(precision, checked_path, logic_path=None):
+                                       else entry(output)})
+ 
+     by = {f["name"]: f for f in fixtures}
+-    holes = np.asarray(run(by["scan_context_holes"])[0])
+-    assert np.isneginf(holes[1, 0]) and np.array_equal(
+-        holes[:, 1:], np.asarray([[7, 13, 19], [11, 17, 23]], dtype=nd)), holes
+-    assert np.isnan(np.asarray(run(by["false_source_opposing_infinity"]))[0])
+-
+-    # Every max-plus term must reach the fold: B wins at 0, A at 2 and 4, C at 3, NaN in a non-last term at 5.
+-    multi = by["max_multi_term_winners"]
+-    assert len(multi["assign" + suffix]["terms"]) == 3, "max_multi_term_winners must render three terms"
+-    for jit in (False, True):
+-        got = np.asarray(run(multi, jit))
+-        wanted = np.asarray([2, -np.inf, 5, 7, 9, np.nan], dtype=nd)
+-        assert np.array_equal(got, wanted, equal_nan=True), ("max_multi_term_winners", jit, got)
++    # One check per direction. The min-plus hole starts at `+inf` (`pos_inf`), and the opposite infinity of the
++    # false cast and a source infinity is NaN.
++    for hole, opposing, is_inf in (("scan_context_holes", "false_source_opposing_infinity", np.isneginf),
++                                   ("scan_context_holes_min", "false_source_opposing_infinity_min", np.isposinf)):
++        holes = np.asarray(run(by[hole])[0])
++        assert is_inf(holes[1, 0]) and np.array_equal(
++            holes[:, 1:], np.asarray([[7, 13, 19], [11, 17, 23]], dtype=nd)), (hole, holes)
++        assert np.isnan(np.asarray(run(by[opposing]))[0]), opposing
++
++    # Every tropical term must reach the fold: B wins at 0, A at 2 and 4, C at 3, NaN in a non-last term at 5.
++    # The min-plus twin runs the negated data: the same terms win and `-inf` becomes `+inf`.
++    for name, wanted in (("max_multi_term_winners", [2, -np.inf, 5, 7, 9, np.nan]),
++                         ("min_multi_term_winners", [-2, np.inf, -5, -7, -9, np.nan])):
++        multi = by[name]
++        assert len(multi["assign" + suffix]["terms"]) == 3, name + " must render three terms"
++        for jit in (False, True):
++            got = np.asarray(run(multi, jit))
++            assert np.array_equal(got, np.asarray(wanted, dtype=nd), equal_nan=True), (name, jit, got)
+ 
+     # Iverson factors on the UNSTACKED include-table path (non-scan real / max-plus nodes and a scan BASE
+     # block), against independent numpy loops. Every excluded cell holds a finite value larger than the
+     # surviving ones, so an ignored guard (or a wrong annihilator) changes the result.
++    # The min-plus twins use negated data, so every excluded cell holds a finite value SMALLER than the
++    # surviving ones: an ignored guard changes the result in that direction too.
++    su = np.asarray([.5, 1, -2], dtype=nd)
++
++    def iverson_wants(label, pick, ivx, sx):
++        """Independent numpy loops (`pick` = `max` or `min`): the guarded row fold, and the scan whose base block
++        is the guarded fold and whose steps add `su`. Each must differ from the unguarded fold."""
++        node = np.asarray([pick(ivx[i, j] for j in range(3) if i <= j) for i in range(3)], dtype=nd)
++        assert not np.array_equal(node, np.asarray([pick(row) for row in ivx], dtype=nd)), label
++        scan = np.zeros((3, 4), dtype=nd)
++        scan[:, 0] = [pick(sx[j, k] for k in range(3) if k <= j) for j in range(3)]
++        for step in range(1, 4):
++            scan[:, step] = scan[:, step - 1] + su
++        assert not np.array_equal(scan[:, 0], np.asarray([pick(row) for row in sx], dtype=nd)), label
++        return node, scan
++
+     ivx = np.asarray([[1, 2, 3], [100, 4.5, 5.25], [90, 80.5, 6]], dtype=nd)
+-    want_max = np.asarray([max(ivx[i, j] for j in range(3) if i <= j) for i in range(3)], dtype=nd)
+-    want_sum = np.asarray([sum((ivx[i, j] for j in range(3) if i <= j), nd(0)) for i in range(3)], dtype=nd)
+-    assert not np.array_equal(want_max, ivx.max(axis=1)) and not np.array_equal(want_sum, ivx.sum(axis=1))
+     sx = np.asarray([[1, 50, 60], [2, 3, 70], [4, 5, 6]], dtype=nd)
+-    su = np.asarray([.5, 1, -2], dtype=nd)
+-    want_scan = np.zeros((3, 4), dtype=nd)
+-    want_scan[:, 0] = [max(sx[j, k] for k in range(3) if k <= j) for j in range(3)]
+-    for step in range(1, 4):
+-        want_scan[:, step] = want_scan[:, step - 1] + su
+-    assert not np.array_equal(want_scan[:, 0], sx.max(axis=1))
++    want_max, want_scan = iverson_wants("max", max, ivx, sx)
++    want_min, want_min_scan = iverson_wants("min", min, -ivx, -sx)
++    want_sum = np.asarray([sum((ivx[i, j] for j in range(3) if i <= j), nd(0)) for i in range(3)], dtype=nd)
++    assert not np.array_equal(want_sum, ivx.sum(axis=1))
+     # REAL-algebra scan base block: `D[j, 0] := sum_k X[j,k] · [k <= j]`, then `D[j, t+1] := D[j, t] · U[j]`.
+     ru = np.asarray([.5, 2, -1], dtype=nd)
+     want_real_scan = np.zeros((3, 4), dtype=nd)
+@@ -264,27 +281,38 @@ def verify(precision, checked_path, logic_path=None):
+         got = np.asarray(run(by["iv_real_scan_base"], jit)[0])
+         assert got.dtype == nd and np.array_equal(got, want_real_scan), ("iv_real_scan_base", jit, got, want_real_scan)
+ 
++    for jit in (False, True):
++        got = np.asarray(run(by["iv_minplus_node"], jit))
++        assert got.dtype == nd and np.array_equal(got, want_min), ("iv_minplus_node", jit, got, want_min)
++        got = np.asarray(run(by["iv_minplus_scan_base"], jit)[0])
++        assert got.dtype == nd and np.array_equal(got, want_min_scan), (
++            "iv_minplus_scan_base", jit, got, want_min_scan)
++
+     # Validate metadata even for empty domains: no silently ignored invalid tags.
+-    template = by["bool_to_tropical_true"]
++    # Each tropical direction gets the same metadata rules: `("", max-plus template)` and `("min_", min-plus
++    # template)`. The min-plus refusals are additionally pinned to their messages (`unknown_reason` below).
+     cases = []
++    f = copy.deepcopy(by["bool_to_tropical_true"])
++    f["assign" + suffix].update(algebra="no_such_algebra")
++    cases.append(("unknown_algebra", f))
++    for prefix, template in (("", "bool_to_tropical_true"), ("min_", "bool_to_tropical_min_true")):
++        for name, changes in [
++            ("unknown_semantics", {"semantics": "future"}),
++            ("missing_semantics", {"semantics": None}),
++        ]:
++            f = copy.deepcopy(by[template])
++            f["assign" + suffix].update(changes)
++            cases.append((prefix + name, f))
++        for name, changes in [
++            ("missing_cast", {"bool_to_tropical": None}),
++            ("non_bool_cast", {"bool_to_tropical": 1}),
++            ("real_to_bool", {"real_to_bool": True}),
++        ]:
++            f = copy.deepcopy(by[template])
++            f["assign" + suffix]["terms"][0]["factors"][0].update(changes)
++            cases.append((prefix + name, f))
+     for name, changes in [
+-        ("unknown_algebra", {"algebra": "min_plus"}),
+-        ("unknown_semantics", {"semantics": "future"}),
+-        ("missing_semantics", {"semantics": None}),
+-    ]:
+-        f = copy.deepcopy(template)
+-        f["assign" + suffix].update(changes)
+-        cases.append((name, f))
+-    for name, changes in [
+-        ("missing_cast", {"bool_to_tropical": None}),
+-        ("non_bool_cast", {"bool_to_tropical": 1}),
+-        ("real_to_bool", {"real_to_bool": True}),
+-    ]:
+-        f = copy.deepcopy(template)
+-        f["assign" + suffix]["terms"][0]["factors"][0].update(changes)
+-        cases.append((name, f))
+-    for name, changes in [
+-        ("unknown_init", {"state_init": ["pos_inf"]}),
++        ("unknown_init", {"state_init": ["no_such_init"]}),
+         ("init_count", {"state_init": []}),
+         ("unknown_scan_semantics", {"semantics": "future"}),
+     ]:
+@@ -294,17 +322,16 @@ def verify(precision, checked_path, logic_path=None):
+     # Hole in the scan-level checks: an empty step range must still validate the step block.
+     f = copy.deepcopy(by["scan_context_holes"])
+     f["scan" + suffix].update(step_count=0)
+-    f["scan" + suffix]["step"]["nodes"][0]["algebra"] = "min_plus"
++    f["scan" + suffix]["step"]["nodes"][0]["algebra"] = "no_such_algebra"
+     cases.append(("empty_step_unknown_algebra", f))
+-    f = copy.deepcopy(by["scan_context_holes"])
+-    f["scan" + suffix].update(step_count=0)
+-    f["scan" + suffix]["step"]["nodes"][0]["terms"][0]["factors"][0]["bool_to_tropical"] = None
+-    cases.append(("empty_step_bad_factor_metadata", f))
+-    # Accept-neighbour: the same empty-range record with an unmodified step block is admitted.
+-    f = copy.deepcopy(by["scan_context_holes"])
+-    f["scan" + suffix].update(step_count=0)
+-    for jit in (False, True):
+-        assert len(run(f, jit)) == 1, ("empty step range with a valid step block must run", jit)
++    # Accept-neighbour: the same empty-range record with an unmodified step block is admitted, in both directions.
++    for prefix, fixture in (("", "scan_context_holes"), ("min_", "scan_context_holes_min")):
++        f = copy.deepcopy(by[fixture])
++        f["scan" + suffix].update(step_count=0)
++        for jit in (False, True):
++            assert len(run(f, jit)) == 1, (prefix + "empty step range with a valid step block must run", jit)
++        f["scan" + suffix]["step"]["nodes"][0]["terms"][0]["factors"][0]["bool_to_tropical"] = None
++        cases.append(("empty_step_" + prefix + "bad_factor_metadata", f))
+     # A max-plus scan whose states all start at 0 is legal (the Lean emitter writes `state_init` only
+     # when some state is `.negInf`): omitting it must equal declaring every state "zero", never refuse.
+     explicit = copy.deepcopy(by["scan_context_holes"])
+@@ -315,11 +342,51 @@ def verify(precision, checked_path, logic_path=None):
+         a, b = run(explicit, jit), run(omitted, jit)
+         assert len(a) == len(b) and all(np.array_equal(np.asarray(x), np.asarray(y), equal_nan=True)
+                                         for x, y in zip(a, b)), ("omitted state_init must mean zero", jit)
++    # Min-plus only: the cross-algebra semantics pairs, a semantics tag without an algebra, and the `pos_inf` spellings.
++    min_t = "bool_to_tropical_min_true"
++    f = copy.deepcopy(by[min_t])
++    f["assign" + suffix].update(semantics="ordered_max_plus_v1")
++    cases.append(("min_plus_with_max_semantics", f))
++    f = copy.deepcopy(by["bool_to_tropical_true"])  # a max-plus node must not accept min-plus semantics
++    f["assign" + suffix].update(semantics="ordered_min_plus_v1")
++    cases.append(("max_plus_with_min_semantics", f))
++    f = copy.deepcopy(by[min_t])
++    f["assign" + suffix].pop("algebra")
++    cases.append(("min_semantics_without_algebra", f))
++    for name, init in [("init_inf_spelling", ["inf"]), ("init_wrong_case", ["Pos_Inf"]), ("init_not_a_string", [None])]:
++        f = copy.deepcopy(by["scan_context_holes_min"])
++        f["scan" + suffix].update(state_init=init)
++        cases.append((name, f))
++    # Accept-neighbours of the re-pointed `unknown_init`: `pos_inf` / `neg_inf` / `zero` are admitted and each
++    # starts the hole at ITS identity (a two-way map would start the `pos_inf` state at `-inf`).
++    for init, is_inf in (("pos_inf", np.isposinf), ("neg_inf", np.isneginf)):
++        for fixture in ("scan_context_holes", "scan_context_holes_min"):
++            f = copy.deepcopy(by[fixture])
++            f["scan" + suffix].update(state_init=[init])
++            for jit in (False, True):
++                swapped = np.asarray(run(f, jit)[0])
++                assert is_inf(swapped[1, 0]), (fixture, init, jit, swapped)
++    f = copy.deepcopy(by["scan_context_holes_min"])
++    f["scan" + suffix].update(state_init=["zero"])
++    for jit in (False, True):
++        assert np.asarray(run(f, jit)[0])[1, 0].view(ud) == ud(0), ("zero init", jit)
++    unknown_reason = {name: "unknown algebra" for name in ("unknown_algebra", "empty_step_unknown_algebra")}
++    unknown_reason.update({name: "invalid state_init" for name in (
++        "unknown_init", "init_count", "init_inf_spelling", "init_wrong_case", "init_not_a_string")})
++    unknown_reason.update({name: "min-plus requires ordered_min_plus_v1" for name in (
++        "min_unknown_semantics", "min_missing_semantics", "min_plus_with_max_semantics")})
++    unknown_reason.update({"max_plus_with_min_semantics": "max-plus requires ordered_max_plus_v1",
++                           "min_missing_cast": "explicit cast metadata", "min_non_bool_cast": "explicit cast metadata",
++                           "empty_step_min_bad_factor_metadata": "explicit cast metadata",
++                           "min_real_to_bool": "real_to_bool is not supported",
++                           "min_semantics_without_algebra": "legacy metadata-free"})
+     for name, f in cases:
+         for jit in (False, True):
+             try:
+                 run(f, jit)
+             except ValueError as error:
++                # (A refusal pinned to a message cannot keep passing for the wrong reason.)
++                assert unknown_reason.get(name, "") in str(error), (name, jit, str(error))
+                 report["refusals"].append({"name": name, "jit": jit, "error": str(error)})
+             else:
+                 raise AssertionError(("metadata silently admitted", name, jit))
+@@ -406,6 +473,7 @@ def verify(precision, checked_path, logic_path=None):
+     refusal("bool_unknown_semantics", t, lambda n: n.update(semantics="future"))
+     refusal("bool_missing_semantics", t, lambda n: n.pop("semantics"))
+     refusal("bool_max_plus_semantics", t, lambda n: n.update(semantics="ordered_max_plus_v1"))
++    refusal("bool_min_plus_semantics", t, lambda n: n.update(semantics="ordered_min_plus_v1"))
+     refusal("semantics_without_algebra", t, lambda n: n.pop("algebra"))
+     refusal("bool_real_to_bool_true", t, lambda n: read_factor(n).update(real_to_bool=True))
+     refusal("bool_real_to_bool_missing", t, lambda n: read_factor(n).pop("real_to_bool"))
+@@ -433,7 +501,7 @@ def verify(precision, checked_path, logic_path=None):
+     for jit in (False, True):
+         assert len(run(f, jit)) == 1, ("empty step range with a valid Boolean step block must run", jit)
+     bool_reason = {name: "ordered_boolean_v1 semantics" for name in (
+-        "bool_unknown_semantics", "bool_missing_semantics", "bool_max_plus_semantics")}
++        "bool_unknown_semantics", "bool_missing_semantics", "bool_max_plus_semantics", "bool_min_plus_semantics")}
+     bool_reason.update({name: "boolean read requires" for name in (
+         "bool_real_to_bool_true", "bool_real_to_bool_missing", "bool_bool_to_tropical_key", "bool_missing_tag")})
+     bool_reason.update({name: "include must be one 0/1 entry" for name in (
+@@ -456,22 +524,27 @@ def verify(precision, checked_path, logic_path=None):
+                 raise AssertionError(("Boolean metadata silently admitted", name, jit))
+ 
+     for jit in (False, True):
+-        assert float(run(by["max_factor_order_cancellation"], jit)) == 1, \
+-            "max_factor_order_cancellation: ordered [+2^54,-2^54,1] must retain one"
+-        reciprocal = np.asarray(run(by["max_reciprocal_partial_oob"], jit))
+-        assert reciprocal[0] == nd(.5) and np.all(np.isneginf(reciprocal[1:])), \
+-            ("max_reciprocal_partial_oob", jit, reciprocal)
+-        mixed = by["scan_mixed_init_holes"]
+-        node = mixed["scan" + suffix]
+-        assert len(node["dests"]) == 2 and sorted(node["state_init"]) == ["neg_inf", "zero"]
+-        for history, init in zip(run(mixed, jit), node["state_init"]):
+-            history = np.asarray(history)
+-            assert history[0, 0] == nd(3) and np.array_equal(
+-                history[:, 1:], np.asarray([[7, 13, 19], [11, 17, 23]], dtype=nd)), \
+-                ("scan_mixed_init_holes_history", jit, init, history)
+-            assert (np.isneginf(history[1, 0]) if init == "neg_inf" else
+-                    history[1, 0].view(ud) == ud(0)), \
+-                ("scan_mixed_init_holes_base", jit, init, history)
++        for direction, is_inf in (("max", np.isneginf), ("min", np.isposinf)):
++            assert float(run(by[direction + "_factor_order_cancellation"], jit)) == 1, \
++                direction + "_factor_order_cancellation: ordered [+2^54,-2^54,1] must retain one"
++            reciprocal = np.asarray(run(by[direction + "_reciprocal_partial_oob"], jit))
++            assert reciprocal[0] == nd(.5) and np.all(is_inf(reciprocal[1:])), \
++                (direction + "_reciprocal_partial_oob", jit, reciprocal)
++        # Mixed scans: every state's hole cell starts at ITS init's identity (`0` / `-inf` / `+inf`).
++        for fixture, inits in (("scan_mixed_init_holes", ["neg_inf", "zero"]),
++                               ("scan_mixed_init_holes_min", ["pos_inf", "zero"]),
++                               ("scan_mixed_init_holes_maxmin", ["neg_inf", "pos_inf", "zero"])):
++            mixed = by[fixture]
++            node = mixed["scan" + suffix]
++            assert len(node["dests"]) == len(inits) and sorted(node["state_init"]) == inits
++            for history, init in zip(run(mixed, jit), node["state_init"]):
++                history = np.asarray(history)
++                assert history[0, 0] == nd(3) and np.array_equal(
++                    history[:, 1:], np.asarray([[7, 13, 19], [11, 17, 23]], dtype=nd)), \
++                    (fixture + "_history", jit, init, history)
++                assert {"neg_inf": np.isneginf, "pos_inf": np.isposinf,
++                        "zero": lambda h: h.view(ud) == ud(0)}[init](history[1, 0]), \
++                    (fixture + "_base", jit, init, history)
+ 
+     # Ordered scalar contracts, including the zero-seed JVP regression.
+     a = jnp.asarray([0., -0., np.nan, 2., np.nan], dtype=dt)
+@@ -488,6 +561,58 @@ def verify(precision, checked_path, logic_path=None):
+         assert float((jax.jit(grad) if jit else grad)(dt(0))) == 1, \
+             "ordered_add_jvp_init: a winning zero Init must retain derivative one"
+ 
++    # --- Min-plus gradients: `jax.grad` through the emitted min-plus statements/scan. The independent expectation
++    # is the FIRST-minimum rule (`_ordered_min` keeps its first operand on a tie; the `+inf` seed loses to
++    # nothing, so an all-`+inf` coordinate sends the gradient nowhere). Every gradient must be finite (no NaN
++    # from `where` / `+inf`), also with a `+inf` cell inside the differentiated loss.
++    report["min_gradients"] = []
++
++    def min_gradient(label, f, loss, wanted):
++        xs = [array(t) for t in f["store" + suffix]]
++        for jit in (False, True):
++            grad = jax.grad(loss)
++            got = (jax.jit(grad) if jit else grad)(xs)
++            assert len(got) == len(wanted)
++            for slot, (g, w) in enumerate(zip(got, wanted)):
++                g = np.asarray(g)
++                assert g.dtype == nd and np.all(np.isfinite(g)), (label, jit, slot, g)
++                assert np.array_equal(g, np.asarray(w, dtype=nd)), (label, jit, slot, g, w)
++            report["min_gradients"].append({"name": label, "jit": jit, "gradients": [np.asarray(g).tolist() for g in got]})
++
++    multi = by["min_multi_term_winners"]
++    node = multi["assign" + suffix]
++    # Winners (values -2, +inf, -5, -7, -9, NaN): B at 0, nobody at 1 (the +inf seed keeps ties), A at 2 and 4, C at 3.
++    min_gradient("min_multi_term_winners_grad", multi,
++                 lambda xs: rt.run_assign(node, xs, dtype=dt)[:5].sum(),
++                 [[0, 0, 1, 0, 1, 0], [1, 0, 0, 0, 0, 0], [0, 0, 0, 1, 0, 0]])
++    # Tie at coordinate 0 (A = B = -2): the FIRST term in fold order takes the whole gradient.
++    tied = copy.deepcopy(multi)
++    tied["store" + suffix][0] = entry(np.asarray([-2, np.inf, -5, np.inf, -9, -1], dtype=nd))
++    min_gradient("min_multi_term_tie_grad", tied,
++                 lambda xs: rt.run_assign(node, xs, dtype=dt)[:5].sum(),
++                 [[1, 0, 1, 0, 1, 0], [0, 0, 0, 0, 0, 0], [0, 0, 0, 1, 0, 0]])
++    # (The signed-zero tie of the min fold is NOT observable in a min-plus value: every factor product starts at
++    # `+0` and `+0 + -0 = +0`, so the tie order is pinned by the gradient above and by the Boolean fixtures.)
++    scan = by["iv_minplus_scan_base"]
++    scan_node = scan["scan" + suffix]
++    # D[j,0] = min_{k<=j} X[j,k] picks k = 0, 1, 2 (first minimum) and each D[j,t] adds t * U[j]: sum_t,j D.
++    min_gradient("iv_minplus_scan_base_grad", scan,
++                 lambda xs: rt._run_scan_node(scan_node, xs, dt)[0].sum(),
++                 [[[4, 0, 0], [0, 4, 0], [0, 0, 4]], [6, 6, 6], np.zeros((3, 4))])
++    hole = by["scan_context_holes_min"]
++    hole_node = hole["scan" + suffix]
++    # The history cell [1, 0] stays at its `pos_inf` init and sits INSIDE the loss (S.sum() == +inf): X[0] and
++    # the three read rows of Y still receive gradient one, with no NaN.
++    min_gradient("scan_context_holes_min_grad", hole,
++                 lambda xs: rt._run_scan_node(hole_node, xs, dt)[0].sum(),
++                 [[1, 0], [[1, 1], [1, 1], [1, 1], [0, 0]], np.zeros((2, 4))])
++    # `_ordered_min` scalar gradient: the first operand wins a tie and `+inf` is never selected over a finite value.
++    for x, y, wanted in ((1., 1., (1, 0)), (1., 2., (1, 0)), (2., 1., (0, 1)), (np.inf, 3., (0, 1)), (3., np.inf, (1, 0))):
++        for jit in (False, True):
++            grads = jax.grad(rt._ordered_min, argnums=(0, 1))
++            got = (jax.jit(grads) if jit else grads)(dt(x), dt(y))
++            assert tuple(float(g) for g in got) == wanted, ("_ordered_min grad", x, y, jit, got)
++
+     if logic_path:
+         import evalplan_logic_smoke as oracle
+         logic = load(logic_path).FIXTURES
+@@ -558,4 +683,5 @@ if __name__ == "__main__":
+           f"{len(result['refusals'])} refusals, {len(result.get('logic', []))} source views, "
+           f"{len(result.get('gradient_points', []))} gradient input points, "
+           f"{len(result.get('point_forwards', []))} point-forward views, "
+-          f"{len(result.get('gradients', []))} gradient views")
++          f"{len(result.get('gradients', []))} gradient views, "
++          f"{len(result['min_gradients'])} min-plus gradient views")

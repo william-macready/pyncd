@@ -1,0 +1,370 @@
+diff --git a/leanncd/AGENTS.md b/leanncd/AGENTS.md
+index cb923566..7d98fff0 100644
+--- a/leanncd/AGENTS.md
++++ b/leanncd/AGENTS.md
+@@ -364,7 +364,7 @@ Small subsystems (no dedicated node — each <170 lines, single-file or near it)
+ | Experimental/scratch work | `spikes/` — gitignored except thirteen tracked files, all off the default build: `spikes/BrNF.lean` (for its wiring-combinator technique) and the twelve pre-Scatter audit probes (`spikes/Axis*Probe.lean` plus their `.output.txt` captures). The semantic-core prototype lives separately in `LeanNCD/Semantics/` and is checked by the non-default `SemanticCoreSpike` target. ⚠️ The ignore pattern is `spikes/*`, **not** `spikes/` — a directory-pattern ignore short-circuits before per-file `!` negations are consulted for *untracked* paths, so `!spikes/<file>` only works under the `spikes/*` form. `!spikes/BrNF.lean` appeared to work under the old `spikes/` form only because that file was `git mv`'d while already tracked and so never faced the ignore check at all. |
+ | What the checked-plan backend does NOT support, and the write-geometry/boundary audit of it | `../papers/backend_missing_functionality.md` is the active inventory. `../papers/pre_scatter_backend_audit.md` is the pre-Scatter findings record; its `[snippet]` evidence is the twelve tracked `spikes/Axis*Probe.lean` files, but its scatter boundary is superseded by the shipped S-A/S-B implementation. |
+ | Scatter/affine-write design and current boundary | `../papers/scatter_affine_lhs_writes.md`. S-A admits top-level scatter; S-B admits positive one-axis affine placement in non-advancing scan-state dimensions for both base and recurrence writes. The checked worker remains `AssignPlan` compute followed by `StateWriteMap` placement—there is no `BlockStep.scatter`. |
+-| Feasibility experiments: checked `EvalPlan` -> JAX | `experiments/jax_bridge/` — see its README for runners and exact boundaries. `affineReference` renders real sum-product and max-plus assignments and single-axis scans in both precisions; `run-evalplan-maxplus.py` checks Viterbi values and unique-winner gradients, and runs the six Boolean reachability fixtures against the BFS oracle. Its `.maxPlus` render profile preserves explicit Boolean-source cast flags, algebra-specific padding and zero/negative-infinity state initialization; `.booleanReach` (what `renderAffineNode`/`renderScanNode` pass) is a superset that also runs Boolean destinations and Boolean-algebra Iverson factors (static `include` tables) over the real carrier. Default evidence/einsum/scatter policies remain real-only; max rendering is not an executable-evidence claim. Real and max-plus Iverson factors are admitted on the affine-reference path (static `include` tables, `where(include, factor_id, reduce_id)`; [slice record](../papers/jax_iverson_lift_record.md)); the einsum candidate path, `realToBool`, min-plus, non-real scatter, outer contextual assignments and multi-axis scans remain refused. Inline unary reads retain the documented unchecked domain precondition. The full 3,832-case affine corpus runner builds `JaxExperiment` plus `Tests`, checks every materialized output eagerly and JIT-checks representatives; data stays in ignored `.cache/`. These are empirical experiments, not production imports. |
++| Feasibility experiments: checked `EvalPlan` -> JAX | `experiments/jax_bridge/` — see its README for runners and exact boundaries. `affineReference` renders real sum-product, max-plus and min-plus assignments and single-axis scans in both precisions (the two tropical directions are ONE descriptor, `TropicalDir` in `Eval/Plan/Executable.lean`: algebra per storage kind, scan-state init, one `JaxRenderProfile.admitsTropical`, wildcard-free matches, so a new direction is a compile-guided table row; the emitter and the runtime carry matching tag/marker tables, `state_init` marker `pos_inf` for min-plus); `run-evalplan-maxplus.py` (max and min-plus, merged by direction) checks Viterbi values and unique-winner gradients, and runs the six Boolean reachability fixtures against the BFS oracle. Its `.maxPlus` render profile preserves explicit Boolean-source cast flags, algebra-specific padding and zero/negative-infinity state initialization; `.booleanReach` (what `renderAffineNode`/`renderScanNode` pass) is a superset that also runs Boolean destinations and Boolean-algebra Iverson factors (static `include` tables) over the real carrier. Default evidence/einsum/scatter policies remain real-only; max rendering is not an executable-evidence claim. Real, max-plus and min-plus Iverson factors are admitted on the affine-reference path (static `include` tables, `where(include, factor_id, reduce_id)`; [slice record](../papers/jax_iverson_lift_record.md); min-plus: [record](../papers/min_plus_jax_record.md)); the einsum candidate path, `realToBool`, non-real scatter (min-plus scatter included), outer contextual assignments and multi-axis scans remain refused. Inline unary reads retain the documented unchecked domain precondition. The full 3,832-case affine corpus runner builds `JaxExperiment` plus `Tests`, checks every materialized output eagerly and JIT-checks representatives; data stays in ignored `.cache/`. These are empirical experiments, not production imports. |
+ 
+ ### Global Invariants (Contracts)
+ 
+@@ -390,7 +390,7 @@ spelling): see the last bullet there before writing an eval-based test.
+ - **The R=Bool XOR-ring trap** (`Algebra/AGENTS.md`) — Mathlib's `Bool` ring instance is XOR, not `(∨,∧)`; `Mat Bool` typechecks but computes the wrong thing.
+ - **Top-level, inferred, and checked-scan scatter extents must share `LHSSlot.outExtent`** (`Eval/AGENTS.md`) — a real, previously-shipped duplicate-formula soundness bug is fixed; `scatterOutShape`, `scatterOutputShapes`, and checked scan geometry's `scatterDestExtent` adapter now converge on the stride-aligned rule.
+ - **`brCancelPoint` (`Base/`) is a known-hard, well-scoped open sorry**, not a mystery — it needs a non-bijective gs-monoidal/cospan model; the bijective-wiring approach (`spikes/BrNF.lean`) is proven inadequate. Nothing load-bearing (Bridge/Eval/DSL) depends on it.
+-- **"Boolean outputs are admitted" ≠ "the backend has a Boolean carrier, or JAX runs them"** — in the checked `Eval/Plan/` backend `ScalarDType.bool` is a semantic algebra/signature tag over the graph's real carrier — `Float` or `Float32` storage (destination selects the algebra; source/destination dtypes need not match; runtime values are NOT validated as 0/1). JAX runs Boolean outputs only under the `affineReference` `.booleanReach` profile, over the real carrier (Boolean destinations and Boolean-algebra Iverson lowering); under max-plus rendering a Boolean-source (mask-tensor) read is admitted with its checked cast flag. Real and max-plus Iverson factors are also admitted on the affine-reference path (static `include` tables, `where(include, factor_id, reduce_id)`); the einsum candidate path (`iversonFactor`), `realToBool`, min-plus and non-real scatter stay refused. See `LeanNCD/Eval/Plan/AGENTS.md` Contracts and `papers/boolean_predicate_output_evalplan.md`.
++- **"Boolean outputs are admitted" ≠ "the backend has a Boolean carrier, or JAX runs them"** — in the checked `Eval/Plan/` backend `ScalarDType.bool` is a semantic algebra/signature tag over the graph's real carrier — `Float` or `Float32` storage (destination selects the algebra; source/destination dtypes need not match; runtime values are NOT validated as 0/1). JAX runs Boolean outputs only under the `affineReference` `.booleanReach` profile, over the real carrier (Boolean destinations and Boolean-algebra Iverson lowering); under tropical (max/min-plus) rendering a Boolean-source (mask-tensor) read is admitted with its checked cast flag. Real, max-plus and min-plus Iverson factors are also admitted on the affine-reference path (static `include` tables, `where(include, factor_id, reduce_id)`); the einsum candidate path (`iversonFactor`), `realToBool` and non-real scatter stay refused. See `LeanNCD/Eval/Plan/AGENTS.md` Contracts and `papers/boolean_predicate_output_evalplan.md`.
+ - **A checked-plan scan `where=` mask can't see the live scan axis** (`lowerMaskPredicate`, `Eval/Plan/Compile.lean`) — its basis is deliberately the statement's non-seeded output axes only, so a mask referencing the scan's own `.iterAt`/`.iterNext` axis densifies that axis to a constant 0 instead of erroring. This means the top-level pyncd `CLAUDE.md`'s "causal masking goes through `softmax(..., where=predicate)`" guidance does not carry over to a scan recurrence in the checked backend — that specific shape compiles and runs silently wrong, not rejected. Tested/documented as an intentional Slice 5 scope limit, not a bug (`papers/predicate_boolean_backend_parity.md`, `backend_missing_functionality.md`'s masks/predicates entry).
+ 
+ ### Boundaries
+diff --git a/leanncd/LeanNCD/Eval/Plan/AGENTS.md b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+index 857b92db..89ac6443 100644
+--- a/leanncd/LeanNCD/Eval/Plan/AGENTS.md
++++ b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+@@ -49,11 +49,19 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
+ - **JAX is context-free; `affineReference` runs binary64 and binary32, `einsumOnly` binary64 only.**
+   `checkJaxAssignSupport` re-runs the evidence's own checker before policy. Its default `.realOnly`
+   profile admits the storage kind's real sum-product carrier, preserving existing evidence/einsum
+-  callers. Affine rendering explicitly selects `.booleanReach`, a superset of `.maxPlus`: max-plus and
+-  Boolean-source reads under that algebra (exact checked cast flag), plus a Boolean destination under
+-  `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under `.booleanReach` only, under the
+-  real sum-product algebra. Real sources in Boolean statements (`realToBool`), min-plus and outer non-empty
+-  `contextShape` stay refused. Error order remains
++  callers. Affine rendering explicitly selects `.booleanReach`, a superset of `.maxPlus`. Both admit EVERY
++  tropical direction through ONE descriptor, `TropicalDir` (`max`, `min`; `.algebra` per storage kind,
++  `.initValue`, `.all`, `.ofAlgebra?`/`.ofAlgebraFor?`) behind ONE `JaxRenderProfile.admitsTropical` (the
++  constructor `.maxPlus` keeps its historical name), `admitsStateInit` (`.negInf`/`.posInf` iff the profile
++  admits tropical and some direction starts there) and the `tropical` flag of `jaxAssignSupported`:
++  max-plus and min-plus statements, and Boolean-source reads under those algebras (exact checked cast flag),
++  plus a Boolean destination under `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under
++  `.booleanReach` only, under the real sum-product algebra. Real sources in Boolean statements
++  (`realToBool`) and outer non-empty `contextShape` stay refused (as do min-plus scatter and the einsum/evidence
++  paths). Every match on `TropicalDir` is wildcard-free, so adding a direction is a compile-guided table row;
++  the emitter (`tropicalAlgebraTag`, `tropicalSemantics`, `stateInitMarker`, keys via `TropicalDir.ofAlgebra?`)
++  and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables, and a gate-only change can no longer
++  render min-plus as real with init 0 (`MIN-T1-*`, `MAX-T1-SCAN-MIN` pins; mutants `papers/min_plus_jax_mutations_post.json`). Error order remains
+   destination/algebra/context/factors (source dtype before unary); `allowUnary` is renderer-only.
+   Real dictionaries retain their format; max records preserve algebra, read casts and negative-infinity
+   padding. Ordered scalar operations preserve NaNs and signed-zero ties; addition's custom JVP
+diff --git a/leanncd/docs/test_portfolio.md b/leanncd/docs/test_portfolio.md
+index 8f9d47bb..de23ebbb 100644
+--- a/leanncd/docs/test_portfolio.md
++++ b/leanncd/docs/test_portfolio.md
+@@ -343,8 +343,9 @@ The logic runner and section 25 linked in section 9 reproduce those Lean checks.
+ `run-evalplan-maxplus.py` additionally checks the seven Viterbi cases through named/positional JAX
+ eager/JIT in both precisions, with exact finite-value bits and NaN-pattern comparison.
+ Unique-winner gradients match independent path counts for Init, Trans and Emit; the unused
+-emission row has zero gradient. Min-plus and native traceback are not
+-enabled by this max-plus capability.
++emission row has zero gradient. Native traceback is not enabled by this capability
++(min-plus assignments and scans are covered by the same runner: `experiments/jax_bridge/README.md`,
++"Min-plus on JAX").
+ 
+ The six Boolean reachability cases also run through named/positional JAX eager/JIT in both precisions
+ under the `.booleanReach` render profile (a superset of `.maxPlus`), their values checked by the unmodified
+diff --git a/leanncd/experiments/jax_bridge/README.md b/leanncd/experiments/jax_bridge/README.md
+index 31574aae..d0aaeea5 100644
+--- a/leanncd/experiments/jax_bridge/README.md
++++ b/leanncd/experiments/jax_bridge/README.md
+@@ -226,19 +226,19 @@ rendering (the `.booleanReach` profile, a superset of `.maxPlus`).
+ |---|---|---|---|
+ | `f64`, real algebra, plain read | required | required | required |
+ | `f64`, max-plus (`admittedAlgebraMax`) | required | `affineReference`: required; `einsumOnly`: forbidden | forbidden |
+-| `f64`, min-plus (`admittedAlgebraMin`) | required | forbidden (`unsupportedAlgebra`) | forbidden |
++| `f64`, min-plus (`admittedAlgebraMin`) | required | `affineReference`: required (`.maxPlus` / `.booleanReach` admit every `TropicalDir` through `admitsTropical`); `einsumOnly`: forbidden | forbidden |
+ | `bool` destination, Boolean algebra | required | `affineReference`: required (`.booleanReach`); `einsumOnly`: forbidden (`unsupportedDestDType`) | forbidden |
+ | `bool` source into a sum-product destination | required | `affineReference`: required (`.booleanReach`, the `Closed` shape); `einsumOnly`: forbidden (`unsupportedSourceDType`) | forbidden |
+ | real source in a Boolean statement (`realToBool` read) | required | forbidden (`unsupportedSourceDType`) | forbidden |
+-| `bool` source under max-plus, checked cast flag true or false | required | `affineReference`: required; exact flag preserved | forbidden |
++| `bool` source under max-plus or min-plus, checked cast flag true or false | required | `affineReference`: required; exact flag preserved (min-plus: true -> `0`, false -> `+inf`) | forbidden |
+ | unary read (`ReadPlan.unary`) | required | `affineReference`: required (opt-in `allowUnary`, tolerance-compared, unchecked domain precondition); `einsumOnly` and the candidate conversions: forbidden (`unaryFactor`) | forbidden |
+ | Iverson factor in a Boolean-algebra node | required | `affineReference`: required (static `include` table, `iversonIncludeTable`); `einsumOnly`: forbidden (its Boolean destination is refused first) | forbidden |
+-| Iverson factor in a real or max-plus node | required | `affineReference`: required (static `include` table, guard-false contributions evaluated and annihilated); `einsumOnly` and the candidate conversions: forbidden (`iversonFactor`, original all-factor index) | forbidden |
++| Iverson factor in a real, max-plus or min-plus node | required | `affineReference`: required (static `include` table, guard-false contributions evaluated and annihilated); `einsumOnly` and the candidate conversions: forbidden (`iversonFactor`, original all-factor index) | forbidden |
+ | contextful assignment (`AssignPlan.contextShape` non-empty) | required | forbidden (`unsupportedContext`) | forbidden |
+ | zero-padded read shorter than its iteration basis | required | `einsumOnly` forbidden (`labelExtentMismatch`); `affineReference` required | einsum forbidden, affine required |
+ 
+ Every row holds unchanged under a `.float32` plan for `affineReference` (same located errors; the
+-max-plus rows use `admittedAlgebraF32Max`, the table's `f64` naming the binary64 case), and
++max-plus and min-plus rows use `admittedAlgebraF32Max` / `admittedAlgebraF32Min`, the table's `f64` naming the binary64 case), and
+ under `einsumOnly` every binary32 plan is refused first with `unsupportedStorageKind .float32`.
+ 
+ JAX Boolean execution exists only under `affineReference`'s `.booleanReach` profile, over the real
+@@ -405,7 +405,7 @@ that copy's `+0` seed under `jax.jit` (the pitfall above), so a jit run can flip
+ **Domain errors are an unchecked precondition (decision B1, 2026-11-04).** Lean rejects `log` of `v <= 0`, `sqrt` of `v < 0` and reciprocal of `0` with a typed unary-domain error. This backend lowers to plain `jnp` ops, checks nothing, and promises nothing on such inputs (neither NaN nor an error): it agrees with Lean only where Lean returns ok. Do not read "NaN on bad input" into it. Lean's `relu(NaN)` is `+0` and `exp(log 0) = exp(-inf) = 0` is finite, so a violation can come out as an ordinary-looking number. Lean-error inputs are out of contract and are excluded from the differential comparison; the Lean side of the boundary is pinned by `domainPins` in `EvalPlanNonlinSmoke.lean` (`log(0.0)`, `log(-1.0)`, `sqrt(-4.0)` and `recip(0.0)` are typed errors in Dense, binary64 and binary32). The motivating use is a LayerNorm with `eps` (`sqrt(v + eps)`, then division): its `sqrt` argument is at least `eps` and its divisor is non-zero by construction (fixture `unary_ln`). Fixtures: `unary_exp_oob`, `unary_ops`, `unary_mix`, `unary_red`, `unary_ln`, `unary_empty`.
+ 
+ Run: `./run-evalplan-nonlin.sh` (generates `EvalPlanNonlinSmoke.lean`'s binary64 + binary32 fixtures, then
+-`evalplan_nonlin_smoke.py float64|float32`: 88 binary64 and 79 binary32 fixtures (the newest are `kv_nat_empty` (`kv_nat_inl` with the explicit empty bases `Kh[k, 0] := ∅` and `Vh[v, 0] := ∅`, no `K0` / `V0`; slot 0 is a zero sink that still takes softmax weight) and `dp_empty` (`dp_realhist` with the base `H[j, 0] := ∅` and the recurrence `H[j, t +1] := maxreduce(W[j, t])`: the marker abstains from the sort vote, so the tropical annotation must sit on the recurrence, and with a plain `sum` recurrence the state would be real with slot 0 = `0`), each with a `32` sibling, see the record's "Addendum 2026-11-30 (6)"; before them the inlined-projection variants `kv_nat_inl_win` (window `s <= t and s > t - 3`), `kv_mh_inl` (two heads), `kv_nrm_inl` / `kv_l2_inl` (`normalize` / `l2normalize` producers) and `kv_nat_qinl` (`kv_nat_inl` with `Qr` inlined into the softmax argument too, 8 statements), each with a `32` sibling, see the record's "Addendum 2026-11-30 (5)"; before them `kv_nat_inl` (`kv_nat` with the key / value projections inlined into the history recurrences, `Kh[k, t +1] := Wk[k, i] · X[t, i]`: 9 statements, no `Kn` / `Vn`, the projection is a contraction over `i` inside the scan step; values equal `kv_nat`), with a `32` sibling, see the record's "Addendum 2026-11-30 (4)"; before it `kv_nrm_win` and `kv_l2_win` (`kv_nrm` / `kv_l2` with the 3-slot window `s <= t and s > t - 3` of `kv_nat_win` as the producer mask: the window hides WRITTEN slots, so a runtime that ignores the normalize / l2normalize mask changes the values, which a pure causal mask cannot do), each with a `32` sibling; before them `kv_nrm` and `kv_l2` (`kv_nat` with `normalize(where s <= t)` / `l2normalize(where s <= t)` as the masked producer and the short value read, on positive inputs scaled by 1.5 so the live `normalize` sum stays away from 0 and softmax differs from normalize), each with a `32` sibling, see the Iverson-lift section below; before them `kv_mh` and `kv_mh_dep` (the natural softmax KV cache with two heads, a step-mask row at masked-shape rank 2; the second with a head-dependent mask), each with a `32` sibling, see the Iverson-lift section below; before them `kv_nat_zero` (`kv_nat` at one token: a scan with zero steps) and `dp_realhist` (a max-plus reader of a real-written history), each with a `32` sibling, see the Iverson-lift section below; before them `kv_nat` and `kv_nat_win`, each with a `32` sibling; before them `kv_hist`, `lin_hist` and `dp_segment`, each with a `32` sibling, see "Iverson factors in real and max-plus scans"; before them `kv_where` and `kv_slide`, each with a `32` sibling; the previous 55
++`evalplan_nonlin_smoke.py float64|float32`: 91 binary64 and 82 binary32 fixtures (the newest are the three min-plus fixtures `dp_min_segment` (`dp_segment` with `minreduce` on the NEGATED inputs: the same cells win and the absorbing row is `+inf`), `dp_min_realhist` (a min-plus reader of a real-written history, positive distinct inputs so an ignored guard reads the unwritten real `0`) and `dp_min_empty` (`dp_empty` with `minreduce`: the base `H[j, 0] := ∅`, slot 0 is `+inf`, a state flipped to real would hold `0` and win every min; the three `tlprog!` programs are deliberate clones of their max-plus donors, a literal cannot be parametrised by direction), each with a `32` sibling, pinned by `dp_min_segment_pins`, `dp_min_realhist_pins` and `dp_min_empty_pins`, see "Min-plus on JAX" below; before them `kv_nat_empty` (`kv_nat_inl` with the explicit empty bases `Kh[k, 0] := ∅` and `Vh[v, 0] := ∅`, no `K0` / `V0`; slot 0 is a zero sink that still takes softmax weight) and `dp_empty` (`dp_realhist` with the base `H[j, 0] := ∅` and the recurrence `H[j, t +1] := maxreduce(W[j, t])`: the marker abstains from the sort vote, so the tropical annotation must sit on the recurrence, and with a plain `sum` recurrence the state would be real with slot 0 = `0`), each with a `32` sibling, see the record's "Addendum 2026-11-30 (6)"; before them the inlined-projection variants `kv_nat_inl_win` (window `s <= t and s > t - 3`), `kv_mh_inl` (two heads), `kv_nrm_inl` / `kv_l2_inl` (`normalize` / `l2normalize` producers) and `kv_nat_qinl` (`kv_nat_inl` with `Qr` inlined into the softmax argument too, 8 statements), each with a `32` sibling, see the record's "Addendum 2026-11-30 (5)"; before them `kv_nat_inl` (`kv_nat` with the key / value projections inlined into the history recurrences, `Kh[k, t +1] := Wk[k, i] · X[t, i]`: 9 statements, no `Kn` / `Vn`, the projection is a contraction over `i` inside the scan step; values equal `kv_nat`), with a `32` sibling, see the record's "Addendum 2026-11-30 (4)"; before it `kv_nrm_win` and `kv_l2_win` (`kv_nrm` / `kv_l2` with the 3-slot window `s <= t and s > t - 3` of `kv_nat_win` as the producer mask: the window hides WRITTEN slots, so a runtime that ignores the normalize / l2normalize mask changes the values, which a pure causal mask cannot do), each with a `32` sibling; before them `kv_nrm` and `kv_l2` (`kv_nat` with `normalize(where s <= t)` / `l2normalize(where s <= t)` as the masked producer and the short value read, on positive inputs scaled by 1.5 so the live `normalize` sum stays away from 0 and softmax differs from normalize), each with a `32` sibling, see the Iverson-lift section below; before them `kv_mh` and `kv_mh_dep` (the natural softmax KV cache with two heads, a step-mask row at masked-shape rank 2; the second with a head-dependent mask), each with a `32` sibling, see the Iverson-lift section below; before them `kv_nat_zero` (`kv_nat` at one token: a scan with zero steps) and `dp_realhist` (a max-plus reader of a real-written history), each with a `32` sibling, see the Iverson-lift section below; before them `kv_nat` and `kv_nat_win`, each with a `32` sibling; before them `kv_hist`, `lin_hist` and `dp_segment`, each with a `32` sibling, see "Iverson factors in real and max-plus scans"; before them `kv_where` and `kv_slide`, each with a `32` sibling; the previous 55
+ binary64 count was stale; the pre-layers/time baseline was 56 + 47; 22 + 22 before the scan
+ slice; the added ones are listed under "Scan (affineReference)" below), eager and jit, including the
+ single-layer transformer with every materialized output compared (and the same layer with a real RMSNorm,
+@@ -434,8 +434,8 @@ counter. Stacked tables are as large as an unrolled program's; the gain is one t
+ compile size do not grow with the layer count.
+ 
+ Refused, each with a located error: a multi-axis scan (`scanMultiAxis` at the gate, `unsupportedScanAxes` at
+-the emitter), an unsupported initialization such as min-plus positive infinity
+-(`scanNonRealState` / `unsupportedScanState`), a state write outside the complete state
++the emitter), an unsupported initialization (a `.negInf` or `.posInf` state under the default `.realOnly`
++profile: `scanNonRealState` / `unsupportedScanState`; the `.maxPlus` and `.booleanReach` profiles admit both), a state write outside the complete state
+ (`scanWriteOutOfRange`), a step-block context position other than `#[0]` (`scanContextPos`), and two
+ coordinates of one write landing on one offset (`scanWriteCollision`; the runtime scatter `.at[idx].set` is
+ unspecified for duplicates). A Boolean scratch tensor inside a scan is never refused by this gate under
+@@ -598,8 +598,8 @@ split `[.5, .5, 0]` and `[1/3, 1/3, 1/3]`), because the ordered max keeps the ri
+ `a <= b`. When the output is NaN (for example `+inf` plus `-inf` in one factor product) the gradient
+ is finite and one-hot onto the first NaN-producing entry (the ordered max keeps the first NaN it
+ meets). Neither is part of the winning-path gradient the pins above check.
+-Min-plus, non-real scatter and executable evidence
+-remain outside this capability. See [the max-plus plan](../../../papers/semantics/jax_maxplus_plan.md)
++Non-real scatter and executable evidence
++remain outside this capability (min-plus assignments and scans are admitted since the min-plus slice: "Min-plus on JAX" below). See [the max-plus plan](../../../papers/semantics/jax_maxplus_plan.md)
+ and, for the Boolean-algebra extension, "Boolean reachability on JAX" below.
+ 
+ Gradients: `jax.grad` works through the emitted `lax.scan` as is (no runtime change). The driver pins the gradient of `sum(C * H[:, :, 2])` of `transformer_scan` over every
+@@ -625,7 +625,7 @@ stale, and a Python mutation manifest runs against whatever is there. Then, from
+ 
+ ### Iverson factors in real and max-plus scans (the Iverson lift)
+ 
+-`renderAffineTerm` and the runtime's `_check_factors` no longer refuse an Iverson factor outside a Boolean node: the record is the same static 0/1 `include` table (one entry per iteration coordinate, stacked step-major in a scan step block) and the runtime folds `where(include, factor_id, reduce_id)` (real `1`/`0`, max-plus `0`/`-inf`). A guard-false contribution is EVALUATED and annihilated (`0 * stored`, `-inf + stored`), not skipped, so the Lean causality checker (`termCausalityGuards`) certifies a state read under an Iverson guard only for BARE reads whose captured state starts at finite `zero` or the reading algebra's own `0_K`; a real reader of a max-plus history, or a max-plus reader of a min-plus history, is refused (`stateReadNotCausal` at `prepareEvalPlan`; the min-plus history has no legal source spelling, the DSL's `sortCastUnsupported` refuses first; `causalityFailure` for a raw plan; see `ScanIversonRefusalTest`). The einsum candidate path (`einsumOnly`, `requireNoIverson`) still refuses Iverson. Min-plus stays refused by the whole bridge. Fixtures (nonlin differential, `evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE` for a ~80 s run per precision (observed 78.5 s float64, 78.0 s float32 with 21 fixtures, run in parallel) over only the twenty-one Iverson-lift fixtures `kv_hist`, `lin_hist`, `dp_segment`, `kv_nat`, `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`, `kv_nat_empty`, `kv_nat_win`, `kv_nat_zero`, `kv_mh`, `kv_mh_inl`, `kv_mh_dep`, `kv_nrm`, `kv_l2`, `kv_nrm_win`, `kv_l2_win`, `kv_nrm_inl`, `kv_l2_inl`, `dp_realhist`, `dp_empty` (the first three were its original scope; it also runs `kv_nat_pins`, `kv_mh_pins`, `kv_norm_pins`, `dp_grad_pins`, `kv_nat_zero_pins`, `dp_realhist_pins` and `dp_empty_pins`); it needs the symlinks `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py` to the generated nonlin modules): `kv_hist` (natural history `Kh[k, t+1] := Kn[t, k]`, masked softmax over `s <= t`; no production change), `lin_hist` (real `Y[v, t+1] := Kh[k,s] . Qr[t,k] . [s <= t and s > t - 3] . Vh[v,s]`; the window cuts nonzero history, so the runtime's guard is value-visible), `dp_segment` (max-plus prefix DP, window 3 via `s <= t and s > t - 3`, `iter t = 7` runs 6 steps, one absorbing `-inf` row; its `-inf` cells are accepted by `require_close` for this fixture only). Value pins against independent numpy models; `jax.grad` through the emitted scan is finite for the max-plus DP (no NaN from `where` + `-inf`) and equals a pure-JAX model and central differences for the real fixtures. Record: [`papers/jax_iverson_lift_record.md`](../../../papers/jax_iverson_lift_record.md) (written at landing). The later fixtures `kv_nat` / `kv_nat_win` (natural softmax KV cache with values; the `[s <= t]` factor on the value read exists only for the causality certificate; since the `propagateStepMasks` phase `kv_nat` omits it and the pass appends the producer's mask, while `kv_nat_win` keeps it written; see the record's 2026-11-30 (2) addendum) are described in the record's addendum "Addendum 2026-11-29: kv_nat natural KV cache fixtures"; `kv_mh` (guard omitted, supplied by `propagateStepMasks`) / `kv_mh_dep` (two heads, masked shape `[2, 6]`, the first fixtures that read the step-mask row at rank 2; pinned by `kv_mh_pins`, with the layout-transposing mutant P9 in the mutation manifest) in "Addendum 2026-11-30: multi-head step-mask fixtures".
++`renderAffineTerm` and the runtime's `_check_factors` no longer refuse an Iverson factor outside a Boolean node: the record is the same static 0/1 `include` table (one entry per iteration coordinate, stacked step-major in a scan step block) and the runtime folds `where(include, factor_id, reduce_id)` (real `1`/`0`, max-plus `0`/`-inf`, min-plus `0`/`+inf`). A guard-false contribution is EVALUATED and annihilated (`0 * stored`, `-inf + stored`), not skipped, so the Lean causality checker (`termCausalityGuards`) certifies a state read under an Iverson guard only for BARE reads whose captured state starts at finite `zero` or the reading algebra's own `0_K`; a real reader of a max-plus history, or a max-plus reader of a min-plus history, is refused (`stateReadNotCausal` at `prepareEvalPlan`; the min-plus history has no legal source spelling, the DSL's `sortCastUnsupported` refuses first; `causalityFailure` for a raw plan; see `ScanIversonRefusalTest`). The einsum candidate path (`einsumOnly`, `requireNoIverson`) still refuses Iverson. Min-plus is admitted on the affine-reference path as of the min-plus slice (see "Min-plus on JAX" below); a min-plus reader of a min-plus or of a real-written history under an Iverson guard is accepted and renders, a REAL reader of a min-plus history is refused (`stateReadNotCausal`), and a min-plus reader of a max-plus history is a `sourceInvariant` refusal. Fixtures (nonlin differential, `evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE` for a ~80 s run per precision (observed 78.7 s float64 with 24 fixtures; 78.5 s float64, 78.0 s float32 with the earlier 21, run in parallel) over only the twenty-four Iverson-lift fixtures `kv_hist`, `lin_hist`, `dp_segment`, `kv_nat`, `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`, `kv_nat_empty`, `kv_nat_win`, `kv_nat_zero`, `kv_mh`, `kv_mh_inl`, `kv_mh_dep`, `kv_nrm`, `kv_l2`, `kv_nrm_win`, `kv_l2_win`, `kv_nrm_inl`, `kv_l2_inl`, `dp_realhist`, `dp_empty`, `dp_min_segment`, `dp_min_realhist`, `dp_min_empty` (the first three were its original scope; it also runs `kv_nat_pins`, `kv_mh_pins`, `kv_norm_pins`, `dp_grad_pins`, `kv_nat_zero_pins`, `dp_realhist_pins`, `dp_empty_pins`, `dp_min_segment_pins`, `dp_min_realhist_pins` and `dp_min_empty_pins`); it needs the symlinks `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py` to the generated nonlin modules): `kv_hist` (natural history `Kh[k, t+1] := Kn[t, k]`, masked softmax over `s <= t`; no production change), `lin_hist` (real `Y[v, t+1] := Kh[k,s] . Qr[t,k] . [s <= t and s > t - 3] . Vh[v,s]`; the window cuts nonzero history, so the runtime's guard is value-visible), `dp_segment` (max-plus prefix DP, window 3 via `s <= t and s > t - 3`, `iter t = 7` runs 6 steps, one absorbing `-inf` row; its `-inf` cells are accepted by `require_close` for this fixture only). Value pins against independent numpy models; `jax.grad` through the emitted scan is finite for the max-plus DP (no NaN from `where` + `-inf`) and equals a pure-JAX model and central differences for the real fixtures. Record: [`papers/jax_iverson_lift_record.md`](../../../papers/jax_iverson_lift_record.md) (written at landing). The later fixtures `kv_nat` / `kv_nat_win` (natural softmax KV cache with values; the `[s <= t]` factor on the value read exists only for the causality certificate; since the `propagateStepMasks` phase `kv_nat` omits it and the pass appends the producer's mask, while `kv_nat_win` keeps it written; see the record's 2026-11-30 (2) addendum) are described in the record's addendum "Addendum 2026-11-29: kv_nat natural KV cache fixtures"; `kv_mh` (guard omitted, supplied by `propagateStepMasks`) / `kv_mh_dep` (two heads, masked shape `[2, 6]`, the first fixtures that read the step-mask row at rank 2; pinned by `kv_mh_pins`, with the layout-transposing mutant P9 in the mutation manifest) in "Addendum 2026-11-30: multi-head step-mask fixtures".
+ 
+ ### Boolean reachability on JAX
+ 
+@@ -664,7 +664,7 @@ reads still carry `real_to_bool`/`bool_to_tropical`. It does not catch TOTAL los
+ `3.0`). That case is guarded by the emitter (the `idIversonAssign` donor pin in `EvalPlanCodegen.lean`, plus the `BR-T2-NO-BOOLEAN-NODE-META` and
+ `BR-T2-NO-BOOLEAN-READ-TAG` mutants), not by the runtime. Gradients through Boolean nodes are unsupported and untested.
+ 
+-**Runner counts** at this slice's tip, per precision (the same in binary64 and binary32): 72 checked views (eight
++**Runner counts** (as of the Iverson-lift slice; the min-plus slice's counts are in "Min-plus on JAX" below), per precision (the same in binary64 and binary32): 72 checked views (eight
+ are `iv_maxplus_node`, `iv_real_node`, `iv_maxplus_scan_base` and `iv_real_scan_base`, eager and jit: the Iverson factor on the
+ UNSTACKED include-table path of a non-scan max-plus node, a non-scan real node and a max-plus and a real scan base block, pinned against
+ numpy loops whose excluded cells hold larger finite values), 54
+@@ -685,6 +685,52 @@ The Boolean folds do not use the ordered-add seed. Mutation records:
+ `papers/semantics/jax_boolean_reach_mutations_post.json` (Lean gate and emitter, 9 entries, `mutation-manifest.sh`) and
+ `papers/semantics/jax_boolean_reach_mutations_python.json` (runtime and verifier, 33 entries, `mutation_python_manifest.py`).
+ 
++### Min-plus on JAX
++
++Min-plus (`(+, min, +inf, 0)`: `admittedAlgebraMin` / `admittedAlgebraF32Min`) renders and runs under
++`affineReference`, for assignments and single-axis scans, in binary64 and binary32. There is no new profile
++constructor and no per-direction predicate: the two tropical directions are ONE descriptor,
++`TropicalDir` (`max`, `min`) in `Eval/Plan/Executable.lean`, with `.algebra` (per storage kind), `.initValue`, `.all`,
++`.ofAlgebra?` and `.ofAlgebraFor?`. `.maxPlus` (and its superset `.booleanReach`) admit every direction through the single
++`JaxRenderProfile.admitsTropical` (the constructor keeps its historical name); `JaxRenderProfile.admitsStateInit` admits a `.negInf`
++or `.posInf` scan state iff the profile admits tropical and some direction starts there; `jaxAssignSupported` has one `tropical` flag.
++Every match is wildcard-free, so adding a direction is a compile-guided table row, and a gate-only change can no longer render
++min-plus as real with init `0`. The emitter holds `tropicalAlgebraTag` (`max_plus` / `min_plus`), `tropicalSemantics`
++(`ordered_max_plus_v1` / `ordered_min_plus_v1`) and `stateInitMarker` (`zero` / `neg_inf` / `pos_inf`), all wildcard-free, and
++selects the node keys through `TropicalDir.ofAlgebra?`. The runtime holds two tables: `_TROPICAL` (`max_plus`, `min_plus`: semantics
++string, ordered reduce op, reduce identity, display name) and `_STATE_INIT` (`zero`, `neg_inf`, `pos_inf`); `_algebra` returns a
++5-tuple with an explicit tropical flag, and an unknown tag or marker raises, never defaults. A Boolean source read by a min-plus
++statement is admitted (true -> `0`, false -> `+inf`, the exact checked cast flag preserved), and so is an Iverson factor
++(`where(include, 0, +inf)`). Empty factors contribute `0`; empty reductions and terms contribute `+inf`. At an exact tie
++`_ordered_min` keeps its FIRST operand, so the first minimal element receives the gradient (the max-plus rule mirrored; pinned by
++`min_multi_term_tie_grad`); `bool_min_tie_order` pins the signed-zero tie order of the forward value.
++
++Still refused: scatter (the default `.realOnly` profile of `checkJaxScatterSupport`), the einsum, candidate and evidence paths, a real
++source in a Boolean statement (`realToBool`), cross-sort casts the DSL refuses (`sortCastUnsupported`), and a REAL reader of a
++min-plus history under an Iverson guard (`stateReadNotCausal`). Pointwise and axiswise nodes carry no algebra field and are unchanged.
++
++Silent-misrender hazards (each renders fine and computes the wrong thing, so each has a pin): (1) a gate that admits a direction
++while the emitter picks record keys independently renders min-plus as real with init `0`; the single descriptor removes the class,
++and the `MAX-T1-SCAN-MIN` (now an acceptance pin), `MIN-T1-SCAN-F32`, `MIN-T1-SCAN-MIXED` and `MIN-T2-NODE-KEYS` pins guard it;
++(2) the runtime marker-to-value map: a `pos_inf` accepted without a `_STATE_INIT` row would start a min state at `-inf`
++(`dp_min_segment`, `dp_min_empty` see it); (3) an empty-term base (`X[..., 0] := ∅`, abstaining from the sort vote) gets its keys from
++the recurrence's algebra: an emitter that tags every empty node max-plus builds green and is killed only through the fixtures
++`kv_nat_empty` (the only real-sort killer) and `dp_min_empty` (manual cycle MC-1 in the record).
++
++The max-plus driver and runner also cover min-plus: `EvalPlanMaxPlusSmoke.lean` (17 min-plus driver cases, among them the `tropicalRaw` raw
++fixtures per direction and the `mixedMinProg` and `contextMinProg` scans) and `evalplan_maxplus_smoke.py` (max and min cases
++merged by direction) print `106 checked views, 80 refusals, 56 source views, 5 gradient input points, 20 point-forward views,
++20 gradient views, 8 min-plus gradient views` per precision (was `72 checked views, 54 refusals, 56 source views, 5 gradient input
++points, 20 point-forward views, 20 gradient views`). Emission pins: `MAX-T1-SCAN-MIN`, `MIN-T1-SCAN-F32`, `MIN-T1-SCAN-MIXED`,
++`MIN-T1-DEFAULT` (default profile stays real-only), `MIN-T2-NODE-KEYS`; `tropicalDirListed` in `test/Eval/Plan/ExecutableTest.lean`
++pins that `TropicalDir.all` lists every constructor; `ScanIversonRefusalTest` carries the min-plus matrix (`minOverMin` accepted,
++`realOverMin` refused, `minOverMax` a `sourceInvariant` refusal) and `ScanEmptyBaseTest` Row 17 the `∅` min-plus scan. The nonlin
++differential gains `dp_min_segment`, `dp_min_realhist` and `dp_min_empty` (91/82 fixtures; the fast differential 24 fixtures).
++Record: [`papers/min_plus_jax_record.md`](../../../papers/min_plus_jax_record.md); mutation manifests
++`papers/min_plus_jax_mutations_post.json` (Lean half, E-a..E-g and G-a..G-c) and `papers/min_plus_jax_mutations_python.json` (Python
++half, R1..R5; R4 and R5 need the gitignored `.cache/generated_evalplan_maxplus_smoke{64,32}.py` bundles: regenerate them with
++`run-evalplan-maxplus.py --python <venv python>`).
++
+ ## Scaling probe
+ 
+ `run-scaling-probe.sh` measures one mid-sized contraction — `Y[i] := Σⱼ W[i,j]·x[j]`, `i,j` both
+diff --git a/papers/min_plus_jax_record.md b/papers/min_plus_jax_record.md
+new file mode 100644
+index 00000000..e3453d11
+--- /dev/null
++++ b/papers/min_plus_jax_record.md
+@@ -0,0 +1,167 @@
++# Min-plus on the JAX bridge: slice record (v2, descriptor first)
++
++Slice: make MIN-PLUS (`(+, min, +inf, 0)`, `admittedAlgebraMin` / `admittedAlgebraF32Min`) render and run on the JAX bridge
++(`affineReference`), for assignments and single-axis scans, in binary64 and binary32. Max-plus is the template
++(`papers/semantics/jax_maxplus_record.md`); the Iverson lift (`papers/jax_iverson_lift_record.md`) is the neighbouring slice.
++Base commit `b4597a67` on `main`; prototype branch `proto-min-plus-v2`. An earlier prototype (v1, branch
++`proto-min-plus-tasks`) mirrored max-plus and was superseded by this one. The sections down to "Parked" are authoring-time
++evidence; the two sections after it are filled at close-out.
++
++## Decisions
++
++1. Owner decision 2026-12-03, "Option B, refactor first": after v1 worked but duplicated max-plus, make the tropical DIRECTION one
++   descriptor first (a behaviour-preserving refactor with max-plus as the only member), then add min-plus as a compile-guided table row.
++2. No new render-profile constructor. `.maxPlus` (and its superset `.booleanReach`) keep their meaning and admit every direction;
++   the constructor `.maxPlus` keeps its historical name. The default `.realOnly` profile refuses all of it, so every non-affine caller
++   (evidence, einsum, candidate, scatter) is unchanged.
++3. A Boolean source read by a min-plus statement is admitted (true -> `0`, false -> `+inf`, exact checked cast flag preserved); so is
++   an Iverson factor (`where(include, 0, +inf)`).
++4. Scatter, pointwise and axiswise stay out by design (default `.realOnly` scatter gate; pointwise/axiswise nodes carry no algebra field).
++5. One slice, no plan-layer change: the plan layer already admitted and evaluated min-plus.
++6. No `File.lean:NNN` locators in shipped prose; identifiers only.
++
++## What the audit found (read-only audit, 2026-12-02)
++
++The audit inventoried 41 places that assert, or silently assume, "min-plus is refused on JAX": 33 in the JAX layer (12 to flip, 9 to
++keep, 9 doc rows, 1 new-only, plus 2 Python refusal cases whose meaning changes silently) and 4 plan-layer rows that must NOT change.
++The load-bearing finding was four SILENT rows, places that are not refusals but fall-throughs reached only because an upstream gate
++refuses first: the emitter chose its record keys from the algebra (`renderAffineFields`, `renderAffineFactor`) and the state-init marker
++(`renderScanNode`, `.posInf` would render as `"zero"`) independently of the gate, and the runtime started a scan state from a
++two-way `zero`/`neg_inf` conditional, so adding `pos_inf` to the accepted tuple alone starts a min state at `-inf`. A gate-only change
++therefore renders min-plus as REAL with init `0`: no error, wrong values. The audit also found 25 legacy manifests already failing
++`--check` at the base, and two parked runtime hardening items (zero-step validation, zero-step negative tests).
++
++## The descriptor design and why
++
++The hazard is structural: three independent places (gate, emitter, runtime) each had to learn a new direction, and forgetting one
++compiles and runs. v2 gives each layer ONE descriptor and makes every match wildcard-free:
++
++- Production `LeanNCD/Eval/Plan/Executable.lean`: `inductive TropicalDir` (`max`, `min`) with `.algebra` (per storage kind),
++  `.initValue`, `.all`, `.ofAlgebra?` (storage-kind agnostic, used by the emitter) and `.ofAlgebraFor?` (the gate). ONE
++  `JaxRenderProfile.admitsTropical` (replaces `admitsMaxPlus`), `JaxRenderProfile.admitsStateInit` (`.zero` always; `.negInf`/`.posInf`
++  iff the profile admits tropical AND some direction starts there) and the `tropical` flag of `jaxAssignSupported`. Adding a direction
++  is a compile error until every table has its row.
++- Emitter `experiments/jax_bridge/EvalPlanCodegen.lean` (the JAX strings live here): `tropicalAlgebraTag`, `tropicalSemantics`,
++  `stateInitMarker` (the `.posInf` arm renders `pos_inf`; the base's silent `"zero"` fallback is gone); node keys selected through
++  `TropicalDir.ofAlgebra?`; the affine renderers take one `tropical` flag.
++- Runtime `experiments/jax_bridge/evalplan_affine_runtime.py`: tables `_TROPICAL` (`max_plus`, `min_plus`: semantics, reduce op,
++  reduce identity, display name) and `_STATE_INIT` (`zero`, `neg_inf`, `pos_inf`); `_algebra` returns a 5-tuple carrying an explicit
++  tropical flag (replacing the base's `factor_op is _ordered_add` identity test, a real second use now existed). Unknown tag or
++  marker raises, never defaults.
++- Reuse: numpy models for the DP fixtures take a direction (`TROPICAL_NP`, `reader_include`); the runner cases are shared by
++  direction. The three `dp_min_*` Lean programs are deliberate clones of their donors, because `tlprog!` literals cannot be
++  parametrised by direction.
++
++## v1 (mirror) versus v2 (descriptor) in numbers
++
++Same non-docs paths (`leanncd/LeanNCD`, `leanncd/experiments`, `leanncd/test`), `git diff --shortstat`:
++
++| | v1 `b4597a67..64d8e0b4` | v2 `b4597a67..da713897` |
++|---|---|---|
++| files / insertions / deletions | 13 / +1019 / -164 | 11 / +1073 / -251 |
++| the three production files (gate, emitter, runtime) | +223 / -77 | +299 / -88 |
++| prototype commits (excl. docs) | 8 | 10 (T1a, T1b, T1c x2, T2a, T2b, T3, T4, T5a, T5b) |
++| Lean mutants in the new manifest | 6 (E1-E3, G1-G3) | 10 (E-a..E-g, G-a..G-c) |
++| Python mutants | 5 (R1-R5) | 5 (R1-R5) |
++
++v2 is NOT smaller: it adds about 75 more inserted lines in the three production files (the refactor touches the max-plus path too)
++and takes ten prototype commits against v1's eight. What it buys is that the audit's central hazard class cannot be reintroduced by a gate-only or table-only change, and
++the next direction is a table row. v1 guarded the same hazard with pins after the fact; v2 prevents it at compile time and keeps the pins.
++
++## Verification summary (observed)
++
++- Fixtures: nonlin differential 88/79 -> 91/82 (`dp_min_segment`, `dp_min_realhist`, `dp_min_empty`, each with a `32` sibling),
++  last observed `wrote 91 binary64 fixtures ... and 82 binary32 ...`. Fast differential `evalplan_nonlin_ivlift_fast.py`: 21 -> 24
++  fixtures; observed 78.7 s float64 at the restore check of manual cycle MC-1 (was 78.5 s / 78.0 s with 21).
++- Max-plus runner, per precision, old `72 checked views, 54 refusals, 56 source views, 5 gradient input points, 20 point-forward views,
++  20 gradient views`; new `106 checked views, 80 refusals, 56 source views, 5 gradient input points, 20 point-forward views,
++  20 gradient views, 8 min-plus gradient views` (observed final lines for both precisions).
++- Lean pins: `tropicalDirListed` (exhaustiveness of `TropicalDir.all`) at the end of `test/Eval/Plan/ExecutableTest.lean`; emission pins
++  `MAX-T1-NODE-KEYS`, `MAX-T1-SCAN-MIN` (flipped: now an acceptance pin), `MIN-T1-DEFAULT` (default profile stays real-only),
++  `MIN-T1-SCAN-F32`, `MIN-T1-SCAN-MIXED`, `MIN-T2-NODE-KEYS` in `EvalPlanCodegen.lean`; `ScanIversonRefusalTest` min-plus matrix
++  (`minOverMin` accepted, `realOverMin` refused `stateReadNotCausal`, `minOverMax` a `sourceInvariant` refusal); `ScanEmptyBaseTest`
++  Row 17 (the `∅` min-plus scan). `EvalPlanMaxPlusSmoke.lean` has 17 min-plus driver cases; `evalplan_maxplus_smoke.py` merges max and
++  min cases by direction (`bool_min_tie_order`, `min_multi_term_tie_grad`).
++- Hazards and their pins: (1) gate-only admission -> removed by the descriptor, guarded by the emission pins above; (2) runtime
++  marker-to-value map, guarded by `dp_min_segment` / `dp_min_empty` and mutant R2; (3) empty-term base takes its keys from the
++  recurrence's algebra, see MC-1.
++
++## Mutation evidence
++
++Lean manifest `papers/min_plus_jax_mutations_post.json` (10 entries, all killed): E-a `TropicalDir.algebra` min float32 arm returns the
++f64 algebra; E-b `TropicalDir.initValue` min starts at `-inf`; E-c `tropicalAlgebraTag` min renders the max tag; E-d `tropicalSemantics`
++likewise; E-e `stateInitMarker` renders a `posInf` state as `zero`; E-f `TropicalDir.ofAlgebra?` searches only max; E-g `TropicalDir.all`
++drops min (killed by `tropicalDirListed`); G-a `boolSourceOk` loses the tropical flag; G-b the default `.realOnly` profile admits tropical;
++G-c `admitsStateInit` stops admitting `posInf`. Python manifest `papers/min_plus_jax_mutations_python.json` (R1-R5, all killed): R1 the
++`min_plus` reduce identity is `-inf`; R2 `pos_inf` starts at `-inf`; R3 the empty-term fill returns zeros under min-plus; R4
++`_ordered_min` is `jnp.minimum` (killed by `bool_min_tie_order`: every factor product starts at `+0`, so the nonlin fixtures cannot see a
++signed-zero tie); R5 a false Boolean source casts to `-inf` under every tropical algebra. R4 and R5 need the gitignored
++`.cache/generated_evalplan_maxplus_smoke{64,32}.py` bundles: regenerate with `run-evalplan-maxplus.py --python <venv python>`.
++
++MC-1, a MANUAL cycle (it is not a manifest entry: `mutation-manifest.sh` reads only the build log, and this mutant builds green, so the tool
++would report a survivor). Mutant: in `renderAffineFields` the node-key selection tags any assignment with no terms max-plus
++(`if a.terms.isEmpty then some TropicalDir.max else TropicalDir.ofAlgebra? a.algebra`). Observed: targeted `JaxExperiment` build
++green (8528 jobs, 54 s); regenerate 91/82 fixtures (24 s); the fast verifier fails after 6 s with `kv_nat_empty eager Kh: non-finite
++value` (slot 0 is `-inf`). Probing the 24 fast-verifier fixtures one by one on the mutated module: 22 pass and exactly two die,
++`kv_nat_empty` (the ONLY killer among the real-sort fixtures, the point of the cycle) and `dp_min_empty` (slot 0 gets `-inf`, not `+inf`);
++`dp_empty` passes (already max-plus). Restore: `git checkout --` the emitter, rebuild green (48 s), regenerate, fast verifier exit 0.
++
++Legacy manifest repairs (so every legacy manifest keeps passing exactly as at the base): ten entries re-anchored in T1c because the
++refactor removed their `old` text (J4, BR-T1-BOOL-SRC-LEAKS-REALONLY, MAX-L-DEFAULT, JS-L-g1, BR-T2-NO-BOOLEAN-NODE-META,
++BR-T2-IVERSON-ADMITTED-EVERYWHERE, MAX-P-first_state_init-64/32, MAX-P-zero_init-64/32; the T1c commit message says nine but lists
++ten); in T5a `f32_jax` J15 now mutates `requireNoIverson` (its old anchor was gone) and the JS-L-e4 killer is the `unsupportedScanAxes`
++pin (the old killer, `MAX-T1-SCAN-MIN`, flipped to acceptance). A failing `#guard` prints only `File.lean:LINE:0: Expression`, so an
++`expect` string of a `#guard` mutation quotes a line of the PATCHED tree and goes stale on any later line shift.
++
++## Parked (Rule 14; none is needed for the goal)
++
++- Min-plus on scatter, pointwise and axiswise: the gates are default `.realOnly` / absent by design; owner decision.
++- `∅` KV-variant fixtures (windowed, multi-head, normalize) in min-plus or max-plus: about 1 dispatch each.
++- Zero-step runtime validation (audit E1): pointwise/axiswise `fn`, captures and step writes are not validated at zero steps; a naive
++  fix hits `ZeroDivisionError` in `len(idx) // steps`. About 1 Direct dispatch.
++- Zero-step test record (audit E2): the zero-step Python negative tests start from records Lean never emits. About 1 Direct dispatch.
++- OD-2: a raw plan built by hand bypasses the explicit-empty-base restriction (hand-built-AST bypass). About 2 dispatches.
++- 35 pre-existing stale line locators in legacy manifests (J8-J14, BR-T2 four entries, JN-T1-01..08, JS-L-e3/e5/c1, JS-T1-01..05) and
++  about 90 legacy entries whose `old` anchor no longer occurs once at the base (B5-C02, JN-T1-01/02/08, BR-T3
++  `iverson_admitted_in_maxplus-64/32` among them): pre-existing drift, untouched.
++- The three `dp_min_*` Lean programs stay clones of their max-plus donors (observation, not a task: `tlprog!` literals cannot be
++  parametrised by direction).
++
++## Value-grep sweep (slice-plan checklist; stale values and wording this slice moved)
++
++Live-doc scope: whole repo minus `.lake`, `.cache` (ignored), `papers/` (dated records, patches, authoring files), `leanncd/docs/superpowers/plans/`
++and one unrelated test label (`RouteFragmentCorpusTest`, "21 fixtures"). Two README sentences quote the PREVIOUS runner counts on purpose
++and are excluded by their marker text. Command (run from the worktree root; it MUST print nothing and exit 1):
++
++    git grep -n -I -E -i -e '88 float64|79 float32|88/79|88 fixtures|88 binary64|79 binary32|21 fixtures|twenty-one Iverson-lift|72 checked views|54 refusals|max-plus is the only|refuses min-plus|min-plus is refused|min-plus (refused|unsupported)|admitsMaxPlus|jaxMaxAlgebra|min-plus stays refused|min-plus,? non-real scatter|`realToBool`, min-plus|no min-plus|min-plus[^.|]{0,40}not supported|min-plus and native traceback|min-plus[^.|]{0,40}not enabled' --and --not -e 'as of the Iverson-lift slice' --and --not -e 'was `72 checked views' --untracked -- . ':(exclude).lake' ':(exclude)papers' ':(exclude)leanncd/docs/superpowers/plans' ':(exclude)leanncd/test/DSL/Pipeline/RouteFragmentCorpusTest.lean'
++
++Result at the T6 working tree: zero hits (exit 1). The same command with `-c` against `HEAD` before T6 (`... HEAD -- . ':(exclude)...'`):
++`leanncd/AGENTS.md:2`, `leanncd/docs/test_portfolio.md:1`, `leanncd/experiments/jax_bridge/README.md:4` (7 stale lines, all fixed by T6;
++the `test_portfolio.md` line said min-plus is not enabled by the max-plus JAX capability).
++Historical hits deliberately left (dated records and plans, per the rule not to rewrite history): `papers/jax_iverson_lift_record.md`
++(OD-2 "no min-plus JAX", the 88/79, 21-fixture and 72/54 runner values of its own addenda), `papers/semantics/jax_scan_record.md`,
++`papers/semantics/jax_causality_certificates_scope.md` ("Min-plus is refused by the JAX bridge altogether"),
++`papers/semantics/jax_boolean_reach_*` and `jax_maxplus_*` (plans, patches, evidence: `admitsMaxPlus`, `jaxMaxAlgebra`),
++`papers/jax_iverson_lift_files/` and `papers/explicit_empty_base_files/` (reports, patches), `leanncd/docs/superpowers/plans/2026-11-28-jax-iverson-lift.md`
++and `2026-11-30-explicit-empty-base.md`.
++
++## Execution results (filled at close-out)
++
++| Item | Value |
++|---|---|
++| Base commit / branch tip | |
++| Per-task commits (T1a..T6) | |
++| Builds run (commands, seconds) | |
++| Full smokes (`evalplan_nonlin_smoke.py float64`, `float32`) | |
++| Fast differential, both precisions | |
++| Max-plus runner, both precisions | |
++| Manifest verdicts (`mutation-manifest.sh --check` and run; `mutation_python_manifest.py`) | |
++| Value-grep sweep re-run | |
++| Whole-branch review | |
++| Deviations | |
++
++## Authoring token total (filled by controller)
++
++| Item | Value |
++|---|---|
++| Authoring + prototype + review tokens | |
