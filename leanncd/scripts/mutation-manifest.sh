@@ -5,10 +5,27 @@
 #
 # Usage:
 #   mutation-manifest.sh [--cd <dir>] [--check] [--task <id>] [--out <file.md>] \
-#     <leanncd-dir> <manifest.json> [label-prefix...]
+#     [--control each|end] [--jobs N] <leanncd-dir> <manifest.json> [label-prefix...]
 #   Filters select entries for both --check and runs; task and prefix filters intersect.
 #
 # --cd <dir>     change directory first (as in mutation-cycle.sh); must come first if given
+# --control each|end   (default each; end when --jobs > 1 unless given) `each` rebuilds the targets
+#                after every entry's restore, as always. `end` skips that per-entry rebuild when the
+#                mutated build failed and the file is byte-identical (the sha256 check below), then
+#                runs ONE `lake build` of the union of the selected entries' targets after the last
+#                entry; a non-zero control build prints `=== CONTROL BUILD FAIL ===` and fails the run.
+#                Table cells of such entries read `deferred (control at end: yes|NO)`. A mutant that
+#                built green still rebuilds per entry (and fails: a surviving mutant is a finding).
+#                Per-entry PASS lines are provisional under `end`; the final table is the verdict.
+# --jobs N       (default 1, at most 8, at most the number of selected entries; a reduction to 1 runs
+#                serially, with a note) run entries in parallel, each worker owning a copy-on-write
+#                clone (`cp -cR`, APFS) of the WHOLE <leanncd-dir> including .lake under a fresh
+#                $TMPDIR/mutation-clones-* dir, so the real tree is never mutated. Each entry's
+#                mutate/restore/sha check happens inside its clone; with `end` (the default here) each
+#                clone ends with its own control build over its own entries' targets. Entry output is
+#                printed in manifest order after all finish (`=== <label> done (clone k) ===` marks
+#                progress). Clones are removed on exit, error or interrupt. Exit 125 if `cp -c`
+#                fails (e.g. a non-APFS volume): the run never silently degrades to serial.
 # --check        validate global schema plus selected files and old-strings (EXACTLY ONCE).
 #                No build runs. Use it at plan-authoring time, WITHOUT filters: a filtered check
 #                leaves every entry outside the selection unvalidated (a successful filtered
@@ -44,7 +61,7 @@
 # is refused just before the first cycle runs, after every manifest and selection diagnostic and
 # never under --check; any other write failure is reported at the end, after the table is shown.
 # A usage error (unknown flag, a flag without its value or followed by another flag, an empty --out,
-# --cd without a value) exits 1. Task ids may not start with "--", which --task could not select.
+# --cd without a value, --control other than each|end, --jobs not an integer >= 1) exits 1. Task ids may not start with "--", which --task could not select.
 # Each cycle's stdout/stderr and the mutated build log are decoded as UTF-8 with replacement, so a
 # stray byte in build output never aborts a run.
 
@@ -58,10 +75,10 @@ if [[ "${1:-}" == "--cd" ]]; then
 fi
 
 exec python3 - "$script_dir" "$@" <<'PY'
-import hashlib, json, os, subprocess, sys, tempfile
+import hashlib, json, os, queue, shutil, signal, subprocess, sys, tempfile, threading
 
 script_dir, *argv = sys.argv[1:]
-check_only = False; task = None; out = None
+check_only = False; task = None; out = None; control = None; jobs = 1
 def flag_value(flag):
     if not argv: sys.exit(f"error: {flag} requires a value")
     if argv[0].startswith("--"): sys.exit(f"error: {flag} requires a value, not the flag {argv[0]}")
@@ -73,10 +90,18 @@ while argv and argv[0].startswith("--"):
     elif flag == "--out":
         out = flag_value(flag)
         if out == "": sys.exit("error: --out requires a non-empty path")
+    elif flag == "--control":
+        control = flag_value(flag)
+        if control not in ("each", "end"): sys.exit(f"error: --control must be 'each' or 'end', got {control!r}")
+    elif flag == "--jobs":
+        value = flag_value(flag)
+        if not (value.isascii() and value.isdecimal() and int(value) >= 1):
+            sys.exit(f"error: --jobs requires an integer >= 1, got {value!r}")
+        jobs = int(value)
     else: sys.exit(f"error: unknown flag {flag}")
 if len(argv) < 2:
     sys.exit("usage: mutation-manifest.sh [--cd <dir>] [--check] [--task <id>] [--out <file.md>] "
-             "<leanncd-dir> <manifest.json> [label-prefix...]")
+             "[--control each|end] [--jobs N] <leanncd-dir> <manifest.json> [label-prefix...]")
 leanncd_dir, manifest_path, *prefixes = argv
 leanncd_dir = os.path.abspath(leanncd_dir)
 
@@ -170,33 +195,128 @@ if out is not None:
 
 def sha(path): return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
-rows = []
-for _, e in selected:
-    path = os.path.join(leanncd_dir, e["file"])
+def run_entry(e, d, mode):
+    """One entry inside tree `d`: mutate/build/restore/sha check via mutation-cycle.sh."""
+    path = os.path.join(d, e["file"])
     before = sha(path)
     fd, log = tempfile.mkstemp(suffix=".log"); os.close(fd)
     cycle = subprocess.run(
-        ["bash", os.path.join(script_dir, "mutation-cycle.sh"), e["label"], leanncd_dir,
+        ["bash", os.path.join(script_dir, "mutation-cycle.sh"), e["label"], d,
          e["file"], e["old"], e["new"], *e["targets"]],
-        env={**os.environ, "MUTATION_LOG": log}, capture_output=True,
+        env={**os.environ, "MUTATION_LOG": log, "MUTATION_CONTROL": mode}, capture_output=True,
         text=True, encoding="utf-8", errors="replace")
-    sys.stdout.write(cycle.stdout); sys.stdout.write(cycle.stderr)
     mutated_log = open(log, encoding="utf-8", errors="replace").read(); os.unlink(log)
     missing = [s for s in e.get("expect", []) if s not in mutated_log]
     restored = sha(path) == before
     ok = cycle.returncode == 0 and restored and not missing
     why = ([] if cycle.returncode == 0 else ["cycle failed"]) + ([] if restored else ["file NOT restored"]) \
         + ([f"expected text not in mutated build log: {missing}"] if missing else [])
-    print(f"=== {e['label']} MANIFEST VERDICT: {'PASS' if ok else 'FAIL (' + '; '.join(why) + ')'} ===",
-          flush=True)
-    rows.append((e["label"], cycle.returncode == 0, restored,
-                 "n/a" if "expect" not in e else ("yes" if not missing else "NO"), ok))
+    verdict = f"=== {e['label']} MANIFEST VERDICT: {'PASS' if ok else 'FAIL (' + '; '.join(why) + ')'} ===\n"
+    return dict(label=e["label"], cycle_ok=cycle.returncode == 0, restored=restored, ok=ok,
+                expect="n/a" if "expect" not in e else ("yes" if not missing else "NO"),
+                deferred=cycle.returncode == 0 and "restored_build_exit=deferred ===" in cycle.stdout,
+                text=cycle.stdout + cycle.stderr + verdict)
 
+def union(entries_):
+    return list(dict.fromkeys(t for e in entries_ for t in e["targets"]))
+
+def control_build(d, entries_, name):
+    """The one end-of-run `lake build` of the union of the entries' targets; (exit code, text)."""
+    targets = union(entries_)
+    try:
+        r = subprocess.run([os.path.join(os.path.expanduser("~"), ".elan", "bin", "lake"), "build", *targets],
+                           cwd=d, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        code, tail = r.returncode, "\n".join((r.stdout + r.stderr).splitlines()[-5:])
+    except OSError as exc:
+        code, tail = 127, f"cannot run lake: {exc}"
+    text = (f"=== CONTROL BUILD{name} ({len(targets)} targets) ===\n{tail}\n"
+            f"=== CONTROL BUILD{name} exit={code} ===\n")
+    if code != 0: text += f"=== CONTROL BUILD FAIL{name} ===\n"
+    return code, text
+
+chosen = [e for _, e in selected]
+requested = jobs
+jobs = min(jobs, 8, len(chosen))
+if jobs < requested:
+    print(f"note: --jobs {requested} reduced to {jobs} (at most 8 and at most {len(chosen)} selected "
+          f"entries){'; running serially in the real tree' if jobs == 1 else ''}", file=sys.stderr)
+if control is None: control = "end" if jobs > 1 else "each"
+
+results, controls = [None] * len(chosen), []   # controls: (clone index or None, exit code, entry indices)
+if jobs == 1:
+    for i, e in enumerate(chosen):
+        results[i] = run_entry(e, leanncd_dir, control)
+        results[i]["clone"] = None
+        sys.stdout.write(results[i]["text"]); sys.stdout.flush()
+    if control == "end":
+        code, text = control_build(leanncd_dir, chosen, "")
+        sys.stdout.write(text); sys.stdout.flush()
+        controls.append((None, code, list(range(len(chosen)))))
+else:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    tmp = tempfile.mkdtemp(prefix="mutation-clones-", dir=os.environ.get("TMPDIR") or "/tmp")
+    try:
+        clones = [os.path.join(tmp, str(k)) for k in range(jobs)]
+        procs = [subprocess.Popen(["cp", "-cR", leanncd_dir, c], stderr=subprocess.PIPE, text=True)
+                 for c in clones]
+        errs = [p.communicate()[1] for p in procs]
+        if any(p.returncode != 0 for p in procs):
+            die(f"cannot make copy-on-write clones of {leanncd_dir} (cp -cR needs APFS; refusing to run "
+                f"serially): {' '.join(s.strip() for s in errs if s) or 'cp failed'}")
+        todo = queue.Queue()
+        for i in range(len(chosen)): todo.put(i)
+        handled = [[] for _ in clones]; control_out = {}; lock = threading.Lock()
+
+        def worker(k):
+            try:
+                while True:
+                    try: i = todo.get_nowait()
+                    except queue.Empty: break
+                    results[i] = run_entry(chosen[i], clones[k], control)
+                    results[i]["clone"] = k
+                    handled[k].append(i)
+                    with lock: print(f"=== {chosen[i]['label']} done (clone {k + 1}) ===", flush=True)
+                if control == "end" and handled[k]:
+                    control_out[k] = control_build(clones[k], [chosen[i] for i in handled[k]], f" (clone {k + 1})")
+            except BaseException as exc:
+                control_out[k] = (125, f"=== clone {k + 1} worker crashed: {exc!r} ===\n")
+        threads = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(len(clones))]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        for r in results:
+            if r is not None: sys.stdout.write(r["text"])
+        for k in sorted(control_out):
+            code, text = control_out[k]
+            sys.stdout.write(text)
+            controls.append((k, code, handled[k]))
+        sys.stdout.flush()
+        if any(r is None for r in results): die("a clone worker crashed before finishing its entries")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def control_for(r):
+    return next((code for k, code, _ in controls if k == r["clone"]), None)
+
+rows = []
+for r in results:
+    c = control_for(r)
+    if r["deferred"]:
+        cell = f"deferred (control at end: {'yes' if c == 0 else 'NO'})"
+        ok = r["ok"] and c == 0
+    else:
+        cell, ok = r["cycle_ok"], r["ok"]
+    rows.append((r["label"], cell, r["restored"], r["expect"], ok))
+
+control_failed = any(code != 0 for _, code, _ in controls)
 table = ["| Mutation | Cycle (broke, then restored build green) | File byte-identical | Expected failure seen | Result |",
          "|---|---|---|---|---|"]
-table += [f"| {l} | {'yes' if c else 'NO'} | {'yes' if r else 'NO'} | {x} | {'PASS' if ok else 'FAIL'} |"
-          for l, c, r, x, ok in rows]
+table += [f"| {l} | {c if isinstance(c, str) else 'yes' if c else 'NO'} | {'yes' if r else 'NO'} | {x} | "
+          f"{'PASS' if ok else 'FAIL'} |" for l, c, r, x, ok in rows]
 passed = sum(ok for *_, ok in rows)
+if controls:
+    good = sum(code == 0 for _, code, _ in controls)
+    table.append(f"\nControl build at end: {'PASS' if not control_failed else 'FAIL'} "
+                 f"({good}/{len(controls)} exit 0).")
 table.append(f"\n{passed}/{len(rows)} cycles passed.")
 print("\n" + "\n".join(table))
 if out:
@@ -206,5 +326,5 @@ if out:
         # The table is already on stdout; do not let a late write failure look like a test result.
         print(f"error: cannot write --out {out}: {exc.strerror or exc}", file=sys.stderr)
         sys.exit(125)
-sys.exit(0 if passed == len(rows) else 1)
+sys.exit(0 if passed == len(rows) and not control_failed else 1)
 PY
