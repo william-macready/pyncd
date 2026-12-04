@@ -377,26 +377,21 @@ with tempfile.TemporaryDirectory(prefix="mutation-manifest-selftest-") as tmp:
     checks += 1
     print("PASS: --out -x is a path, and an existing writable --out file is overwritten", flush=True)
 
-    # --control end / --jobs N. Flag validation first (no build can run: these refuse up front).
+    # --control end. Flag validation first (no build can run: these refuse up front).
     manifest.write_text(json.dumps([first]))
     for args, text in [
-        (("--jobs", "0"), "error: --jobs requires an integer >= 1, got '0'\n"),
-        (("--jobs", "x"), "error: --jobs requires an integer >= 1, got 'x'\n"),
-        (("--jobs", "-1"), "error: --jobs requires an integer >= 1, got '-1'\n"),
-        (("--jobs", "--check"), "error: --jobs requires a value, not the flag --check\n"),
-        (("--jobs",), "error: --jobs requires a value\n"),
+        (("--jobs", "2"), "error: unknown flag --jobs\n"),
         (("--control", "bogus"), "error: --control must be 'each' or 'end', got 'bogus'\n"),
         (("--control", "--check"), "error: --control requires a value, not the flag --check\n"),
     ]:
         refuses(f"{' '.join(args)} is a clean usage error",
-                run_stub(*args, str(root), str(manifest)) if len(args) > 1 or args[0] != "--jobs"
-                else run_stub(*args), 1, text)
+                run_stub(*args, str(root), str(manifest)), 1, text)
     manifest.write_text(json.dumps([first]))
-    result = run_raw("--check", "--control", "end", "--jobs", "3", str(root), str(manifest))
+    result = run_raw("--check", "--control", "end", str(root), str(manifest))
     require(result.returncode == 0 and result.stdout.startswith("manifest OK"),
-            f"--check accepts the new flags\nstdout: {result.stdout}stderr: {result.stderr}")
+            f"--check accepts --control\nstdout: {result.stdout}stderr: {result.stderr}")
     checks += 1
-    print("PASS: --check accepts --control and --jobs without building", flush=True)
+    print("PASS: --check accepts --control without building", flush=True)
 
     # Real mutation-manifest.sh + mutation-cycle.sh + mutate-and-build.sh against a FAKE lake
     # ($HOME/.elan/bin/lake, the path the scripts hard-code): it fails iff some .lean file contains
@@ -412,13 +407,11 @@ with tempfile.TemporaryDirectory(prefix="mutation-manifest-selftest-") as tmp:
     fake_lake.write_text(
         '#!/usr/bin/env bash\n'
         'echo "$PWD $*" >> "$LAKE_CALLS"\n'
-        # the sleep keeps a mutated build slow enough that two --jobs workers each get an entry
-        'if grep -q BROKEN "$PWD"/*.lean; then sleep 0.5; echo "error: broken mutant"; exit 1; fi\n'
+        'if grep -q BROKEN "$PWD"/*.lean; then echo "error: broken mutant"; exit 1; fi\n'
         'if [[ -n "${LAKE_FAIL_CLEAN:-}" ]]; then echo "error: clean tree fails"; exit 1; fi\n'
         'echo "Build completed successfully"\n')
     fake_lake.chmod(0o755)
     lake_calls = root / "lake_calls"
-    clone_tmp = root / "clone_tmp"
     ea = dict(label="end-a", file="A.lean", old="ok_a", new="BROKEN_a", targets=["T.A", "T.Shared"],
               expect=["broken mutant"])
     eb = dict(label="end-b", file="B.lean", old="ok_b", new="BROKEN_b", targets=["T.B", "T.Shared"],
@@ -429,16 +422,13 @@ with tempfile.TemporaryDirectory(prefix="mutation-manifest-selftest-") as tmp:
     def reset():
         for n, s in sources.items(): (tree / n).write_text(s)
         lake_calls.unlink(missing_ok=True)
-        shutil.rmtree(clone_tmp, ignore_errors=True)
-        clone_tmp.mkdir()
 
     def run_real(entries, *args, env=None):
         reset()
         mf.write_text(json.dumps(entries))
         result = subprocess.run(
             ["bash", str(script), *args, str(tree), str(mf)],
-            env={**os.environ, "HOME": str(fake_home), "LAKE_CALLS": str(lake_calls),
-                 "TMPDIR": str(clone_tmp), **(env or {})},
+            env={**os.environ, "HOME": str(fake_home), "LAKE_CALLS": str(lake_calls), **(env or {})},
             capture_output=True, text=True)
         calls_ = lake_calls.read_text().splitlines() if lake_calls.exists() else []
         return result, calls_
@@ -494,55 +484,6 @@ with tempfile.TemporaryDirectory(prefix="mutation-manifest-selftest-") as tmp:
             in result.stdout and "1/2 cycles passed." in result.stdout,
             f"expect in end mode\nstdout: {result.stdout}")
     passed_("--control end: a missing expect string fails the entry")
-
-    # --jobs 2: entries run in clones, never in the real tree; output in manifest order; clones removed.
-    result, calls_ = run_real([ea, eb], "--jobs", "2")
-    cwds = {os.path.realpath(c.split(" ")[0]) for c in calls_}
-    order = [result.stdout.index(f"=== {n} MUTATE ===") for n in ("end-a", "end-b")]
-    require(result.returncode == 0 and len(calls_) == 4 and os.path.realpath(tree) not in cwds
-            and len(cwds) == 2 and all(str(clone_tmp.resolve()) in c for c in cwds)
-            and sorted(order) == order and "=== end-a done (clone " in result.stdout
-            and result.stdout.count("deferred (control at end: yes)") == 2
-            and "Control build at end: PASS (2/2 exit 0)." in result.stdout
-            and not any(os.path.exists(c) for c in cwds) and not list(clone_tmp.iterdir())
-            and real_tree_untouched(),
-            f"--jobs 2\ncalls: {calls_}\nstdout: {result.stdout}stderr: {result.stderr}")
-    passed_("--jobs 2: work happens only in CoW clones, one control per clone, manifest-order output, clones removed")
-
-    # --jobs 2 with an explicit --control each: each clone rebuilds per entry, no control build.
-    result, calls_ = run_real([ea, eb], "--jobs", "2", "--control", "each")
-    require(result.returncode == 0 and len(calls_) == 4 and "deferred" not in result.stdout
-            and "Control build" not in result.stdout and not list(clone_tmp.iterdir()),
-            f"--jobs 2 --control each\ncalls: {calls_}\nstdout: {result.stdout}stderr: {result.stderr}")
-    passed_("--jobs 2 --control each: per-entry rebuilds inside the clones")
-
-    # A failing clone control fails the run; clones are still removed.
-    result, calls_ = run_real([ea, eb], "--jobs", "2", env={"LAKE_FAIL_CLEAN": "1"})
-    require(result.returncode == 1 and "=== CONTROL BUILD FAIL (clone " in result.stdout
-            and not list(clone_tmp.iterdir()) and real_tree_untouched(),
-            f"--jobs 2 failing control\nstdout: {result.stdout}stderr: {result.stderr}")
-    passed_("--jobs 2: a failing clone control build fails the manifest")
-
-    # Reductions: more jobs than entries is capped; one effective worker runs serially in the real tree.
-    result, calls_ = run_real([ea, eb], "--jobs", "9")
-    require(result.returncode == 0 and "note: --jobs 9 reduced to 2" in result.stderr,
-            f"--jobs 9 cap\nstderr: {result.stderr}")
-    result, calls_ = run_real([ea], "--jobs", "3")
-    require(result.returncode == 0 and "running serially in the real tree" in result.stderr
-            and len(calls_) == 2 and os.path.realpath(calls_[0].split(" ")[0]) == os.path.realpath(tree),
-            f"--jobs 3 with one entry\ncalls: {calls_}\nstderr: {result.stderr}")
-    passed_("--jobs is capped by entry count; a single effective worker runs serially (with a note)")
-
-    # `cp -c` unavailable: exit 125, no lake call, nothing left behind, never a silent serial run.
-    bad_bin = root / "bad_bin"
-    bad_bin.mkdir()
-    (bad_bin / "cp").write_text('#!/usr/bin/env bash\necho "cp: clonefile failed" >&2\nexit 1\n')
-    (bad_bin / "cp").chmod(0o755)
-    result, calls_ = run_real([ea, eb], "--jobs", "2", env={"PATH": f"{bad_bin}:{os.environ['PATH']}"})
-    require(result.returncode == 125 and "cannot make copy-on-write clones" in result.stderr
-            and not calls_ and not list(clone_tmp.iterdir()) and real_tree_untouched(),
-            f"cp -c failure\nexit {result.returncode} calls {calls_}\nstderr: {result.stderr}")
-    passed_("--jobs 2 with a failing `cp -cR` exits 125 without running anything")
 
 print(f"mutation-manifest selftest: {checks} checks passed")
 PY

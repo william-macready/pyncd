@@ -210,9 +210,8 @@ wrapper so mutation cycles and Lake builds do not require confirmation. If a mut
 multiple files, multiple intentional matches, a non-Lake command, or verification beyond build
 failure, extend the wrapper for that case instead of using an ad hoc mutate/restore command.
 When a plan ships its cycles as a JSON manifest, run them all with
-`bash leanncd/scripts/mutation-manifest.sh [--task <id>] [--out <table.md>] [--control end] [--jobs N] <leanncd-dir> <manifest.json>`
-(`--control end` skips per-entry restored rebuilds for one final control build; `--jobs N` runs entries
-in N CoW clones of the leanncd dir; both documented in the script header):
+`bash leanncd/scripts/mutation-manifest.sh [--task <id>] [--out <table.md>] [--control end] <leanncd-dir> <manifest.json>`
+(`--control end` skips per-entry restored rebuilds for one final control build, ~2.5x faster; see the script header):
 each entry goes through `mutation-cycle.sh` unchanged, plus a byte-identical restore check and optional
 `expect` strings that must appear in the mutated build's log, proving it broke for the intended reason.
 It prints a markdown results table for the close-out record. Schema and duplicate-label checks
