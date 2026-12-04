@@ -15,7 +15,9 @@ Load-bearing properties (whole-branch review gate):
   comparison. Float64 values are created only during execution, after that gate can have been
   enabled; importing this module while x64 is disabled cannot cache a silently narrowed scalar.
   Float32 needs no x64 (its callers run with x64 DISABLED, so no float64 can arise at all).
-* **Three algebras, chosen per node by `_algebra`.** A node without an `"algebra"` key is the real
+* **Three algebras, chosen per node by `_algebra`** (which returns `(factor_op, factor_id, reduce_op,
+  reduce_id, tropical)`; the tropical algebras are rows of the `_TROPICAL` table keyed by the tag, the
+  scan state-init markers rows of `_STATE_INIT`). A node without an `"algebra"` key is the real
   sum-product (factor op `multiply` seeded `1`, reduction/term op `add` seeded `0`, pad `0`). A node
   with `"algebra": "max_plus"` (which requires `"semantics": "ordered_max_plus_v1"`) uses factor op
   `_ordered_add` seeded `0` and reduction/term op `_ordered_max` seeded and padded with `-inf`; its
@@ -43,8 +45,8 @@ Load-bearing properties (whole-branch review gate):
 * **Empty/zero boundaries.** An empty factor array yields the factor identity (ones; `0` under
   max-plus); an empty term array yields an output filled with the reduction identity (zeros; `-inf`
   under max-plus); a zero reduction extent yields that same identity; a zero output extent yields
-  empty storage. A scan state starts at `0`, or at `-inf` where the record's `state_init` says
-  `"neg_inf"`; a record without `state_init` starts every state at `0`, which is what the Lean emitter
+  empty storage. A scan state starts at the `_STATE_INIT` value of its marker (`0` for `"zero"`,
+  `-inf` for `"neg_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
   produces for a scan with no `-inf` state, max-plus statements or not.
 * **Graph order.** Positional nodes execute in checked order, each writing its destination slot
   before any later node reads it.
@@ -169,27 +171,36 @@ def _ordered_add_jvp(primals, tangents):
     return _ordered_add(a, b), da + db
 
 
+# Tropical algebras by tag: (required semantics, reduce op, reduce identity, name in the semantics error).
+# Every tropical algebra shares factor op `_ordered_add` seeded `0`; only the reduction side varies.
+_TROPICAL = {"max_plus": ("ordered_max_plus_v1", _ordered_max, -math.inf, "max-plus")}
+# Scan `state_init` marker -> initial value of every state element it names.
+_STATE_INIT = {"zero": 0, "neg_inf": -math.inf}
+
+
 def _algebra(node, dtype):
+    """`(factor_op, factor_id, reduce_op, reduce_id, tropical)` for the node's algebra. Membership is tested
+    on `list(table)` so an unhashable tag or marker still reaches the ValueError, as the old if-chain did."""
     tag = node.get("algebra", "real")
     if tag == "real":
         if "semantics" in node:
             raise ValueError("real nodes use the legacy metadata-free format")
-        return jnp.multiply, dtype(1), jnp.add, dtype(0)
-    if tag == "max_plus":
-        if node.get("semantics") != "ordered_max_plus_v1":
-            raise ValueError("max-plus requires ordered_max_plus_v1 semantics")
-        return _ordered_add, dtype(0), _ordered_max, dtype(-math.inf)
+        return jnp.multiply, dtype(1), jnp.add, dtype(0), False
+    if tag in list(_TROPICAL):
+        semantics, reduce_op, reduce_id, name = _TROPICAL[tag]
+        if node.get("semantics") != semantics:
+            raise ValueError(f"{name} requires {semantics} semantics")
+        return _ordered_add, dtype(0), reduce_op, dtype(reduce_id), True
     if tag == "boolean":
         if node.get("semantics") != "ordered_boolean_v1":
             raise ValueError("boolean requires ordered_boolean_v1 semantics")
-        return _ordered_min, dtype(1), _ordered_max, dtype(0)
+        return _ordered_min, dtype(1), _ordered_max, dtype(0), False
     raise ValueError(f"unknown algebra {tag!r}")
 
 
 def _check_factors(terms, algebra):
-    factor_op = algebra[0]
-    max_plus = factor_op is _ordered_add
-    boolean = factor_op is _ordered_min
+    boolean = algebra[0] is _ordered_min
+    tropical = algebra[4]
     for term in terms:
         for f in term["factors"]:
             tag = f.get("tag", "read")
@@ -203,7 +214,7 @@ def _check_factors(terms, algebra):
                 continue
             if "include" in f:
                 raise ValueError("include is only valid on an iverson factor")
-            if max_plus:
+            if tropical:
                 if f.get("tag") != "read" or type(f.get("bool_to_tropical")) is not bool:
                     raise ValueError("max-plus read requires explicit cast metadata")
                 if f.get("real_to_bool") is not False:
@@ -229,8 +240,7 @@ def _run_term(
     if min(output_pos + reduction_pos, default=0) < 0:
         raise ValueError(f"term uses position {shift - 1} (the step axis) as an output or reduction axis")
     factors = term["factors"]
-    factor_op, factor_id, reduce_op, reduce_id = algebra or _algebra({}, dtype)
-    max_plus = factor_op is _ordered_add
+    factor_op, factor_id, reduce_op, reduce_id, tropical = algebra or _algebra({}, dtype)
 
     out_extents = [iter_shape[p] for p in output_pos]
     red_extents = [iter_shape[p] for p in reduction_pos]
@@ -257,7 +267,7 @@ def _run_term(
             # Empty source storage: emit an all-zero factor tensor without any index access. A unary
             # read still applies its function to those zero-padded zeros (Dense: pad, THEN apply).
             zeros = jnp.full(iter_shape, reduce_id, dtype=dtype)
-            if "unary" in f and not max_plus:
+            if "unary" in f and not tropical:
                 zeros = _apply_unary(f["unary"], zeros, dtype)
             factor_tensors.append(zeros)
             continue
@@ -268,7 +278,7 @@ def _run_term(
             safe, mask = slicer(f)
         gathered = src_flat[safe]
         if "unary" in f:
-            if max_plus:
+            if tropical:
                 value = _apply_unary(f["unary"], jnp.where(mask, gathered, dtype(1)), dtype)
                 padded = jnp.where(mask, value, reduce_id)
             else:
@@ -313,7 +323,7 @@ def _run_node(
     output_shape = tuple(node["output_shape"])
     terms = node["terms"]
     algebra = _algebra(node, dtype)
-    _, _, reduce_op, reduce_id = algebra
+    _, _, reduce_op, reduce_id, _ = algebra
     _check_factors(terms, algebra)
     if not terms:
         # Empty term array yields an all-zero output.
@@ -537,13 +547,13 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
         if node.get("semantics") != "ordered_scan_v1":
             raise ValueError("state_init requires ordered_scan_v1 semantics")
         inits = node["state_init"]
-        if len(inits) != len(node["state_shapes"]) or any(i not in ("zero", "neg_inf") for i in inits):
+        if len(inits) != len(node["state_shapes"]) or any(i not in list(_STATE_INIT) for i in inits):
             raise ValueError("invalid state_init metadata")
     else:
         if "semantics" in node:
             raise ValueError("unknown scan semantics")
         inits = ["zero"] * len(node["state_shapes"])
-    states = [jnp.full(tuple(s), dtype(0 if i == "zero" else -math.inf), dtype=dtype)
+    states = [jnp.full(tuple(s), dtype(_STATE_INIT[i]), dtype=dtype)
               for s, i in zip(node["state_shapes"], inits)]
 
     # Base block: once, no context.

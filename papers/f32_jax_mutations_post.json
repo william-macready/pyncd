@@ -44,8 +44,8 @@
     "label": "J4 (algebra check widened to any binary32 algebra)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Executable.lean",
-    "old": "  unless a.algebra == realAlgebra || maxPlus || boolean do\n",
-    "new": "  unless a.algebra == realAlgebra || maxPlus || boolean || kind == .float32 do\n",
+    "old": "  unless a.algebra == realAlgebra || tropical || boolean do\n",
+    "new": "  unless a.algebra == realAlgebra || tropical || boolean || kind == .float32 do\n",
     "targets": [
       "Eval.Plan.ExecutableTest"
     ],

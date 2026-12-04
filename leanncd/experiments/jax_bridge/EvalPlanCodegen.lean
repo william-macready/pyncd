@@ -11,8 +11,9 @@ them (plan "Two explicit lowerings"):
 
 * `einsumOnly` — the completed smoke path. Recognizes a projection-only contraction and emits a real
   `jnp.einsum` call, rejecting every non-projection read with a closed `JaxCodegenError`.
-* `affineReference` — accepts the context-free `f64`/`f32` real sum-product and max-plus
-  (`admittedAlgebraMax`/`admittedAlgebraF32Max`) assignments, with every present factor an affine
+* `affineReference` — accepts the context-free `f64`/`f32` real sum-product and tropical
+  (`TropicalDir.algebra`; only max-plus, `admittedAlgebraMax`/`admittedAlgebraF32Max`, today)
+  assignments, with every present factor an affine
   read (an inline unary read is rendered as a `"unary"` key on the factor record; `einsumOnly` and
   the evidence path still reject it; under max-plus a Boolean-source read is admitted and carries its
   checked cast flag). It precomputes exact per-factor affine lookup tables
@@ -24,12 +25,12 @@ them (plan "Two explicit lowerings"):
   graph's real sum-product algebra for a `Closed`-shaped node) and, in Boolean-algebra nodes only,
   an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`; real, max-plus and Boolean
   nodes alike) are rendered.
-  Min-plus, a `realToBool` cast (a
+  Min-plus (no `TropicalDir` member yet), a `realToBool` cast (a
   real source in a Boolean statement) and outer contextual assignments still fail loud with located
   typed errors (`.scatter`/`.pointwise`/`.axiswise`/`.scan` steps have their own records and gates,
   see below). Under the default `.realOnly` profile (`einsumOnly`, the candidate conversions, the
   evidence path, scatter compute) every Boolean destination/source and Iverson factor is still
-  refused, and the `.maxPlus` profile still admits exactly what it did. No `einsum`/`jnp.sum`/tree
+  refused, and the `.maxPlus` profile admits exactly the tropical statements. No `einsum`/`jnp.sum`/tree
   reduction is used on this path.
 
 Kept out of the default build (registered only in the non-default `JaxExperiment` `lean_lib`), no
@@ -129,8 +130,9 @@ inductive JaxCodegenError
   -- semantic authority, so it is rejected outright rather than consulted for its dtype tags alone.
   | invalidSignatureContext (nodeIndex : Nat) (cause : PlanError)
   -- The scan support gate (`checkJaxScanSupport`): a scan state whose cells start at an `initValue`
-  -- the active profile does not admit (`.zero` always; `.negInf` only under the `.maxPlus` profile
-  -- and its superset `.booleanReach`, which `renderScanNode` passes, so e.g. a min-plus `+inf` state is refused), and a scan over other
+  -- the active profile does not admit (`.zero` always; a `TropicalDir.initValue` only under the
+  -- `.maxPlus` profile and its superset `.booleanReach`, which `renderScanNode` passes, so e.g. a
+  -- `+inf` state, which no direction starts at yet, is refused), and a scan over other
   -- than exactly one history axis. Both located at the scan's outer step index (the state's index
   -- too for the first).
   | unsupportedScanState   (nodeIndex stateIndex : Nat)
@@ -580,11 +582,30 @@ def unaryOpName : UnaryOp → String
   | .log => "log" | .exp => "exp" | .sin => "sin" | .cos => "cos" | .sqrt => "sqrt"
   | .recip => "recip"
 
+/-- The node record's `"algebra"` tag of a tropical direction (`_algebra` dispatches on it). The
+    JAX strings live here, not in the production descriptor `TropicalDir`. No wildcard arm. -/
+private def tropicalAlgebraTag : TropicalDir → String
+  | .max => "max_plus"
+
+/-- The node record's `"semantics"` marker of a tropical direction. No wildcard arm. -/
+private def tropicalSemantics : TropicalDir → String
+  | .max => "ordered_max_plus_v1"
+
+/-- The scan record's `state_init` marker of one state. No wildcard arm, so a new `StateInit`
+    constructor is a compile error here instead of a silent `"zero"`. The `.posInf` arm is
+    unreachable today (the gate refuses `.posInf`: no `TropicalDir` starts there). -/
+private def stateInitMarker : StateInit → String
+  | .zero => "zero"
+  | .negInf => "neg_inf"
+  | .posInf => "pos_inf"
+
 /-- PRIVATE (Task 4.5): emits one factor's gather semantics; reachable only behind
     `renderAffineNode`'s contextual support gate. A unary read adds a trailing `"unary"` key (the
-    runtime applies it AFTER the zero-pad mask, as Dense does); a plain read's record is unchanged. -/
+    runtime applies it AFTER the zero-pad mask, as Dense does); a plain read's record is unchanged.
+    `tropical` (a `TropicalDir` node) adds the cast metadata; the cast VALUES come from the node's
+    `algebra` key at runtime. -/
 private def renderAffineFactor (iterationShape : Array Nat) (f : ReadPlan)
-    (maxPlus : Bool := false) (boolean : Bool := false) : String :=
+    (tropical : Bool := false) (boolean : Bool := false) : String :=
   let (idxs, masks) := buildFactorTable iterationShape f
   let unaryStr := match f.unary with
     | none => ""
@@ -592,17 +613,17 @@ private def renderAffineFactor (iterationShape : Array Nat) (f : ReadPlan)
   "{\"source_slot\": " ++ toString f.sourceSlot ++
   ", \"safe_index\": " ++ pyNatListLit idxs ++
   ", \"mask\": " ++ pyBoolListLit masks ++ unaryStr ++
-  (if maxPlus then ", \"tag\": \"read\", \"bool_to_tropical\": " ++
+  (if tropical then ", \"tag\": \"read\", \"bool_to_tropical\": " ++
     (if f.boolToTropical then "True" else "False") ++
     ", \"real_to_bool\": False"
   else if boolean then ", \"tag\": \"read\", \"real_to_bool\": False" else "") ++ "}"
 
 /-- PRIVATE (Task 4.5): emits one term's semantics; same gate. An Iverson factor lowers to its static
-    include table in every admitted algebra (real sum-product, max-plus, Boolean): the runtime folds
+    include table in every admitted algebra (real sum-product, tropical, Boolean): the runtime folds
     `where(include, factor, reduce_id)`, i.e. guard-false contributions are evaluated and annihilated.
-    (Min-plus is refused by the gate; the einsum candidate path still refuses Iverson through
-    `requireNoIverson`.) -/
-private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (maxPlus : Bool := false)
+    (Only max-plus is a `TropicalDir` today, so min-plus is refused by the gate; the einsum candidate
+    path still refuses Iverson through `requireNoIverson`.) -/
+private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (tropical : Bool := false)
     (boolean : Bool := false) : Except JaxCodegenError String := do
   let mut facStrs : Array String := #[]
   for h : fi in [0 : t.factors.size] do
@@ -610,7 +631,7 @@ private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (maxPlus
     | .iverson b =>
         let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b
         facStrs := facStrs.push ("{\"tag\": \"iverson\", \"include\": " ++ pyNatListLit inc ++ "}")
-    | .read f => facStrs := facStrs.push (renderAffineFactor t.iterationShape f maxPlus boolean)
+    | .read f => facStrs := facStrs.push (renderAffineFactor t.iterationShape f tropical boolean)
   let facs := String.intercalate ", " facStrs.toList
   return "{\"iteration_shape\": " ++ pyNatListLit t.iterationShape ++
     ", \"output_pos\": " ++ pyNatListLit t.outputPos ++
@@ -622,17 +643,20 @@ private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (maxPlus
     rendered by exactly the same tables. PRIVATE and gate-free: every caller has already applied its
     own support gate (`requireJaxSupport` / `requireJaxScatterSupport`). -/
 private def renderAffineFields (nodeIndex : Nat) (a : AssignPlan) : Except JaxCodegenError String := do
-  let maxPlus := a.algebra == admittedAlgebraMax || a.algebra == admittedAlgebraF32Max
+  let tropical := TropicalDir.ofAlgebra? a.algebra
   let boolean := a.algebra == admittedAlgebraBool
   let mut termStrs : Array String := #[]
   for h : ti in [0 : a.terms.size] do
-    termStrs := termStrs.push (← renderAffineTerm nodeIndex ti a.terms[ti] maxPlus boolean)
+    termStrs := termStrs.push (← renderAffineTerm nodeIndex ti a.terms[ti] tropical.isSome boolean)
   let terms := String.intercalate ", " termStrs.toList
   return "\"dest\": " ++ toString a.destinationSlot ++
     ", \"output_shape\": " ++ pyNatListLit a.outputShape ++
     ", \"terms\": [" ++ terms ++ "]" ++
-    (if maxPlus then ", \"algebra\": \"max_plus\", \"semantics\": \"ordered_max_plus_v1\""
-    else if boolean then ", \"algebra\": \"boolean\", \"semantics\": \"ordered_boolean_v1\"" else "")
+    (match tropical with
+    | some d => ", \"algebra\": " ++ pyStrLit (tropicalAlgebraTag d) ++
+        ", \"semantics\": " ++ pyStrLit (tropicalSemantics d)
+    | none =>
+      if boolean then ", \"algebra\": \"boolean\", \"semantics\": \"ordered_boolean_v1\"" else "")
 
 /-- The scatter counterpart of `requireJaxSupport` (`checkJaxScatterSupport` in `Executable.lean`):
     the scatter checker is re-run under `sigs`, then the one JAX support policy grades the compute
@@ -869,8 +893,8 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
                "index": [flat offsets into the complete state, row-major]}
     ```
 
-    Max-plus keys (emitted only for max-plus content; a real-only scan keeps the record above
-    byte-for-byte):
+    Tropical keys (emitted only for tropical content, one `TropicalDir` per node; only max-plus
+    today; a real-only scan keeps the record above byte-for-byte):
 
     ```
     scan record  += "state_init": ["zero" | "neg_inf", ...]   -- one marker per state, states order
@@ -879,10 +903,11 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     FACTOR       += "tag": "read", "bool_to_tropical": True | False, "real_to_bool": False
     ```
 
-    The scan record carries the `state_init` pair exactly when some state's `initValue` is `.negInf`
-    (`"neg_inf"` for those states, `"zero"` for the rest); a node record carries `algebra`/`semantics`
-    exactly when its assignment's algebra is the admitted max algebra for the storage kind
-    (`admittedAlgebraMax`/`admittedAlgebraF32Max`), and then every one of its factors carries
+    The scan record carries the `state_init` pair exactly when some state's `initValue` is not
+    `.zero` (each state's marker is `stateInitMarker`: `"neg_inf"` for `.negInf`, `"zero"` for the
+    rest; the gate refuses `.posInf`); a node record carries `algebra`/`semantics` (`tropicalAlgebraTag`/
+    `tropicalSemantics`) exactly when `TropicalDir.ofAlgebra?` knows its assignment's algebra (under
+    either storage kind; for max-plus `admittedAlgebraMax`/`admittedAlgebraF32Max`), and then every one of its factors carries
     `tag`/`bool_to_tropical`/`real_to_bool` (`real_to_bool` is always `False`: not supported).
 
     Boolean keys (the `.booleanReach` profile; emitted exactly when the assignment's algebra is
@@ -934,11 +959,11 @@ def renderScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCod
   let baseWrites ← renderScanWrites nodeIndex stateShapes raw.baseBlock raw.baseWrites [[]]
   let stepWrites ← renderScanWrites nodeIndex stateShapes raw.stepBlock raw.stepWrites stepCtxs
   let caps (cs : Array BlockCapture) := "[" ++ String.intercalate ", " (cs.toList.map renderScanCapture) ++ "]"
-  let maxPlus := raw.states.any (fun st => st.initValue == .negInf)
+  let nonZeroInit := raw.states.any (fun st => st.initValue != .zero)
   return "{\"kind\": \"scan\", \"dests\": " ++ pyNatListLit (raw.states.map (·.destSlot)) ++
     ", \"state_shapes\": [" ++ String.intercalate ", " (stateShapes.toList.map pyNatListLit) ++ "]" ++
-    (if maxPlus then ", \"state_init\": [" ++ String.intercalate ", " (raw.states.toList.map fun st =>
-      pyStrLit (if st.initValue == .negInf then "neg_inf" else "zero")) ++
+    (if nonZeroInit then ", \"state_init\": [" ++ String.intercalate ", " (raw.states.toList.map fun st =>
+      pyStrLit (stateInitMarker st.initValue)) ++
       "], \"semantics\": \"ordered_scan_v1\"" else "") ++
     ", \"step_count\": " ++ toString (mixedRadixDomainSize checked.stepExtents) ++
     ", \"base\": " ++ base ++ ", \"base_captures\": " ++ caps raw.baseCaptures ++
@@ -1018,7 +1043,7 @@ def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
     table checks the assignment and gates its rendering, so a Boolean-source or otherwise
     unsupported fixture fails loud here instead of producing Python. "Unsupported" is the
     `affineReference` policy (`renderAffineNode` runs `requireJaxSupport` under the `.booleanReach`
-    profile): min-plus, a real source in a Boolean
+    profile): min-plus (no `TropicalDir` member yet), a real source in a Boolean
     statement or a contextual assignment is refused, but a max-plus assignment and its Boolean-source
     reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors lowered to include
     tables, here and in real and max-plus nodes) are rendered.
@@ -2752,6 +2777,21 @@ run_cmd unless (match ntPreparedNamed scanMinRefusalRaw ntScanInputs #[3, 2] wit
   | some p => (match renderAffinePlanNamed p with
       | .error (.unsupportedScanState 1 0) => true | _ => false)
   | none => false) do throwError "MAX-T1-SCAN-MIN: checked min-plus scan must remain refused"
+
+-- Node keys of a checked max-plus ASSIGNMENT (`TropicalDir.ofAlgebra?` routes them; the scan pins
+-- above see only `state_init`): the record carries `"algebra": "max_plus", "semantics":
+-- "ordered_max_plus_v1"` exactly once and the `bool_to_tropical` cast key on EACH of its two reads.
+def maxPlusTwoReadAssign : AssignPlan :=
+  { idAssign with
+    terms := #[{ idAssign.terms[0]! with factors := #[.read idRead, .read idRead] }]
+    algebra := admittedAlgebraMax }
+run_cmd unless (match checkAssign idSigs maxPlusTwoReadAssign with
+  | .ok c => (match renderAffineAssign idSigs c with
+      | .ok s =>
+        (s.splitOn "\"algebra\": \"max_plus\", \"semantics\": \"ordered_max_plus_v1\"").length == 2 &&
+        (s.splitOn "\"bool_to_tropical\"").length == 3
+      | .error _ => false)
+  | .error _ => false) do throwError "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read"
 
 -- Write-index backstop on a hand-built out-of-range write (state `[3]`, bias 3): located error, no
 -- table. Accept neighbour: the same write with bias 2 places at 2.

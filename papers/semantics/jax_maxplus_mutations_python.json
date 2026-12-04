@@ -33,7 +33,7 @@
   "label": "MAX-P-first_state_init-64",
   "task": "T2",
   "file": "evalplan_affine_runtime.py",
-  "old": "dtype(0 if i == \"zero\" else -math.inf)",
+  "old": "dtype(_STATE_INIT[i])",
   "new": "dtype(0 if inits[0] == \"zero\" else -math.inf)",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [
@@ -48,7 +48,7 @@
   "label": "MAX-P-first_state_init-32",
   "task": "T2",
   "file": "evalplan_affine_runtime.py",
-  "old": "dtype(0 if i == \"zero\" else -math.inf)",
+  "old": "dtype(_STATE_INIT[i])",
   "new": "dtype(0 if inits[0] == \"zero\" else -math.inf)",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [
@@ -123,7 +123,7 @@
   "label": "MAX-P-zero_init-64",
   "task": "T2",
   "file": "evalplan_affine_runtime.py",
-  "old": "dtype(0 if i == \"zero\" else -math.inf)",
+  "old": "dtype(_STATE_INIT[i])",
   "new": "dtype(0)",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [
@@ -138,7 +138,7 @@
   "label": "MAX-P-zero_init-32",
   "task": "T2",
   "file": "evalplan_affine_runtime.py",
-  "old": "dtype(0 if i == \"zero\" else -math.inf)",
+  "old": "dtype(_STATE_INIT[i])",
   "new": "dtype(0)",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [

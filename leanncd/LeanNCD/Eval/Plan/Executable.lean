@@ -32,9 +32,10 @@ decision GO B):
   checked backend admits but this experimental backend cannot render at all — by default (the
   `.realOnly` profile) a Boolean destination, a Boolean source, tropical max/min algebra, an inline
   unary read (only the `affineReference` assignment renderer opts in, via `allowUnary`), and (Task
-  4.5 closure) a CONTEXTFUL assignment. The `.maxPlus` and `.booleanReach` render profiles
-  (`JaxRenderProfile`) admit the max-plus and Boolean-reachability statements respectively, and only
-  the `affineReference` renderers pass them. Rejection happens BEFORE any candidate, evidence label,
+  4.5 closure) a CONTEXTFUL assignment. The `.maxPlus` render profile (`JaxRenderProfile`) admits
+  the tropical statements, one per `TropicalDir` (only max-plus today), `.booleanReach` admits those
+  plus the Boolean-reachability statements, and only the `affineReference` renderers pass them.
+  Rejection happens BEFORE any candidate, evidence label,
   or Python emission.
 * A standalone entry (`validateAffineTable`/`validateEinsum`/`kernelWellFormedBool`/
   `validateAndConstructKernel`, and the experimental renderers/conversions) takes ONE explicit
@@ -214,9 +215,10 @@ inductive JaxSupportError
   | unaryFactor            (nodeIndex termIndex factorIndex : Nat)
   | invalidSignatureContext (nodeIndex : Nat) (cause : PlanError)
   -- A scan state whose cells start at an `initValue` the active profile does not admit: `.zero` is
-  -- always admitted and `.negInf` only under the `.maxPlus` profile and its superset `.booleanReach`
-  -- (a tropical max-plus state starts at `-inf`, the ordered-max identity), so under `.realOnly` any
-  -- non-`zero` state is refused and a min-plus `.posInf` state is refused under every profile. A
+  -- always admitted, and a tropical init only under the `.maxPlus` profile and its superset
+  -- `.booleanReach` and only when some `TropicalDir` starts its states there (`TropicalDir.initValue`:
+  -- max-plus at `.negInf`, the ordered-max identity), so under `.realOnly` any non-`zero` state is
+  -- refused and a `.posInf` state (no direction starts there yet) is refused under every profile. A
   -- Boolean state with a non-`zero` init never reaches the gate (`checkScanPlan` refuses it first, as
   -- `stateInitNotAdmitted`). Located at the scan's outer step index
   -- and the state's index in `RawScanPlan.states`.
@@ -239,7 +241,45 @@ private def jaxRealCarrier : LeanNCD.StorageKind → ScalarDType × ContractionA
   | .float64 => (.f64, admittedAlgebra)
   | .float32 => (.f32, admittedAlgebraF32)
 
+/-- The direction of a tropical (ordered) JAX statement: the ONE place that ties a direction to its
+    admitted algebra per storage kind (`TropicalDir.algebra`) and to the `StateInit` its scan states
+    start at (`TropicalDir.initValue`, the algebra's `0_K`). The gate below and the emitter look a
+    direction up through these functions instead of naming an algebra, and every match on
+    `TropicalDir` is wildcard-free, so adding a direction is a compile-guided table row rather than a
+    new predicate in each consumer. Only `max` (max-plus) exists; min-plus has no member and so stays
+    refused by the gate. -/
+inductive TropicalDir
+  | max
+  deriving DecidableEq, BEq, Repr
+
+/-- The admitted algebra of direction `d` for a plan of storage kind `kind`. No wildcard arm. -/
+private def TropicalDir.algebra : TropicalDir → LeanNCD.StorageKind → ContractionAlgebra
+  | .max, .float64 => admittedAlgebraMax
+  | .max, .float32 => admittedAlgebraF32Max
+
+/-- The `StateInit` a scan state of direction `d` starts at (its algebra's `0_K`). No wildcard arm. -/
+private def TropicalDir.initValue : TropicalDir → StateInit
+  | .max => .negInf
+
+/-- Every direction, in declaration order. -/
+private def TropicalDir.all : List TropicalDir := [.max]
+
+/-- The direction whose algebra `alg` is, under EITHER storage kind (storage-agnostic: the emitter
+    picks record keys from the algebra alone, after the gate has already tied it to the plan's
+    kind). `none` for every non-tropical algebra. -/
+def TropicalDir.ofAlgebra? (alg : ContractionAlgebra) : Option TropicalDir :=
+  TropicalDir.all.find? fun d => alg == d.algebra .float64 || alg == d.algebra .float32
+
+/-- The direction whose algebra for storage kind `kind` is `alg` (the gate's lookup: an algebra of
+    the other precision is not admitted). -/
+private def TropicalDir.ofAlgebraFor? (kind : LeanNCD.StorageKind) (alg : ContractionAlgebra) :
+    Option TropicalDir :=
+  TropicalDir.all.find? fun d => alg == d.algebra kind
+
 /-- Additive render-only policy. Evidence, candidates, einsum and scatter use `realOnly`.
+    `maxPlus` admits the tropical statements, one per `TropicalDir` (the constructor keeps its
+    historical name; only max-plus exists today), each with its Boolean-source reads and its
+    `TropicalDir.initValue` scan states.
     `booleanReach` is a SUPERSET of `maxPlus` (everything `maxPlus` admits, verbatim) that also admits
     the Boolean-reachability statements: a Boolean destination under `admittedAlgebraBool` over
     Boolean sources, and a Boolean source under the graph's real sum-product algebra (a real
@@ -251,9 +291,10 @@ inductive JaxRenderProfile
   | booleanReach
   deriving BEq
 
-/-- Whether the profile admits the max-plus algebra (`jaxMaxAlgebra`), its Boolean-source reads and
-    its `.negInf` scan states: `maxPlus` and its superset `booleanReach`. No wildcard arm. -/
-private def JaxRenderProfile.admitsMaxPlus : JaxRenderProfile → Bool
+/-- Whether the profile admits the tropical statements (every `TropicalDir`: its algebra, its
+    Boolean-source reads and its `initValue` scan states): `maxPlus` and its superset
+    `booleanReach`. No wildcard arm. -/
+private def JaxRenderProfile.admitsTropical : JaxRenderProfile → Bool
   | .realOnly => false
   | .maxPlus => true
   | .booleanReach => true
@@ -264,9 +305,14 @@ private def JaxRenderProfile.admitsBoolean : JaxRenderProfile → Bool
   | .maxPlus => false
   | .booleanReach => true
 
-private def jaxMaxAlgebra : LeanNCD.StorageKind → ContractionAlgebra
-  | .float64 => admittedAlgebraMax
-  | .float32 => admittedAlgebraF32Max
+/-- Whether the profile admits a scan state starting at `init`: `.zero` under every profile; a
+    tropical init iff the profile admits the tropical statements AND some `TropicalDir` starts its
+    states there. The gate does not tie the init to the algebra (`checkScanPlan` does, as
+    `stateInitAlgebraMismatch`). No wildcard arm. -/
+private def JaxRenderProfile.admitsStateInit (profile : JaxRenderProfile) (init : StateInit) : Bool :=
+  match init with
+  | .zero => true
+  | .negInf | .posInf => profile.admitsTropical && TropicalDir.all.any (·.initValue == init)
 
 /-- The support policy itself, over a raw assignment already known to check against `sigs`.
     PRIVATE: the context-free half is never a gate on its own — `checkJaxAssignSupport` below is the
@@ -311,18 +357,18 @@ private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Nat)
     (allowContext : Bool := false) (profile : JaxRenderProfile := .realOnly) :
     Except JaxSupportError Unit := do
   let (realDType, realAlgebra) := jaxRealCarrier kind
-  let maxPlus := profile.admitsMaxPlus && a.algebra == jaxMaxAlgebra kind
+  let tropical := profile.admitsTropical && (TropicalDir.ofAlgebraFor? kind a.algebra).isSome
   let boolean := profile.admitsBoolean && a.algebra == admittedAlgebraBool
-  -- A Boolean SOURCE is admitted under max-plus, under the Boolean algebra, and (Boolean-capable
+  -- A Boolean SOURCE is admitted under a tropical algebra, under the Boolean algebra, and (Boolean-capable
   -- profiles only) under the graph's real sum-product algebra; a REAL source never in a Boolean
   -- statement (so a `realToBool` read, which needs a non-Boolean source, is refused here).
-  let boolSourceOk := maxPlus || boolean || (profile.admitsBoolean && a.algebra == realAlgebra)
+  let boolSourceOk := tropical || boolean || (profile.admitsBoolean && a.algebra == realAlgebra)
   match sigs[a.destinationSlot]? with
   | none => throw (.invalidSignatureContext nodeIndex (.slotOutOfRange a.destinationSlot sigs.size))
   | some destSig =>
       unless destSig.dtype == realDType || (boolean && destSig.dtype == .bool) do
         throw (.destinationDType nodeIndex a.destinationSlot destSig.dtype)
-  unless a.algebra == realAlgebra || maxPlus || boolean do
+  unless a.algebra == realAlgebra || tropical || boolean do
     throw (.unsupportedAlgebra nodeIndex a.algebra)
   unless allowContext || a.contextShape.isEmpty do
     throw (.contextualAssignment nodeIndex a.contextShape)
@@ -410,7 +456,8 @@ def jaxScanSingleAxis (raw : RawScanPlan) : Bool := raw.historyExtents.size == 1
 
 /-- The scan counterpart of `checkJaxAssignSupport`: one verdict for a checked scan node, decided in
     this declared order (only state-before-assign is pinned): the history-axis count (`scanMultiAxis`, unless there is
-    exactly one), each state's `initValue` in state order (`scanNonRealState`, unless `.zero`), then
+    exactly one), each state's `initValue` in state order (`scanNonRealState`, unless
+    `JaxRenderProfile.admitsStateInit` admits it: `.zero` always), then
     every `.assign` step of the BASE block followed by every one of the STEP block, each through the
     same re-run + private policy as an outer assignment but under the BLOCK's own `tensorSigs` (the
     table `checkPlanBlock` checked it against), with `allowUnary := true` (the `affineReference`
@@ -427,8 +474,7 @@ def checkJaxScanSupport (nodeIndex : Nat) (checked : CheckedScanPlan)
   unless jaxScanSingleAxis raw do
     throw (.scanMultiAxis nodeIndex)
   for h : si in [0 : raw.states.size] do
-    unless raw.states[si].initValue == .zero ||
-        (profile.admitsMaxPlus && raw.states[si].initValue == .negInf) do
+    unless profile.admitsStateInit raw.states[si].initValue do
       throw (.scanNonRealState nodeIndex si)
   for (block, evidence) in [(raw.baseBlock, checked.checkedBase), (raw.stepBlock, checked.checkedStep)] do
     for e in evidence.checkedNodes do
