@@ -14,7 +14,7 @@ Plan: `leanncd/docs/superpowers/plans/2026-12-03-min-plus-jax.md`. Brief-vs-tree
    T2 inserts lines above it: at the tip the same `#guard` is at line 2961, and no later task updates the manifest. The T5a commit message
    says "Locator sweep found no slice-shifted locators": wrong for this entry. Plan response: run the T1-touched legacy entries
    (BR x3, MAX-L-DEFAULT, MAX-P x4) at the T1 commit, where the prototype observed them; at G3 run only the final-tree set the brief
-   says was observed. Parked fix (refresh that one locator) listed in the plan; ~0.1 dispatch. Not fixed (no patch edits).
+   says was observed. SUPERSEDED: the controller refreshed the locator and folded it into task5.patch (see the resolution note under item 3); it is no longer parked.
 3. `--check` at the tip: all seven touched/run manifests print `manifest OK` (min_plus 10, f32_jax 15, jax_scan 11, boolean_reach 9,
    maxplus_post 2, explicit_empty_base 6, jax_scatter 6). Over ALL 72 Lean manifests under papers/ (files matching `*mutations*.json`
    containing `"targets"`), 19 exit 125 at the tip; of the Python manifests only jax_boolean_reach_mutations_python.json has 2 bad
