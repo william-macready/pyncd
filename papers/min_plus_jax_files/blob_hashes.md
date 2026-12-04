@@ -1,6 +1,8 @@
 # Post-apply blob hashes (v2)
 
-After applying `taskN.patch` (and all earlier patches) in order onto base `b4597a67`, each path below must hash to the value shown (`git hash-object <path>`).
+After applying `taskN.patch` (and all earlier patches) in order onto base `598e92f8`, each path below must hash to the value shown (`git hash-object <path>`).
+
+NOTE: these hashes are for base `598e92f8` (main after the tooling merge). The post-apply blobs of Task 6's `leanncd/AGENTS.md` and `leanncd/experiments/jax_bridge/README.md` differ from the authoring values because the tooling merge edited both files; every other blob is unchanged (verified by applying all six patches to a detached worktree at `598e92f8`).
 
 ## Task 1 (T1 refactor: TropicalDir descriptor (max-plus only), behaviour-preserving, legacy manifest re-anchors)
 
@@ -67,9 +69,9 @@ Tree after this task: `5877a40388671abbab65cf7ca1bc04757a4b8297`
 
 | path | status | blob |
 |---|---|---|
-| `leanncd/AGENTS.md` | M | `7d98fff0ba1b0452c2512b92c23083c8a316c91f` |
+| `leanncd/AGENTS.md` | M | `4ad03bacc4e60b6ba4e952c494bcc88f3dc06fba` |
 | `leanncd/LeanNCD/Eval/Plan/AGENTS.md` | M | `89ac64431fcb8e85257c70462925a9271e669e05` |
 | `leanncd/docs/test_portfolio.md` | M | `de23ebbb377c146012a7c3a29c1f8c166da2376e` |
-| `leanncd/experiments/jax_bridge/README.md` | M | `d0aaeea51d78ba2435980e44955d7c20e5df0b60` |
+| `leanncd/experiments/jax_bridge/README.md` | M | `d300851363d70c9ee0cb625dfe867129c77395c8` |
 | `papers/min_plus_jax_record.md` | A | `e3453d11387c71a05bfdf21069d4d225433cd954` |
 

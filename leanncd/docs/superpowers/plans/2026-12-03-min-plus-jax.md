@@ -7,7 +7,7 @@
 **Goal.** Min-plus (the tropical semiring `(+, min, +inf, 0)`: `⊗ = +`, `⊕ = min`, `0_K = +inf`, `1_K = 0`) runs on the JAX bridge. Before this slice the plan layer and the Lean reference already ran min-plus, but the JAX gate (`JaxRenderProfile`) refused it. Owner decision 2026-12-03, "Option B, refactor first": first a shared `TropicalDir` descriptor with the single member `max` (behaviour-preserving), then min-plus is ONE new member `min` plus table rows.
 
 **Package (read only the parts named; repo-relative paths).** `papers/min_plus_jax_files/`:
-- `patches/task1.patch` .. `patches/task6.patch`: the source of truth, applied in order, one commit each, onto base `b4597a67`.
+- `patches/task1.patch` .. `patches/task6.patch`: the source of truth, applied in order, one commit each, onto base `598e92f8`.
 - `blob_hashes.md`: per task, every touched path and its post-apply blob hash. (Its "Tree after this task" lines are the trees of the prototype commits WITHOUT the package files, so they cannot match `git write-tree` in your worktree: do not use them; see "Verification of an applied patch".)
 - `mc1.md`: the manual mutation cycle MC-1 with observed values (G3).
 - `audit.md`: pre-plan audit. Reviewers read sections B.1-B.3 (gate and emitter anatomy, identity values) and D (runtime anatomy) only; nobody else needs it.
@@ -78,7 +78,7 @@ FIXED (do not reopen): Option B, refactor first (2026-12-03): one descriptor per
 
 ## Step 0 — preconditions, worktree, baselines (before any patch)
 
-**0.1 Package and main.** The package (this plan + `papers/min_plus_jax_files/`) is on branch `worktree-min-plus-plan`, commit(s) `0ae30111` plus one follow-up commit on top of main `b4597a67`.
+**0.1 Package and main.** The package (this plan + `papers/min_plus_jax_files/`) is on branch `worktree-min-plus-plan`, commit(s) `218eb449` plus one follow-up commit on top of main `598e92f8`.
 
 ```bash
 /usr/bin/git -C /Users/williammacready/code/python/pyncd rev-parse --short main
@@ -87,7 +87,7 @@ FIXED (do not reopen): Option B, refactor first (2026-12-03): one descriptor per
 /usr/bin/git -C /Users/williammacready/code/python/pyncd merge --ff-only worktree-min-plus-plan
 /usr/bin/git -C /Users/williammacready/code/python/pyncd log -3 --oneline
 ```
-Expect: `rev-parse` prints `b4597a67` (STOP if anything else: this check runs BEFORE the merge); branch `main`; `status` shows no tracked change other than `.claude/settings.json`; the merge is a fast-forward; `log` shows the package commit(s) on top of `b4597a67`. If the merge prints `Already up to date.` the package is not on `main` as expected (STOP and report); if it reports not a fast-forward (STOP and report). Then create `<S>/notes.md` (an empty file via the Write tool).
+Expect: `rev-parse` prints `598e92f8` (STOP if anything else: this check runs BEFORE the merge); branch `main`; `status` shows no tracked change other than `.claude/settings.json`; the merge is a fast-forward; `log` shows the package commit(s) on top of `598e92f8`. If the merge prints `Already up to date.` the package is not on `main` as expected (STOP and report); if it reports not a fast-forward (STOP and report). Then create `<S>/notes.md` (an empty file via the Write tool).
 
 **0.2 Worktree.**
 ```bash
@@ -108,6 +108,13 @@ mkdir -p /private/tmp/min-plus-exec/base
 ln -sf <J>/.cache/generated_evalplan_nonlin_smoke64.py <J>/.cache/generated_evalplan_nonlin_ivlift_fast64.py
 ln -sf <J>/.cache/generated_evalplan_nonlin_smoke32.py <J>/.cache/generated_evalplan_nonlin_ivlift_fast32.py
 ```
+
+**0.2b Tool selftests (fast, no build; the mutation tools changed on `main` just before this plan).**
+```bash
+bash <L>/scripts/mutation-manifest-selftest.sh
+python3 <J>/mutation_python_manifest_selftest.py
+```
+Expect the last line `mutation-manifest selftest: 128 checks passed` and, for the Python selftest, the line `selftest PASSED`. Any failure is a STOP (the tools are the evidence for G3).
 
 **0.3 Baseline B (the T1 regression oracle).** On the base tree, before T1:
 ```bash
@@ -201,17 +208,17 @@ Both silent, exit 0.
 - [ ] Legacy re-anchor check AT THIS COMMIT (before applying Task 2). Why here: the prototype observed these ten entries killed at the T1 tree, and `BR-T2-NO-BOOLEAN-NODE-META`'s `expect` (as Task 1 leaves it) names the line of its killing `#guard` in the T1 tree; Task 2 inserts lines above that pin, so at this commit it passes with the T1 locator and Task 5 refreshes the locator for the final tree (G3 runs it there again). J4 and JS-L-g1 run again at G3, so they are not repeated here. Lean (serial, background, ~15 min estimated):
 ```bash
 bash <L>/scripts/mutation-manifest.sh --check <L> <WT>/papers/semantics/jax_boolean_reach_mutations_post.json BR-T1-BOOL-SRC-LEAKS-REALONLY BR-T2-NO-BOOLEAN-NODE-META BR-T2-IVERSON-ADMITTED-EVERYWHERE
-bash <L>/scripts/mutation-manifest.sh --out /private/tmp/min-plus-exec/t1_legacy_br.md <L> <WT>/papers/semantics/jax_boolean_reach_mutations_post.json BR-T1-BOOL-SRC-LEAKS-REALONLY BR-T2-NO-BOOLEAN-NODE-META BR-T2-IVERSON-ADMITTED-EVERYWHERE
+bash <L>/scripts/mutation-manifest.sh --control end --out /private/tmp/min-plus-exec/t1_legacy_br.md <L> <WT>/papers/semantics/jax_boolean_reach_mutations_post.json BR-T1-BOOL-SRC-LEAKS-REALONLY BR-T2-NO-BOOLEAN-NODE-META BR-T2-IVERSON-ADMITTED-EVERYWHERE
 bash <L>/scripts/mutation-manifest.sh --check <L> <WT>/papers/semantics/jax_maxplus_mutations_post.json MAX-L-DEFAULT
-bash <L>/scripts/mutation-manifest.sh --out /private/tmp/min-plus-exec/t1_legacy_max.md <L> <WT>/papers/semantics/jax_maxplus_mutations_post.json MAX-L-DEFAULT
+bash <L>/scripts/mutation-manifest.sh --control end --out /private/tmp/min-plus-exec/t1_legacy_max.md <L> <WT>/papers/semantics/jax_maxplus_mutations_post.json MAX-L-DEFAULT
 ```
 Expect `manifest OK: 9 entries, 3 selected; ...` and `manifest OK: 2 entries, 1 selected; ...`, then for each entry `=== <label> MANIFEST VERDICT: PASS ===` and exit 0.
 Python (the four MAX-P entries; the tool has no label filter, so run a SELECTION COPY whose entries are byte-identical; the tool resolves `file` relative to its own directory, so the copy's location does not matter; it needs the `.cache` max-plus bundles the runner just wrote):
 ```bash
 python3 -c "import json; e=json.load(open('<WT>/papers/semantics/jax_maxplus_mutations_python.json')); s=[x for x in e if x['label'].startswith(('MAX-P-first_state_init-','MAX-P-zero_init-'))]; assert len(s)==4, len(s); json.dump(s, open('/private/tmp/min-plus-exec/maxp_t1.json','w'), indent=1)"
-python3 <J>/mutation_python_manifest.py /private/tmp/min-plus-exec/maxp_t1.json
+python3 <J>/mutation_python_manifest.py --control end /private/tmp/min-plus-exec/maxp_t1.json
 ```
-Expect four lines `PASS MAX-P-... | killed | restored` and exit 0 (runtime not measured at authoring; budget 20 min). NEVER pass `--observe` (it rewrites the manifest's `expect`s). Afterwards `/usr/bin/git -C <WT> status --short` shows no modified tracked file. A FAIL or SURVIVED: STOP.
+Expect four lines `PASS MAX-P-... | killed | restored (control deferred)`, then exit 0 (a failing final control prints `CONTROL FAILS (<verifier>)`) (runtime not measured at authoring; budget 20 min). NEVER pass `--observe` (it rewrites the manifest's `expect`s). Afterwards `/usr/bin/git -C <WT> status --short` shows no modified tracked file. A FAIL or SURVIVED: STOP.
 - [ ] Dispatch the Task 1 review in the background (section "Reviews"); continue with Task 2 while it runs. The worktree moves under it, so first create `<S>/t1_review/` and put there, via `/usr/bin/git -C <WT> show <T1 commit hash>:<path>` redirected into one file per path, the T1 copies of the three source files, `Executable.lean`, `EvalPlanCodegen.lean` and `evalplan_affine_runtime.py`; the reviewer reads only those copies and the output of `git show <T1 commit hash>` (immutable), never a file under `<WT>`. A load-bearing finding stops the slice before the merge, not before Task 2 (the patches are fixed either way). The copies, with `<T1>` the Task 1 commit hash:
 ```bash
 mkdir -p /private/tmp/min-plus-exec/t1_review
@@ -282,6 +289,8 @@ Expect the diff to be exactly: `papers/f32_jax_mutations_post.json` from `125` t
 
 ### Task 6 — docs and record (patch `task6.patch`)
 
+Note: the record that Task 6 adds names `b4597a67` as the authoring base. That is the base the patches were authored against; your base is `598e92f8` (the tooling merge only touched `leanncd/AGENTS.md`, `leanncd/experiments/jax_bridge/README.md`, mutation scripts and their selftests). Leave the record text as it is.
+
 Files (5): `M leanncd/AGENTS.md`, `M leanncd/LeanNCD/Eval/Plan/AGENTS.md`, `M leanncd/docs/test_portfolio.md`, `M leanncd/experiments/jax_bridge/README.md`, `A papers/min_plus_jax_record.md`. 242 insertions, 20 deletions. The AGENTS.md Pitfalls sections already stay within ~3000 characters: do not re-edit.
 
 - [ ] Apply and verify. Spot values: `papers/min_plus_jax_record.md` -> `e3453d11387c71a05bfdf21069d4d225433cd954`; `leanncd/experiments/jax_bridge/README.md` -> `d0aaeea51d78ba2435980e44955d7c20e5df0b60`; the other three from `blob_hashes.md`.
@@ -304,20 +313,20 @@ Gate: exit 0 and no `error:` line in the log (every `#guard`, `#guard_msgs` and 
 ```
 Expect exit 0 and the last lines `91 float64 nonlinearity fixtures within rtol 1e-12 / atol 1e-14 of Lean (eager + jit)` and `82 float32 nonlinearity fixtures within rtol 1e-05 / atol 1e-06 of Lean (eager + jit)`. These two lines were NOT re-observed at the prototype tip; they are the base wording (`88` / `79`, about 509 s / 517 s in parallel) with the Task 4 counts. Record the real lines; a different count is a STOP. G2 also includes the already-recorded Task 1 byte-identity, the Task 3 runner summaries (106/80 both precisions), and the Task 4 fast differential (24 fixtures) and `missing 0 added 3`: if any build or regeneration happened after Task 4 other than G1 and the one-time (RUNNER)/(GEN) of G3 step 2, re-run (GEN), (RUNNER), (FAST64), (FAST32) and require the same results.
 
-**G3 — mutation** (serial, background; never during a build; never edit an `expect`; time ceilings: each Lean subset in step 4 and the full manifest in step 3 at most 60 min, the Python manifest at most 20 min; a step beyond its ceiling is hung: report it). `--out` tables go to `/private/tmp/min-plus-exec/`.
+**G3 — mutation** (serial, background; never during a build; never edit an `expect`; time ceilings: each Lean subset in step 4 and the full manifest in step 3 at most 60 min, the Python manifest at most 20 min; a step beyond its ceiling is hung: report it). `--out` tables go to `/private/tmp/min-plus-exec/`. **Runner mode.** Every mutation run below uses `--control end` (a tool flag merged to `main` before this plan runs; behaviour otherwise unchanged): the per-entry rebuild after each restore is skipped when the mutated build failed and the file is byte-identical, and ONE control build of all selected targets runs at the end (Lean: the summary then has the line `Control build at end: PASS (1/1 exit 0).` and each table cell reads `deferred (control at end: yes)`; Python: one control per verifier). Per-entry `PASS` lines are provisional: the run is green only if the FINAL table has every row PASS and the control line is PASS (exit 0); a `=== CONTROL BUILD FAIL ===` line is a STOP. The 'observed' times quoted below were measured with the old per-entry rebuild; expect roughly half for Lean (measured on 4 entries: 534 s became 231 s) and about a third for Python; the ceilings stay as they are. A mutant that builds green still rebuilds per entry and is reported as a finding, as before.
 1. `--check` of every manifest this slice touches or runs (seven commands, `mutation-manifest.sh --check <L> <manifest>`): `papers/min_plus_jax_mutations_post.json` (10 entries), `papers/f32_jax_mutations_post.json` (15), `papers/semantics/jax_scan_mutations_post.json` (11), `papers/semantics/jax_boolean_reach_mutations_post.json` (9), `papers/semantics/jax_maxplus_mutations_post.json` (2), `papers/explicit_empty_base_mutations_post.json` (6), `papers/semantics/jax_scatter_mutations_post.json` (6). Each prints `manifest OK: <n> entries, <n> selected, every old-string unique` (observed at authoring).
 2. Regenerate ONCE, before any mutation run (nothing below changes the runner's or the generator's inputs: every Lean cycle restores and rebuilds; never regenerate or rerun these while a Python manifest runs): (RUNNER), expect the Task 3 summaries (this regenerates the gitignored max-plus bundles that R4/R5 need); then (GEN), expect `wrote 91 ... 82 ...` (the `.cache` nonlin modules that the `evalplan_nonlin_ivlift_fast` verifier reads through the symlinks).
-3. New Lean manifest, full (~15 min observed): `bash <L>/scripts/mutation-manifest.sh --out /private/tmp/min-plus-exec/g3_minplus_lean.md <L> <WT>/papers/min_plus_jax_mutations_post.json`. Expect ten `MANIFEST VERDICT: PASS` lines (E-a..E-g, G-a..G-c; E-f is killed only through the `JaxExperiment` drivers, so its targets include `JaxExperiment`), exit 0.
+3. New Lean manifest, full (~15 min observed): `bash <L>/scripts/mutation-manifest.sh --control end --out /private/tmp/min-plus-exec/g3_minplus_lean.md <L> <WT>/papers/min_plus_jax_mutations_post.json`. Expect ten `MANIFEST VERDICT: PASS` lines (E-a..E-g, G-a..G-c; E-f is killed only through the `JaxExperiment` drivers, so its targets include `JaxExperiment`), exit 0.
 4. Legacy entries at the final tree, by label prefix (the set the prototype observed killed at the tip). Quote each prefix as shown (`'J1 ('` must not also select J10-J15):
 ```bash
-bash <L>/scripts/mutation-manifest.sh --out /private/tmp/min-plus-exec/g3_jax_scan.md <L> <WT>/papers/semantics/jax_scan_mutations_post.json JS-L-e4 JS-L-g1 JS-L-g3 JS-L-g4 JS-L-g5
-bash <L>/scripts/mutation-manifest.sh --out /private/tmp/min-plus-exec/g3_br.md <L> <WT>/papers/semantics/jax_boolean_reach_mutations_post.json BR-T2-NO-BOOLEAN-NODE-META
-bash <L>/scripts/mutation-manifest.sh --out /private/tmp/min-plus-exec/g3_f32.md <L> <WT>/papers/f32_jax_mutations_post.json 'J1 (' 'J2 (' 'J3 (' 'J4 (' 'J5 (' 'J6 (' 'J7 (' 'J15 ('
-bash <L>/scripts/mutation-manifest.sh --out /private/tmp/min-plus-exec/g3_eb.md <L> <WT>/papers/explicit_empty_base_mutations_post.json 'EB1 (' 'EB5 ('
-bash <L>/scripts/mutation-manifest.sh --out /private/tmp/min-plus-exec/g3_scatter.md <L> <WT>/papers/semantics/jax_scatter_mutations_post.json JS-T1-06
+bash <L>/scripts/mutation-manifest.sh --control end --out /private/tmp/min-plus-exec/g3_jax_scan.md <L> <WT>/papers/semantics/jax_scan_mutations_post.json JS-L-e4 JS-L-g1 JS-L-g3 JS-L-g4 JS-L-g5
+bash <L>/scripts/mutation-manifest.sh --control end --out /private/tmp/min-plus-exec/g3_br.md <L> <WT>/papers/semantics/jax_boolean_reach_mutations_post.json BR-T2-NO-BOOLEAN-NODE-META
+bash <L>/scripts/mutation-manifest.sh --control end --out /private/tmp/min-plus-exec/g3_f32.md <L> <WT>/papers/f32_jax_mutations_post.json 'J1 (' 'J2 (' 'J3 (' 'J4 (' 'J5 (' 'J6 (' 'J7 (' 'J15 ('
+bash <L>/scripts/mutation-manifest.sh --control end --out /private/tmp/min-plus-exec/g3_eb.md <L> <WT>/papers/explicit_empty_base_mutations_post.json 'EB1 (' 'EB5 ('
+bash <L>/scripts/mutation-manifest.sh --control end --out /private/tmp/min-plus-exec/g3_scatter.md <L> <WT>/papers/semantics/jax_scatter_mutations_post.json JS-T1-06
 ```
 Expect 5, 1, 8, 2 and 1 `MANIFEST VERDICT: PASS` lines (scan, boolean-reach, f32, EB, scatter: 17 legacy entries), exit 0 each. Observed: jax_scan about 442 s; the others were not timed (EB5 mutates the DSL elaborator and rebuilds the DSL chain twice: allow ~15 min for it).
-5. New Python manifest (uses the bundles and modules step 2 regenerated; do not regenerate anything while it runs): `python3 <J>/mutation_python_manifest.py <WT>/papers/min_plus_jax_mutations_python.json` (~15 min observed). Expect five `PASS R... | killed | restored` lines, exit 0. Never `--observe`.
+5. New Python manifest (uses the bundles and modules step 2 regenerated; do not regenerate anything while it runs): `python3 <J>/mutation_python_manifest.py --control end <WT>/papers/min_plus_jax_mutations_python.json` (~15 min observed). Expect five `PASS R... | killed | restored (control deferred)` lines, exit 0. Never `--observe`.
 6. MC-1, manual cycle (not a manifest entry: the mutant builds green, so `mutation-manifest.sh` would call it a survivor). Follow `<PK>/mc1.md` sections 1-5 with `W` replaced by `<WT>`:
    - Edit: in `<J>/EvalPlanCodegen.lean`, replace the single occurrence of the `old` line of `mc1.md`'s ready-to-paste entry by its `new` line (two-space indentation, as in the entry). For example:
 ```bash
@@ -395,4 +404,4 @@ Highest risk: T1 (a refactor of a production gate whose correctness evidence is 
 - OD-2: a raw plan built by hand bypasses the explicit-empty-base restriction (hand-built-AST bypass). About 2 dispatches.
 - 35 pre-existing stale line locators in legacy manifests (J8-J14, BR-T2 four entries, JN-T1-01..08, JS-L-e3/e5/c1, JS-T1-01..05) and about 90 legacy entries whose `old` anchor no longer occurs once at the base (B5-C02, JN-T1-01/02/08, BR-T3 `iverson_admitted_in_maxplus-64/32` among them): pre-existing drift, untouched; `--check` keeps failing on those manifests exactly as at base (Step 0.4 / Task 5).
 
-**State at authoring.** Base main `b4597a67`; package commit(s) `0ae30111` plus one follow-up commit on branch `worktree-min-plus-plan`; plan written 2026-12-03 against the prototype tip whose task trees match `blob_hashes.md`; manifests checked with `--check` at that tip (seven `manifest OK`); full nonlin smoke lines at 91/82 not re-observed.
+**State at authoring.** Base main `598e92f8`; package commit(s) `218eb449` plus one follow-up commit on branch `worktree-min-plus-plan`; plan written 2026-12-03 against the prototype tip whose task trees match `blob_hashes.md`; manifests checked with `--check` at that tip (seven `manifest OK`); full nonlin smoke lines at 91/82 not re-observed.
