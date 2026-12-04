@@ -28,6 +28,13 @@
 # targets passed. Setup/refusal failures use exit 125 and fail the cycle. A mutation
 # that did NOT break the build is reported as a real finding (the fixture may not
 # cover it), not silently treated as fine.
+#
+# Env MUTATION_CONTROL=each|end (default each; set by mutation-manifest.sh --control). With `end`
+# the per-entry RESTORED BUILD is skipped when the mutated build FAILED and the restore-hash check
+# passed (SUMMARY shows restored_build_exit=deferred; PASS then needs only the hash check). The
+# caller must then run ONE control build of the targets after its last entry: this script alone
+# does not prove the restored tree builds. A mutant that built green (status 0) still rebuilds.
+# Env MUTATION_LOG (see mutate-and-build.sh) is passed through.
 
 set -euo pipefail
 
@@ -53,6 +60,12 @@ label=$1 leanncd_dir=$2 file=$3 old=$4 new=$5
 shift 5
 targets=("$@")
 
+control=${MUTATION_CONTROL:-each}
+if [[ "$control" != "each" && "$control" != "end" ]]; then
+  echo "error: MUTATION_CONTROL must be 'each' or 'end', got '$control'" >&2
+  exit 125
+fi
+
 echo "=== $label MUTATE ==="
 set +e
 bash "$script_dir/mutate-and-build.sh" "$leanncd_dir" "$file" "$old" "$new" "${targets[@]}"
@@ -76,14 +89,22 @@ if [[ -n "$hashes" ]]; then
   set -e
 fi
 
-echo "=== $label RESTORED BUILD ==="
-restored_log=$(mktemp)
-set +e
-(cd -- "$leanncd_dir" && "$HOME/.elan/bin/lake" build "${targets[@]}") > "$restored_log" 2>&1
-restored_build_status=$?
-set -e
-tail -5 "$restored_log"
-rm -f "$restored_log"
+if [[ "$control" == "end" && "$mutation_status" -ne 0 && "$hash_status" -eq 0 ]]; then
+  # The mutated build FAILED and the restored file is byte-identical, so the restored rebuild is
+  # redundant per entry (Lake is content-addressed); the caller runs one control build at the end.
+  # A green mutant (status 0) never takes this branch: it still rebuilds below.
+  echo "=== $label RESTORED BUILD skipped (--control end) ==="
+  restored_build_status=deferred
+else
+  echo "=== $label RESTORED BUILD ==="
+  restored_log=$(mktemp)
+  set +e
+  (cd -- "$leanncd_dir" && "$HOME/.elan/bin/lake" build "${targets[@]}") > "$restored_log" 2>&1
+  restored_build_status=$?
+  set -e
+  tail -5 "$restored_log"
+  rm -f "$restored_log"
+fi
 
 echo "=== $label SUMMARY: mutation_exit=$mutation_status restore_hash_exit=$hash_status restored_build_exit=$restored_build_status ==="
 
@@ -92,7 +113,7 @@ if [[ "$mutation_status" -eq 0 ]]; then
 fi
 
 if [[ "$mutation_status" -ne 0 && "$mutation_status" -ne 125 &&
-      "$hash_status" -eq 0 && "$restored_build_status" -eq 0 ]]; then
+      "$hash_status" -eq 0 && ( "$restored_build_status" == 0 || "$restored_build_status" == deferred ) ]]; then
   echo "$label: PASS"
   exit 0
 fi

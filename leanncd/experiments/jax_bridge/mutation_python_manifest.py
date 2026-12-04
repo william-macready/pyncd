@@ -8,16 +8,28 @@ verifier invocations (`float64` / `float32`) executed against the pre-generated 
 `evalplan_scatter_smoke`) to run `<stem>.py` against `.cache/generated_<stem>{64,32}.py` instead, e.g.
 `evalplan_nonlin_smoke` (produced by `run-evalplan-nonlin.sh`).
 
-Usage: mutation_python_manifest.py [--observe] <manifest.json>   (run from anywhere)
+Usage: mutation_python_manifest.py [--observe] [--control each|end] <manifest.json>   (from anywhere)
 Per entry: sha256 the file, require `old` to occur exactly once, mutate, run every verifier, require
 a non-zero exit and every `expect` string in the combined output (a mutation that survives is a
 FINDING and fails the run), restore, require the sha256 is unchanged, rerun and require a clean
 pass. `--observe` instead RECORDS, as the `expect` of each killed mutation, the first failure line
 (the assertion KIND) plus each failing run's `AssertionError: <fixture> <mode> <output>` prefix (WHICH
 fixture killed it), so a mutant killed by an unrelated earlier assertion no longer passes.
+
+`--control each` (default) is exactly the behaviour above: an initial baseline of BOTH precisions per
+verifier, and after every entry a control re-run of BOTH precisions. `--control end` skips the
+per-entry control re-run (the entry passes on killed + restored (sha256 equal; `PYTHONDONTWRITEBYTECODE`
+rules out a stale `.pyc`) + every `expect` seen, printed `| restored (control deferred)`), narrows the
+initial baseline to the precisions in the union of that verifier's entries' `runs`, and after the
+last entry runs ONE control per verifier over that same union (must exit 0, else
+`CONTROL FAILS (<verifier>)` and the run fails). Runs stay serial (no parallelism). In either mode
+`--observe` rewrites the manifest after the entry loop, before any final control.
+`MUTATION_PY_HERE` overrides the directory that verifiers, `file`s and `.cache` resolve from (used by
+`mutation_python_manifest_selftest.py`; the default is this file's directory).
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -25,7 +37,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(os.environ.get("MUTATION_PY_HERE") or Path(__file__).resolve().parent)
 PY = HERE / ".cache" / "python" / "bin" / "python"
 DEFAULT_VERIFIER = "evalplan_scatter_smoke"  # an entry may name another with a `verifier` field
 SUFFIX = {"float64": "64", "float32": "32"}
@@ -49,13 +61,24 @@ def sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def main() -> int:
-    args = sys.argv[1:]
-    observe = "--observe" in args
-    manifest = Path([a for a in args if not a.startswith("--")][0]).resolve()
+def used(entries: list[dict], v: str) -> list[str]:
+    """The precisions in the union of the `runs` of verifier `v`'s entries."""
+    return [r for r in SUFFIX
+            if any(r in e["runs"] for e in entries if e.get("verifier", DEFAULT_VERIFIER) == v)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Mutation runner for the Python half of a JAX-bridge record")
+    ap.add_argument("--observe", action="store_true")
+    ap.add_argument("--control", choices=["each", "end"], default="each")
+    ap.add_argument("manifest")
+    a = ap.parse_args(argv)
+    observe, end = a.observe, a.control == "end"
+    manifest = Path(a.manifest).resolve()
     entries = json.loads(manifest.read_text())
-    for v in sorted({e.get("verifier", DEFAULT_VERIFIER) for e in entries}):
-        code0, out0 = verify(["float64", "float32"], v)
+    verifiers = sorted({e.get("verifier", DEFAULT_VERIFIER) for e in entries})
+    for v in verifiers:
+        code0, out0 = verify(used(entries, v) if end else ["float64", "float32"], v)
         if code0:
             print(f"baseline FAILS ({v}):\n" + out0)
             return 1
@@ -74,7 +97,7 @@ def main() -> int:
         finally:
             path.write_text(text)
         restored = sha(path) == before
-        rcode, _ = verify(["float64", "float32"], v)
+        rcode = 0 if end else verify(["float64", "float32"], v)[0]
         killed = code != 0
         if observe and killed:
             lines = [l for l in out.splitlines() if "Error" in l]
@@ -89,11 +112,20 @@ def main() -> int:
                         who.append(w)
             e["expect"] = ([lines[0][:90]] if lines else []) + who
         ok = killed and restored and rcode == 0 and all(x in out for x in e.get("expect", []))
-        print(("PASS" if ok else "FAIL"), e["label"], "| killed" if killed else "| SURVIVED",
-              "| restored" if restored and rcode == 0 else "| NOT RESTORED/GREEN")
+        if end:
+            tail = "| restored (control deferred)" if restored else "| NOT RESTORED"
+        else:
+            tail = "| restored" if restored and rcode == 0 else "| NOT RESTORED/GREEN"
+        print(("PASS" if ok else "FAIL"), e["label"], "| killed" if killed else "| SURVIVED", tail)
         failed += not ok
     if observe:
         manifest.write_text(json.dumps(entries, indent=1, ensure_ascii=False) + "\n")
+    if end:
+        for v in verifiers:
+            code, out = verify(used(entries, v), v)
+            if code:
+                print(f"CONTROL FAILS ({v}):\n" + out)
+                failed += 1
     return 1 if failed else 0
 
 
