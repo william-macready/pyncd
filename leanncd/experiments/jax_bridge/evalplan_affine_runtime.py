@@ -15,13 +15,16 @@ Load-bearing properties (whole-branch review gate):
   comparison. Float64 values are created only during execution, after that gate can have been
   enabled; importing this module while x64 is disabled cannot cache a silently narrowed scalar.
   Float32 needs no x64 (its callers run with x64 DISABLED, so no float64 can arise at all).
-* **Three algebras, chosen per node by `_algebra`** (which returns `(factor_op, factor_id, reduce_op,
+* **Four algebras, chosen per node by `_algebra`** (which returns `(factor_op, factor_id, reduce_op,
   reduce_id, tropical)`; the tropical algebras are rows of the `_TROPICAL` table keyed by the tag, the
   scan state-init markers rows of `_STATE_INIT`). A node without an `"algebra"` key is the real
   sum-product (factor op `multiply` seeded `1`, reduction/term op `add` seeded `0`, pad `0`). A node
   with `"algebra": "max_plus"` (which requires `"semantics": "ordered_max_plus_v1"`) uses factor op
   `_ordered_add` seeded `0` and reduction/term op `_ordered_max` seeded and padded with `-inf`; its
   factors must carry explicit `bool_to_tropical`/`real_to_bool` cast metadata (`_check_factors`).
+  `"algebra": "min_plus"` (requires `"semantics": "ordered_min_plus_v1"`) is the mirror: the same factor op
+  `_ordered_add` seeded `0`, reduction/term op `_ordered_min` seeded and padded with `+inf` (a false
+  Boolean source casts to `+inf`, a true one to `0`); the tropical cast-metadata rule applies unchanged.
   A node with `"algebra": "boolean"` (requires `"semantics": "ordered_boolean_v1"`) runs over the
   real carrier with factor op `_ordered_min` seeded `1` and reduction/term op `_ordered_max` seeded
   and padded with `0`; values are NOT normalised to {0, 1} (mirrors Lean: 0.5 propagates, 2.0 clamps,
@@ -29,10 +32,10 @@ Load-bearing properties (whole-branch review gate):
   `bool_to_tropical` key, or `tag: "iverson"` records whose `include` table (0/1 per coordinate of the
   term's full iteration shape, decided in Lean) becomes `where(include, 1, 0)`; the runtime evaluates
   no predicate. An Iverson factor is admitted in every algebra: the same `include` table becomes
-  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; Boolean: `1` / `0`), so a
+  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; min-plus: `0` / `+inf`; Boolean: `1` / `0`), so a
   guard-false contribution is EVALUATED and annihilated, not skipped.
   Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
-  and Boolean algebras, `-inf` for max-plus (the factor-product seed stays `0` there).
+  and Boolean algebras, `-inf` for max-plus, `+inf` for min-plus (the factor-product seed stays `0` there).
 * **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
   (invalid entries carry the placeholder `0`) and re-pads invalid entries with `jnp.where(mask, …,
   pad)` (`0.0` real, `-inf` max-plus). It never relies on JAX's own out-of-bounds gather, which may
@@ -44,9 +47,9 @@ Load-bearing properties (whole-branch review gate):
   source-declared `reference64`/`reference32` fold order rather than an XLA-chosen tree reduction.
 * **Empty/zero boundaries.** An empty factor array yields the factor identity (ones; `0` under
   max-plus); an empty term array yields an output filled with the reduction identity (zeros; `-inf`
-  under max-plus); a zero reduction extent yields that same identity; a zero output extent yields
+  under max-plus, `+inf` under min-plus); a zero reduction extent yields that same identity; a zero output extent yields
   empty storage. A scan state starts at the `_STATE_INIT` value of its marker (`0` for `"zero"`,
-  `-inf` for `"neg_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
+  `-inf` for `"neg_inf"`, `+inf` for `"pos_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
   produces for a scan with no `-inf` state, max-plus statements or not.
 * **Graph order.** Positional nodes execute in checked order, each writing its destination slot
   before any later node reads it.
@@ -72,7 +75,8 @@ Load-bearing properties (whole-branch review gate):
 * **Differentiable** with respect to the floating input tensors (integer gather + `where` + loops).
   `_ordered_add` carries a custom JVP (tangent `da + db`) so its IEEE signed-zero primal correction
   does not erase the ordinary finite-input addition derivative; the max-plus fold's gradient goes
-  through `_ordered_max`'s `where` selection.
+  through `_ordered_max`'s `where` selection, the min-plus fold's through `_ordered_min`'s (a tie keeps
+  the FIRST operand, so the first minimal element takes the gradient).
 """
 
 from __future__ import annotations
@@ -173,9 +177,10 @@ def _ordered_add_jvp(primals, tangents):
 
 # Tropical algebras by tag: (required semantics, reduce op, reduce identity, name in the semantics error).
 # Every tropical algebra shares factor op `_ordered_add` seeded `0`; only the reduction side varies.
-_TROPICAL = {"max_plus": ("ordered_max_plus_v1", _ordered_max, -math.inf, "max-plus")}
+_TROPICAL = {"max_plus": ("ordered_max_plus_v1", _ordered_max, -math.inf, "max-plus"),
+             "min_plus": ("ordered_min_plus_v1", _ordered_min, math.inf, "min-plus")}
 # Scan `state_init` marker -> initial value of every state element it names.
-_STATE_INIT = {"zero": 0, "neg_inf": -math.inf}
+_STATE_INIT = {"zero": 0, "neg_inf": -math.inf, "pos_inf": math.inf}
 
 
 def _algebra(node, dtype):
