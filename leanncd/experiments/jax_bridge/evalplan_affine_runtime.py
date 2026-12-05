@@ -221,7 +221,8 @@ def _check_factors(terms, algebra):
                 raise ValueError("include is only valid on an iverson factor")
             if tropical:
                 if f.get("tag") != "read" or type(f.get("bool_to_tropical")) is not bool:
-                    raise ValueError("max-plus read requires explicit cast metadata")
+                    name = next(row[3] for row in _TROPICAL.values() if row[1] is algebra[2])
+                    raise ValueError(f"{name} read requires explicit cast metadata")
                 if f.get("real_to_bool") is not False:
                     raise ValueError("real_to_bool is not supported")
             elif boolean:
