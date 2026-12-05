@@ -114,7 +114,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2665:0: MAX-T1-SCAN-MIN: checked min-plus scan must remain refused"
+   "error: experiments/jax_bridge/ScanAffineEmitTest.lean:315:0: Expression"
   ]
  },
  {

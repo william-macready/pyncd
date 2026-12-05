@@ -187,17 +187,17 @@
     ]
   },
   {
-    "label": "J15 (affine Iverson rejection dropped)",
+    "label": "J15 (requireNoIverson: the einsum-candidate Iverson rejection dropped)",
     "task": "1",
     "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
-    "old": "        unless boolean do throw (.iversonFactor nodeIndex termIndex fi)\n",
-    "new": "        pure ()\n",
+    "old": "throw (.iversonFactor nodeIndex ti fi)",
+    "new": "pure ()",
     "targets": [
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:1519:0: Expression",
-      "EvalPlanCodegen.lean:2362:0: Expression"
+      "EvalPlanCodegen.lean:1742:0: Expression",
+      "EvalPlanCodegen.lean:2442:0: Expression"
     ]
   }
 ]

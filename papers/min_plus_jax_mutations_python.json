@@ -1,0 +1,77 @@
+[
+ {
+  "label": "R1 (the min_plus row of _TROPICAL has reduce identity -inf instead of +inf: the min fold starts below every value)",
+  "task": "MP",
+  "file": "evalplan_affine_runtime.py",
+  "old": "\"min_plus\": (\"ordered_min_plus_v1\", _ordered_min, math.inf, \"min-plus\")}",
+  "new": "\"min_plus\": (\"ordered_min_plus_v1\", _ordered_min, -math.inf, \"min-plus\")}",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: +inf pattern differs from Lean: {g.tolist()} vs {w.tol",
+   "AssertionError: dp_min_segment eager D"
+  ]
+ },
+ {
+  "label": "R2 (_STATE_INIT pos_inf starts a min-plus scan state at -inf instead of +inf)",
+  "task": "MP",
+  "file": "evalplan_affine_runtime.py",
+  "old": "\"pos_inf\": math.inf}",
+  "new": "\"pos_inf\": -math.inf}",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: +inf pattern differs from Lean: {g.tolist()} vs {w.tol",
+   "AssertionError: dp_min_segment eager D"
+  ]
+ },
+ {
+  "label": "R3 (the empty-term fill returns zeros under min-plus: an empty min-plus base is +inf, not 0)",
+  "task": "MP",
+  "file": "evalplan_affine_runtime.py",
+  "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
+  "new": "return jnp.zeros(output_shape, dtype=dtype) if reduce_op is _ordered_min else jnp.full(output_shape, reduce_id, dtype=dtype)",
+  "verifier": "evalplan_nonlin_ivlift_fast",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: +inf pattern differs from Lean: {g.tolist()} vs {w.tol",
+   "AssertionError: dp_min_empty eager H"
+  ]
+ },
+ {
+  "label": "R4 (_ordered_min is jnp.minimum: loses Lean's first-operand tie rule min(+0,-0) = +0)",
+  "task": "MP",
+  "file": "evalplan_affine_runtime.py",
+  "old": "jnp.where(jnp.isnan(a), a, jnp.where(jnp.isnan(b), b, jnp.where(a <= b, a, b)))",
+  "new": "jnp.minimum(a, b)",
+  "verifier": "evalplan_maxplus_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: (('bool_min_tie_order', False), array([-0., -0.]), array([ 0., -0.]))",
+   "AssertionError: (('bool_min_tie_order', False), array([-0., -0.]), array([ 0., -0.]))"
+  ]
+ },
+ {
+  "label": "R5 (a false Boolean source casts to -inf under every tropical algebra, wrong for min-plus where it is +inf)",
+  "task": "MP",
+  "file": "evalplan_affine_runtime.py",
+  "old": "gathered = jnp.where(gathered != dtype(0), factor_id, reduce_id)",
+  "new": "gathered = jnp.where(gathered != dtype(0), factor_id, dtype(-math.inf))",
+  "verifier": "evalplan_maxplus_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: (('bool_to_tropical_min_true', False), array([-inf, -inf,   0.,   0.,   0.",
+   "AssertionError: (('bool_to_tropical_min_true', False), array([-inf, -inf,   0.,   0.,   0.,   0.,   0.]), array([inf, inf,  0.,  0.,  0.,  0.,  0.]))"
+  ]
+ }
+]
