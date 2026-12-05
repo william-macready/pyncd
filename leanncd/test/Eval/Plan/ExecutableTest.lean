@@ -2033,9 +2033,9 @@ def scanVerdictP (profile : JaxRenderProfile) (sigs : Array TensorSignature) (ra
 #guard scanVerdictP .maxPlus outerSigsBool linearScanBool == some (.destinationDType 5 1 .bool)
 #guard scanVerdictP .realOnly outerSigsBool linearScanBool == some (.destinationDType 5 1 .bool)
 
--- The max-plus half of the superset: `tropicalScan` (`.negInf` state, max-plus step) is admitted by
--- `.maxPlus` and `.booleanReach`, refused by `.realOnly` (`scanNonRealState`, pinned above). A
--- min-plus scan (`.posInf` state) is refused by every profile at its state.
+-- The tropical half of the superset: `tropicalScan` (`.negInf` state, max-plus step) and its
+-- min-plus twin `minPlusScan` (`.posInf` state, min-plus step) are admitted by `.maxPlus` and
+-- `.booleanReach`, refused by `.realOnly` at the state (`scanNonRealState`).
 #guard scanVerdictP .maxPlus outerSigs tropicalScan == none
 #guard scanVerdictP .booleanReach outerSigs tropicalScan == none
 #guard scanVerdictP .realOnly outerSigs tropicalScan == some (.scanNonRealState 5 0)
@@ -2044,8 +2044,9 @@ def minPlusScan : RawScanPlan :=
     states := #[{ stateS with initValue := .posInf }]
     stepBlock := { stepBlock with steps := #[.assign { stepAssign with algebra := admittedAlgebraMin }] } }
 #guard scanChecks outerSigs minPlusScan
-#guard scanVerdictP .maxPlus outerSigs minPlusScan == some (.scanNonRealState 5 0)
-#guard scanVerdictP .booleanReach outerSigs minPlusScan == some (.scanNonRealState 5 0)
+#guard scanVerdictP .maxPlus outerSigs minPlusScan == none
+#guard scanVerdictP .booleanReach outerSigs minPlusScan == none
+#guard scanVerdictP .realOnly outerSigs minPlusScan == some (.scanNonRealState 5 0)
 
 -- A Boolean state cannot start at `±∞`: the CHECKER refuses it (`stateInitNotAdmitted`), so no checked
 -- Boolean scan with a non-zero `initValue` exists for the gate to see — which is why the gate carries no
@@ -2135,17 +2136,29 @@ def boolCastAssign : AssignPlan :=
 #guard !profChecks false boolBoolSigs { boolDestAssign with algebra := admittedAlgebraMax }
 #guard (match profVerdict .booleanReach false boolBoolSigs { boolDestAssign with algebra := admittedAlgebraMax } with
   | some (.scanMultiAxis 999) => true | _ => false)
--- The max-plus half of the superset keeps its verdicts: a max-plus statement with a Boolean source is
--- admitted by `.maxPlus` AND `.booleanReach`, refused by `.realOnly`; min-plus is refused by all three.
+-- The tropical half of the superset, in BOTH directions: a max-plus or min-plus statement, over a
+-- real source or a Boolean source (a `boolToTropical` read, spellable in the DSL for either
+-- direction), is admitted by `.maxPlus` AND `.booleanReach` and refused by `.realOnly` at the algebra.
 #guard profChecks false boolSourceSigs { idAssign with algebra := admittedAlgebraMax }
 #guard profVerdict .maxPlus false boolSourceSigs { idAssign with algebra := admittedAlgebraMax } == none
 #guard profVerdict .booleanReach false boolSourceSigs { idAssign with algebra := admittedAlgebraMax } == none
 #guard profVerdict .realOnly false boolSourceSigs { idAssign with algebra := admittedAlgebraMax }
   == some (.unsupportedAlgebra 7 admittedAlgebraMax)
-#guard profVerdict .maxPlus false idSigs { idAssign with algebra := admittedAlgebraMin }
+#guard profVerdict .maxPlus false idSigs { idAssign with algebra := admittedAlgebraMin } == none
+#guard profVerdict .booleanReach false idSigs { idAssign with algebra := admittedAlgebraMin } == none
+#guard profVerdict .realOnly false idSigs { idAssign with algebra := admittedAlgebraMin }
   == some (.unsupportedAlgebra 7 admittedAlgebraMin)
-#guard profVerdict .booleanReach false idSigs { idAssign with algebra := admittedAlgebraMin }
+#guard profChecks false boolSourceSigs { idAssign with algebra := admittedAlgebraMin }
+#guard profVerdict .maxPlus false boolSourceSigs { idAssign with algebra := admittedAlgebraMin } == none
+#guard profVerdict .booleanReach false boolSourceSigs { idAssign with algebra := admittedAlgebraMin } == none
+#guard profVerdict .realOnly false boolSourceSigs { idAssign with algebra := admittedAlgebraMin }
   == some (.unsupportedAlgebra 7 admittedAlgebraMin)
+-- Binary32 min-plus: the profile compares against `admittedAlgebraF32Min` (`TropicalDir.algebra .min .float32`),
+-- over a real source here and over a Boolean source in Pin 7 below.
+#guard profChecks true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min }
+#guard profVerdict .maxPlus true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min } == none
+#guard profVerdict .realOnly true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min }
+  == some (.unsupportedAlgebra 7 admittedAlgebraF32Min)
 -- A real source under real sum-product keeps being admitted by every profile (the unchanged control).
 #guard profVerdict .realOnly false idSigs idAssign == none
 #guard profVerdict .maxPlus false idSigs idAssign == none
@@ -2166,11 +2179,25 @@ def closedAssign32 : AssignPlan := { idAssign with algebra := admittedAlgebraF32
 #guard profVerdict .booleanReach true boolSourceSigs32 closedAssign32 == none
 #guard profVerdict .realOnly true boolSourceSigs32 closedAssign32 == some (.sourceDType 7 0 0 .bool)
 #guard profVerdict .maxPlus true boolSourceSigs32 closedAssign32 == some (.sourceDType 7 0 0 .bool)
+-- The same Boolean source read by a binary32 MIN-plus statement is admitted (`boolToTropical`).
+#guard profChecks true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebraF32Min }
+#guard profVerdict .maxPlus true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebraF32Min }
+  == none
 -- A binary32 real source in a Boolean statement is refused; an f64 source in the binary32 graph is a
 -- checker-level mismatch (never the gate's), and the binary64 sum-product algebra is not the binary32 one.
 #guard profVerdict .booleanReach true boolDestSigs32 boolDestAssign == some (.sourceDType 7 0 0 .f32)
 #guard !profChecks true boolDestSigs boolDestAssign
 #guard profVerdict .booleanReach true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebra }
   == some (.scanMultiAxis 999)
+
+-- Pin 8 (`TropicalDir.all` exhaustiveness). The compiler checks every `match` on `TropicalDir` but not the
+-- list literal `TropicalDir.all`, which the gate (`admitsStateInit`) scans: a direction missing from it would
+-- silently have its scan init refused. `tropicalDirListed` is wildcard-free, so a new constructor breaks THIS
+-- build until it gets an arm here (and a `#guard` below); the guard then checks the constructor is in `all`.
+def tropicalDirListed : TropicalDir → Bool
+  | .max => TropicalDir.all.contains .max
+  | .min => TropicalDir.all.contains .min
+#guard tropicalDirListed .max
+#guard tropicalDirListed .min
 
 end LeanNCD.Eval.Plan.ExecutableTest

@@ -12,20 +12,20 @@ them (plan "Two explicit lowerings"):
 * `einsumOnly` — the completed smoke path. Recognizes a projection-only contraction and emits a real
   `jnp.einsum` call, rejecting every non-projection read with a closed `JaxCodegenError`.
 * `affineReference` — accepts the context-free `f64`/`f32` real sum-product and tropical
-  (`TropicalDir.algebra`; only max-plus, `admittedAlgebraMax`/`admittedAlgebraF32Max`, today)
-  assignments, with every present factor an affine
+  (`TropicalDir.algebra`: max-plus `admittedAlgebraMax`/`admittedAlgebraF32Max`, min-plus
+  `admittedAlgebraMin`/`admittedAlgebraF32Min`) assignments, with every present factor an affine
   read (an inline unary read is rendered as a `"unary"` key on the factor record; `einsumOnly` and
-  the evidence path still reject it; under max-plus a Boolean-source read is admitted and carries its
+  the evidence path still reject it; under a tropical algebra a Boolean-source read is admitted and carries its
   checked cast flag). It precomputes exact per-factor affine lookup tables
   (safe index + validity mask) in Lean using the shared coordinate primitives
   (`Eval.Plan.Coordinates`), and emits static plan DATA that the committed generic runtime
   (`evalplan_affine_runtime.py`) interprets with ordered factor/reduction/term folds. The renderers
   pass the `.booleanReach` render profile (a superset of `.maxPlus`), so a Boolean destination under
-  `admittedAlgebraBool`, a Boolean source (under the Boolean algebra, under max-plus, and under the
+  `admittedAlgebraBool`, a Boolean source (under the Boolean algebra, under max-plus or min-plus, and under the
   graph's real sum-product algebra for a `Closed`-shaped node) and, in Boolean-algebra nodes only,
-  an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`; real, max-plus and Boolean
+  an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`; real, tropical and Boolean
   nodes alike) are rendered.
-  Min-plus (no `TropicalDir` member yet), a `realToBool` cast (a
+  A `realToBool` cast (a
   real source in a Boolean statement) and outer contextual assignments still fail loud with located
   typed errors (`.scatter`/`.pointwise`/`.axiswise`/`.scan` steps have their own records and gates,
   see below). Under the default `.realOnly` profile (`einsumOnly`, the candidate conversions, the
@@ -100,11 +100,11 @@ inductive JaxCodegenError
   -- A `.iverson` predicate factor inside an assignment term that this backend does not lower: the
   -- term is rejected with its node/term/factor location. Under the `.booleanReach` profile an
   -- Iverson factor IS lowered (to a static `include` table, `iversonIncludeTable`) in every
-  -- affine-reference node (real, max-plus, Boolean), so this error remains for every Iverson factor
+  -- affine-reference node (real, tropical, Boolean), so this error remains for every Iverson factor
   -- under `einsumOnly` and in the candidate conversions (`requireNoIverson`).
   -- A real scatter's affine compute half also admits Iverson factors.
   | iversonFactor         (nodeIndex termIndex factorIndex : Nat)
-  -- The affine-reference Iverson lowering (real, max-plus, Boolean): the dense worker's own
+  -- The affine-reference Iverson lowering (real, tropical, Boolean): the dense worker's own
   -- predicate evaluator (`evalPosBool`) failed at some iteration coordinate while the include table
   -- was being built. Unreachable for a checked plan (`checkAssign` rejects a width-mismatched
   -- predicate), so this is the codegen's own located backstop: a table is never emitted with a
@@ -586,14 +586,15 @@ def unaryOpName : UnaryOp → String
     JAX strings live here, not in the production descriptor `TropicalDir`. No wildcard arm. -/
 private def tropicalAlgebraTag : TropicalDir → String
   | .max => "max_plus"
+  | .min => "min_plus"
 
 /-- The node record's `"semantics"` marker of a tropical direction. No wildcard arm. -/
 private def tropicalSemantics : TropicalDir → String
   | .max => "ordered_max_plus_v1"
+  | .min => "ordered_min_plus_v1"
 
 /-- The scan record's `state_init` marker of one state. No wildcard arm, so a new `StateInit`
-    constructor is a compile error here instead of a silent `"zero"`. The `.posInf` arm is
-    unreachable today (the gate refuses `.posInf`: no `TropicalDir` starts there). -/
+    constructor is a compile error here instead of a silent `"zero"` (`.posInf` is min-plus's). -/
 private def stateInitMarker : StateInit → String
   | .zero => "zero"
   | .negInf => "neg_inf"
@@ -621,8 +622,7 @@ private def renderAffineFactor (iterationShape : Array Nat) (f : ReadPlan)
 /-- PRIVATE (Task 4.5): emits one term's semantics; same gate. An Iverson factor lowers to its static
     include table in every admitted algebra (real sum-product, tropical, Boolean): the runtime folds
     `where(include, factor, reduce_id)`, i.e. guard-false contributions are evaluated and annihilated.
-    (Only max-plus is a `TropicalDir` today, so min-plus is refused by the gate; the einsum candidate
-    path still refuses Iverson through `requireNoIverson`.) -/
+    (The einsum candidate path still refuses Iverson through `requireNoIverson`.) -/
 private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (tropical : Bool := false)
     (boolean : Bool := false) : Except JaxCodegenError String := do
   let mut facStrs : Array String := #[]
@@ -893,21 +893,22 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
                "index": [flat offsets into the complete state, row-major]}
     ```
 
-    Tropical keys (emitted only for tropical content, one `TropicalDir` per node; only max-plus
-    today; a real-only scan keeps the record above byte-for-byte):
+    Tropical keys (emitted only for tropical content, one `TropicalDir` per node, so the states of
+    one scan may mix directions; a real-only scan keeps the record above byte-for-byte):
 
     ```
-    scan record  += "state_init": ["zero" | "neg_inf", ...]   -- one marker per state, states order
+    scan record  += "state_init": ["zero" | "neg_inf" | "pos_inf", ...]   -- one marker per state, states order
                     "semantics": "ordered_scan_v1"
-    assign NODE  += "algebra": "max_plus", "semantics": "ordered_max_plus_v1"
+    assign NODE  += "algebra": "max_plus" | "min_plus",
+                    "semantics": "ordered_max_plus_v1" | "ordered_min_plus_v1"
     FACTOR       += "tag": "read", "bool_to_tropical": True | False, "real_to_bool": False
     ```
 
     The scan record carries the `state_init` pair exactly when some state's `initValue` is not
-    `.zero` (each state's marker is `stateInitMarker`: `"neg_inf"` for `.negInf`, `"zero"` for the
-    rest; the gate refuses `.posInf`); a node record carries `algebra`/`semantics` (`tropicalAlgebraTag`/
+    `.zero` (each state's marker is `stateInitMarker`: `"zero"`, `"neg_inf"` or `"pos_inf"`); a node
+    record carries `algebra`/`semantics` (`tropicalAlgebraTag`/
     `tropicalSemantics`) exactly when `TropicalDir.ofAlgebra?` knows its assignment's algebra (under
-    either storage kind; for max-plus `admittedAlgebraMax`/`admittedAlgebraF32Max`), and then every one of its factors carries
+    either storage kind; `TropicalDir.algebra`), and then every one of its factors carries
     `tag`/`bool_to_tropical`/`real_to_bool` (`real_to_bool` is always `False`: not supported).
 
     Boolean keys (the `.booleanReach` profile; emitted exactly when the assignment's algebra is
@@ -924,7 +925,7 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     `iteration_shape` (the iteration basis in positional order — for compiled plans context, then
     output, then reduction positions — `allCoords` order, `1` where the
     predicate holds; `iversonIncludeTable`), so in a step-block term it is stacked step-major exactly
-    like that term's `safe_index`/`mask` tables. An Iverson factor in a real or max-plus node lowers the same way (the Iverson lift); a real sum-product node reading a Boolean source (`Closed`) is a
+    like that term's `safe_index`/`mask` tables. An Iverson factor in a real or tropical node lowers the same way (the Iverson lift); a real sum-product node reading a Boolean source (`Closed`) is a
     plain real record. The
     runtime (`_run_scan_node`, `_algebra`, `_check_factors` in `evalplan_affine_runtime.py`) validates
     all of it and fails loud: `state_init` requires the `ordered_scan_v1` marker, one entry per state,
@@ -1043,10 +1044,10 @@ def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
     table checks the assignment and gates its rendering, so a Boolean-source or otherwise
     unsupported fixture fails loud here instead of producing Python. "Unsupported" is the
     `affineReference` policy (`renderAffineNode` runs `requireJaxSupport` under the `.booleanReach`
-    profile): min-plus (no `TropicalDir` member yet), a real source in a Boolean
-    statement or a contextual assignment is refused, but a max-plus assignment and its Boolean-source
-    reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors lowered to include
-    tables, here and in real and max-plus nodes) are rendered.
+    profile): a real source in a Boolean
+    statement or a contextual assignment is refused, but a max-plus or min-plus assignment and its
+    Boolean-source reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors
+    lowered to include tables, here and in real and tropical nodes) are rendered.
     `{"name", "kind": "assign", "assign", "store", "expected"}`. The one assign-fixture builder
     every `jax_bridge` driver needs — shared here, on `EvalPlanCodegen`, so a new driver can call it
     directly instead of re-deriving the same check→run→render sequence. -/
@@ -1070,7 +1071,7 @@ def buildAssignFixture (name : String) (sigs : Array TensorSignature) (a : Assig
 
 /-- Generate the named-plan representation for a source/corpus `PreparedPlan` under an explicit
     mode. `einsumOnly` returns the `forward(inputs)` body (or a closed `JaxCodegenError` rejection);
-    `affineReference` returns static plan DATA for the `f64`/`f32` real sum-product, max-plus and
+    `affineReference` returns static plan DATA for the `f64`/`f32` real sum-product, tropical and
     (`.booleanReach`) Boolean-reachability fragment described at the top of this file (plain/unary
     reads, Boolean-source reads, Boolean-destination assignments with Iverson include tables,
     real-only scatters, pointwise/axiswise steps and single-axis scans, no outer contextual
@@ -1527,7 +1528,7 @@ def testScanStepRejectedLocated : Bool :=
 
 The predicate/mask parity thread admits a source Iverson factor into the checked plan (Task 5.2), but
 this JAX backend lowers an Iverson predicate to a static include table in every affine-reference node (real,
-max-plus, Boolean: the Iverson lift; see the "Boolean-reach emitter pins" section below). Under `einsumOnly`
+tropical, Boolean: the Iverson lift; see the "Boolean-reach emitter pins" section below). Under `einsumOnly`
 and in the candidate conversions a term carrying an Iverson predicate has no JAX lowering and is rejected with the located `JaxCodegenError.iversonFactor`
 established in Task 5.1; this section pins the refusal that remains and the flipped affine-reference acceptance (the real-signature
 `idSigs` fixture). The fixture inserts an Iverson at factor index 1 of the identity assignment's
@@ -2606,6 +2607,18 @@ def b5FirstScatter : Option (Nat × CheckedScatterPlan × Array TensorSignature)
         | .error _ => false
     | _ => false)
 
+-- The min-plus twin of the scatter support guard above (the max-plus compute clone): tropical
+-- scatter stays refused in BOTH directions (scatter support is `.realOnly`), although the assignment
+-- renderers now admit min-plus.
+#guard (match b5FirstScatter with
+  | none => false
+  | some (ni, s, sigs) =>
+    match checkScatter sigs { s.plan with compute := { s.plan.compute with algebra := admittedAlgebraMin } } with
+    | .error _ => false
+    | .ok cs => match requireJaxScatterSupport sigs ni cs with
+        | .error (.unsupportedAlgebra 0) => true
+        | _ => false)
+
 /-! ## 11. Pointwise and axiswise rendering (JAX pointwise slice, tolerance-compared)
 
 `affineReference` now RENDERS `.pointwise`/`.axiswise` steps (`renderPointwiseNode`/
@@ -2765,7 +2778,11 @@ run_cmd unless (match checkAssign idSigs { idAssign with algebra := admittedAlge
       | .error (.unsupportedAlgebra 7 _) => true | _ => false)
   | _ => false) do throwError "MAX-T1-DEFAULT: shared support must remain real-only"
 
-def scanMinRefusalRaw : RawEvalPlan :=
+-- The min-plus twin of `scanTropicalRaw`: the state starts at `.posInf` (the ordered-min identity)
+-- and the step algebra is min-plus. The rendered scan record must carry `"pos_inf"`, and its step
+-- node the `min_plus` keys and the tropical cast metadata on every read factor: without them the
+-- runtime would run the node as REAL (multiply/add) and start the state at `0`, silently.
+def scanMinRaw : RawEvalPlan :=
   { scanRejectRaw with
     steps := #[PlanStep.assign scanAssign
               , PlanStep.scan
@@ -2773,10 +2790,19 @@ def scanMinRefusalRaw : RawEvalPlan :=
                     states := #[{ scanState with initValue := .posInf }]
                     stepBlock := { scanStepBlock with
                       steps := #[.assign { scanStepAssign with algebra := admittedAlgebraMin }] } }] }
-run_cmd unless (match ntPreparedNamed scanMinRefusalRaw ntScanInputs #[3, 2] with
+
+/-- The three record fragments a rendered min-plus scan must carry (state marker, node keys, and the
+    cast metadata of the step node's two read factors), each counted exactly. -/
+def minScanRendered (s : String) (marker : String) : Bool :=
+  (s.splitOn marker).length == 2 &&
+  (s.splitOn "\"algebra\": \"min_plus\", \"semantics\": \"ordered_min_plus_v1\"").length == 2 &&
+  (s.splitOn "\"tag\": \"read\", \"bool_to_tropical\": False, \"real_to_bool\": False").length == 3
+
+run_cmd unless (match ntPreparedNamed scanMinRaw ntScanInputs #[3, 2] with
   | some p => (match renderAffinePlanNamed p with
-      | .error (.unsupportedScanState 1 0) => true | _ => false)
-  | none => false) do throwError "MAX-T1-SCAN-MIN: checked min-plus scan must remain refused"
+      | .ok s => minScanRendered s "\"state_init\": [\"pos_inf\"]"
+      | _ => false)
+  | none => false) do throwError "MAX-T1-SCAN-MIN: rendering must accept checked min-plus"
 
 -- Node keys of a checked max-plus ASSIGNMENT (`TropicalDir.ofAlgebra?` routes them; the scan pins
 -- above see only `state_init`): the record carries `"algebra": "max_plus", "semantics":
@@ -2792,6 +2818,85 @@ run_cmd unless (match checkAssign idSigs maxPlusTwoReadAssign with
         (s.splitOn "\"bool_to_tropical\"").length == 3
       | .error _ => false)
   | .error _ => false) do throwError "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read"
+
+run_cmd unless (match checkAssign idSigs { idAssign with algebra := admittedAlgebraMin } with
+  | .ok c => (match checkJaxAssignSupport idSigs 7 c with
+      | .error (.unsupportedAlgebra 7 _) => true | _ => false)
+  | _ => false) do throwError "MIN-T1-DEFAULT: shared support must refuse min-plus"
+
+-- Binary32 twin: every scan slot `f32`, step algebra `admittedAlgebraF32Min`, the step-0 assign
+-- `admittedAlgebraF32`. The record is the binary64 one (dtype is never emitted).
+def scanMinRaw32 : RawEvalPlan :=
+  { retag32Raw scanRejectRaw with
+    steps := #[PlanStep.assign (retag32Assign scanAssign)
+              , PlanStep.scan
+                  { scanPlanStep with
+                    states := #[{ scanState with initValue := .posInf }]
+                    baseBlock := { scanBaseBlock with tensorSigs := retag32Sigs scanBaseBlock.tensorSigs }
+                    stepBlock := { scanStepBlock with
+                      tensorSigs := retag32Sigs scanStepBlock.tensorSigs
+                      steps := #[.assign { scanStepAssign with algebra := admittedAlgebraF32Min }] } }] }
+def scanMinRaw32Renders : Bool :=
+  match ntPreparedNamed scanMinRaw32 ntScanInputs #[3, 2] with
+  | some p => p.plan.storageKind == .float32 && (match renderAffinePlanNamed p with
+      | .ok s => minScanRendered s "\"state_init\": [\"pos_inf\"]"
+      | _ => false)
+  | none => false
+run_cmd unless scanMinRaw32Renders do
+  throwError "MIN-T1-SCAN-F32: rendering must accept checked binary32 min-plus"
+
+-- Mixed directions in ONE scan: state 0 = `S` max-plus (`.negInf`, the `scanTropicalRaw` step) and
+-- state 1 = `R` (outer slot 4) min-plus (`.posInf`), stepped `R[l+1] := min(X[l], R[l])`. The
+-- `state_init` markers are per state, in state order; a trigger on `.negInf` alone, or a marker that
+-- maps every non-`zero` init to one string, renders `"zero"` or `"neg_inf"` for `R`.
+def scanMixedRaw : RawEvalPlan :=
+  { scanRejectRaw with
+    tensorSigs := scanRejectSigs.push { shape := #[3], dtype := .f64 }
+    steps := #[PlanStep.assign scanAssign
+              , PlanStep.scan
+                  { scanPlanStep with
+                    states := #[{ scanState with initValue := .negInf }
+                              , { scanState with destSlot := 4, initValue := .posInf }]
+                    -- one base output per state (an output feeds at most one state write)
+                    baseBlock := { scanBaseBlock with
+                      tensorSigs := #[{ shape := #[], dtype := .f64 }, { shape := #[], dtype := .f64 }]
+                      inputs := #[0, 1], outputs := #[0, 1] }
+                    baseCaptures := #[scanBaseCapture, { inputSlot := 1, source := .external 0 }]
+                    baseWrites := #[scanBaseWrite, { scanBaseWrite with outputSlot := 1, stateIndex := 1 }]
+                    stepBlock := { scanStepBlock with
+                      tensorSigs := scanStepBlock.tensorSigs ++
+                        #[{ shape := #[3], dtype := .f64 }, { shape := #[], dtype := .f64 }]
+                      inputs := #[0, 1, 3]
+                      steps := #[.assign { scanStepAssign with algebra := admittedAlgebraMax }
+                               , .assign { scanStepAssign with
+                                   destinationSlot := 4, algebra := admittedAlgebraMin
+                                   terms := #[scanTermX, { scanTermS with
+                                     factors := #[.read { scanStepReadS with sourceSlot := 3 }] }] }]
+                      outputs := #[2, 4] }
+                    stepCaptures := #[scanStepCaptureX, scanStepCaptureS, { inputSlot := 3, source := .state 1 }]
+                    stepWrites := #[scanStepWrite, { scanStepWrite with outputSlot := 4, stateIndex := 1 }] }] }
+run_cmd unless (match ntPreparedNamed scanMixedRaw ntScanInputs #[3, 2, 4] with
+  | some p => (match renderAffinePlanNamed p with
+      | .ok s => (s.splitOn "\"state_init\": [\"neg_inf\", \"pos_inf\"]").length == 2 &&
+          (s.splitOn "\"algebra\": \"max_plus\", \"semantics\": \"ordered_max_plus_v1\"").length == 2 &&
+          (s.splitOn "\"algebra\": \"min_plus\", \"semantics\": \"ordered_min_plus_v1\"").length == 2
+      | _ => false)
+  | none => false) do throwError "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state"
+
+-- The min-plus twin of `MAX-T1-NODE-KEYS` (clone of `maxPlusTwoReadAssign`, only the algebra changed):
+-- the record carries `"algebra": "min_plus", "semantics": "ordered_min_plus_v1"` exactly once and the
+-- `bool_to_tropical` cast key on EACH of its two reads.
+def minPlusTwoReadAssign : AssignPlan :=
+  { idAssign with
+    terms := #[{ idAssign.terms[0]! with factors := #[.read idRead, .read idRead] }]
+    algebra := admittedAlgebraMin }
+run_cmd unless (match checkAssign idSigs minPlusTwoReadAssign with
+  | .ok c => (match renderAffineAssign idSigs c with
+      | .ok s =>
+        (s.splitOn "\"algebra\": \"min_plus\", \"semantics\": \"ordered_min_plus_v1\"").length == 2 &&
+        (s.splitOn "\"bool_to_tropical\"").length == 3
+      | .error _ => false)
+  | .error _ => false) do throwError "MIN-T2-NODE-KEYS: a checked min-plus assignment must carry the min_plus tags once and bool_to_tropical on each read"
 
 -- Write-index backstop on a hand-built out-of-range write (state `[3]`, bias 3): located error, no
 -- table. Accept neighbour: the same write with bias 2 places at 2.

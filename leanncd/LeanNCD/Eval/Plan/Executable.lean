@@ -33,7 +33,7 @@ decision GO B):
   `.realOnly` profile) a Boolean destination, a Boolean source, tropical max/min algebra, an inline
   unary read (only the `affineReference` assignment renderer opts in, via `allowUnary`), and (Task
   4.5 closure) a CONTEXTFUL assignment. The `.maxPlus` render profile (`JaxRenderProfile`) admits
-  the tropical statements, one per `TropicalDir` (only max-plus today), `.booleanReach` admits those
+  the tropical statements, one per `TropicalDir` (max-plus and min-plus), `.booleanReach` admits those
   plus the Boolean-reachability statements, and only the `affineReference` renderers pass them.
   Rejection happens BEFORE any candidate, evidence label,
   or Python emission.
@@ -217,8 +217,8 @@ inductive JaxSupportError
   -- A scan state whose cells start at an `initValue` the active profile does not admit: `.zero` is
   -- always admitted, and a tropical init only under the `.maxPlus` profile and its superset
   -- `.booleanReach` and only when some `TropicalDir` starts its states there (`TropicalDir.initValue`:
-  -- max-plus at `.negInf`, the ordered-max identity), so under `.realOnly` any non-`zero` state is
-  -- refused and a `.posInf` state (no direction starts there yet) is refused under every profile. A
+  -- max-plus at `.negInf`, the ordered-max identity; min-plus at `.posInf`, the ordered-min identity),
+  -- so under `.realOnly` any non-`zero` state is refused. A
   -- Boolean state with a non-`zero` init never reaches the gate (`checkScanPlan` refuses it first, as
   -- `stateInitNotAdmitted`). Located at the scan's outer step index
   -- and the state's index in `RawScanPlan.states`.
@@ -246,23 +246,28 @@ private def jaxRealCarrier : LeanNCD.StorageKind → ScalarDType × ContractionA
     start at (`TropicalDir.initValue`, the algebra's `0_K`). The gate below and the emitter look a
     direction up through these functions instead of naming an algebra, and every match on
     `TropicalDir` is wildcard-free, so adding a direction is a compile-guided table row rather than a
-    new predicate in each consumer. Only `max` (max-plus) exists; min-plus has no member and so stays
-    refused by the gate. -/
+    new predicate in each consumer. Two directions: `max` (max-plus, states at `.negInf`) and `min`
+    (min-plus, states at `.posInf`). -/
 inductive TropicalDir
   | max
+  | min
   deriving DecidableEq, BEq, Repr
 
 /-- The admitted algebra of direction `d` for a plan of storage kind `kind`. No wildcard arm. -/
 private def TropicalDir.algebra : TropicalDir → LeanNCD.StorageKind → ContractionAlgebra
   | .max, .float64 => admittedAlgebraMax
   | .max, .float32 => admittedAlgebraF32Max
+  | .min, .float64 => admittedAlgebraMin
+  | .min, .float32 => admittedAlgebraF32Min
 
 /-- The `StateInit` a scan state of direction `d` starts at (its algebra's `0_K`). No wildcard arm. -/
 private def TropicalDir.initValue : TropicalDir → StateInit
   | .max => .negInf
+  | .min => .posInf
 
-/-- Every direction, in declaration order. -/
-private def TropicalDir.all : List TropicalDir := [.max]
+/-- Every direction, in declaration order. A list literal is NOT exhaustiveness-checked: a new
+    constructor must be added here by hand (the lookups below scan this list). -/
+def TropicalDir.all : List TropicalDir := [.max, .min]
 
 /-- The direction whose algebra `alg` is, under EITHER storage kind (storage-agnostic: the emitter
     picks record keys from the algebra alone, after the gate has already tied it to the plan's
@@ -278,7 +283,7 @@ private def TropicalDir.ofAlgebraFor? (kind : LeanNCD.StorageKind) (alg : Contra
 
 /-- Additive render-only policy. Evidence, candidates, einsum and scatter use `realOnly`.
     `maxPlus` admits the tropical statements, one per `TropicalDir` (the constructor keeps its
-    historical name; only max-plus exists today), each with its Boolean-source reads and its
+    historical name; max-plus and min-plus), each with its Boolean-source reads and its
     `TropicalDir.initValue` scan states.
     `booleanReach` is a SUPERSET of `maxPlus` (everything `maxPlus` admits, verbatim) that also admits
     the Boolean-reachability statements: a Boolean destination under `admittedAlgebraBool` over

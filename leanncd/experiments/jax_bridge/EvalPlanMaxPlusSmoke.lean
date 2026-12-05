@@ -21,12 +21,9 @@ def gateMatrix : Bool := Id.run do
     let sigs := if alg == admittedAlgebraBool then
       idSigs.map (fun s => { s with dtype := .bool }) else idSigs
     let .ok c := checkAssign sigs { idAssign with algebra := alg } | return false
-    -- Render-only admission: max-plus, and (the `.booleanReach` profile) a Boolean statement over
-    -- Boolean signatures. Min-plus stays refused; every other door below stays closed for all three.
-    if alg == admittedAlgebraMax || alg == admittedAlgebraBool then
-      unless (renderAffineAssign sigs c).isOk do return false
-    else
-      unless (renderAffineAssign sigs c).toOption.isNone do return false
+    -- Render-only admission: max-plus, min-plus, and (the `.booleanReach` profile) a Boolean statement
+    -- over Boolean signatures. Every other door below stays closed for all three.
+    unless (renderAffineAssign sigs c).isOk do return false
     unless (checkJaxAssignSupport sigs 7 c).toOption.isNone &&
       (loweringToAffineTableCandidate sigs 7 c).toOption.isNone &&
       (loweringToEinsumCandidate sigs 7 c).toOption.isNone do return false
@@ -43,9 +40,11 @@ def gateMatrix : Bool := Id.run do
   let .ok iv := checkAssign idSigs { idIversonAssign with algebra := admittedAlgebraMax } | return false
   -- The Iverson lift: a max-plus Iverson factor renders (it was the located `iversonFactor 0 0 _`).
   unless (renderAffineAssign idSigs iv).isOk do return false
+  let .ok ivMin := checkAssign idSigs { idIversonAssign with algebra := admittedAlgebraMin } | return false
+  unless (renderAffineAssign idSigs ivMin).isOk do return false
   return true
 
-run_cmd unless gateMatrix do throwError "MAX-T3-GATE-MATRIX: render-only admission differs from max-plus and Boolean only"
+run_cmd unless gateMatrix do throwError "MAX-T3-GATE-MATRIX: render-only admission differs from max-plus, min-plus and Boolean only"
 
 def pyTensor32 (t : DenseTensor32) : String :=
   "{\"shape\": " ++ pyShapeTuple t.shape.toArray ++ ", \"bits\": [" ++
@@ -54,6 +53,7 @@ def pyTensor32 (t : DenseTensor32) : String :=
 def rawFixture (name : String) (sigs : Array TensorSignature) (a : AssignPlan)
     (store : Array DenseTensor) : IO String := do
   let a32 := { a with algebra := if a.algebra == admittedAlgebraMax then admittedAlgebraF32Max
+    else if a.algebra == admittedAlgebraMin then admittedAlgebraF32Min
     else if a.algebra == admittedAlgebra then admittedAlgebraF32 else a.algebra }
   let sigs32 := sigs.map fun s => { s with dtype := if s.dtype == .f64 then .f32 else s.dtype }
   let c ← match checkAssign sigs a with
@@ -89,12 +89,35 @@ def mixedContextProg : TLProgram := tlprog!{
   R[i, t +1] := maxreduce(Y[t, i])
 }
 
-def mixedContextFixture : IO String := do
-  let name := "scan_mixed_init_holes"
+/-- Min-plus twin of `mixedContextProg`: the second state is min-plus (init `+inf`). -/
+def mixedMinProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  iter t = 4
+  tensor f64 X(i), Y(t, i), S(i, t), R(i, t)
+  S[i, 0] := X[i]
+  R[i, 0] := minreduce(X[i])
+  S[i, t +1] := Y[t, i]
+  R[i, t +1] := minreduce(Y[t, i])
+}
+
+/-- Three states with three distinct inits: real (`0`), max-plus (`-inf`), min-plus (`+inf`). -/
+def mixedMaxMinProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  iter t = 4
+  tensor f64 X(i), Y(t, i), S(i, t), R(i, t), Q(i, t)
+  S[i, 0] := X[i]
+  R[i, 0] := maxreduce(X[i])
+  Q[i, 0] := minreduce(X[i])
+  S[i, t +1] := Y[t, i]
+  R[i, t +1] := maxreduce(Y[t, i])
+  Q[i, t +1] := minreduce(Y[t, i])
+}
+
+def mixedContextFixtureOf (name : String) (prog : TLProgram) (inits : List StateInit) : IO String := do
   let inputs : NamedDenseEnv := HashMap.ofList [("X", dense [2] #[3, 5]), ("Y", dense [4, 2] #[7, 11, 13, 17, 19, 23, 29, 31])]
   let mut fields := []
   for is32 in [false, true] do
-    let s ← compile name (if is32 then retag32 mixedContextProg else mixedContextProg)
+    let s ← compile name (if is32 then retag32 prog else prog)
     let inputs32 : NamedDenseEnv32 := inputs.map fun _ t => ⟨t.shape, t.data.map Float.toFloat32⟩
     let sig ← if is32 then match InputSignature.ofDenseInputs32ForDecls s.decls inputs32 with
       | .ok x => pure x | .error e => throw (IO.userError s!"{repr e}")
@@ -102,9 +125,8 @@ def mixedContextFixture : IO String := do
       | .ok x => pure x | .error e => throw (IO.userError s!"{repr e}")
     let p ← prepare name s sig
     let #[.scan sc] := p.plan.raw.steps | throw (IO.userError "mixed: expected one scan")
-    unless sc.states.size == 2 && sc.states.any (·.initValue == .zero) &&
-        sc.states.any (·.initValue == .negInf) do
-      throw (IO.userError "mixed: expected two states with distinct zero/negInf init")
+    unless sc.states.size == inits.length && inits.all fun i => sc.states.any (·.initValue == i) do
+      throw (IO.userError s!"mixed: expected {inits.length} states with the distinct inits {repr inits}")
     let sigs := p.plan.raw.tensorSigs
     let steps := sc.baseBlock.steps.map fun step => match step with
       | .assign base => .assign { base with outputShape := #[], terms := base.terms.map fun t =>
@@ -141,54 +163,73 @@ def mixedContextFixture : IO String := do
       pyStrLit ("expected" ++ suffix) ++ ": " ++ result]
   pure ("{\"name\": " ++ pyStrLit name ++ ", " ++ String.intercalate ", " fields ++ "}")
 
-def adversarial : IO (List String) := do
+def mixedContextFixture : IO String :=
+  mixedContextFixtureOf "scan_mixed_init_holes" mixedContextProg [.zero, .negInf]
+
+/-- The tropical raw assignment fixtures of one direction: `alg` is `admittedAlgebraMax` with `tag`
+    `"max"` or `admittedAlgebraMin` with `"min"`. The max-plus names are historical
+    (`bool_to_tropical_{flag}`, `false_source_opposing_infinity`); the min-plus ones carry the tag. The
+    min-plus value data mirrors the max-plus data (negated, NaN kept) so that each fixture isolates the
+    same reading in the opposite direction. -/
+def tropicalRaw (alg : ContractionAlgebra) (tag : String) : IO (List String) := do
   let nan : Float := 0.0 / 0.0
   let inf : Float := 1.0 / 0.0
   let nz : Float := Float.ofBits 9223372036854775808
+  let isMax := alg == admittedAlgebraMax
+  -- The data of a min-plus fixture is the max-plus data negated (NaN kept).
+  let mir (xs : Array Float) : Array Float :=
+    if isMax then xs else xs.map fun x => if x.isNaN then x else -x
   let values := #[0, nz, -2, 0.25, nan, inf, -inf]
   let r : ReadPlan := { sourceSlot := 0, sourceShape := #[7], map := LeanNCD.Eval.Plan.AffineMap.mk #[#[1]] #[0], oobPolicy := .zeroPad }
   let mut out := []
   for flag in [true, false] do
-    out := out ++ [← rawFixture s!"bool_to_tropical_{flag}" #[⟨#[7], .bool⟩, ⟨#[7], .f64⟩]
-      (vectorRaw admittedAlgebraMax { r with boolToTropical := flag } 7) #[dense [7] values]]
-  let empty : AssignPlan := { contextShape := #[], destinationSlot := 0, outputShape := #[], algebra := admittedAlgebraMax, terms := #[] }
-  out := out ++ [← rawFixture "max_empty_terms" #[⟨#[], .f64⟩] empty #[]]
-  out := out ++ [← rawFixture "max_empty_factors" #[⟨#[], .f64⟩]
+    out := out ++ [← rawFixture (if isMax then s!"bool_to_tropical_{flag}" else s!"bool_to_tropical_{tag}_{flag}")
+      #[⟨#[7], .bool⟩, ⟨#[7], .f64⟩]
+      (vectorRaw alg { r with boolToTropical := flag } 7) #[dense [7] values]]
+  let empty : AssignPlan := { contextShape := #[], destinationSlot := 0, outputShape := #[], algebra := alg, terms := #[] }
+  out := out ++ [← rawFixture s!"{tag}_empty_terms" #[⟨#[], .f64⟩] empty #[]]
+  out := out ++ [← rawFixture s!"{tag}_empty_factors" #[⟨#[], .f64⟩]
     { empty with terms := #[{ contextPos := #[], iterationShape := #[], outputPos := #[], reductionPos := #[], factors := #[] }] } #[]]
-  out := out ++ [← rawFixture "max_zero_reduction" #[⟨#[], .f64⟩]
+  out := out ++ [← rawFixture s!"{tag}_zero_reduction" #[⟨#[], .f64⟩]
     { empty with terms := #[{ contextPos := #[], iterationShape := #[0], outputPos := #[], reductionPos := #[0], factors := #[] }] } #[]]
   let oob : ReadPlan := { r with sourceShape := #[1] }
-  out := out ++ [← rawFixture "max_bare_oob" #[⟨#[1], .f64⟩, ⟨#[3], .f64⟩]
-    (vectorRaw admittedAlgebraMax oob 3) #[dense [1] #[2]]]
-  out := out ++ [← rawFixture "max_log_oob_bypass" #[⟨#[0], .f64⟩, ⟨#[3], .f64⟩]
-    (vectorRaw admittedAlgebraMax { oob with sourceShape := #[0], unary := some .log } 3) #[dense [0] #[]]]
-  let poison := vectorRaw admittedAlgebraMax { r with sourceShape := #[1] } 1
+  out := out ++ [← rawFixture s!"{tag}_bare_oob" #[⟨#[1], .f64⟩, ⟨#[3], .f64⟩]
+    (vectorRaw alg oob 3) #[dense [1] #[2]]]
+  out := out ++ [← rawFixture s!"{tag}_log_oob_bypass" #[⟨#[0], .f64⟩, ⟨#[3], .f64⟩]
+    (vectorRaw alg { oob with sourceShape := #[0], unary := some .log } 3) #[dense [0] #[]]]
+  let poison := vectorRaw alg { r with sourceShape := #[1] } 1
   let term := poison.terms[0]!
-  out := out ++ [← rawFixture "false_source_opposing_infinity"
+  -- A false Boolean source is the algebra's zero (`-inf` max-plus, `+inf` min-plus); the real source
+  -- carries the OPPOSITE infinity, so the product is NaN.
+  out := out ++ [← rawFixture (if isMax then "false_source_opposing_infinity" else s!"false_source_opposing_infinity_{tag}")
     #[⟨#[1], .bool⟩, ⟨#[1], .f64⟩, ⟨#[1], .f64⟩]
     { poison with destinationSlot := 2, terms := #[{ term with factors :=
       #[.read { r with sourceShape := #[1], boolToTropical := true },
         .read { r with sourceSlot := 1, sourceShape := #[1] }] }] }
-    #[dense [1] #[0], dense [1] #[inf]]]
-  out := out ++ [← rawFixture "max_empty_output" #[⟨#[0], .f64⟩]
+    #[dense [1] #[0], dense [1] (mir #[inf])]]
+  out := out ++ [← rawFixture s!"{tag}_empty_output" #[⟨#[0], .f64⟩]
     { empty with outputShape := #[0], terms := #[{ contextPos := #[], iterationShape := #[0], outputPos := #[0], reductionPos := #[], factors := #[] }] } #[]]
   let scalarRead : ReadPlan := { sourceSlot := 0, sourceShape := #[], map := LeanNCD.Eval.Plan.AffineMap.mk #[] #[], oobPolicy := .zeroPad }
-  out := out ++ [← rawFixture "max_factor_order_cancellation"
+  out := out ++ [← rawFixture s!"{tag}_factor_order_cancellation"
     #[⟨#[], .f64⟩, ⟨#[], .f64⟩, ⟨#[], .f64⟩, ⟨#[], .f64⟩]
     { empty with destinationSlot := 3, terms := #[{ contextPos := #[], iterationShape := #[], outputPos := #[], reductionPos := #[], factors := #[.read scalarRead,
         .read { scalarRead with sourceSlot := 1 }, .read { scalarRead with sourceSlot := 2 }] }] }
     #[dense [] #[18014398509481984], dense [] #[-18014398509481984], dense [] #[1]]]
-  out := out ++ [← rawFixture "max_reciprocal_partial_oob" #[⟨#[1], .f64⟩, ⟨#[3], .f64⟩]
-    (vectorRaw admittedAlgebraMax { oob with unary := some .recip } 3) #[dense [1] #[2]]]
+  out := out ++ [← rawFixture s!"{tag}_reciprocal_partial_oob" #[⟨#[1], .f64⟩, ⟨#[3], .f64⟩]
+    (vectorRaw alg { oob with unary := some .recip } 3) #[dense [1] #[2]]]
   -- Three max-plus terms; a different term wins at coordinates 0 (B), 2 (A), 3 (C), 4 (A, -inf in a non-last term), 5 (NaN in a non-last term propagates).
-  let multiBase := vectorRaw admittedAlgebraMax { r with sourceShape := #[6] } 6
+  -- (Min-plus: the negated data, so the winners are the same terms and `-inf` becomes `+inf`.)
+  let multiBase := vectorRaw alg { r with sourceShape := #[6] } 6
   let multiTerm := multiBase.terms[0]!
   let multi : AssignPlan := { multiBase with destinationSlot := 3, terms := #[0, 1, 2].map fun s =>
     { multiTerm with factors := #[.read { r with sourceSlot := s, sourceShape := #[6] }] } }
-  out := out ++ [← rawFixture "max_multi_term_winners" #[⟨#[6], .f64⟩, ⟨#[6], .f64⟩, ⟨#[6], .f64⟩, ⟨#[6], .f64⟩] multi
-    #[dense [6] #[1, -inf, 5, -inf, 9, 1], dense [6] #[2, -inf, 4, 3, -inf, nan], dense [6] #[0, -inf, 3, 7, 2, 2]]]
-  out := out ++ [← mixedContextFixture]
+  out := out ++ [← rawFixture s!"{tag}_multi_term_winners" #[⟨#[6], .f64⟩, ⟨#[6], .f64⟩, ⟨#[6], .f64⟩, ⟨#[6], .f64⟩] multi
+    #[dense [6] (mir #[1, -inf, 5, -inf, 9, 1]), dense [6] (mir #[2, -inf, 4, 3, -inf, nan]),
+      dense [6] (mir #[0, -inf, 3, 7, 2, 2])]]
   return out
+
+def adversarial : IO (List String) := do
+  return (← tropicalRaw admittedAlgebraMax "max") ++ [← mixedContextFixture]
 
 def contextProg : TLProgram := tlprog!{
   axis i : ℕ = 2
@@ -198,17 +239,26 @@ def contextProg : TLProgram := tlprog!{
   S[i, t +1] := maxreduce(Y[t, i])
 }
 
-def contextFixture : IO String := do
+/-- Min-plus twin of `contextProg`: one state, initialised at `+inf`. -/
+def contextMinProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  iter t = 4
+  tensor f64 X(i), Y(t, i), S(i, t)
+  S[i, 0] := X[i]
+  S[i, t +1] := minreduce(Y[t, i])
+}
+
+def contextFixtureOf (name : String) (prog : TLProgram) : IO String := do
   let inputs : NamedDenseEnv := HashMap.ofList [("X", dense [2] #[3, 5]), ("Y", dense [4, 2] #[7, 11, 13, 17, 19, 23, 29, 31])]
   let mut fields := []
   for is32 in [false, true] do
-    let s ← compile "context_holes" (if is32 then retag32 contextProg else contextProg)
+    let s ← compile name (if is32 then retag32 prog else prog)
     let inputs32 : NamedDenseEnv32 := inputs.map fun _ t => ⟨t.shape, t.data.map Float.toFloat32⟩
     let sig ← if is32 then match InputSignature.ofDenseInputs32ForDecls s.decls inputs32 with
       | .ok x => pure x | .error e => throw (IO.userError s!"{repr e}")
       else match InputSignature.ofDenseInputsForDecls s.decls inputs with
       | .ok x => pure x | .error e => throw (IO.userError s!"{repr e}")
-    let p ← prepare "context_holes" s sig
+    let p ← prepare name s sig
     let #[.scan sc] := p.plan.raw.steps | throw (IO.userError "expected scan")
     let sigs := p.plan.raw.tensorSigs
     let #[.assign base] := sc.baseBlock.steps | throw (IO.userError "expected base assign")
@@ -241,7 +291,9 @@ def contextFixture : IO String := do
       pyStrLit ("store" ++ suffix) ++ ": [" ++ String.intercalate ", "
         (store.toList.map fun t => if is32 then pyTensor32 ⟨t.shape, t.data.map Float.toFloat32⟩ else pyTensorEntry t) ++ "]",
       pyStrLit ("expected" ++ suffix) ++ ": " ++ result]
-  pure ("{\"name\": \"scan_context_holes\", " ++ String.intercalate ", " fields ++ "}")
+  pure ("{\"name\": " ++ pyStrLit name ++ ", " ++ String.intercalate ", " fields ++ "}")
+
+def contextFixture : IO String := contextFixtureOf "scan_context_holes" contextProg
 
 /-! ### Boolean (`ordered_boolean_v1`) raw fixtures
 
@@ -446,6 +498,37 @@ def ivUnstacked : IO (List String) := do
     (HashMap.ofList [("X", dense [3, 3] #[1, 50, 60, 2, 3, 70, 4, 5, 6]), ("U", dense [3] #[0.5, 2, -1])])]
   return out
 
+/-- Min-plus twin of `ivBaseProg`: `D[j, 0] := min_k X[j,k] · [k ≤ j]`, then `D[j, t+1] := D[j, t] · U[j]`. -/
+def ivMinBaseProg : TLProgram := tlprog!{
+  iter t = 4
+  tensor f64 X(j, k), U(j), D(j, t)
+  D[j, 0]    := minreduce(X[j, k] · [k ≤ j])
+  D[j, t +1] := minreduce(D[j, t] · U[j])
+}
+
+/-- The min-plus twins of the max-plus Iverson fixtures: the data is negated, so each excluded cell
+    holds a finite value SMALLER than the surviving cells and an ignored guard changes the result. -/
+def ivMinUnstacked : IO (List String) := do
+  let ij : PosPredArith := .affine ⟨#[1, 0], 0⟩
+  let jj : PosPredArith := .affine ⟨#[0, 1], 0⟩
+  let row : AssignPlan :=
+    { blAssign 1 #[3] #[blRow 3 3 #[.read (blId2 0 3 3), .iverson (.rel .le ij jj)]] with algebra := admittedAlgebraMin }
+  let sigs : Array TensorSignature := #[⟨#[3, 3], .f64⟩, ⟨#[3], .f64⟩]
+  return [← rawFixture "iv_minplus_node" sigs row #[dense [3, 3] #[-1, -2, -3, -100, -4.5, -5.25, -90, -80.5, -6]],
+    ← blScanFixture "iv_minplus_scan_base" ivMinBaseProg
+      (HashMap.ofList [("X", dense [3, 3] #[-1, -50, -60, -2, -3, -70, -4, -5, -6]), ("U", dense [3] #[0.5, 1, -2])])]
+
+/-- Every min-plus case, appended AFTER the max-plus ones: the raw assignment fixtures (real and Boolean
+    sources, both precisions inside each record), the mixed scans (real + min; real + max + min), the
+    one-`+inf`-state scan, and the Iverson twins. -/
+def minCases : IO (List String) := do
+  let raw ← tropicalRaw admittedAlgebraMin "min"
+  let mixed ← mixedContextFixtureOf "scan_mixed_init_holes_min" mixedMinProg [.zero, .posInf]
+  let mixed3 ← mixedContextFixtureOf "scan_mixed_init_holes_maxmin" mixedMaxMinProg [.zero, .negInf, .posInf]
+  let ctx ← contextFixtureOf "scan_context_holes_min" contextMinProg
+  let iv ← ivMinUnstacked
+  return raw ++ [mixed, mixed3, ctx] ++ iv
+
 end JaxBridge.MaxPlusSmoke
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
@@ -453,6 +536,7 @@ def main (args : List String) : IO Unit := do
   let ctx ← JaxBridge.MaxPlusSmoke.contextFixture
   let bl ← JaxBridge.MaxPlusSmoke.booleanRaw
   let iv ← JaxBridge.MaxPlusSmoke.ivUnstacked
-  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx] ++ iv) ++ "\n]\n" ++
+  let mn ← JaxBridge.MaxPlusSmoke.minCases
+  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx] ++ iv ++ mn) ++ "\n]\n" ++
     "BOOLEAN = [\n" ++ String.intercalate ",\n" bl ++ "\n]\n")
-  IO.println s!"max-plus: generated {adv.length + 1 + iv.length} checked edge cases, {bl.length} Boolean raw fixtures"
+  IO.println s!"max-plus: generated {adv.length + 1 + iv.length} checked edge cases, {mn.length} min-plus cases, {bl.length} Boolean raw fixtures"
