@@ -729,7 +729,7 @@ pins that `TropicalDir.all` lists every constructor; `ScanIversonRefusalTest` ca
 `realOverMin` refused, `minOverMax` a `sourceInvariant` refusal) and `ScanEmptyBaseTest` Row 17 the `∅` min-plus scan. The nonlin
 differential gains `dp_min_segment`, `dp_min_realhist` and `dp_min_empty` (91/82 fixtures; the fast differential 24 fixtures).
 Record: [`papers/min_plus_jax_record.md`](../../../papers/min_plus_jax_record.md); mutation manifests
-`papers/min_plus_jax_mutations_post.json` (Lean half, E-a..E-g and G-a..G-c) and `papers/min_plus_jax_mutations_python.json` (Python
+`papers/min_plus_jax_mutations_post.json` (Lean half, E-a..E-i, G-a..G-d and H-a..H-d) and `papers/min_plus_jax_mutations_python.json` (Python
 half, R1..R5; R4 and R5 need the gitignored `.cache/generated_evalplan_maxplus_smoke{64,32}.py` bundles: regenerate them with
 `run-evalplan-maxplus.py --python <venv python>`).
 

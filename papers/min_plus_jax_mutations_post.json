@@ -101,15 +101,7 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2047:0: Expression",
-      "ExecutableTest.lean:2048:0: Expression",
-      "ExecutableTest.lean:2147:0: Expression",
-      "ExecutableTest.lean:2148:0: Expression",
-      "ExecutableTest.lean:2152:0: Expression",
-      "ExecutableTest.lean:2153:0: Expression",
-      "ExecutableTest.lean:2159:0: Expression",
-      "ExecutableTest.lean:2184:0: Expression",
-      "ExecutableTest.lean:2201:0: Expression"
+      "Executable.lean:274:71: unsolved goals"
     ]
   },
   {
@@ -136,7 +128,8 @@
     "old": "  | .realOnly => false\n  | .maxPlus => true\n",
     "new": "  | .realOnly => true\n  | .maxPlus => true\n",
     "targets": [
-      "Eval.Plan.ExecutableTest"
+      "Eval.Plan.ExecutableTest",
+      "JaxExperiment"
     ],
     "expect": [
       "ExecutableTest.lean:665:0: Expression",
@@ -148,7 +141,16 @@
       "ExecutableTest.lean:1938:0: Expression",
       "ExecutableTest.lean:2000:0: Expression",
       "ExecutableTest.lean:2041:0: Expression",
-      "ExecutableTest.lean:2049:0: Expression"
+      "ExecutableTest.lean:2049:0: Expression",
+      "ExecutableTest.lean:2145:0: Expression",
+      "ExecutableTest.lean:2149:0: Expression",
+      "ExecutableTest.lean:2154:0: Expression",
+      "ExecutableTest.lean:2160:0: Expression",
+      "EvalPlanCodegen.lean:2584:0: Expression",
+      "EvalPlanCodegen.lean:2596:0: Expression",
+      "EvalPlanCodegen.lean:2613:0: Expression",
+      "MAX-T1-DEFAULT: shared support must remain real-only",
+      "MIN-T1-DEFAULT: shared support must refuse min-plus"
     ]
   },
   {
@@ -163,6 +165,119 @@
     "expect": [
       "ExecutableTest.lean:2047:0: Expression",
       "ExecutableTest.lean:2048:0: Expression"
+    ]
+  },
+  {
+    "label": "E-h (tropicalAlgebraTag: max renders the min-plus tag)",
+    "task": "MP",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "  | .max => \"max_plus\"\n",
+    "new": "  | .max => \"min_plus\"\n",
+    "targets": [
+      "JaxExperiment"
+    ],
+    "expect": [
+      "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
+      "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
+      "EvalPlanCodegen.lean:2961:0: Expression"
+    ]
+  },
+  {
+    "label": "E-i (tropicalSemantics: max renders the min-plus semantics)",
+    "task": "MP",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "  | .max => \"ordered_max_plus_v1\"\n",
+    "new": "  | .max => \"ordered_min_plus_v1\"\n",
+    "targets": [
+      "JaxExperiment"
+    ],
+    "expect": [
+      "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
+      "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
+      "EvalPlanCodegen.lean:2961:0: Expression"
+    ]
+  },
+  {
+    "label": "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind)",
+    "task": "MP",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "initValue == .zero || initValue == algebraStateInit alg",
+    "new": "initValue == .zero || initValue == .negInf",
+    "targets": [
+      "JaxExperiment"
+    ],
+    "expect": [
+      "ScanEmptyBaseTest.lean:147:0: Expression",
+      "ScanEmptyBaseTest.lean:150:0: Expression",
+      "ScanEmptyBaseTest.lean:207:0: Expression",
+      "ScanEmptyBaseTest.lean:208:0: Expression",
+      "ScanEmptyBaseTest.lean:209:0: Expression",
+      "ScanEmptyBaseTest.lean:386:0: Expression",
+      "ScanEmptyBaseTest.lean:387:0: Expression",
+      "ScanIversonRefusalTest.lean:171:0: Expression",
+      "ScanIversonRefusalTest.lean:241:0: Expression"
+    ]
+  },
+  {
+    "label": "H-b (termCausalityGuards: a real-written history no longer certifies a tropical reader)",
+    "task": "MP",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "!(initValue == .zero || initValue == algebraStateInit alg)",
+    "new": "!(initValue == algebraStateInit alg)",
+    "targets": [
+      "JaxExperiment"
+    ],
+    "expect": [
+      "ScanEmptyBaseTest.lean:143:0: Expression",
+      "ScanEmptyBaseTest.lean:144:0: Expression",
+      "ScanIversonRefusalTest.lean:175:0: Expression",
+      "ScanIversonRefusalTest.lean:242:0: Expression"
+    ]
+  },
+  {
+    "label": "G-d (scatter compute half is graded under the tropical-admitting profile)",
+    "task": "MP",
+    "file": "LeanNCD/Eval/Plan/Executable.lean",
+    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute\n",
+    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute (profile := .maxPlus)\n",
+    "targets": [
+      "Eval.Plan.ExecutableTest",
+      "JaxExperiment"
+    ],
+    "expect": [
+      "ExecutableTest.lean:1686:0: Expression",
+      "EvalPlanCodegen.lean:2584:0: Expression",
+      "EvalPlanCodegen.lean:2596:0: Expression",
+      "EvalPlanCodegen.lean:2613:0: Expression"
+    ]
+  },
+  {
+    "label": "H-c (termCausalityGuards: an opposite-infinity history certifies any reader)",
+    "task": "MP",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "initValue == .zero || initValue == algebraStateInit alg",
+    "new": "initValue == .zero || initValue != .zero",
+    "targets": [
+      "JaxExperiment"
+    ],
+    "expect": [
+      "ScanEmptyBaseTest.lean:147:0: Expression",
+      "ScanEmptyBaseTest.lean:150:0: Expression",
+      "ScanIversonRefusalTest.lean:171:0: Expression",
+      "ScanIversonRefusalTest.lean:240:0: Expression"
+    ]
+  },
+  {
+    "label": "H-d (checkSortCasts: only a max-plus statement rejects a tropical cast of another direction)",
+    "task": "MP",
+    "file": "LeanNCD/DSL/Pipeline/ScheduledValidation.lean",
+    "old": "(k.isTropical && a != k)",
+    "new": "(k == .maxPlus && a != k)",
+    "targets": [
+      "JaxExperiment"
+    ],
+    "expect": [
+      "ScanIversonRefusalTest.lean:243:0: Expression"
     ]
   }
 ]
