@@ -188,14 +188,15 @@ families of *sets*, where every operation is forced by a universal property,
 and then in Section 3 to count. Counting turns disjoint union into $+$ and
 cartesian product into $\cdot$, and the einsum operations fall out.
 
-Treat a finite set $I$ as a *discrete category*: its objects are the
-elements of $I$ and its only morphisms are identities. A family of sets
-over $I$ is a functor $A:I\to\mathbf{Set}$. Because $I$ has no
-non-identity morphisms, such a functor is just an assignment of a set
-$A(i)$ to each $i\in I$, and a natural transformation $\alpha:A\Rightarrow B$
-is just a family of functions $\alpha_i:A(i)\to B(i)$ with no naturality
-condition to check. Write $\mathbf{Set}^I$ for the category of such
-families.
+Recall the notation of Definition 0.1 in [Chapter 0](00-prerequisites.md): $I$
+is a finite *set*, and $\underline{I}$ is the *discrete category* on it,
+whose objects are the elements of $I$ and whose only morphisms are
+identities. A family of sets over $I$ is a functor $A:\underline{I}\to\mathbf{Set}$.
+Because $\underline{I}$ has no non-identity morphisms, such a functor is just
+an assignment of a set $A(i)$ to each $i\in I$, and a natural transformation
+$\alpha:A\Rightarrow B$ is just a family of functions $\alpha_i:A(i)\to B(i)$
+with no naturality condition to check. As in Chapter 0, $\mathbf{Set}^I$
+abbreviates $\mathbf{Set}^{\underline{I}}$, the category of such families.
 
 The same data can be packaged as one map: by Proposition 0.2 of
 [Chapter 0](00-prerequisites.md), a family $A$ corresponds to its total set
@@ -207,7 +208,8 @@ sends each address $a$ to its writer family $\mathcal{C}_P(a)$, for example
 $(Z,0)\mapsto\{(s1,j{=}0),(s2,j{=}0)\}$.
 
 **Definition 2.3 (restriction).** For $f:I\to J$ in $\mathbf{FinSet}$,
-restriction $f^\ast:\mathbf{Set}^J\to\mathbf{Set}^I$ is precomposition:
+restriction $f^\ast:\mathbf{Set}^J\to\mathbf{Set}^I$ is precomposition with the
+induced functor $\underline{f}:\underline{I}\to\underline{J}$:
 $(f^\ast B)(i)=B(f(i))$.
 
 On morphisms, $(f^\ast\beta)_i=\beta_{f(i)}$. Restriction is strictly
@@ -228,8 +230,8 @@ $$
 $$
 
 Moreover $\Sigma_f=\mathrm{Lan}_f$ and $\Pi_f=\mathrm{Ran}_f$, the left and
-right Kan extensions along $f$ regarded as a functor between discrete
-categories.
+right Kan extensions along $\underline{f}:\underline{I}\to\underline{J}$ (written
+$\mathrm{Lan}_f$, $\mathrm{Ran}_f$, as in Chapter 0).
 
 The equalities in the last sentence are, as always for universal
 constructions, canonical isomorphisms. In the slice picture $\Sigma_f$ is
@@ -237,8 +239,8 @@ simply "compose with $f$": it sends $p:E\to I$ to $f\circ p:E\to J$, whose
 fibre over $j$ is the disjoint union of the fibres of $p$ over $f^{-1}(j)$.
 
 *Proof.* (i) *Kan extensions.* This is Proposition 0.11 of
-[Chapter 0](00-prerequisites.md): the comma categories $f\downarrow j$ and
-$j\downarrow f$ are the discrete category on the fibre $f^{-1}(j)$, so the
+[Chapter 0](00-prerequisites.md): the comma categories $\underline{f}\downarrow j$ and
+$j\downarrow\underline{f}$ are the discrete category on the fibre $f^{-1}(j)$, so the
 pointwise formula (Proposition 0.10) computes $\mathrm{Lan}_fA$ as the
 coproduct over the fibre and $\mathrm{Ran}_fA$ as the product. Part (ii)
 verifies the adjunctions by hand, so the proof does not depend on the

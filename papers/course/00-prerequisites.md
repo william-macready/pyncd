@@ -8,13 +8,15 @@ We write $\mathbf{Set}$ for sets and functions, $\mathbf{FinSet}$ for finite set
 
 Functors and natural transformations are as usual. We write $\mathcal{D}^{\mathcal{C}}$ for the functor category, and an *endofunctor* is a functor $\mathcal{C}\to\mathcal{C}$. A contravariant functor is a functor out of $\mathcal{C}^{\mathrm{op}}$.
 
-**Limits and colimits we need.** In $\mathbf{Set}$ and $\mathbf{FinSet}$: the terminal object $1=\{()\}$ (one map into it from every set), the initial object $0=\varnothing$ (one map out of it to every set), the product $A\times B$ of pairs with its projections, and the coproduct $A+B$ (disjoint union, tagged $\mathrm{inl}(a)$, $\mathrm{inr}(b)$) with its injections. A map out of a coproduct is a pair of maps (copairing); a map into a product is a pair of maps (pairing). For a family $(A_i)_{i\in I}$ the coproduct is $\coprod_{i\in I}A_i=\{(i,a)\mid a\in A_i\}$ and the product is $\prod_{i\in I}A_i$, the functions $v$ with $v(i)\in A_i$. An empty coproduct is $0$ and an empty product is $1$.
+**Limits and colimits we need.** In $\mathbf{Set}$ and $\mathbf{FinSet}$: the terminal object $1=\{()\}$ (one map into it from every set), the initial object $0=\varnothing$ (one map out of it to every set), the product $A\times B$ of pairs with its projections, and the coproduct $A\sqcup B$ (disjoint union, tagged $\mathrm{inl}(a)$, $\mathrm{inr}(b)$) with its injections. A map out of a coproduct is a pair of maps (copairing); a map into a product is a pair of maps (pairing). For a family $(A_i)_{i\in I}$ the coproduct is $\coprod_{i\in I}A_i=\{(i,a)\mid a\in A_i\}$ and the product is $\prod_{i\in I}A_i$, the functions $v$ with $v(i)\in A_i$. An empty coproduct is $0$ and an empty product is $1$.
 
-**Definition 0.1 (discrete category).** For a set $I$, the *discrete category* on $I$ has the elements of $I$ as objects and only identity morphisms. A functor $A : I\to\mathcal{C}$ from a discrete category is exactly an $I$-indexed family of objects $(A_i)_{i\in I}$. A natural transformation between two such functors is exactly a family of morphisms $(\alpha_i : A_i\to B_i)_{i\in I}$, with no naturality condition, as there are no non-identity morphisms. A function $f : I\to J$ is a functor between discrete categories.
+**Notation: a set $I$ versus its discrete category $\underline{I}$.** Throughout the course, a letter such as $I$ or $J$ (an index set, a set of coordinates) is a *set*, that is, an object of $\mathbf{Set}$. Whenever we need the same data as a *category*, we write $\underline{I}$ (Definition 0.1). The two are different things: $I$ has elements, $\underline{I}$ has objects and morphisms. The only place the underline is dropped is in the abbreviations $\mathbf{Set}^I$ and $f^\ast$, $\mathrm{Lan}_f$, $\mathrm{Ran}_f$ below, each of which is announced where it is introduced.
 
-We write $\mathbf{Set}^I$ for the category of functors $I\to\mathbf{Set}$ ("families of sets over $I$"). The *slice category* $\mathbf{Set}/I$ has as objects functions $p : A\to I$ and as morphisms $h : (A,p)\to(A',p')$ the functions $h : A\to A'$ with $p'\circ h=p$ ("maps over $I$").
+**Definition 0.1 (discrete category).** For a set $I$, the *discrete category* $\underline{I}$ has the elements of $I$ as objects and only identity morphisms. A functor $A : \underline{I}\to\mathcal{C}$ is exactly an $I$-indexed family of objects $(A_i)_{i\in I}$. A natural transformation between two such functors is exactly a family of morphisms $(\alpha_i : A_i\to B_i)_{i\in I}$, with no naturality condition, as there are no non-identity morphisms. A function $f : I\to J$ of sets determines a functor $\underline{f} : \underline{I}\to\underline{J}$ (same action on objects, identities on morphisms), and every functor $\underline{I}\to\underline{J}$ arises from exactly one function $I\to J$.
 
-**Proposition 0.2.** $\mathbf{Set}/I\simeq\mathbf{Set}^I$ (equivalence of categories).
+We write $\mathbf{Set}^I$ for the functor category $\mathbf{Set}^{\underline{I}}$ ("families of sets over $I$"), and, for $f:I\to J$, we write $f^\ast$, $\mathrm{Lan}_f$, $\mathrm{Ran}_f$ for the precomposition and Kan extension functors (Section 3) along $\underline{f}$. The *slice category* $\mathbf{Set}/I$ is built from the *set* $I$ directly: its objects are functions $p : A\to I$ of sets, and its morphisms $h : (A,p)\to(A',p')$ are the functions $h : A\to A'$ with $p'\circ h=p$ ("maps over $I$").
+
+**Proposition 0.2.** $\mathbf{Set}/I\simeq\mathbf{Set}^I=\mathbf{Set}^{\underline{I}}$ (equivalence of categories).
 
 *Proof.* Let $\Phi(A,p)_i=p^{-1}(i)$, the *fibre* over $i$; a map $h$ over $I$ restricts to fibres because $p'(h(a))=p(a)$. Let $\Psi(B)=(\coprod_i B_i,\ \text{first projection})$, sending $(\beta_i)$ to $(i,b)\mapsto(i,\beta_i(b))$. Then $\Phi\Psi(B)_i\cong B_i$ naturally, and $\Psi\Phi(A,p)=\coprod_i p^{-1}(i)\cong A$ over $I$ via $a\mapsto(p(a),a)$, naturally. $\square$
 
@@ -22,7 +24,7 @@ It is an equivalence, not an isomorphism, since sets of pairs are not the origin
 
 *Why this matters for an agentic coder.* A tensor of shape $[2]\times[2]$ is a function from a coordinate set, and two coordinate sets of equal size are still different objects unless a bijection is supplied. Explicit maps prevent silent reindexing errors.
 
-**Where this is used in the course.** Chapter 2 ([Categories of indices and values](02-index-categories.md#1-shapes-are-objects-of-finset)) takes $\mathbf{FinSet}$ as the category of coordinate sets and a family of values over $I$ as a functor out of the discrete category $I$. Every later chapter uses $\mathbf{Set}$ and $\mathbf{Pfn}$ as defined here.
+**Where this is used in the course.** Chapter 2 ([Categories of indices and values](02-index-categories.md#1-shapes-are-objects-of-finset)) takes $\mathbf{FinSet}$ as the category of coordinate sets and a family of values over a coordinate set $I$ as a functor out of the discrete category $\underline{I}$. Every later chapter uses $\mathbf{Set}$ and $\mathbf{Pfn}$ as defined here.
 
 ## 2. Adjunctions
 
@@ -69,7 +71,7 @@ Hom-sets have at most one element, so this natural bijection is a logical equiva
 $$\mathcal{D}(L\,\mathrm{colim}\,D,B)\cong\mathcal{C}(\mathrm{colim}\,D,RB)\cong\lim_k\mathcal{C}(D_k,RB)\cong\lim_k\mathcal{D}(LD_k,B),$$
 naturally in $B$. The right side says $L\,\mathrm{colim}\,D$ has the universal property of the colimit of $L\circ D$. Limits are dual. $\square$
 
-Instances: $(-)\times I$ preserves coproducts, $(A+B)\times I\cong A\times I+B\times I$; $(-)^I$ preserves products, $(A\times B)^I\cong A^I\times B^I$, but not coproducts (Exercise 1); in Example 0.7, $\lceil\max(x,y)\rceil=\max(\lceil x\rceil,\lceil y\rceil)$ (joins are colimits in a poset).
+Instances: $(-)\times I$ preserves coproducts, $(A\sqcup B)\times I\cong(A\times I)\sqcup(B\times I)$; $(-)^I$ preserves products, $(A\times B)^I\cong A^I\times B^I$, but not coproducts (Exercise 1); in Example 0.7, $\lceil\max(x,y)\rceil=\max(\lceil x\rceil,\lceil y\rceil)$ (joins are colimits in a poset).
 
 *Why this matters for an agentic coder.* An adjunction is a specification with a built-in test suite: the unit, the counit and the triangle identities are laws that any implementation of "tabulate" and "lookup" must satisfy.
 
@@ -89,14 +91,14 @@ So Kan extensions are adjoints to restriction.
 $$(\mathrm{Lan}_fF)(d)=\mathrm{colim}\Big((f\downarrow d)\xrightarrow{\ \pi\ }\mathcal{C}\xrightarrow{F}\mathcal{E}\Big),\qquad(\mathrm{Ran}_fF)(d)=\lim\Big((d\downarrow f)\xrightarrow{\ \pi\ }\mathcal{C}\xrightarrow{F}\mathcal{E}\Big).$$
 The *comma category* $(f\downarrow d)$ has objects $(c,\ u:f(c)\to d)$ and morphisms $(c,u)\to(c',u')$ the maps $k:c\to c'$ with $u'\circ f(k)=u$; $(d\downarrow f)$ has objects $(c,\ u:d\to f(c))$, dually; $\pi$ forgets $u$. This is standard (Mac Lane, Chapter X).
 
-**Proposition 0.11 (the discrete case).** Let $f:I\to J$ be a function between finite sets, regarded as a functor between discrete categories, and let $A\in\mathbf{Set}^I$. Then $\mathrm{Lan}_fA$ and $\mathrm{Ran}_fA$ exist and
+**Proposition 0.11 (the discrete case).** Let $f:I\to J$ be a function between finite sets, with induced functor $\underline{f}:\underline{I}\to\underline{J}$, and let $A\in\mathbf{Set}^I$, that is, a functor $A:\underline{I}\to\mathbf{Set}$. Then $\mathrm{Lan}_fA=\mathrm{Lan}_{\underline{f}}A$ and $\mathrm{Ran}_fA=\mathrm{Ran}_{\underline{f}}A$ exist, and for each $j\in J$
 $$(\mathrm{Lan}_fA)(j)=\coprod_{i\in f^{-1}(j)}A_i,\qquad(\mathrm{Ran}_fA)(j)=\prod_{i\in f^{-1}(j)}A_i.$$
 
-*Proof via the pointwise formula.* An object of $(f\downarrow j)$ is a pair $(i,u)$ with $u:f(i)\to j$ in the discrete category $J$, so $u$ exists iff $f(i)=j$ and is then the identity: the objects are the fibre $f^{-1}(j)$. A morphism between them is a morphism of the discrete category $I$, hence an identity. So $(f\downarrow j)$ is the discrete category on $f^{-1}(j)$, and a colimit over it is the coproduct. The same holds for $(j\downarrow f)$ and a limit, which is the product.
+*Proof via the pointwise formula.* An object of $(\underline{f}\downarrow j)$ is a pair $(i,u)$ with $i\in I$ and $u:f(i)\to j$ a morphism of $\underline{J}$, so $u$ exists iff $f(i)=j$ and is then the identity: the objects are the elements of the fibre $f^{-1}(j)\subseteq I$. A morphism between them is a morphism of $\underline{I}$, hence an identity. So $(\underline{f}\downarrow j)$ is the discrete category $\underline{f^{-1}(j)}$ on the fibre, and a colimit over it is the coproduct. The same holds for $(j\downarrow\underline{f})$ and a limit, which is the product.
 
 *Direct proof of the universal property.* Define $\Sigma_fA$ by the coproduct formula and let $\eta_i:A_i\to(\Sigma_fA)_{f(i)}$ be the coproduct injection. Let $G\in\mathbf{Set}^J$ and let $\alpha:A\Rightarrow f^\ast G$, which by Definition 0.1 is just a family of functions $\alpha_i:A_i\to G_{f(i)}$. A natural transformation $\bar\alpha:\Sigma_fA\Rightarrow G$ is a family of functions $\bar\alpha_j:\coprod_{i\in f^{-1}(j)}A_i\to G_j$, and the condition $\bar\alpha_{f(i)}\circ\eta_i=\alpha_i$ says that the restriction of $\bar\alpha_j$ to the summand $A_i$ is $\alpha_i$. By the universal property of the coproduct there is exactly one such $\bar\alpha_j$ for each $j$, namely the copairing. For $\Pi_f$, define $\varepsilon_i:(\Pi_fA)_{f(i)}\to A_i$ as the projection. Given $\beta:f^\ast G\Rightarrow A$, i.e. functions $\beta_i:G_{f(i)}\to A_i$, the unique $\bar\beta_j:G_j\to\prod_{i\in f^{-1}(j)}A_i$ with $\varepsilon_i\circ\bar\beta_{f(i)}=\beta_i$ is the pairing. $\square$
 
-**Notes.** (1) If the fibre is empty, $(\Sigma_fA)(j)=0=\varnothing$ and $(\Pi_fA)(j)=1$. This is the set-level origin of "an empty sum is zero". (2) Under Proposition 0.2, $\Sigma_f$ is composition with $f$ on $\mathbf{Set}/I$ and $f^\ast$ is pullback (Section 6). (3) Chapter 2 calls these functors $\Sigma_f=\mathrm{Lan}_f$ and $\Pi_f=\mathrm{Ran}_f$; the triple $\Sigma_f\dashv f^\ast\dashv\Pi_f$ is the displayed adjoint triple above for discrete categories.
+**Notes.** (1) If the fibre is empty, $(\Sigma_fA)(j)=0=\varnothing$ and $(\Pi_fA)(j)=1$. This is the set-level origin of "an empty sum is zero". (2) Under Proposition 0.2, $\Sigma_f$ is composition with $f$ on $\mathbf{Set}/I$ and $f^\ast$ is pullback (Section 6). (3) Chapter 2 calls these functors $\Sigma_f=\mathrm{Lan}_f$ and $\Pi_f=\mathrm{Ran}_f$; the triple $\Sigma_f\dashv f^\ast\dashv\Pi_f$ is the displayed adjoint triple above for the discrete categories $\underline{I}$, $\underline{J}$ and the functor $\underline{f}$.
 
 **Example 0.12.** Take $f:[2]\times[2]\to[2]$, $(j,i)\mapsto j$, forgetting the contracted index $i$ of statement s1 of `Scorer` (defined in Chapter 1, Section 4), and $A(j,i)=\{\ast\}$. The fibre over each $j$ has two elements, so $(\Sigma_fA)(j)$ has two elements and $(\Pi_fA)(j)$ has one. For $J=1$ and $f$ the unique map $!:I\to1$, $\Sigma_!A$ is the disjoint union of the whole family and $\Pi_!A$ its cartesian product: sums and products of sets are Kan extensions to the point.
 
@@ -159,11 +161,11 @@ This section follows [Appendix A](../semantics/categorical_operational_semantics
 
 **Definition 0.20 ($F$-algebra).** Let $F:\mathcal{C}\to\mathcal{C}$ be an endofunctor. An *$F$-algebra* is a pair $(A,\alpha)$, where $A$ is an object (the *carrier*) and $\alpha:FA\to A$ a morphism (the *structure map*). A *morphism* $h:(A,\alpha)\to(B,\beta)$ is a morphism $h:A\to B$ with $h\circ\alpha=\beta\circ F(h)$. An *initial algebra* is an initial object among algebras.
 
-**Proposition 0.21.** For $F(X)=1+X$ on $\mathbf{Set}$ (with $F(g)$ the identity on the left summand and $g$ on the right), the algebra $(\mathbb{N},[0,\mathrm{succ}])$ is initial.
+**Proposition 0.21.** For $F(X)=1\sqcup X$ on $\mathbf{Set}$ (with $F(g)$ the identity on the left summand and $g$ on the right), the algebra $(\mathbb{N},[0,\mathrm{succ}])$ is initial.
 
-*Sketch.* An algebra $\beta:1+B\to B$ amounts to an element $b_0\in B$ (the image of the left summand) and a function $s:B\to B$. The morphism condition for $h:\mathbb{N}\to B$ reads $h(0)=b_0$ and $h(n+1)=s(h(n))$ on the two summands. These equations define $h$ by induction, and any morphism satisfies them. $\square$
+*Sketch.* An algebra $\beta:1\sqcup B\to B$ amounts to an element $b_0\in B$ (the image of the left summand) and a function $s:B\to B$. The morphism condition for $h:\mathbb{N}\to B$ reads $h(0)=b_0$ and $h(n+1)=s(h(n))$ on the two summands. These equations define $h$ by induction, and any morphism satisfies them. $\square$
 
-The unique morphism out of an initial algebra is a definition by structural recursion; for $1+X$ it is recursion on $\mathbb{N}$.
+The unique morphism out of an initial algebra is a definition by structural recursion; for $1\sqcup X$ it is recursion on $\mathbb{N}$.
 
 **Definition 0.22 ($F$-coalgebra).** An *$F$-coalgebra* is a pair $(X,\gamma)$ with $\gamma:X\to FX$. A morphism $h:(X,\gamma)\to(Y,\delta)$ is a morphism $h:X\to Y$ with $\delta\circ h=F(h)\circ\gamma$.
 
@@ -238,7 +240,7 @@ The equation operator $\Phi_P$ of Chapter 4 is a map $\mathrm{AdmEnv}(P)\to\math
 
 ## Exercises
 
-1. Using Theorem 0.8, show that $(-)\times I$ preserves coproducts in $\mathbf{Set}$, i.e. $(A+B)\times I\cong A\times I+B\times I$. Show by counting, with $I=[2]$ and $A=B=1$, that $(-)^I$ does not preserve coproducts.
+1. Using Theorem 0.8, show that $(-)\times I$ preserves coproducts in $\mathbf{Set}$, i.e. $(A\sqcup B)\times I\cong(A\times I)\sqcup(B\times I)$. Show by counting, with $I=[2]$ and $A=B=1$, that $(-)^I$ does not preserve coproducts.
 
 2. For $f:[2]\times[2]\to[2]$, $(j,i)\mapsto j$ and $A(j,i)=[\,j+i+1\,]$, compute the cardinalities of $(\Sigma_fA)(j)$ and $(\Pi_fA)(j)$ for $j=0,1$. 
 
