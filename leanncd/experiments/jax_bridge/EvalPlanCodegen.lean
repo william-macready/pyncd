@@ -130,9 +130,9 @@ inductive JaxCodegenError
   -- semantic authority, so it is rejected outright rather than consulted for its dtype tags alone.
   | invalidSignatureContext (nodeIndex : Nat) (cause : PlanError)
   -- The scan support gate (`checkJaxScanSupport`): a scan state whose cells start at an `initValue`
-  -- the active profile does not admit (`.zero` always; a `TropicalDir.initValue` only under the
-  -- `.maxPlus` profile and its superset `.booleanReach`, which `renderScanNode` passes, so e.g. a
-  -- `+inf` state, which no direction starts at yet, is refused), and a scan over other
+  -- the active profile does not admit (`.zero` always; a `TropicalDir.initValue`, `.negInf` for max-plus
+  -- and `.posInf` for min-plus, only under a tropical-admitting profile: `.maxPlus` and its superset
+  -- `.booleanReach`, which `renderScanNode` passes; the default `.realOnly` refuses both), and a scan over other
   -- than exactly one history axis. Both located at the scan's outer step index (the state's index
   -- too for the first).
   | unsupportedScanState   (nodeIndex stateIndex : Nat)
@@ -929,12 +929,12 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     plain real record. The
     runtime (`_run_scan_node`, `_algebra`, `_check_factors` in `evalplan_affine_runtime.py`) validates
     all of it and fails loud: `state_init` requires the `ordered_scan_v1` marker, one entry per state,
-    each `"zero"` or `"neg_inf"`; a scan record WITHOUT `state_init` must carry no `semantics` key and
+    each `"zero"`, `"neg_inf"` or `"pos_inf"` (emitted iff some state's init is not `.zero`); a scan record WITHOUT `state_init` must carry no `semantics` key and
     starts every state at `0`, including when its block nodes are `max_plus` (the gate admits `.zero`
     states under every profile, so such a scan is legal and must run, not be refused).
 
-    Semantics the runtime mirrors (`runDenseScanWith`): states start at `0`, except a `"neg_inf"`
-    state, which starts at `-inf` (the identity of the ordered max, as `0` is of the real sum); the base block runs once
+    Semantics the runtime mirrors (`runDenseScanWith`): states start at `0`, except a `"neg_inf"` state (max-plus's start, `TropicalDir.initValue`)
+    at `-inf` and a `"pos_inf"` state (min-plus's) at `+inf` (the identities of the ordered max/min, as `0` is of the real sum); the base block runs once
     (no context) and each base write places its output tensor at `index` (one entry per output
     coordinate, `allCoords` order); then for `r = 0 .. T-1` the step block runs on the PRE-step
     states with step coordinate `r`, and every step write places into the NEXT states at

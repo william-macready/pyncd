@@ -38,7 +38,7 @@ Load-bearing properties (whole-branch review gate):
   and Boolean algebras, `-inf` for max-plus, `+inf` for min-plus (the factor-product seed stays `0` there).
 * **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
   (invalid entries carry the placeholder `0`) and re-pads invalid entries with `jnp.where(mask, …,
-  pad)` (`0.0` real, `-inf` max-plus). It never relies on JAX's own out-of-bounds gather, which may
+  pad)` (`0.0` real, `-inf` max-plus, `+inf` min-plus). It never relies on JAX's own out-of-bounds gather, which may
   clamp rather than pad.
 * **No gather from empty source storage.** When a source tensor holds zero elements, a factor tensor
   filled with the pad value is emitted directly — no index access is attempted.
@@ -46,11 +46,11 @@ Load-bearing properties (whole-branch review gate):
   with a sequential `jax.lax.fori_loop` carry (reductions under `jax.vmap`), preserving Dense's
   source-declared `reference64`/`reference32` fold order rather than an XLA-chosen tree reduction.
 * **Empty/zero boundaries.** An empty factor array yields the factor identity (ones; `0` under
-  max-plus); an empty term array yields an output filled with the reduction identity (zeros; `-inf`
+  max-plus or min-plus); an empty term array yields an output filled with the reduction identity (zeros; `-inf`
   under max-plus, `+inf` under min-plus); a zero reduction extent yields that same identity; a zero output extent yields
   empty storage. A scan state starts at the `_STATE_INIT` value of its marker (`0` for `"zero"`,
   `-inf` for `"neg_inf"`, `+inf` for `"pos_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
-  produces for a scan with no `-inf` state, max-plus statements or not.
+  produces for a scan whose states all start at `0` (it omits `state_init`), max-plus or min-plus statements or not.
 * **Graph order.** Positional nodes execute in checked order, each writing its destination slot
   before any later node reads it.
 * **Scatter nodes (`"kind": "scatter"`).** The compute half runs through the unchanged assignment
