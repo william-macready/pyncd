@@ -1,10 +1,11 @@
 """Fast differential for the Iverson-lift fixtures only (`kv_hist`, `lin_hist`, `dp_segment`, `kv_nat`, `kv_nat_inl`,
 `kv_nat_inl_win`, `kv_nat_qinl`, `kv_nat_empty`, `kv_nat_win`, `kv_nat_zero`, `kv_mh`, `kv_mh_inl`, `kv_mh_dep`, `kv_nrm`, `kv_l2`,
-`kv_nrm_win`, `kv_l2_win`, `kv_nrm_inl`, `kv_l2_inl`, `dp_realhist`, `dp_empty`).
+`kv_nrm_win`, `kv_l2_win`, `kv_nrm_inl`, `kv_l2_inl`, `dp_realhist`, `dp_empty`, `dp_min_segment`, `dp_min_realhist`,
+`dp_min_empty`).
 
-Runs `run_fixture` (Lean vs JAX eager + jit) on the twenty-one fixtures (suffix `32` for binary32), then
+Runs `run_fixture` (Lean vs JAX eager + jit) on the twenty-four fixtures (suffix `32` for binary32), then
 `iverson_hist_pins`, `kv_nat_pins`, `kv_mh_pins`, `kv_norm_pins`, `dp_grad_pins`, `kv_nat_zero_pins`,
-`dp_realhist_pins` and `dp_empty_pins`, from
+`dp_realhist_pins`, `dp_empty_pins`, `dp_min_segment_pins`, `dp_min_realhist_pins` and `dp_min_empty_pins`, from
 `evalplan_nonlin_smoke.py`: the same code the full verifier runs on those fixtures, without the other ~67 fixtures
 (seconds per precision instead of about 460 s).
 
@@ -29,7 +30,8 @@ spec.loader.exec_module(mod)
 by = {f["name"]: f for f in mod.FIXTURES}
 sfx = "" if sys.argv[1] == "float64" else "32"
 names = ["kv_hist", "lin_hist", "dp_segment", "kv_nat", "kv_nat_inl", "kv_nat_inl_win", "kv_nat_qinl", "kv_nat_empty", "kv_nat_win", "kv_nat_zero", "kv_mh", "kv_mh_inl",
-         "kv_mh_dep", "kv_nrm", "kv_l2", "kv_nrm_win", "kv_l2_win", "kv_nrm_inl", "kv_l2_inl", "dp_realhist", "dp_empty"]
+         "kv_mh_dep", "kv_nrm", "kv_l2", "kv_nrm_win", "kv_l2_win", "kv_nrm_inl", "kv_l2_inl", "dp_realhist", "dp_empty",
+         "dp_min_segment", "dp_min_realhist", "dp_min_empty"]
 for n in names:
     sm.run_fixture(by[n + sfx])
 print(f"run_fixture ok: {[n + sfx for n in names]}")
@@ -41,4 +43,7 @@ sm.dp_grad_pins(by, sfx)
 sm.kv_nat_zero_pins(by, sfx)
 sm.dp_realhist_pins(by, sfx)
 sm.dp_empty_pins(by, sfx)
+sm.dp_min_segment_pins(by, sfx)
+sm.dp_min_realhist_pins(by, sfx)
+sm.dp_min_empty_pins(by, sfx)
 print(f"wall {time.time() - t0:.1f}s")

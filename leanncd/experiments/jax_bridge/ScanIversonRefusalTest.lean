@@ -196,6 +196,52 @@ def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
        | .ok _ => false)
   | none => false)
 
+/-! ### The min-plus half of the matrix (the support gate admits `.posInf` states and min-plus statements)
+
+The certificate is symmetric: a history in the reader's own algebra, or a REAL-written history (finite `0`
+init, annihilated by the min-plus guard `0 + +inf = +inf`), is accepted AND renders; a real reader of a
+min-plus history (init `+inf`) is refused at the same place as the max-plus case (`stateReadNotCausal`,
+a plan-layer rule the gate flip does not touch); a min-plus reader of a max-plus history has no legal source
+spelling (`sourceInvariant`), as the converse `maxOverMin` above. -/
+
+/-- Min-plus reader of a min-plus history (own `0_K = +inf`): accepted. -/
+def minOverMin : TLProgram := tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
+  H[j, 0]    := minreduce(H0[j])
+  H[j, t +1] := minreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
+/-- Min-plus reader of a REAL-written history: accepted. -/
+def minOverReal : TLProgram := tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
+  H[j, 0]    := H0[j]
+  H[j, t +1] := W[j, t]
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
+/-- Real reader of a min-plus history: refused (the unwritten cells hold `+inf`; `+inf * 0` is NaN). -/
+def realOverMin : TLProgram := tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
+  H[j, 0]    := minreduce(H0[j])
+  H[j, t +1] := minreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := H[j, s] · [s ≤ t] }
+/-- Min-plus reader of a MAX-plus history (opposite infinity): no legal source spelling. -/
+def minOverMax : TLProgram := tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
+  H[j, 0]    := maxreduce(H0[j])
+  H[j, t +1] := maxreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
+
+#guard refusalCause realOverMin == some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
+#guard rendersIverson minOverMin
+#guard rendersIverson minOverReal
+#guard (match refusalCause minOverMax with | some (.sourceInvariant _) => true | _ => false)
+
 /-! ## The natural KV cache (nonlin fixture `kv_nat`): the value read needs its own causality certificate
 
 A masked softmax (`softmax(where s ≤ t)`) certifies only the KEY read `Kh[k, s]` it feeds. The value read

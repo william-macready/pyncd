@@ -343,8 +343,9 @@ The logic runner and section 25 linked in section 9 reproduce those Lean checks.
 `run-evalplan-maxplus.py` additionally checks the seven Viterbi cases through named/positional JAX
 eager/JIT in both precisions, with exact finite-value bits and NaN-pattern comparison.
 Unique-winner gradients match independent path counts for Init, Trans and Emit; the unused
-emission row has zero gradient. Min-plus and native traceback are not
-enabled by this max-plus capability.
+emission row has zero gradient. Native traceback is not enabled by this capability
+(min-plus assignments and scans are covered by the same runner: `experiments/jax_bridge/README.md`,
+"Min-plus on JAX").
 
 The six Boolean reachability cases also run through named/positional JAX eager/JIT in both precisions
 under the `.booleanReach` render profile (a superset of `.maxPlus`), their values checked by the unmodified

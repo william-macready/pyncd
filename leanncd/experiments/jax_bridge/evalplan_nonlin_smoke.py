@@ -345,6 +345,9 @@ def trim_nan_time(a: np.ndarray, label: str) -> np.ndarray:
 NEG_INF_FIXTURES = {"dp_segment", "dp_segment32", "dp_empty", "dp_empty32"}  # max-plus DP: `-inf` cells are legitimate outputs
 
 
+POS_INF_FIXTURES = {"dp_min_segment", "dp_min_segment32", "dp_min_empty", "dp_min_empty32"}  # min-plus DP: `+inf` cells are legitimate outputs
+
+
 def require_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool = False, nan_time: bool = False) -> None:
     g, w = np.asarray(got), lean_array(entry)
     if g.dtype != NDT:
@@ -359,6 +362,10 @@ def require_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool 
         if np.any(np.isnan(g)) or np.any(np.isposinf(g)) or not np.array_equal(np.isneginf(g), np.isneginf(w)):
             raise AssertionError(f"{label}: -inf pattern differs from Lean: {g.tolist()} vs {w.tolist()}")
         g, w = np.where(np.isneginf(g), 0, g), np.where(np.isneginf(w), 0, w)
+    if label.split()[0] in POS_INF_FIXTURES:  # min-plus: exactly the same +inf cells, no NaN, no -inf; compare the rest
+        if np.any(np.isnan(g)) or np.any(np.isneginf(g)) or not np.array_equal(np.isposinf(g), np.isposinf(w)):
+            raise AssertionError(f"{label}: +inf pattern differs from Lean: {g.tolist()} vs {w.tolist()}")
+        g, w = np.where(np.isposinf(g), 0, g), np.where(np.isposinf(w), 0, w)
     if not np.all(np.isfinite(g)) or not np.all(np.isfinite(w)):
         raise AssertionError(f"{label}: non-finite value: {g.tolist()} vs {w.tolist()}")
     if not np.array_equal(g == 0, w == 0):
@@ -2978,15 +2985,20 @@ def np_iv_hist(inp: dict, kind: str, live=None) -> dict:
     return dict(Y=y, Kn=X @ Wk.T, Vn=X @ Wv.T, Qr=X @ Wq.T)
 
 
-def np_dp_segment(d0, w, live) -> np.ndarray:
-    """D[j, t+1] = max over s with live(s, t) of D[j, s] + W[s, t] (-inf when empty), by a plain double loop."""
+TROPICAL_NP = {"max": (max, -np.inf), "min": (min, np.inf)}  # direction -> (reduction, its identity: the empty reduction)
+
+
+def np_dp_segment(d0, w, live, direction: str = "max") -> np.ndarray:
+    """D[j, t+1] = max (`direction="min"`: min) over s with live(s, t) of D[j, s] + W[s, t] (-inf / +inf when empty), by a
+    plain double loop."""
+    agg, empty = TROPICAL_NP[direction]
     n_j, (n_s, n_t) = len(d0), w.shape
-    d = np.full((n_j, n_t), -np.inf)
+    d = np.full((n_j, n_t), empty)
     d[:, 0] = d0
     for t in range(n_t - 1):
         for j in range(n_j):
             c = [d[j, s] + w[s, t] for s in range(n_s) if live(s, t)]
-            d[j, t + 1] = max(c) if c else -np.inf
+            d[j, t + 1] = agg(c) if c else empty
     return d
 
 
@@ -3710,22 +3722,29 @@ def kv_nat_zero_pins(by: dict, sfx: str) -> None:
 DP_REAL_LIVE = lambda s, t: s <= t
 
 
-def np_dp_realhist(inp: dict, live=DP_REAL_LIVE) -> dict:
-    """Plain-numpy `dp_realhist`: H[:, 0] = H0, H[:, s+1] = W[:, s] (REAL history, unwritten cells hold 0); D[:, 0] = D0 and
-    D[:, t+1] = max over the slots s with `live(s, t)` of the history AS IT STANDS at step t (slot s is written iff
-    s <= t, otherwise it still holds the real 0)."""
-    h0, w, d0 = (np.asarray(inp[n], dtype=np.float64) for n in ("H0", "W", "D0"))
+def np_dp_hist(inp: dict, h0, unwritten: float, live=DP_REAL_LIVE, direction: str = "max") -> dict:
+    """Plain-numpy reader of a history written by `H[:, 0] = h0`, `H[:, s+1] = W[:, s]`; cells not yet written hold
+    `unwritten`. D[:, 0] = D0 and D[:, t+1] = max (`direction="min"`: min) over the slots s with `live(s, t)` of the history
+    AS IT STANDS at step t (slot s is written iff s <= t, otherwise it still holds `unwritten`). `np_dp_realhist` and
+    `np_dp_empty` are the max-plus instances, `dp_min_realhist` and `dp_min_empty` the min-plus ones."""
+    agg, empty = TROPICAL_NP[direction]
+    w, d0 = (np.asarray(inp[n], dtype=np.float64) for n in ("W", "D0"))
     n_j, n_t = w.shape
-    h = np.zeros((n_j, n_t))
+    h = np.full((n_j, n_t), unwritten)
     h[:, 0] = h0
     h[:, 1:] = w[:, : n_t - 1]
-    d = np.full((n_j, n_t), -np.inf)
+    d = np.full((n_j, n_t), empty)
     d[:, 0] = d0
     for t in range(n_t - 1):
         for j in range(n_j):
-            c = [h[j, s] if s <= t else 0.0 for s in range(n_t) if live(s, t)]
-            d[j, t + 1] = max(c) if c else -np.inf
+            c = [h[j, s] if s <= t else unwritten for s in range(n_t) if live(s, t)]
+            d[j, t + 1] = agg(c) if c else empty
     return dict(H=h, D=d)
+
+
+def np_dp_realhist(inp: dict, live=DP_REAL_LIVE) -> dict:
+    """Plain-numpy `dp_realhist`: H[:, 0] = H0, H[:, s+1] = W[:, s] (REAL history, unwritten cells hold 0); D = max-reader."""
+    return np_dp_hist(inp, np.asarray(inp["H0"], dtype=np.float64), 0.0, live)
 
 
 def dp_realhist_pins(by: dict, sfx: str) -> None:
@@ -3745,13 +3764,7 @@ def dp_realhist_pins(by: dict, sfx: str) -> None:
     assert set(inp) == {"H0", "W", "D0"} and inp["W"].shape == (3, 6), nm
     assert all(np.all(np.isfinite(a)) for a in inp.values()) and np.all(inp["H0"] < 0) and np.all(inp["W"] < 0), nm
     assert len(set(np.concatenate([inp["H0"], inp["W"].ravel()]).tolist())) == 21, (nm, "H0/W not distinct")
-    (sc,) = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
-    assert sc["step_count"] == 5 and sc["state_init"] == ["zero", "neg_inf"], (nm, sc["step_count"], sc.get("state_init"))
-    (rd,) = [n for n in sc["step"]["nodes"] if n.get("algebra") == "max_plus"]
-    (term,) = rd["terms"]
-    (inc,) = [f["include"] for f in term["factors"] if f.get("tag") == "iverson"]
-    assert term["iteration_shape"] == [5, 3, 6], (nm, term["iteration_shape"])
-    assert inc == [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)], (nm, "Iverson include table")
+    reader_include(nm, fx, "max_plus", ["zero", "neg_inf"], 5, [5, 3, 6], [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)])
     want = np_dp_realhist(inp)
     for who, out in conv_views(by, nm).items():
         for n in ("H", "D"):
@@ -3797,18 +3810,7 @@ def dp_realhist_pins(by: dict, sfx: str) -> None:
 def np_dp_empty(inp: dict, slot0: float = -np.inf, live=DP_REAL_LIVE) -> dict:
     """Plain-numpy `dp_empty`: a MAX-PLUS history, H[:, 0] = `slot0` (the explicit empty base: `-inf`, the max-plus 0_K),
     H[:, s+1] = W[:, s], unwritten cells `-inf`; D[:, 0] = D0 and D[:, t+1] = max over the slots s with `live(s, t)` of H[:, s]."""
-    w, d0 = (np.asarray(inp[n], dtype=np.float64) for n in ("W", "D0"))
-    n_j, n_t = w.shape
-    h = np.full((n_j, n_t), -np.inf)
-    h[:, 0] = slot0
-    h[:, 1:] = w[:, : n_t - 1]
-    d = np.full((n_j, n_t), -np.inf)
-    d[:, 0] = d0
-    for t in range(n_t - 1):
-        for j in range(n_j):
-            c = [h[j, s] for s in range(n_t) if live(s, t)]
-            d[j, t + 1] = max(c) if c else -np.inf
-    return dict(H=h, D=d)
+    return np_dp_hist(inp, slot0, -np.inf, live)
 
 
 def dp_empty_pins(by: dict, sfx: str) -> None:
@@ -3828,14 +3830,7 @@ def dp_empty_pins(by: dict, sfx: str) -> None:
     assert set(inp) == {"W", "D0"} and inp["W"].shape == (3, 6), (nm, sorted(inp))
     assert all(np.all(np.isfinite(a)) for a in inp.values()) and np.all(inp["W"] < 0), nm
     assert len(set(inp["W"].ravel().tolist())) == 18, (nm, "W not distinct")
-    (sc,) = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
-    assert sc["step_count"] == 5 and sc["state_init"] == ["neg_inf", "neg_inf"], (nm, sc["step_count"], sc.get("state_init"))
-    (rd,) = [n for n in sc["step"]["nodes"] if n.get("algebra") == "max_plus" and any(
-        f.get("tag") == "iverson" for t in n.get("terms", []) for f in t["factors"])]
-    (term,) = rd["terms"]
-    (inc,) = [f["include"] for f in term["factors"] if f.get("tag") == "iverson"]
-    assert term["iteration_shape"] == [5, 3, 6], (nm, term["iteration_shape"])
-    assert inc == [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)], (nm, "Iverson include table")
+    reader_include(nm, fx, "max_plus", ["neg_inf", "neg_inf"], 5, [5, 3, 6], [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)])
     want = np_dp_empty(inp)
     assert np.all(np.isneginf(want["H"][:, 0])) and np.all(np.isneginf(want["D"][:, 1])) and np.all(np.isfinite(want["D"][:, 2:])), nm
     for who, out in conv_views(by, nm).items():
@@ -3862,6 +3857,219 @@ def dp_empty_pins(by: dict, sfx: str) -> None:
         assert scaled(ge, ref) < GRAD_TOL[_DT], (nm, who, "gradient vs argmax model", scaled(ge, ref))
     print(f"{nm}: grad W (eager = jit) equals the analytic argmax gradient, scaled {scaled(np.asarray(grad_plan(model_in)['W']), ref):.3e} "
           f"(tol {GRAD_TOL[_DT]:.0e}), no NaN from the -inf slot", flush=True)
+
+
+def scaled_gap(a, b) -> float:
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+
+def reader_include(nm: str, fx: dict, algebra: str, init: list, steps: int, shape: list, include: list) -> None:
+    """The single scan of `fx` has state init `init`, `steps` steps, and exactly one `algebra` (`max_plus` / `min_plus`) reader
+    term whose Iverson include table equals `include` (step-major) over `shape`."""
+    (sc,) = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+    assert sc["step_count"] == steps and sc["state_init"] == init, (nm, sc["step_count"], sc.get("state_init"))
+    (rd,) = [n for n in sc["step"]["nodes"] if n.get("algebra") == algebra and any(
+        f.get("tag") == "iverson" for t in n.get("terms", []) for f in t["factors"])]
+    (term,) = rd["terms"]
+    (inc,) = [f["include"] for f in term["factors"] if f.get("tag") == "iverson"]
+    assert term["iteration_shape"] == shape, (nm, term["iteration_shape"])
+    assert inc == include, (nm, "Iverson include table")
+
+
+def dp_min_segment_pins(by: dict, sfx: str) -> None:
+    """`dp_min_segment`: `dp_segment` with `minreduce` (history recurrence and reader are one statement) on the NEGATED
+    inputs, so the same cells win and the absorbing row is `+inf`. Pins: state init `pos_inf`, the Iverson include table,
+    exact (bitwise, incl. the `+inf` cells, no NaN) Lean / eager / jit values against `np_dp_segment(..., "min")`, D equal to the
+    negation of `dp_segment`'s D, non-vacuity against an unwindowed prefix and a coordinate-0 guard, and `jax.grad` through the
+    emitted min scan at a point where every min of the loss rows has a distinct winner (eager = jit = a pure-JAX `jnp.min`
+    model = NumPy central differences; the unit-weight gradient is integer argmin path counts, 0 on the `+inf` cells)."""
+    nm = "dp_min_segment" + sfx
+    fx = by[nm]
+    inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    live = IV_LIVE["dp_segment"]
+    assert set(inp) == {"D0", "W"} and inp["W"].shape == (5, 7), (nm, sorted(inp))
+    assert not any(np.any(np.isnan(a)) or np.any(np.isneginf(a)) for a in inp.values()), (nm, "NaN / -inf input")
+    assert np.isposinf(inp["D0"]).sum() == 1 and np.isposinf(inp["W"]).sum() == 2, (nm, "inputs")
+    donor = {n: lean_array(e) for n, e in by["dp_segment" + sfx]["inputs"].items()}
+    assert all(np.array_equal(inp[n], -donor[n]) for n in inp), (nm, "inputs are not the negation of dp_segment's")
+    reader_include(nm, fx, "min_plus", ["pos_inf"], 6, [6, 3, 5], [int(live(s, t)) for t in range(6) for _j in range(3) for s in range(5)])
+    d0, w = inp["D0"].astype(np.float64), inp["W"].astype(np.float64)
+    want = np_dp_segment(d0, w, live, "min")
+    for who, out in conv_views(by, nm).items():
+        got = np.asarray(out["D"], dtype=np.float64)
+        assert not np.any(np.isnan(got)) and np.array_equal(got, want), (nm, who, got.tolist(), want.tolist())
+        neg = -np.asarray(conv_views(by, "dp_segment" + sfx)[who]["D"], dtype=np.float64)
+        assert np.array_equal(got, neg), (nm, who, "D is not the negation of dp_segment's D", got.tolist(), neg.tolist())
+    assert np.all(np.isposinf(want[1])) and np.all(np.isfinite(want[[0, 2]])), "absorbing row / finite rows"
+    for label, alt in {"unwindowed prefix": lambda s, t: s <= t, "coordinate-0 guard": lambda s, t: s == 0}.items():
+        assert not np.array_equal(np_dp_segment(d0, w, alt, "min"), want), (nm, "vacuous reference", label)
+    print(f"{nm}: D equals the numpy double loop exactly (Lean, eager, jit) and the negation of dp_segment's D; row 1 absorbing +inf, no NaN", flush=True)
+
+    # ---- gradient: tie-free (independent plain loop), eager = jit = pure-JAX jnp.min model = central differences --------
+    rows = [0, 2]  # the finite output rows; row 1 is the absorbing +inf row (D0[1] = +inf)
+    n_s, n_t = w.shape
+    d = np.full((len(d0), n_t), np.inf)
+    d[:, 0] = d0
+    gaps = []
+    for t in range(n_t - 1):
+        for j in rows:
+            c = sorted(d[j, s] + w[s, t] for s in range(n_s) if live(s, t))
+            d[j, t + 1] = c[0] if c else np.inf
+            fin = [x for x in c if np.isfinite(x)]
+            if len(fin) >= 2:
+                gaps.append(fin[1] - fin[0])
+    assert np.array_equal(want[rows], d[rows]), (nm, "plain loop vs np_dp_segment (min)")
+    assert len(gaps) >= 6 and min(gaps) > 1e-3, (nm, "not tie-free", len(gaps), min(gaps) if gaps else None)
+    cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5, 1.3], [-1.1, 0.8, -0.6, 0.4, 1.3, -0.7]], dtype=NDT)
+    jin = {n: jnp.asarray(a) for n, a in inp.items()}
+    run = lambda m: rt.run_named(fx["plan"], m, JDT)["D"]
+
+    def hand(m):  # pure JAX: jnp.min over the live candidates in a plain python loop, rows 0 and 2 only
+        out = []
+        for j in rows:
+            dd = [m["D0"][j]]
+            for t in range(n_t - 1):
+                dd.append(jnp.min(jnp.stack([dd[s] + m["W"][s, t] for s in range(n_s) if live(s, t)])))
+            out.append(jnp.stack(dd[1:]))
+        return jnp.stack(out)
+
+    loss_plan = lambda m: jnp.sum(cw * run(m)[jnp.asarray(rows)][:, 1:])
+    ref = jax.grad(lambda m: jnp.sum(cw * hand(m)))(jin)
+    g_eager = jax.grad(loss_plan)(jin)
+    errors = {}
+    for who, g in (("eager", g_eager), ("jit", jax.jit(jax.grad(loss_plan))(jin))):
+        for n in ("D0", "W"):
+            gn = np.asarray(g[n])
+            assert np.all(np.isfinite(gn)) and float(np.max(np.abs(np.asarray(ref[n])))) > 0, (nm, who, n, "non-finite / vacuous", gn.tolist())
+            errors[(who, n)] = scaled_gap(gn, ref[n])
+            assert errors[(who, n)] < GRAD_TOL[_DT], (nm, who, n, "gradient vs pure-JAX", errors[(who, n)])
+    loss_np = lambda m: float(np.sum(cw.astype(np.float64) * np_dp_segment(m["D0"], m["W"], live, "min")[rows][:, 1:]))
+    base = {"D0": d0, "W": w}
+    rng, fd_err = np.random.default_rng(13), 0.0
+    for n in ("D0", "W"):
+        dirn = {m: (rng.standard_normal(base[m].shape) * np.isfinite(base[m]) if m == n else np.zeros_like(base[m])) for m in base}
+        eps = 1e-6
+        fd = (loss_np({m: base[m] + eps * dirn[m] for m in base}) - loss_np({m: base[m] - eps * dirn[m] for m in base})) / (2 * eps)
+        dot = float(np.sum(np.where(np.isfinite(base[n]), np.asarray(g_eager[n], dtype=np.float64), 0.0) * dirn[n]))
+        assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
+        fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
+    print(f"{nm}: minimum best-vs-second gap {min(gaps):.3e}; weighted grad vs pure-JAX max scaled {max(errors.values()):.3e} "
+          f"(tol {GRAD_TOL[_DT]:.0e}); vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
+    gu = jax.grad(lambda m: jnp.sum(run(m)[jnp.asarray(rows)][:, 1:]))(jin)
+    gw, g0 = np.asarray(gu["W"], dtype=np.float64), np.asarray(gu["D0"], dtype=np.float64)
+    tol = GRAD_TOL[_DT]
+    for n, g in (("W", gw), ("D0", g0)):
+        assert np.all(np.isfinite(g)) and np.all(g > -tol) and np.all(np.abs(g - np.round(g)) < tol), (nm, n, "not non-negative integers", g.tolist())
+    assert np.all(gw[np.isposinf(w)] == 0) and np.all(g0[np.isposinf(d0)] == 0), (nm, "gradient on +inf cells")
+    n_terms = int(np.isfinite(want[rows][:, 1:]).sum())
+    assert abs(g0.sum() - n_terms) < tol and np.all(g0[[i for i in range(len(d0)) if i not in rows]] == 0), (nm, "D0 path count", g0.tolist(), n_terms)
+    fin_w = np.isfinite(w)
+    assert gw[fin_w].max() > 0 and (gw[fin_w] == 0).any(), (nm, "trivial W gradient", gw.tolist())
+    print(f"{nm}: unit-weight gradient is integer argmin path counts: W in [{gw.min():.0f}, {gw.max():.0f}] (sum {gw.sum():.0f}), "
+          f"D0 = {g0.tolist()} (sum {g0.sum():.0f} = {n_terms} finite loss terms), exactly 0 on +inf cells", flush=True)
+
+
+def dp_min_realhist_pins(by: dict, sfx: str) -> None:
+    """`dp_min_realhist`: a MIN-PLUS reader of a REAL-written history (`dp_realhist` with `minreduce`). H0 and W are all
+    positive and distinct, so an ignored guard would pick up the unwritten real 0 below every written value. Pins: state inits
+    (real history `zero`, min-plus `D` `pos_inf`), the Iverson include table equals `s <= t`, Lean/eager/jit values against
+    `np_dp_hist(..., direction="min")`, non-vacuity against the unguarded min, a coordinate-0 guard and a MAX reader (so this is not a max
+    fixture in disguise), and the gradient of a weighted loss w.r.t. W and H0 (eager = jit = NumPy central differences, at a
+    point where every min has a distinct winner)."""
+    nm = "dp_min_realhist" + sfx
+    fx = by[nm]
+    inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    assert set(inp) == {"H0", "W", "D0"} and inp["W"].shape == (3, 6), nm
+    assert all(np.all(np.isfinite(a)) for a in inp.values()) and np.all(inp["H0"] > 0) and np.all(inp["W"] > 0), nm
+    assert len(set(np.concatenate([inp["H0"], inp["W"].ravel()]).tolist())) == 21, (nm, "H0/W not distinct")
+    reader_include(nm, fx, "min_plus", ["zero", "pos_inf"], 5, [5, 3, 6], [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)])
+    want = np_dp_hist(inp, inp["H0"].astype(np.float64), 0.0, direction="min")
+    for who, out in conv_views(by, nm).items():
+        for n in ("H", "D"):
+            check_np(nm, who, n, out[n], want[n])
+    alts = {"no guard (the unwritten zeros are live)": lambda s, t: True, "coordinate-0 guard": lambda s, t: s == 0}
+    for label, alt in alts.items():
+        gap = scaled_gap(np_dp_hist(inp, inp["H0"].astype(np.float64), 0.0, alt, "min")["D"][:, 1:], want["D"][:, 1:])
+        assert gap > 1e-2, (nm, "vacuous reference", label, gap)
+        print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
+    gap = scaled_gap(np_dp_hist(inp, inp["H0"].astype(np.float64), 0.0, direction="max")["D"][:, 1:], want["D"][:, 1:])
+    assert gap > 1e-2, (nm, "indistinguishable from a max reader", gap)
+    print(f"{nm}: non-vacuity gap vs a max reader of the same history: {gap:.3e}", flush=True)
+    print_conv_stats(nm)
+
+    h = want["H"]
+    gaps = []
+    for t in range(5):
+        for j in range(3):
+            c = sorted(h[j, s] for s in range(t + 1))
+            if len(c) >= 2:
+                gaps.append(c[1] - c[0])
+    assert len(gaps) >= 9 and min(gaps) > 1e-2, (nm, "not tie-free", min(gaps))
+    cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5], [-1.1, 0.8, -0.6, 0.4, 1.3], [0.6, 1.2, -0.8, 0.3, -0.9]], dtype=NDT)
+    jin = {n: jnp.asarray(a) for n, a in inp.items()}
+    grad_plan = jax.grad(lambda m: jnp.sum(cw * rt.run_named(fx["plan"], {**jin, **m}, JDT)["D"][:, 1:6]))
+    model_in = {n: jin[n] for n in ("H0", "W")}
+    g_eager, g_jit = grad_plan(model_in), jax.jit(grad_plan)(model_in)
+    loss_np = lambda m: float(np.sum(cw.astype(np.float64) * np_dp_hist({**inp, **m}, m["H0"], 0.0, direction="min")["D"][:, 1:6]))
+    base = {n: inp[n].astype(np.float64) for n in ("H0", "W")}
+    rng, fd_err = np.random.default_rng(17), 0.0
+    for n in ("H0", "W"):
+        ge, gj = np.asarray(g_eager[n], dtype=np.float64), np.asarray(g_jit[n], dtype=np.float64)
+        assert np.all(np.isfinite(ge)) and float(np.max(np.abs(ge))) > 0, (nm, n, "non-finite / vacuous gradient")
+        assert scaled_gap(gj, ge) < GRAD_TOL[_DT], (nm, n, "jit vs eager gradient", scaled_gap(gj, ge))
+        dirn = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in base}
+        eps = 1e-6
+        fd = (loss_np({m: base[m] + eps * dirn[m] for m in base}) - loss_np({m: base[m] - eps * dirn[m] for m in base})) / (2 * eps)
+        dot = float(np.sum(ge * dirn[n]))
+        assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
+        fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
+    print(f"{nm}: minimum best-vs-second gap {min(gaps):.3e}; grad eager = jit, vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
+
+
+def dp_min_empty_pins(by: dict, sfx: str) -> None:
+    """`dp_min_empty`: a min-plus history whose base is the explicit empty marker (`H[j, 0] := ∅`) and whose recurrence is
+    `minreduce(W[j, t])`; the marker abstains from the sort vote, so the state is min-plus and slot 0 is `+inf`, not the real `0`
+    a state flipped to real would hold (the sort-flip trap seen through min-plus). Every W entry is positive, so slot 0 is
+    value-visible at every step. Pins: both state inits `pos_inf`, the Iverson include table, exact (bitwise, incl. the `+inf`
+    cells, no NaN) Lean / eager / jit values against `np_dp_hist(..., direction="min")`, the flipped-to-real slot 0 (`0.0`, wins every min) differs
+    from the correct values in EVERY column of D[:, 1:], and the gradient of a weighted loss over the finite columns w.r.t. W
+    (eager = jit = the analytic argmin gradient)."""
+    nm = "dp_min_empty" + sfx
+    fx = by[nm]
+    inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    assert set(inp) == {"W", "D0"} and inp["W"].shape == (3, 6), (nm, sorted(inp))
+    assert all(np.all(np.isfinite(a)) for a in inp.values()) and np.all(inp["W"] > 0), nm
+    assert len(set(inp["W"].ravel().tolist())) == 18, (nm, "W not distinct")
+    reader_include(nm, fx, "min_plus", ["pos_inf", "pos_inf"], 5, [5, 3, 6], [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)])
+    want = np_dp_hist(inp, np.inf, np.inf, direction="min")
+    assert np.all(np.isposinf(want["H"][:, 0])) and np.all(np.isposinf(want["D"][:, 1])) and np.all(np.isfinite(want["D"][:, 2:])), nm
+    for who, out in conv_views(by, nm).items():
+        for n in ("H", "D"):
+            got = np.asarray(out[n], dtype=np.float64)
+            assert not np.any(np.isnan(got)) and np.array_equal(got, want[n]), (nm, who, n, got.tolist(), want[n].tolist())
+    trap = np_dp_hist(inp, 0.0, np.inf, direction="min")
+    assert np.all(trap["D"][:, 1:] != want["D"][:, 1:]) and np.all(trap["D"][:, 1:] == 0.0), (nm, "slot 0 not value-visible at every step")
+    print(f"{nm}: H, D equal the numpy model exactly (Lean, eager, jit; slot 0 = +inf, D[:, 1] = +inf, no NaN); "
+          f"a slot 0 flipped to real 0 changes every column of D[:, 1:] (trap D = {trap['D'][0, 1:].tolist()}, correct D = {want['D'][0, 1:].tolist()})", flush=True)
+
+    # ---- gradient of sum(cw * D[:, 2:6]) w.r.t. W: D[j, t+1] = min W[j, 0..t-1] for t >= 1, so the gradient is cw at the argmin
+    cw = np.asarray([[0.7, -0.3, 0.9, -1.1], [-1.1, 0.8, -0.6, 0.4], [0.6, 1.2, -0.8, 0.3]], dtype=NDT)
+    ref = np.zeros((3, 6))
+    for j in range(3):
+        for t in range(1, 5):
+            ref[j, int(np.argmin(inp["W"][j, :t]))] += float(cw[j, t - 1])
+    jin = {n: jnp.asarray(a) for n, a in inp.items()}
+    grad_plan = jax.grad(lambda m: jnp.sum(cw * rt.run_named(fx["plan"], {**jin, **m}, JDT)["D"][:, 2:6]))
+    model_in = {"W": jin["W"]}
+    for who, g in (("eager", grad_plan(model_in)), ("jit", jax.jit(grad_plan)(model_in))):
+        ge = np.asarray(g["W"], dtype=np.float64)
+        assert np.all(np.isfinite(ge)) and float(np.max(np.abs(ge))) > 0, (nm, who, "non-finite / vacuous gradient", ge.tolist())
+        assert scaled_gap(ge, ref) < GRAD_TOL[_DT], (nm, who, "gradient vs argmin model", scaled_gap(ge, ref))
+    print(f"{nm}: grad W (eager = jit) equals the analytic argmin gradient, scaled {scaled_gap(np.asarray(grad_plan(model_in)['W']), ref):.3e} "
+          f"(tol {GRAD_TOL[_DT]:.0e}), no NaN from the +inf slot", flush=True)
 
 
 def kv_history_grad_pins(by: dict, sfx: str) -> None:
@@ -5428,6 +5636,9 @@ def main() -> None:
     kv_nat_zero_pins(by, sfx)
     dp_realhist_pins(by, sfx)
     dp_empty_pins(by, sfx)
+    dp_min_segment_pins(by, sfx)
+    dp_min_realhist_pins(by, sfx)
+    dp_min_empty_pins(by, sfx)
     kv_history_grad_pins(by, sfx)
     time_layer_pins(by, sfx)
     rnn_skew_pins(by, sfx)

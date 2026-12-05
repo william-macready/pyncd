@@ -49,11 +49,19 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
 - **JAX is context-free; `affineReference` runs binary64 and binary32, `einsumOnly` binary64 only.**
   `checkJaxAssignSupport` re-runs the evidence's own checker before policy. Its default `.realOnly`
   profile admits the storage kind's real sum-product carrier, preserving existing evidence/einsum
-  callers. Affine rendering explicitly selects `.booleanReach`, a superset of `.maxPlus`: max-plus and
-  Boolean-source reads under that algebra (exact checked cast flag), plus a Boolean destination under
-  `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under `.booleanReach` only, under the
-  real sum-product algebra. Real sources in Boolean statements (`realToBool`), min-plus and outer non-empty
-  `contextShape` stay refused. Error order remains
+  callers. Affine rendering explicitly selects `.booleanReach`, a superset of `.maxPlus`. Both admit EVERY
+  tropical direction through ONE descriptor, `TropicalDir` (`max`, `min`; `.algebra` per storage kind,
+  `.initValue`, `.all`, `.ofAlgebra?`/`.ofAlgebraFor?`) behind ONE `JaxRenderProfile.admitsTropical` (the
+  constructor `.maxPlus` keeps its historical name), `admitsStateInit` (`.negInf`/`.posInf` iff the profile
+  admits tropical and some direction starts there) and the `tropical` flag of `jaxAssignSupported`:
+  max-plus and min-plus statements, and Boolean-source reads under those algebras (exact checked cast flag),
+  plus a Boolean destination under `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under
+  `.booleanReach` only, under the real sum-product algebra. Real sources in Boolean statements
+  (`realToBool`) and outer non-empty `contextShape` stay refused (as do min-plus scatter and the einsum/evidence
+  paths). Every match on `TropicalDir` is wildcard-free, so adding a direction is a compile-guided table row;
+  the emitter (`tropicalAlgebraTag`, `tropicalSemantics`, `stateInitMarker`, keys via `TropicalDir.ofAlgebra?`)
+  and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables, and a gate-only change can no longer
+  render min-plus as real with init 0 (`MIN-T1-*`, `MAX-T1-SCAN-MIN` pins; mutants `papers/min_plus_jax_mutations_post.json`). Error order remains
   destination/algebra/context/factors (source dtype before unary); `allowUnary` is renderer-only.
   Real dictionaries retain their format; max records preserve algebra, read casts and negative-infinity
   padding. Ordered scalar operations preserve NaNs and signed-zero ties; addition's custom JVP

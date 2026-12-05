@@ -203,7 +203,7 @@ def minOverMinM : TLProgram := tlprog!{ iter t = 3
   D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
 def minIns : HashMap String DenseTensor := env [("D0", mk [1] [0]), ("W", mk [1, 3] [2, 3, 4])]
 
--- Row 8: accepted, `H` starts at `+inf`. (The JAX renderer does not take min-plus, with or without the marker.)
+-- Row 8: accepted, `H` starts at `+inf`. (The JAX renderer takes it too: Row 17 pins the render.)
 #guard (prepared? minOverMinM minIns).isSome
 #guard valuesAre minOverMinM minIns "H" [inf, 2, 3]
 #guard valuesAre minOverMinM minIns "D" [0, inf, 2]
@@ -369,5 +369,27 @@ def routesMinusBase (marker twin : TLProgram) : Bool :=
 #guard routesMinusBase maxOverMaxM maxOverMaxE
 #guard routesMinusBase boolSeedM boolSeedE
 #guard (routed? (copyM "max")).map (·.nExternal) == some 1 && (routed? copyMaxE).map (·.nExternal) == some 2
+
+/-! ## The min-plus history on the JAX renderer (Row 8's program)
+
+The gate admits `.posInf` states and min-plus statements, so the `∅` min-plus program of Row 8 renders: one
+Iverson table, the min-plus node keys, and a `pos_inf` marker on `H` (the identity of the state's sort, as
+the Lean backends evaluate it: Row 8's `[inf, 2, 3]`). Without the marker the renderer would start the
+state at `0`, silently. -/
+
+def renderedScan? (p : TLProgram) (ins : HashMap String DenseTensor) : Option String :=
+  (prepared? p ins).bind fun pp =>
+    (pp.plan.checkedNodes.toList.zipIdx.findSome? fun (n, i) => match n with | .scan c => some (i, c) | _ => none).bind
+      fun (i, c) => (renderScanNode i c).toOption
+
+-- Row 17.
+#guard rendersIverson minOverMinM minIns
+#guard (renderedScan? minOverMinM minIns).any fun s =>
+  (s.splitOn "\"state_init\": [\"pos_inf\", \"pos_inf\"]").length == 2 &&
+  (s.splitOn "\"algebra\": \"min_plus\", \"semantics\": \"ordered_min_plus_v1\"").length > 1 &&
+  (s.splitOn "neg_inf").length == 1
+-- The max-plus twin keeps `neg_inf` (the marker is the state's own sort, not a constant).
+#guard (renderedScan? maxOverMaxM xIns).any fun s =>
+  (s.splitOn "\"state_init\": [\"neg_inf\", \"neg_inf\"]").length == 2 && (s.splitOn "pos_inf").length == 1
 
 end ScanEmptyBaseTest

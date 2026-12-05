@@ -16,8 +16,8 @@
   "label": "MAX-L-DEFAULT",
   "task": "T1",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
-  "old": "let maxPlus := profile.admitsMaxPlus && a.algebra == jaxMaxAlgebra kind",
-  "new": "let maxPlus := a.algebra == jaxMaxAlgebra kind",
+  "old": "let tropical := profile.admitsTropical && (TropicalDir.ofAlgebraFor? kind a.algebra).isSome",
+  "new": "let tropical := (TropicalDir.ofAlgebraFor? kind a.algebra).isSome",
   "targets": [
    "JaxExperiment"
   ],
