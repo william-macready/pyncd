@@ -33,6 +33,14 @@ dropped.
 | $\mathbf{Set}$ | sets and functions |
 | $\mathbf{Pfn}$ | sets and partial functions; $f : A \rightharpoonup B$ |
 | $\mathbf{Span}(\mathbf{FinSet})$ | finite sets, spans up to span isomorphism |
+| $I$, $J$, $M$ (plain letters) | index sets: *sets*, never categories |
+| $\underline{I}$, $\underline{f}$ | the discrete category on the set $I$; the functor induced by a function $f : I \to J$ (Chapter 0, Definition 0.1) |
+| $\mathbf{Set}^I$, $f^\ast$, $\mathrm{Lan}_f$, $\mathrm{Ran}_f$, $\Sigma_f$, $\Pi_f$ | the only places the underline is dropped: abbreviations for $\mathbf{Set}^{\underline{I}}$ and for the functors along $\underline{f}$ |
+| $\mathbf{Set}/I$ | slice over the *set* $I$ (objects are functions $p : A \to I$) |
+| $A \sqcup B$, $\coprod_{i\in I} A_i$, $0=\varnothing$, $1=\{()\}$ | binary and indexed coproduct (disjoint union) of sets, initial and terminal object. Never $A+B$ for a coproduct: $+$ is for numbers and cardinalities only, as in $\lvert A\sqcup B\rvert=\lvert A\rvert+\lvert B\rvert$ |
+| $\mathbf{Set}$, $\mathbf{Pfn}$ versus $\mathcal{C}$, $\mathcal{D}$ versus $\mathrm{Kl}(T)$, $\mathrm{Option}$ | bold roman for a named concrete category, calligraphic for an arbitrary category in a general definition, `\mathrm` for monads, functors and constructions on categories |
+| $\mathbf{1}_{\varphi}$ versus $1$ | bold $\mathbf{1}_{\varphi}$ is the Iverson indicator of a predicate $\varphi$ (value $1_K$ or $0_K$); plain $1$ is the terminal set or the number one |
+| $\Sigma$ versus $\Sigma_f$ | $\Sigma$ with no subscript, or as a subscript on $\mathrm{Env}_\Sigma$, $\mathrm{Addr}_\Sigma$, $\mathrm{Coord}_\Sigma$, is a tensor signature; $\Sigma_f$ is the left adjoint to $f^\ast$. The overload is deliberate, since $\Sigma_f$, $\Pi_f$ is standard notation. The signature is never subscripted by a function and the functor is never written without its subscript, so the two are distinguishable in context. Do not use $\Sigma$ for anything else (Chapter 0 writes $F$-algebra, not $\Sigma$-algebra, for this reason) |
 | $K$ | the scalar carrier; a commutative monoid $(K,\oplus,0_K)$, and a commutative semiring $(K,\oplus,\otimes,0_K,1_K)$ where multiplication is used |
 | $K^I$ | the set of families $v : I \to K$; also written $\mathrm{Fam}(I)$ when $K$ is fixed |
 | $f^\ast : K^J \to K^I$ | pullback (restriction) along $f : I \to J$: $f^\ast v = v \circ f$ |
@@ -181,6 +189,9 @@ $H[0,0]=5$, $H[0,1]=12$, $H[0,2]=26$, rank $r(H,(i,l))=l+1$.
 - Proofs: give the argument. Where the full proof is in the specification,
   give the idea and cite the section.
 - Prose: short sentences, concrete before abstract. No em-dashes.
+- Spelling: British ("fibre", "behaviour", "colour"). Verbatim quotations
+  of the specification and its section anchors keep their original spelling
+  (for example the anchor `#172-canonical-fiber-semantics`).
 - Markdown: `$`/`$$` math; tables for dictionaries; fenced `text` blocks
   for TL source; fenced `lean` blocks for Lean.
 - Never invent a Lean name. Cite names only from
