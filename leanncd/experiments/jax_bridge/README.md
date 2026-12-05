@@ -696,7 +696,7 @@ constructor and no per-direction predicate: the two tropical directions are ONE 
 `.ofAlgebra?` and `.ofAlgebraFor?`. `.maxPlus` (and its superset `.booleanReach`) admit every direction through the single
 `JaxRenderProfile.admitsTropical` (the constructor keeps its historical name); `JaxRenderProfile.admitsStateInit` admits a `.negInf`
 or `.posInf` scan state iff the profile admits tropical and some direction starts there; `jaxAssignSupported` has one `tropical` flag.
-Every match is wildcard-free, so adding a direction is a compile-guided table row, and a gate-only change can no longer render
+Every Lean match is wildcard-free, so adding a direction is compile-guided in Lean (the list `TropicalDir.all` too, via `TropicalDir.mem_all`); the Python tables `_TROPICAL`/`_STATE_INIT` and the emitter strings are guarded by no compiler, only by the runner and fixtures (a missing Python row is a runtime `ValueError`). A gate-only change can no longer render
 min-plus as real with init `0`. The emitter holds `tropicalAlgebraTag` (`max_plus` / `min_plus`), `tropicalSemantics`
 (`ordered_max_plus_v1` / `ordered_min_plus_v1`) and `stateInitMarker` (`zero` / `neg_inf` / `pos_inf`), all wildcard-free, and
 selects the node keys through `TropicalDir.ofAlgebra?`. The runtime holds two tables: `_TROPICAL` (`max_plus`, `min_plus`: semantics

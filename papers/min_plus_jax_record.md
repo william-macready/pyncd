@@ -10,7 +10,7 @@ evidence; the two sections after it are filled at close-out.
 ## Decisions
 
 1. Owner decision 2026-12-03, "Option B, refactor first": after v1 worked but duplicated max-plus, make the tropical DIRECTION one
-   descriptor first (a behaviour-preserving refactor with max-plus as the only member), then add min-plus as a compile-guided table row.
+   descriptor first (a behaviour-preserving refactor with max-plus as the only member), then add min-plus as one table row (compile-guided in Lean, `TropicalDir.all` included via `TropicalDir.mem_all`; the Python tables and the emitter strings are guarded only by the runner and fixtures).
 2. No new render-profile constructor. `.maxPlus` (and its superset `.booleanReach`) keep their meaning and admit every direction;
    the constructor `.maxPlus` keeps its historical name. The default `.realOnly` profile refuses all of it, so every non-affine caller
    (evidence, einsum, candidate, scatter) is unchanged.
@@ -126,6 +126,24 @@ pin (the old killer, `MAX-T1-SCAN-MIN`, flipped to acceptance). A failing `#guar
   `iverson_admitted_in_maxplus-64/32` among them): pre-existing drift, untouched.
 - The three `dp_min_*` Lean programs stay clones of their max-plus donors (observation, not a task: `tlprog!` literals cannot be
   parametrised by direction).
+- Algebra tag / state-init marker hashing (executor review): the runtime looks the tag up in `_TROPICAL` and the marker in
+  `_STATE_INIT` by hash, so non-string metadata (a NumPy array, say) raises `TypeError` where the base raised `ValueError` or
+  initialised to zero. The Lean emitter never produces such metadata. About 1 Direct dispatch if supported.
+- Duplicated NumPy oracles (executor review): the gradient and tie-freedom oracles `dp_empty_pins`/`dp_min_empty_pins` and
+  `dp_grad_pins`/`dp_min_segment_pins` could share direction-parameterised helpers; fixture-specific assertions would stay.
+  About 1 Direct dispatch.
+- Stale inline emitter comments (executor review): FIXED by the follow-up commit "min-plus follow-up: fix emitter and runtime
+  comments that contradict the code" (same line count, so no manifest locator moved).
+- Pre-existing numeric Lean line locators in prose (`leanncd/AGENTS.md`, `leanncd/docs/test_portfolio.md`): identifier-only
+  cleanup, about 1 Direct dispatch; untouched.
+
+## Follow-up after independent review (2026-12-05)
+
+Two independent reviewers (adversarial soundness; evidence and docs) found nothing above Low. The follow-ups, each a Direct commit
+on top of the merge: the stale emitter and runtime comments, the cast-metadata refusal naming its algebra (`min-plus read requires
+explicit cast metadata`; the max-plus text is byte-identical), `TropicalDir.mem_all` (an incomplete `TropicalDir.all` is a build
+error), the doc wording on what is compile-guided (Lean only; the Python tables are guarded by the runner and fixtures), this
+parked-list completion, and the manifest gaps (see the manifest follow-up commit(s)).
 
 ## Value-grep sweep (slice-plan checklist; stale values and wording this slice moved)
 

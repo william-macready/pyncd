@@ -58,9 +58,10 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
   plus a Boolean destination under `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under
   `.booleanReach` only, under the real sum-product algebra. Real sources in Boolean statements
   (`realToBool`) and outer non-empty `contextShape` stay refused (as do min-plus scatter and the einsum/evidence
-  paths). Every match on `TropicalDir` is wildcard-free, so adding a direction is a compile-guided table row;
+  paths). Every match on `TropicalDir` is wildcard-free and `TropicalDir.mem_all` guards the `all` list, so adding a direction is compile-guided in Lean;
   the emitter (`tropicalAlgebraTag`, `tropicalSemantics`, `stateInitMarker`, keys via `TropicalDir.ofAlgebra?`)
-  and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables, and a gate-only change can no longer
+  and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables NO compiler guards (a missing Python row is a
+  runtime `ValueError`, caught only by the runner and fixtures), and a gate-only change can no longer
   render min-plus as real with init 0 (`MIN-T1-*`, `MAX-T1-SCAN-MIN` pins; mutants `papers/min_plus_jax_mutations_post.json`). Error order remains
   destination/algebra/context/factors (source dtype before unary); `allowUnary` is renderer-only.
   Real dictionaries retain their format; max records preserve algebra, read casts and negative-infinity
