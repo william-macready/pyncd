@@ -2346,6 +2346,21 @@ def ivRealEnv64 : HashMap String DenseTensor := env64 (ivRealInputs.map fun (n, 
 def ivRealEnv32 : NamedDenseEnv32 := env32 (ivRealInputs.map fun (n, s, d) => (n, t32 s d))
 def ivDpEnv64 : HashMap String DenseTensor := env64 (ivDpInputs.map fun (n, s, d) => (n, t64 s d))
 def ivDpEnv32 : NamedDenseEnv32 := env32 (ivDpInputs.map fun (n, s, d) => (n, t32 s d))
+def ivPinf : Float := 1.0 / 0.0
+/-- `dp_min_segment` inputs: the exact NEGATION of `ivDpInputs` (`D0 = [0, +inf, 2]`, `W` negated entrywise, the two `-inf`
+entries of `W` become `+inf`), so the min-plus DP wins on the same cells as the max-plus `dp_segment` and its `D` is the
+negation of that fixture's. -/
+def ivDpMinInputs : List (String × List Nat × Array Float) :=
+  [("D0", [3], #[0.0, ivPinf, 2.0]), ("W", [5, 7], ivDpW.map fun x => 0.0 - x)]
+def ivDpMinEnv64 : HashMap String DenseTensor := env64 (ivDpMinInputs.map fun (n, s, d) => (n, t64 s d))
+def ivDpMinEnv32 : NamedDenseEnv32 := env32 (ivDpMinInputs.map fun (n, s, d) => (n, t32 s d))
+/-- `dp_min_realhist` / `dp_min_empty` inputs: the entrywise negation of `ivRealInputs`, so `H0`, `W` are all positive and
+pairwise distinct. The unwritten real `0` of a real-written history (or a slot 0 flipped to real) is then BELOW every written
+value and would win every min. -/
+def ivRealMinInputs : List (String × List Nat × Array Float) :=
+  ivRealInputs.map fun (n, s, d) => (n, s, d.map fun x => 0.0 - x)
+def ivRealMinEnv64 : HashMap String DenseTensor := env64 (ivRealMinInputs.map fun (n, s, d) => (n, t64 s d))
+def ivRealMinEnv32 : NamedDenseEnv32 := env32 (ivRealMinInputs.map fun (n, s, d) => (n, t32 s d))
 
 def kvHistProg : TLProgram := tlprog!{
   iter t = 6
@@ -3019,6 +3034,69 @@ def dpEmptyProg32 : TLProgram := tlprog!{
   D[j, 0]    := D0[j]
   D[j, t +1] := maxreduce(H[j, s] · [s ≤ t])
 }
+/-- `dp_min_segment`: `dp_segment` with `minreduce` in place of `maxreduce` (the history recurrence AND the reader are the
+one statement `D[j, t +1] := minreduce(D[j, s] · W[s, t] · [s ≤ t ∧ s > t - 3])`); run on `ivDpMinEnv64`, the negation of
+`ivDpEnv64`, so the same cells win and the absorbing row is `+inf`. The three `dpMin*` programs are deliberate clones of their
+max-plus donors: `tlprog!` is macro-parsed literal syntax and cannot be parametrised by direction. -/
+def dpMinSegmentProg : TLProgram := tlprog!{
+  iter t = 7
+  axis s : ℕ = 5
+  tensor f64 D0(j), W(s, t), D(j, t)
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(D[j, s] · W[s, t] · [s ≤ t ∧ s > t - 3])
+}
+def dpMinSegmentProg32 : TLProgram := tlprog!{
+  iter t = 7
+  axis s : ℕ = 5
+  tensor D0(j), W(s, t), D(j, t)
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(D[j, s] · W[s, t] · [s ≤ t ∧ s > t - 3])
+}
+/-- `dp_min_realhist`: a MIN-PLUS reader of a REAL-written history (`dp_realhist` with `minreduce` for `maxreduce`); the
+history stays real (plain sum copy), so its unwritten cells hold real `0`, which the `[s ≤ t]` guard annihilates under
+`minreduce`. Run on `ivRealMinEnv64` (all `H0` / `W` positive), so an ignored guard would pick up the unwritten `0` below
+every written value. -/
+def dpMinRealProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 H0(j), W(j, t), D0(j), H(j, t), D(j, t)
+  H[j, 0]    := H0[j]
+  H[j, t +1] := W[j, t]
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(H[j, s] · [s ≤ t])
+}
+def dpMinRealProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor H0(j), W(j, t), D0(j), H(j, t), D(j, t)
+  H[j, 0]    := H0[j]
+  H[j, t +1] := W[j, t]
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(H[j, s] · [s ≤ t])
+}
+/-- `dp_min_empty`: `dp_empty` through min-plus. The base is the explicit empty marker (`H[j, 0] := ∅`, meaning `+inf`) and
+the `minreduce` annotation on `H[j, t +1] := minreduce(W[j, t])` decides the state's sort (the marker abstains from the
+vote), so the emitter must render `pos_inf`. Every `W` entry is positive, so slot 0 is value-visible at EVERY step: the
+correct `+inf` loses to every written entry (and is the whole answer at `t = 0`, `D[j, 1] = +inf`), while a state silently
+flipped to real (slot 0 = `0`) would win every min. Run on `ivRealMinEnv64` (carries an unused `H0`). -/
+def dpMinEmptyProg : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor f64 W(j, t), D0(j), H(j, t), D(j, t)
+  H[j, 0]    := ∅
+  H[j, t +1] := minreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(H[j, s] · [s ≤ t])
+}
+def dpMinEmptyProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis s : ℕ = 6
+  tensor W(j, t), D0(j), H(j, t), D(j, t)
+  H[j, 0]    := ∅
+  H[j, t +1] := minreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := minreduce(H[j, s] · [s ≤ t])
+}
 
 def timeLayerInputs : List (String × List Nat × Array Float) :=
   [("X", [6, 5], layersTimeX5), ("H0", [4], gqaGen 13.0 4), ("Wx", [4, 5], gqaGen 14.0 20),
@@ -3597,6 +3675,12 @@ def corpus64 : IO (Array String) := do
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "dp_segment" dpSegmentProg ivDpEnv64 0 0 (some (2, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture64 "dp_min_segment" dpMinSegmentProg ivDpMinEnv64 0 0 (some (2, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture64 "dp_min_realhist" dpMinRealProg ivRealMinEnv64 0 0 (some (4, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture64 "dp_min_empty" dpMinEmptyProg ivRealMinEnv64 0 0 (some (4, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← fixture64 "gnn_dense" gnnProg gnnEnv64 2 1 (some (12, 2, 1)) true,
     ← fixture64 "gnn_edges" gnnEdgeProg gnnEdgeEnv64 7 0 (some (17, 7, 0)),
     ← fixture64 "moe_dense" moeProg moeEnv64 1 1 (some (6, 1, 1)),
@@ -3711,6 +3795,12 @@ def corpus32 : IO (Array String) := do
     ← (fixture32 "lin_hist32" linHistProg32 ivLinEnv32 0 0 (some (9, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "dp_segment32" dpSegmentProg32 ivDpEnv32 0 0 (some (2, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture32 "dp_min_segment32" dpMinSegmentProg32 ivDpMinEnv32 0 0 (some (2, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture32 "dp_min_realhist32" dpMinRealProg32 ivRealMinEnv32 0 0 (some (4, 0, 0)) true (scans := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture32 "dp_min_empty32" dpMinEmptyProg32 ivRealMinEnv32 0 0 (some (4, 0, 0)) true (scans := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← fixture32 "gnn_dense32" gnnProg32 gnnEnv32 2 1 (some (12, 2, 1)) true,
     ← fixture32 "gnn_edges32" gnnEdgeProg32 gnnEdgeEnv32 7 0 (some (17, 7, 0)),
