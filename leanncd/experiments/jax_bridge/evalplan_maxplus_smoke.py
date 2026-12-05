@@ -613,6 +613,26 @@ def verify(precision, checked_path, logic_path=None):
             got = (jax.jit(grads) if jit else grads)(dt(x), dt(y))
             assert tuple(float(g) for g in got) == wanted, ("_ordered_min grad", x, y, jit, got)
 
+    # The algebra tag and the scan state-init marker are matched by EQUALITY, never hashed (base compared
+    # `tag == "max_plus"`): a 0-d numpy string equals its tag, so it must behave as the plain string. A dict
+    # lookup hashes it and raises `TypeError: unhashable type: 'numpy.ndarray'`. Not counted in the report.
+    def as_arrays(x, hits):
+        if isinstance(x, dict):
+            return {k: (hits.append(k) or np.array(v)) if k == "algebra" and isinstance(v, str)
+                    else (hits.append(k) or [np.array(m) for m in v]) if k == "state_init"
+                    else as_arrays(v, hits) for k, v in x.items()}
+        return [as_arrays(v, hits) for v in x] if isinstance(x, list) else x
+    for tag, semantics in (("max_plus", "ordered_max_plus_v1"), ("min_plus", "ordered_min_plus_v1")):
+        assert (rt._algebra({"algebra": np.array(tag), "semantics": semantics}, dt)
+                == rt._algebra({"algebra": tag, "semantics": semantics}, dt)), ("array algebra tag", tag)
+    for name in ("scan_context_holes", "scan_context_holes_min"):  # `neg_inf` / `pos_inf` markers
+        hits = []
+        wrapped = dict(by[name], **{"scan" + suffix: as_arrays(by[name]["scan" + suffix], hits)})
+        assert {"algebra", "state_init"} <= set(hits), (name, hits)
+        for jit in (False, True):
+            for a, b in zip(run(wrapped, jit), run(by[name], jit)):
+                check(a, entry(b), ("array metadata", name, jit))
+
     if logic_path:
         import evalplan_logic_smoke as oracle
         logic = load(logic_path).FIXTURES
