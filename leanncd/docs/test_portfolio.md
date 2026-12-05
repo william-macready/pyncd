@@ -676,7 +676,7 @@ Analysis only for both subsections below — **holding off on implementation for
 ### 19.1 KG-gather — data-dependent gather/scatter
 
 Native indexed gather/scatter (`Msg[dst[e]] += X[src[e]]`, embedding lookup by id, top-k
-routing) is blocked because `IdxExpr` (`DSL/Ast.lean:25-31`) only admits integer-affine index
+routing) is blocked because `IdxExpr` (`DSL/Ast.lean`) only admits integer-affine index
 expressions (`.axis`, `.const`, `.scale`, `.shift`, `.affine`) — there's no case for "use
 another tensor's value as an index." Below is what a fix would touch, stage by stage, and why
 the cost differs sharply depending which of two independent Lean tracks in this repo you land
@@ -692,15 +692,15 @@ contract and feature/weight gradient checks are recorded in section 23 of
 #### What it would take, pipeline stage by stage
 
 1. **`DSL/Ast.lean`** — add a new `IdxExpr` case, e.g. `.gather : String → List IdxExpr →
-   IdxExpr`. `idxAffineForm : IdxExpr → Int × List (Int × UID)` (lines 36-41) is currently
+   IdxExpr`. `idxAffineForm : IdxExpr → Int × List (Int × UID)` is currently
    **total** over the 5 affine constructors; a `.gather` arm has no valid `(const, coeffs)` —
    the signature must become `Option (Int × List (Int × UID))`, returning `none` for `.gather`.
 2. **`DSL/Syntax.lean`** — not just a semantic rejection: the grammar itself has no production
    for it. `tl_idx_expr` only accepts `num`, `ident`, `num*ident`, and affine `+`/`-`
    combinations; the `ident[...]` bracket form exists one level up, at `tl_factor`. A new
    `tl_idx_expr` production plus an elaborator case is needed before `X[src[e]]` even parses.
-3. **`Eval/Shape.lean`** (`inferAxisSizes`, lines 425-497) — becomes `filterMap` instead of
-   `map` at the two `idxAffineForm e` call sites (lines 433, 449): a `.gather` read simply
+3. **`Eval/SizeInfer.lean`** (`inferAxisSizes`) — becomes `filterMap` instead of
+   `map` at the `idxAffineForm e` call sites: a `.gather` read simply
    contributes no size equation for the axis it indexes into. The fixpoint loop, upper-envelope
    constraint builder, RREF solve, and the Issue-D/Issue-H checks are all untouched.
 4. **`Stmt.readFactors`** (`DSL/Ast.lean`; formerly `Stmt.readsOf` in `Eval/Shape.lean`, deleted
@@ -710,7 +710,7 @@ contract and feature/weight gradient checks are recorded in section 23 of
 5. **Consequence, not a new failure mode:** the gathered-into axis (e.g. `X`'s row axis) can no
    longer be sized from that occurrence. It must be inferable elsewhere (another affine read,
    or an explicit `axis ... = n` pin) or the solver fails loud — via the *existing* Issue-D
-   guard (`Shape.lean:493-496`, "appears only with non-positive coefficients... add an explicit
+   guard (in `inferAxisSizes`, `Eval/SizeInfer.lean`; error text "appears only with non-positive coefficients... add an explicit
    axis declaration") and the "no inferable size" guard already in `evalAssignWith`. No new
    failure-mode design needed.
 6. **`Eval/Gather.lean` / `Eval/Contract.lean`** — `gather` needs to evaluate the inner read to
@@ -766,34 +766,34 @@ between factors, but `agg` reinterprets what "combine" and "reduce" mean arithme
 
 #### What it would take, pipeline stage by stage
 
-1. **`DSL/Ast.lean:74,89`** — `AggOp` is currently a flat `inductive AggOp | sum | max | min`,
+1. **`DSL/Ast.lean`** — `AggOp` is currently a flat `inductive AggOp | sum | max | min`,
    each implicitly bundling an aggregate *and* an assumed `⊗ = ×`. It needs to carry an
    independent `(⊕, ⊗)` pair instead (e.g. two small enums packaged in a structure), so `min`
    aggregation can pair with either `×` (today's `minreduce`) or `+` (min-plus).
-2. **`DSL/Syntax.lean:140-145`** — add a new `agg(⊕,⊗)` `tl_agg` production alongside the
+2. **`DSL/Syntax.lean`** — add a new `agg(⊕,⊗)` `tl_agg` production alongside the
    existing bare `maxreduce`/`minreduce` keyword productions. Those keywords stay as sugar for
    `agg(max,×)`/`agg(min,×)`, so no existing test needs to change.
-3. **`DSL/Elab.lean:180-183`** (`elabTLAgg`) — extend to build the richer `AggOp` from the new
+3. **`DSL/Elab.lean`** (`elabTLAgg`) — extend to build the richer `AggOp` from the new
    `agg(⊕,⊗)` syntax form (currently it only matches the two bare keywords).
-4. **`DSL/Pipeline/Structural.lean:237`** — the predicate-dtype guard
+4. **`DSL/Pipeline/Structural.lean`** — the predicate-dtype guard
    (`unless rhs.agg == .sum do throw (.predicateAgg nm)`) compares against a literal `.sum`
    today; it needs to check "is this the `(sum, ×)` identity combo" instead, with a decision on
    whether any non-`(sum,×)` combo is legal for a `predicate` output (almost certainly not —
    same rejection as today, just re-expressed).
-5. **`DSL/Pipeline/Lowering.lean:546-550`** (`Stmt.agg` → `BrOp` tag selection) — this match
+5. **`DSL/Pipeline/Lowering.lean`** (`Stmt.agg` → `BrOp` tag selection) — this match
    keys **only** on the ⊕ component today to pick `.maxreduce`/`.minreduce`/`.contract`.
-   `BrOp` (`Target.lean:73-84`) needs **no new variant** — confirmed by grep that `BrOp` is
+   `BrOp` (`DSL/Target.lean`) needs **no new variant** — confirmed by grep that `BrOp` is
    never referenced anywhere in `Base/Br*.lean`, and no theorem in `Target.lean`/`Lowering.lean`
    mentions `op`/`BrOp`/`AggOp` in its statement. So this is a purely mechanical relabeling:
    destructure the new `AggOp` shape, keep picking the `BrOp` tag from the ⊕ half alone.
-6. **`Eval/Contract.lean`** — `Combine` (currently `{mul, combine, unit0}`, lines 106-109) needs
-   a 4th field, the ⊗-identity (e.g. `unitOtimes`); `combineFor` (134-140) needs to derive both
+6. **`Eval/Contract.lean`** — `Combine` (currently `{mul, combine, unit0}`) needs
+   a 4th field, the ⊗-identity (e.g. `unitOtimes`); `combineFor` needs to derive both
    `mul` and `unitOtimes` from the ⊗ choice (today `Combine.max`/`.min` hardcode
    `mul := (·*·)`). The literal `prod := 1.0` hardcoded in `evalAssignWith`/`evalAssignSeeded`
-   (lines 92, 185) becomes `prod := c.unitOtimes`. Natural accompanying cleanup: pass the whole
+   becomes `prod := c.unitOtimes`. Natural accompanying cleanup: pass the whole
    `Combine` struct into those two functions instead of three loose `(mul, combine, unit0)`
    params, since a 4th loose parameter would make an already-wide signature noisier.
-7. **`Eval/Scan.lean:39-42`** — the same `Combine`-from-`rhs.agg` selection used for scan steps
+7. **`Eval/Scan.lean`** — the same `Combine`-from-`rhs.agg` selection used for scan steps
    needs the identical generalization, so `agg(min,+)` composes with a scan step exactly the way
    `maxreduce`-in-scan already does (RC5/RC10).
 8. **Test:** TR5 (§11) flips from a documented `[F]` gap to a live `[N]` test, e.g.
@@ -806,7 +806,7 @@ between factors, but `agg` reinterprets what "combine" and "reduce" mean arithme
 shows **zero references to `BrOp` at all**: that track proves things about categorical
 wiring/composition structure, and never inspects which reduction or combine a step performs.
 Within `DSL/Target.lean`/`DSL/Pipeline/Lowering.lean` themselves, the only theorem
-(`StMatP'.toStMatP_wellFormed`, `Target.lean:51`) is entirely about reindexing-matrix shape and
+(`StMatP'.toStMatP_wellFormed`, `Target.lean`) is entirely about reindexing-matrix shape and
 never mentions `op`/`BrOp`/`AggOp`. So unlike KG-gather — where changing `idxAffineForm`'s
 signature ripples into the compile-time well-formedness proofs — generalizing `AggOp` to a
 semiring pair touches **zero existing theorems** anywhere in the repo. It's a data-model
