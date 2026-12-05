@@ -269,6 +269,10 @@ private def TropicalDir.initValue : TropicalDir → StateInit
     constructor must be added here by hand (the lookups below scan this list). -/
 def TropicalDir.all : List TropicalDir := [.max, .min]
 
+-- Completeness guard: the gate and the emitter both scan `all`, so a direction forgotten there is
+-- now a build error here (the list literal itself is not exhaustiveness-checked).
+theorem TropicalDir.mem_all (d : TropicalDir) : d ∈ TropicalDir.all := by cases d <;> simp [TropicalDir.all]
+
 /-- The direction whose algebra `alg` is, under EITHER storage kind (storage-agnostic: the emitter
     picks record keys from the algebra alone, after the gate has already tied it to the plan's
     kind). `none` for every non-tropical algebra. -/
