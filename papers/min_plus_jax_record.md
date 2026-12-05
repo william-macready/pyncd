@@ -10,7 +10,7 @@ evidence; the two sections after it are filled at close-out.
 ## Decisions
 
 1. Owner decision 2026-12-03, "Option B, refactor first": after v1 worked but duplicated max-plus, make the tropical DIRECTION one
-   descriptor first (a behaviour-preserving refactor with max-plus as the only member), then add min-plus as a compile-guided table row.
+   descriptor first (a behaviour-preserving refactor with max-plus as the only member), then add min-plus as one table row (compile-guided in Lean, `TropicalDir.all` included via `TropicalDir.mem_all`; the Python tables and the emitter strings are guarded only by the runner and fixtures).
 2. No new render-profile constructor. `.maxPlus` (and its superset `.booleanReach`) keep their meaning and admit every direction;
    the constructor `.maxPlus` keeps its historical name. The default `.realOnly` profile refuses all of it, so every non-affine caller
    (evidence, einsum, candidate, scatter) is unchanged.
@@ -61,7 +61,7 @@ Same non-docs paths (`leanncd/LeanNCD`, `leanncd/experiments`, `leanncd/test`), 
 | files / insertions / deletions | 13 / +1019 / -164 | 11 / +1073 / -251 |
 | the three production files (gate, emitter, runtime) | +223 / -77 | +299 / -88 |
 | prototype commits (excl. docs) | 8 | 10 (T1a, T1b, T1c x2, T2a, T2b, T3, T4, T5a, T5b) |
-| Lean mutants in the new manifest | 6 (E1-E3, G1-G3) | 10 (E-a..E-g, G-a..G-c) |
+| Lean mutants in the new manifest | 6 (E1-E3, G1-G3) | 10 (E-a..E-g, G-a..G-c); 17 after the review follow-up (adds E-h, E-i, G-d, H-a..H-d) |
 | Python mutants | 5 (R1-R5) | 5 (R1-R5) |
 
 v2 is NOT smaller: it adds about 75 more inserted lines in the three production files (the refactor touches the max-plus path too)
@@ -88,10 +88,10 @@ the next direction is a table row. v1 guarded the same hazard with pins after th
 
 ## Mutation evidence
 
-Lean manifest `papers/min_plus_jax_mutations_post.json` (10 entries, all killed): E-a `TropicalDir.algebra` min float32 arm returns the
+Lean manifest `papers/min_plus_jax_mutations_post.json` (17 entries, all killed; E-h, E-i, G-d and H-a..H-d were added by the review follow-up, see below): E-a `TropicalDir.algebra` min float32 arm returns the
 f64 algebra; E-b `TropicalDir.initValue` min starts at `-inf`; E-c `tropicalAlgebraTag` min renders the max tag; E-d `tropicalSemantics`
 likewise; E-e `stateInitMarker` renders a `posInf` state as `zero`; E-f `TropicalDir.ofAlgebra?` searches only max; E-g `TropicalDir.all`
-drops min (killed by `tropicalDirListed`); G-a `boolSourceOk` loses the tropical flag; G-b the default `.realOnly` profile admits tropical;
+drops min (since the `mem_all` follow-up it dies at that theorem's build error, before `tropicalDirListed` runs); G-a `boolSourceOk` loses the tropical flag; G-b the default `.realOnly` profile admits tropical;
 G-c `admitsStateInit` stops admitting `posInf`. Python manifest `papers/min_plus_jax_mutations_python.json` (R1-R5, all killed): R1 the
 `min_plus` reduce identity is `-inf`; R2 `pos_inf` starts at `-inf`; R3 the empty-term fill returns zeros under min-plus; R4
 `_ordered_min` is `jnp.minimum` (killed by `bool_min_tie_order`: every factor product starts at `+0`, so the nonlin fixtures cannot see a
@@ -126,6 +126,34 @@ pin (the old killer, `MAX-T1-SCAN-MIN`, flipped to acceptance). A failing `#guar
   `iverson_admitted_in_maxplus-64/32` among them): pre-existing drift, untouched.
 - The three `dp_min_*` Lean programs stay clones of their max-plus donors (observation, not a task: `tlprog!` literals cannot be
   parametrised by direction).
+- Algebra tag / state-init marker hashing (executor review): the runtime looks the tag up in `_TROPICAL` and the marker in
+  `_STATE_INIT` by hash, so non-string metadata (a NumPy array, say) raises `TypeError` where the base raised `ValueError` or
+  initialised to zero. The Lean emitter never produces such metadata. About 1 Direct dispatch if supported.
+- Duplicated NumPy oracles (executor review): the gradient and tie-freedom oracles `dp_empty_pins`/`dp_min_empty_pins` and
+  `dp_grad_pins`/`dp_min_segment_pins` could share direction-parameterised helpers; fixture-specific assertions would stay.
+  About 1 Direct dispatch.
+- Stale inline emitter comments (executor review): FIXED by the follow-up commit "min-plus follow-up: fix emitter and runtime
+  comments that contradict the code" (same line count, so no manifest locator moved).
+- Pre-existing numeric Lean line locators in prose (`leanncd/AGENTS.md`, `leanncd/docs/test_portfolio.md`): identifier-only
+  cleanup, about 1 Direct dispatch; untouched.
+
+## Follow-up after independent review (2026-12-05)
+
+Two independent reviewers (adversarial soundness; evidence and docs) found nothing above Low. The follow-ups, each a Direct commit
+on top of the merge: the stale emitter and runtime comments, the cast-metadata refusal naming its algebra (`min-plus read requires
+explicit cast metadata`; the max-plus text is byte-identical), `TropicalDir.mem_all` (an incomplete `TropicalDir.all` is a build
+error), the doc wording on what is compile-guided (Lean only; the Python tables are guarded by the runner and fixtures), this
+parked-list completion, and the mutation-coverage gaps, closed by seven new Lean entries (observed failure logs, every `expect`
+copied from them): E-h and E-i (`tropicalAlgebraTag`/`tropicalSemantics` render the max direction with the min text; killed by the
+message pin `MAX-T1-NODE-KEYS`); H-a (`termCausalityGuards` admits only the max identity) and H-b (a real-written history no longer
+certifies a tropical reader) kill `rendersIverson minOverMin`/`minOverReal` and the `ScanEmptyBaseTest` Row 17 render guards; H-c (an
+opposite-infinity history certifies any reader) kills the `realOverMin` refusal; H-d (`checkSortCasts` rejects only a max-plus
+statement) kills the `minOverMax` refusal; G-d (the scatter compute half graded under the tropical-admitting profile) kills the
+scatter refusal pins; G-b now also builds `JaxExperiment` and lists every observed failing pin. Not killable as a separate
+mutant: the Row 17 `pos_inf` marker clause (any `posInf` marker mutant also breaks `EvalPlanCodegen`'s own pins, and the Row 17 test
+module is downstream of that module, so it never builds; H-a kills the Row 17 guards by refusing the render). E-g's `expect` was re-observed for that reason: `TropicalDir.mem_all` now fails first (`Executable.lean:274:71: unsolved goals`), so no mutant reaches the `tropicalDirListed` pin separately (it is redundant to the theorem). Locator-only `expect`s
+of older entries are unchanged and still go stale on a line shift. Parked, not addressed: Python-side gaps (R1-R5 run float64
+only; no mutant for the Iverson annihilator under min or for the min gradient views).
 
 ## Value-grep sweep (slice-plan checklist; stale values and wording this slice moved)
 

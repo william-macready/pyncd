@@ -245,9 +245,9 @@ private def jaxRealCarrier : LeanNCD.StorageKind → ScalarDType × ContractionA
     admitted algebra per storage kind (`TropicalDir.algebra`) and to the `StateInit` its scan states
     start at (`TropicalDir.initValue`, the algebra's `0_K`). The gate below and the emitter look a
     direction up through these functions instead of naming an algebra, and every match on
-    `TropicalDir` is wildcard-free, so adding a direction is a compile-guided table row rather than a
-    new predicate in each consumer. Two directions: `max` (max-plus, states at `.negInf`) and `min`
-    (min-plus, states at `.posInf`). -/
+    `TropicalDir` is wildcard-free (the `all` list is guarded by `TropicalDir.mem_all`), so a new
+    direction is a compile-guided Lean table row, not a predicate in each consumer; the Python tables
+    and emitter strings are guarded only by the runner and fixtures. `max` (states at `.negInf`), `min` (`.posInf`). -/
 inductive TropicalDir
   | max
   | min
@@ -268,6 +268,10 @@ private def TropicalDir.initValue : TropicalDir → StateInit
 /-- Every direction, in declaration order. A list literal is NOT exhaustiveness-checked: a new
     constructor must be added here by hand (the lookups below scan this list). -/
 def TropicalDir.all : List TropicalDir := [.max, .min]
+
+-- Completeness guard: the gate and the emitter both scan `all`, so a direction forgotten there is
+-- now a build error here (the list literal itself is not exhaustiveness-checked).
+theorem TropicalDir.mem_all (d : TropicalDir) : d ∈ TropicalDir.all := by cases d <;> simp [TropicalDir.all]
 
 /-- The direction whose algebra `alg` is, under EITHER storage kind (storage-agnostic: the emitter
     picks record keys from the algebra alone, after the gate has already tied it to the plan's

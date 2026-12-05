@@ -696,7 +696,7 @@ constructor and no per-direction predicate: the two tropical directions are ONE 
 `.ofAlgebra?` and `.ofAlgebraFor?`. `.maxPlus` (and its superset `.booleanReach`) admit every direction through the single
 `JaxRenderProfile.admitsTropical` (the constructor keeps its historical name); `JaxRenderProfile.admitsStateInit` admits a `.negInf`
 or `.posInf` scan state iff the profile admits tropical and some direction starts there; `jaxAssignSupported` has one `tropical` flag.
-Every match is wildcard-free, so adding a direction is a compile-guided table row, and a gate-only change can no longer render
+Every Lean match is wildcard-free, so adding a direction is compile-guided in Lean (the list `TropicalDir.all` too, via `TropicalDir.mem_all`); the Python tables `_TROPICAL`/`_STATE_INIT` and the emitter strings are guarded by no compiler, only by the runner and fixtures (a missing Python row is a runtime `ValueError`). A gate-only change can no longer render
 min-plus as real with init `0`. The emitter holds `tropicalAlgebraTag` (`max_plus` / `min_plus`), `tropicalSemantics`
 (`ordered_max_plus_v1` / `ordered_min_plus_v1`) and `stateInitMarker` (`zero` / `neg_inf` / `pos_inf`), all wildcard-free, and
 selects the node keys through `TropicalDir.ofAlgebra?`. The runtime holds two tables: `_TROPICAL` (`max_plus`, `min_plus`: semantics
@@ -729,7 +729,7 @@ pins that `TropicalDir.all` lists every constructor; `ScanIversonRefusalTest` ca
 `realOverMin` refused, `minOverMax` a `sourceInvariant` refusal) and `ScanEmptyBaseTest` Row 17 the `∅` min-plus scan. The nonlin
 differential gains `dp_min_segment`, `dp_min_realhist` and `dp_min_empty` (91/82 fixtures; the fast differential 24 fixtures).
 Record: [`papers/min_plus_jax_record.md`](../../../papers/min_plus_jax_record.md); mutation manifests
-`papers/min_plus_jax_mutations_post.json` (Lean half, E-a..E-g and G-a..G-c) and `papers/min_plus_jax_mutations_python.json` (Python
+`papers/min_plus_jax_mutations_post.json` (Lean half, E-a..E-i, G-a..G-d and H-a..H-d) and `papers/min_plus_jax_mutations_python.json` (Python
 half, R1..R5; R4 and R5 need the gitignored `.cache/generated_evalplan_maxplus_smoke{64,32}.py` bundles: regenerate them with
 `run-evalplan-maxplus.py --python <venv python>`).
 
