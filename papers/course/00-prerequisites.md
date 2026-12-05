@@ -18,7 +18,7 @@ We write $\mathbf{Set}^I$ for the functor category $\mathbf{Set}^{\underline{I}}
 
 **Proposition 0.2.** $\mathbf{Set}/I\simeq\mathbf{Set}^I=\mathbf{Set}^{\underline{I}}$ (equivalence of categories).
 
-*Proof.* Let $\Phi(A,p)_i=p^{-1}(i)$, the *fibre* over $i$; a map $h$ over $I$ restricts to fibres because $p'(h(a))=p(a)$. Let $\Psi(B)=(\coprod_i B_i,\ \text{first projection})$, sending $(\beta_i)$ to $(i,b)\mapsto(i,\beta_i(b))$. Then $\Phi\Psi(B)_i\cong B_i$ naturally, and $\Psi\Phi(A,p)=\coprod_i p^{-1}(i)\cong A$ over $I$ via $a\mapsto(p(a),a)$, naturally. $\square$
+*Proof.* We define functors $\Phi:\mathbf{Set}/I\to\mathbf{Set}^I$ and $\Psi:\mathbf{Set}^I\to\mathbf{Set}/I$. An object of $\mathbf{Set}/I$ is a function $p : A\to I$, written $(A,p)$ to name its domain. Let $\Phi(A,p)$ be the family whose component at each $i\in I$ is the *fibre* $\Phi(A,p)_i=p^{-1}(i)\subseteq A$; a map $h$ over $I$ restricts to fibres because $p'(h(a))=p(a)$. Conversely, for a family $B=(B_i)_{i\in I}$ let $\Psi(B)=(\coprod_{i\in I} B_i,\ \text{first projection})$, an object of $\mathbf{Set}/I$, sending a morphism $\beta=(\beta_i)_{i\in I}$ to $(i,b)\mapsto(i,\beta_i(b))$. Then $\Phi\Psi(B)_i\cong B_i$ naturally, and $\Psi\Phi(A,p)=\coprod_{i\in I} p^{-1}(i)\cong A$ over $I$ via $a\mapsto(p(a),a)$, naturally. $\square$
 
 It is an equivalence, not an isomorphism, since sets of pairs are not the original sets. Given $f : I\to J$, composition with $f$, $(A,p)\mapsto(A,f\circ p)$, is a functor $\mathbf{Set}/I\to\mathbf{Set}/J$; Section 3 shows it is the left Kan extension along $f$.
 
