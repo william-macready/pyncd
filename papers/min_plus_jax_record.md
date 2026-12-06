@@ -62,7 +62,7 @@ Same non-docs paths (`leanncd/LeanNCD`, `leanncd/experiments`, `leanncd/test`), 
 | the three production files (gate, emitter, runtime) | +223 / -77 | +299 / -88 |
 | prototype commits (excl. docs) | 8 | 10 (T1a, T1b, T1c x2, T2a, T2b, T3, T4, T5a, T5b) |
 | Lean mutants in the new manifest | 6 (E1-E3, G1-G3) | 10 (E-a..E-g, G-a..G-c); 17 after the review follow-up (adds E-h, E-i, G-d, H-a..H-d) |
-| Python mutants | 5 (R1-R5) | 5 (R1-R5) |
+| Python mutants | 5 (R1-R5) | 5 (R1-R5); 6 after the hygiene commit (adds R6) |
 
 v2 is NOT smaller: it adds about 75 more inserted lines in the three production files (the refactor touches the max-plus path too)
 and takes ten prototype commits against v1's eight. What it buys is that the audit's central hazard class cannot be reintroduced by a gate-only or table-only change, and
@@ -92,10 +92,10 @@ Lean manifest `papers/min_plus_jax_mutations_post.json` (17 entries, all killed;
 f64 algebra; E-b `TropicalDir.initValue` min starts at `-inf`; E-c `tropicalAlgebraTag` min renders the max tag; E-d `tropicalSemantics`
 likewise; E-e `stateInitMarker` renders a `posInf` state as `zero`; E-f `TropicalDir.ofAlgebra?` searches only max; E-g `TropicalDir.all`
 drops min (since the `mem_all` follow-up it dies at that theorem's build error, before `tropicalDirListed` runs); G-a `boolSourceOk` loses the tropical flag; G-b the default `.realOnly` profile admits tropical;
-G-c `admitsStateInit` stops admitting `posInf`. Python manifest `papers/min_plus_jax_mutations_python.json` (R1-R5, all killed): R1 the
+G-c `admitsStateInit` stops admitting `posInf`. Python manifest `papers/min_plus_jax_mutations_python.json` (R1-R5 at execution, all killed; the hygiene commit later added R6, the tag lookup hashing a 0-d numpy tag): R1 the
 `min_plus` reduce identity is `-inf`; R2 `pos_inf` starts at `-inf`; R3 the empty-term fill returns zeros under min-plus; R4
 `_ordered_min` is `jnp.minimum` (killed by `bool_min_tie_order`: every factor product starts at `+0`, so the nonlin fixtures cannot see a
-signed-zero tie); R5 a false Boolean source casts to `-inf` under every tropical algebra. R4 and R5 need the gitignored
+signed-zero tie); R5 a false Boolean source casts to `-inf` under every tropical algebra. R4, R5 and R6 need the gitignored
 `.cache/generated_evalplan_maxplus_smoke{64,32}.py` bundles: regenerate with `run-evalplan-maxplus.py --python <venv python>`.
 
 MC-1, a MANUAL cycle (it is not a manifest entry: `mutation-manifest.sh` reads only the build log, and this mutant builds green, so the tool
@@ -137,9 +137,14 @@ pin (the old killer, `MAX-T1-SCAN-MIN`, flipped to acceptance). A failing `#guar
   comments that contradict the code" (same line count, so no manifest locator moved).
 - Pre-existing numeric Lean line locators in prose: FIXED in the maintained docs (every `AGENTS.md`, `leanncd/docs/*.md`, the
   READMEs) by the hygiene commit "docs: replace numeric Lean locators with identifiers in maintained docs". Left as dated records:
-  `docs/superpowers/`, `leanncd/docs/superpowers/` and `papers/`. Still open in `leanncd/docs/test_portfolio.md`: it names
-  `StMatP'.toStMatP_wellFormed` (no longer exists; nearest live names `StMatP.wellFormed`, `reindexing_wellFormed`) and quotes a
-  predicate-aggregation guard that no longer matches the code.
+  `docs/superpowers/`, `leanncd/docs/superpowers/` and `papers/`. `leanncd/docs/test_portfolio.md` was also stale (it named
+  `StMatP'.toStMatP_wellFormed`, which no longer exists, quoted an outdated predicate-aggregation guard, and mis-stated the
+  theorem inventory and the AggOp steps): FIXED by merges 7320f44d and bb11f75a. A later audit of the rest of that doc
+  (every backticked identifier against the repo, the linked files, the `#lspec` file count, the `KG-*` count, the
+  `predicatePrograms` (10) and `scatterPrograms` (9) corpus sizes against their `#guard`s) found three further stale claims,
+  now fixed: 17 files (18 on disk; `ScatterNonlinRejectTest` was unlisted), "105 assertions" (136 named `test` entries) and
+  "all 19 `KG-*` gaps" (`KnownGapTest` cross-references 18). Not verified: the "7 entries" of the curated three-way scan set
+  (no `length` guard exists for it) and the prose status of each gap row.
 
 ## Follow-up after independent review (2026-12-05)
 
@@ -156,7 +161,7 @@ statement) kills the `minOverMax` refusal; G-d (the scatter compute half graded 
 scatter refusal pins; G-b now also builds `JaxExperiment` and lists every observed failing pin. Not killable as a separate
 mutant: the Row 17 `pos_inf` marker clause (any `posInf` marker mutant also breaks `EvalPlanCodegen`'s own pins, and the Row 17 test
 module is downstream of that module, so it never builds; H-a kills the Row 17 guards by refusing the render). E-g's `expect` was re-observed for that reason: `TropicalDir.mem_all` now fails first (an `unsolved goals` error at the theorem; the exact locator is in the manifest entry), so no mutant reaches the `tropicalDirListed` pin separately (it is redundant to the theorem). Locator-only `expect`s
-of older entries are unchanged and still go stale on a line shift. Parked, not addressed: Python-side gaps (R1-R5 run float64
+of older entries are unchanged and still go stale on a line shift. Parked, not addressed: Python-side gaps (R1-R6 run float64
 only; no mutant for the Iverson annihilator under min or for the min gradient views).
 
 ## Value-grep sweep (slice-plan checklist; stale values and wording this slice moved)
@@ -197,4 +202,4 @@ and `2026-11-30-explicit-empty-base.md`.
 
 | Item | Value |
 |---|---|
-| Authoring + prototype + review tokens | |
+| Authoring + prototype + review tokens | not measurable per slice: the authoring session (id `99c15b45-61c8-4e1a-96f3-0b35a9c7d60b`) also covers earlier slices, the tooling slices and the follow-ups, so `slice-plan/token-report.py` on it gives a session total, not a min-plus total. Rule 6's authoring target (about 50M) is therefore neither shown met nor shown breached. |

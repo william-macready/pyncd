@@ -67,10 +67,12 @@ Per the agreed scope:
 - **Advanced/generative domains** (§12b): diffusion, mixture-of-experts, state-space
   models, positional encodings, contrastive.
 
-All 17 files below are implemented, registered in `lakefile.toml`, and build green via
-`lake build Tests`. 105 assertions total; every numeric value was hand-computed independently.
+All 18 files below are implemented, registered in `lakefile.toml`, and build green via
+`lake build Tests`. The 14 `#lspec` files hold 136 named `test` entries (counted from the files), plus the
+`run_cmd do` assertions in `RecurrenceTest`, `RejectTest` and `ScatterNonlinRejectTest`; every numeric value was
+hand-computed independently.
 14 runtime test files use `#lspec group` with named `test` entries for grouped, named failure
-reporting; `RejectTest` and `KnownGapTest` are unchanged; `RecurrenceTest` is hybrid (RC4 stays
+reporting; `RejectTest`, `ScatterNonlinRejectTest` and `KnownGapTest` use no `#lspec`; `RecurrenceTest` is hybrid (RC4 stays
 `run_cmd do`, remainder in `#lspec group`).
 
 | File | Section | IDs implemented | IDs skipped ([✔]/[F]/parse-fail) |
@@ -90,7 +92,8 @@ reporting; `RejectTest` and `KnownGapTest` are unchanged; `RecurrenceTest` is hy
 | [`GenerativeTest.lean`](../test/Eval/Portfolio/GenerativeTest.lean) | §12b | DF1–DF4, ME1–ME3, SS1–SS3, PE1, CL1–CL4, CL3b (DF4/CL4 use inline `sin(...)`/`log(...)`; CL3/CL3b use `l2normalize`) | PE2/PE3 `[F]` (comment, see note); ME4 `[F]` gather; SS4 → `RejectTest` (comment) |
 | [`ClassicalMLTest.lean`](../test/Eval/Portfolio/ClassicalMLTest.lean) | §12c | CM1–CM6, CM1b (`sqrt(...)`) | CM7–CM9 `[F]` (comment) |
 | [`RejectTest.lean`](../test/Eval/Portfolio/RejectTest.lean) | §13 | RJ3, RJ4, RJ7, SS4/RC4, UF1–UF3 (`.unaryFn` regression: unknown-tensor, causality-violation, domain-violation) — **`run_cmd do` only** (exact `CompileError`/`EvalError` constructor matches) | RJ1/RJ2/RJ5/RJ8/RJ10 (parse-fail or unconstructible — comment); RJ6/RJ9 (don't reject) |
-| [`KnownGapTest.lean`](../test/Eval/Portfolio/KnownGapTest.lean) | §14 | documentation only — cross-references all 19 `KG-*` gaps to their live regression test (if any) | — |
+| [`ScatterNonlinRejectTest.lean`](../test/Eval/Portfolio/ScatterNonlinRejectTest.lean) | §13 | RSN1–RSN4 (Spike-3 Stage 0: a non-identity nonlinearity on a scatter LHS is rejected; the identity case still runs) — **`run_cmd do` only** | — |
+| [`KnownGapTest.lean`](../test/Eval/Portfolio/KnownGapTest.lean) | §14 | documentation only — cross-references 18 `KG-*` gaps to their live regression test (if any); `KG-scanagg` and `KG-2dscan` are fixed and noted in `RecurrenceTest` | — |
 | [`EdgeCaseTest.lean`](../test/Eval/Portfolio/EdgeCaseTest.lean) | §15 | EC1–EC7, EC10–EC15 | EC8 `[✔]`; EC9 parse-fail (comment) |
 
 Run the whole portfolio with `cd leanncd && lake build Tests` (builds the full pre-existing suite
