@@ -729,12 +729,14 @@ fix's cost differs sharply between them:
 
 - **`Eval/*`** (the runtime interpreter: `Shape`, `Gather`, `Contract`, `Scatter`, `Tensor`) —
   `DenseTensor` is a plain runtime record (`{shape : List Nat, data : Array Float}`), not
-  dependently typed; everything is `Except EvalError`. **Zero theorems/lemmas anywhere in
-  `Eval/`.** Every change above is ordinary interpreter code — no proof cost.
+  dependently typed; everything is `Except EvalError`. **One theorem in all of
+  `Eval/`:** `TropicalDir.mem_all` in `Eval/Plan/Executable.lean`, a completeness guard for the JAX gate's direction list that never
+  mentions `AggOp`; every other `Eval/` file has none. Every change above is ordinary interpreter code — no proof cost.
 - **`DSL/Pipeline/Lowering.lean` + `DSL/Target.lean`** — a separate compile-time backend that
-  lowers `IdxExpr` into affine reindexing matrices (`StMatP`, and a dependently-typed
-  `StMatP' (domLen codLen : Nat)`). This track carries real proofs — `reindexing_wellFormed`,
-  `elaborateReindexings_wellFormed`, `StMatP'.toStMatP_wellFormed` — built on the same
+  lowers `IdxExpr` into affine reindexing matrices (`StMatP`, whose `domLen`/`codLen` are plain
+  fields checked by the Bool guard `StMatP.wellFormed`/`StMatP.validate`, not type indices). This
+  track carries real proofs — `reindexing_wellFormed`,
+  `ScanStmt.elaborateReindexings_wellFormed` (both in `Lowering.lean`) — built on the same
   `idxAffineForm` primitive, with a load-bearing comment stating outright that *"`IdxExpr` is
   affine by construction, so there is no non-affine case to reject."* Option-ifying
   `idxAffineForm` (step 1 above) reaches this track too, since it's shared. The existing affine
@@ -776,15 +778,17 @@ between factors, but `agg` reinterprets what "combine" and "reduce" mean arithme
 3. **`DSL/Elab.lean`** (`elabTLAgg`) — extend to build the richer `AggOp` from the new
    `agg(⊕,⊗)` syntax form (currently it only matches the two bare keywords).
 4. **`DSL/Pipeline/Structural.lean`** — the predicate-dtype guard
-   (`unless rhs.agg == .sum do throw (.predicateAgg nm)`) compares against a literal `.sum`
+   (`else if !(rhs.agg == .sum) then throw (CompileError.predicateAgg nm)`) compares against a literal `.sum`
    today; it needs to check "is this the `(sum, ×)` identity combo" instead, with a decision on
    whether any non-`(sum,×)` combo is legal for a `predicate` output (almost certainly not —
    same rejection as today, just re-expressed).
 5. **`DSL/Pipeline/Lowering.lean`** (`Stmt.agg` → `BrOp` tag selection) — this match
    keys **only** on the ⊕ component today to pick `.maxreduce`/`.minreduce`/`.contract`.
    `BrOp` (`DSL/Target.lean`) needs **no new variant** — confirmed by grep that `BrOp` is
-   never referenced anywhere in `Base/Br*.lean`, and no theorem in `Target.lean`/`Lowering.lean`
-   mentions `op`/`BrOp`/`AggOp` in its statement. So this is a purely mechanical relabeling:
+   never referenced anywhere in `Base/Br*.lean`, and no theorem in `DSL/Target.lean` or
+   `DSL/Pipeline/` mentions `BrOp`/`AggOp`/`Stmt.agg` in its statement or proof (the only
+   `BrOp`-mentioning theorems are the `Bridge/AcsetCodec.lean` ones listed in the verdict below,
+   which a new `BrOp` variant would touch — hence none is added). So this is a purely mechanical relabeling:
    destructure the new `AggOp` shape, keep picking the `BrOp` tag from the ⊕ half alone.
 6. **`Eval/Contract.lean`** — `Combine` (currently `{mul, combine, unit0}`) needs
    a 4th field, the ⊗-identity (e.g. `unitOtimes`); `combineFor` needs to derive both
@@ -801,15 +805,23 @@ between factors, but `agg` reinterprets what "combine" and "reduce" mean arithme
 
 #### Proof-burden verdict
 
-**Confirmed proof-free on both tracks** — a sharp contrast with KG-gather (§19.1). Grepping
+**Proof-free for `AggOp` on both tracks** — a sharp contrast with KG-gather (§19.1). Grepping
 `Base/Br*.lean` (the category-theory proof track — `Br.lean`, `BrWiring.lean`) and `spikes/BrNF.lean` (parked out of default build)
 shows **zero references to `BrOp` at all**: that track proves things about categorical
 wiring/composition structure, and never inspects which reduction or combine a step performs.
-Within `DSL/Target.lean`/`DSL/Pipeline/Lowering.lean` themselves, the only theorem
-(`StMatP'.toStMatP_wellFormed`, `Target.lean`) is entirely about reindexing-matrix shape and
-never mentions `op`/`BrOp`/`AggOp`. So unlike KG-gather — where changing `idxAffineForm`'s
-signature ripples into the compile-time well-formedness proofs — generalizing `AggOp` to a
-semiring pair touches **zero existing theorems** anywhere in the repo. It's a data-model
+`DSL/Target.lean` has no theorems, but `DSL/Pipeline/` now carries about 95
+(`Structural`, `RouteFragments`, `RouteSpec`, `Lowering`), mostly about routing and
+reindexing-matrix shape. A whole-tree scan (every `theorem`/`lemma` under `LeanNCD/` and
+`spikes/`, whole-identifier match on `AggOp`, `BrOp`, `Stmt.agg`, `.agg`, `rhs.agg`, `combine`,
+`Combine`, `toBrOp`, `.op`) finds none that mentions `AggOp`, `Stmt.agg`, `.agg` or `Combine`, and
+none in `DSL/Pipeline/` that mentions any of them. The only `BrOp`-mentioning theorems are
+five in `Bridge/AcsetCodec.lean` (`brOpOfIdx?_brOpIdx`, `brOpOfIdx_brOpIdx`, `decode_op`,
+`mem_from_equations`, `from_equation_find`; `decodeStep_eq` in its proof), the `brOpIdx`/`brOpOfIdx`
+codec round-trips, which break only if `BrOp` gains a constructor. So unlike KG-gather — where
+changing `idxAffineForm`'s signature ripples into the compile-time well-formedness proofs —
+generalizing `AggOp` to a semiring pair touches **zero existing theorems**, provided `BrOp` is
+left alone (the scan is lexical: a proof unfolding `ScanStmt.toBrBaseP`, where the `BrOp` tag is chosen,
+would not show up; the `buildStep_*` theorems only project fields of its result). It's a data-model
 extension (`AggOp`) + a grammar addition + an arithmetic generalization in
 `Eval/Contract.lean`/`Eval/Scan.lean`, fully contained to non-proof-bearing code. This is the
 cheaper of the two deferred gaps analyzed so far, on both the interpreter side (as with gather)
