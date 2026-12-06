@@ -9,12 +9,12 @@ Does not own: any concrete instantiation of these classes — none exists anywhe
 ### Find It Fast
 | Looking for... | Go to |
 |---|---|
-| `Algebra`/`ParaAlgebra` classes (functor `F`, equivariance laws) | `Algebra.lean:11-124` |
-| `TargetActegory` class (`actV`, δ_V/δ0_V/υ_V/α_V coherences) | `Target.lean:14-65` |
-| Default target `Mat R := FGModuleCat R` | `Target.lean:68` |
-| Why no `Mat ℝ` instance exists (dimension-impossibility) | `Target.lean:70-78` |
-| Why no `Bool` instance exists (XOR vs ∨/∧ semantics — read this first) | `Target.lean:80-116` |
-| The one proven theorem in this subsystem | `Construct.lean:27-29` (`semiring_choice_split`) |
+| `Algebra`/`ParaAlgebra` classes (functor `F`, equivariance laws) | `Algebra.lean` (`class Algebra`, `class ParaAlgebra`) |
+| `TargetActegory` class (`actV`, δ_V/δ0_V/υ_V/α_V coherences) | `Target.lean` (`class TargetActegory`) |
+| Default target `Mat R := FGModuleCat R` | `Target.lean` (`abbrev Mat`) |
+| Why no `Mat ℝ` instance exists (dimension-impossibility) | `Target.lean` (the `RECORDED OBSTRUCTION` comment after `abbrev Mat`) |
+| Why no `Bool` instance exists (XOR vs ∨/∧ semantics — read this first) | `Target.lean` (the `§7.5 — The R = Bool predicate target` doc block) |
+| The one proven theorem in this subsystem | `semiring_choice_split` in `Construct.lean` |
 
 ## Public API
 
@@ -32,8 +32,8 @@ Does not own: any concrete instantiation of these classes — none exists anywhe
 ## Entry Points
 | Task | Start Here |
 |------|------------|
-| Understand the R=Bool trap before using `Bool` as a target scalar | `Target.lean:80-116` |
-| Instantiate a concrete `TargetActegory`/`Algebra` | `Target.lean:70-78` first (why `Mat ℝ` was deleted, not just unfinished) |
+| Understand the R=Bool trap before using `Bool` as a target scalar | `Target.lean`'s `§7.5 — The R = Bool predicate target` doc block |
+| Instantiate a concrete `TargetActegory`/`Algebra` | `Target.lean`'s `RECORDED OBSTRUCTION` comment first (why `Mat ℝ` was deleted, not just unfinished) |
 
 ## Contracts
 - `Algebra` is a `class`, not a `structure`, specifically so `ParaAlgebra` can `extend` it.

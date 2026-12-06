@@ -73,5 +73,19 @@
    "AssertionError: (('bool_to_tropical_min_true', False), array([-inf, -inf,   0.,   0.,   0.",
    "AssertionError: (('bool_to_tropical_min_true', False), array([-inf, -inf,   0.,   0.,   0.,   0.,   0.]), array([inf, inf,  0.,  0.,  0.,  0.,  0.]))"
   ]
+ },
+ {
+  "label": "R6 (the tropical tag lookup hashes the tag: a 0-d numpy string tag, equal to the string, raises TypeError instead of selecting the algebra)",
+  "task": "MP",
+  "file": "evalplan_affine_runtime.py",
+  "old": "row = _row(_TROPICAL, tag)",
+  "new": "row = _TROPICAL.get(tag)",
+  "verifier": "evalplan_maxplus_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "TypeError: unhashable type: 'numpy.ndarray'"
+  ]
  }
 ]

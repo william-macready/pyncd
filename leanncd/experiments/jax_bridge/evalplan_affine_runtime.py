@@ -183,16 +183,23 @@ _TROPICAL = {"max_plus": ("ordered_max_plus_v1", _ordered_max, -math.inf, "max-p
 _STATE_INIT = {"zero": 0, "neg_inf": -math.inf, "pos_inf": math.inf}
 
 
+def _row(table, key):
+    """The row of the first table key equal to `key`, else `None`. Matching is by `==`, never by hashing, as
+    the old if-chain did: a 0-d numpy string `np.array("max_plus")` equals the tag, and an unhashable
+    unknown tag or marker still reaches the ValueError."""
+    return next((row for k, row in table.items() if bool(key == k)), None)
+
+
 def _algebra(node, dtype):
-    """`(factor_op, factor_id, reduce_op, reduce_id, tropical)` for the node's algebra. Membership is tested
-    on `list(table)` so an unhashable tag or marker still reaches the ValueError, as the old if-chain did."""
+    """`(factor_op, factor_id, reduce_op, reduce_id, tropical)` for the node's algebra."""
     tag = node.get("algebra", "real")
     if tag == "real":
         if "semantics" in node:
             raise ValueError("real nodes use the legacy metadata-free format")
         return jnp.multiply, dtype(1), jnp.add, dtype(0), False
-    if tag in list(_TROPICAL):
-        semantics, reduce_op, reduce_id, name = _TROPICAL[tag]
+    row = _row(_TROPICAL, tag)
+    if row is not None:
+        semantics, reduce_op, reduce_id, name = row
         if node.get("semantics") != semantics:
             raise ValueError(f"{name} requires {semantics} semantics")
         return _ordered_add, dtype(0), reduce_op, dtype(reduce_id), True
@@ -553,13 +560,13 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
         if node.get("semantics") != "ordered_scan_v1":
             raise ValueError("state_init requires ordered_scan_v1 semantics")
         inits = node["state_init"]
-        if len(inits) != len(node["state_shapes"]) or any(i not in list(_STATE_INIT) for i in inits):
+        if len(inits) != len(node["state_shapes"]) or any(_row(_STATE_INIT, i) is None for i in inits):
             raise ValueError("invalid state_init metadata")
     else:
         if "semantics" in node:
             raise ValueError("unknown scan semantics")
         inits = ["zero"] * len(node["state_shapes"])
-    states = [jnp.full(tuple(s), dtype(_STATE_INIT[i]), dtype=dtype)
+    states = [jnp.full(tuple(s), dtype(_row(_STATE_INIT, i)), dtype=dtype)
               for s, i in zip(node["state_shapes"], inits)]
 
     # Base block: once, no context.

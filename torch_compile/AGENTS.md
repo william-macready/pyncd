@@ -49,7 +49,7 @@ Does not own: category theory (consumes `data_structure/`, never defines it) or 
 | Task | Start Here |
 |------|------------|
 | Compile a morphism to a torch module | `torch_compile.py::ConstructedModule.construct` |
-| Register a new plain-function operator (e.g. a new elementwise op) | `torch_compile.py`, near `ConstructedModule.add_function(...)` calls (~line 506-515) |
+| Register a new plain-function operator (e.g. a new elementwise op) | `torch_compile.py`, near `ConstructedModule.add_function(...)` calls |
 | Debug why a `Broadcasted` op picked the wrong torch call shape | `torch_compile.py::broadcast_func`, `bcast.py` |
 | Add support for a masked nonlinearity | `ConstructedMaskedSoftMax`/`ConstructedMaskedNormalize` in `torch_compile.py` |
 
