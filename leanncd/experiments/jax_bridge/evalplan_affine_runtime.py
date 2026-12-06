@@ -476,7 +476,6 @@ def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
 
 
 def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:
-    _check_fn("axiswise", node["fn"])
     x = store[node["source"]]
     shape, axis = tuple(node["shape"]), node["axis_pos"]
     if tuple(x.shape) != shape:
@@ -556,8 +555,6 @@ def _bind_captures(
 ) -> list[Any]:
     local: list[Any] = [None] * block["num_slots"]
     inputs = set(block["input_slots"])
-    for slot in inputs:
-        _check_slot(slot, len(local), "scan block input_slot")
     seen = set()
     for c in captures:
         slot = c["input_slot"]
