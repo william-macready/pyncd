@@ -729,8 +729,9 @@ fix's cost differs sharply between them:
 
 - **`Eval/*`** (the runtime interpreter: `Shape`, `Gather`, `Contract`, `Scatter`, `Tensor`) —
   `DenseTensor` is a plain runtime record (`{shape : List Nat, data : Array Float}`), not
-  dependently typed; everything is `Except EvalError`. **Zero theorems/lemmas anywhere in
-  `Eval/`.** Every change above is ordinary interpreter code — no proof cost.
+  dependently typed; everything is `Except EvalError`. **One theorem in all of
+  `Eval/`:** `TropicalDir.mem_all` in `Eval/Plan/Executable.lean`, a completeness guard for the JAX gate's direction list that never
+  mentions `AggOp`; every other `Eval/` file has none. Every change above is ordinary interpreter code — no proof cost.
 - **`DSL/Pipeline/Lowering.lean` + `DSL/Target.lean`** — a separate compile-time backend that
   lowers `IdxExpr` into affine reindexing matrices (`StMatP`, whose `domLen`/`codLen` are plain
   fields checked by the Bool guard `StMatP.wellFormed`/`StMatP.validate`, not type indices). This
