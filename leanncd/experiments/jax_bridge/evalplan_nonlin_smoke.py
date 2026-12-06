@@ -2946,18 +2946,13 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
                     lambda b: next(n for n in step_nodes(b) if n.get("kind", "assign") == "assign").update(
                         mask_context_rank=1), "not axiswise")
 
-        def zero_steps_no_table(b):
-            next(n for n in b["nodes"] if n.get("kind") == "scan")["step_count"] = 0
-            del marker(b)["include"]
-        must_reject("zero-step scan whose marker node lacks include", zero_steps_no_table, "steps * prod(shape)")
-
         aw_name = "aw_plain" + sfx  # a top-level axiswise node has no step slicer, so a marker there must refuse
         aw_in = {n: reconstruct(e) for n, e in by[aw_name]["inputs"].items()}
         must_reject("marker on a top-level axiswise node",
                     lambda b: next(n for n in b["nodes"] if n.get("kind") == "axiswise").update(mask_context_rank=1),
                     "step-aware axiswise mask needs a step slicer", plan=by[aw_name]["plan"], run_in=aw_in)
         print(f"{name}: step-mask marker negative cases rejected (short table, rank 0/True, assign node, "
-              "zero-step missing table, top-level axiswise)", flush=True)
+              "top-level axiswise)", flush=True)
 
 
 def np_iv_hist(inp: dict, kind: str, live=None) -> dict:
@@ -3711,9 +3706,9 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
 
 
 def kv_nat_zero_pins(by: dict, sfx: str) -> None:
-    """`kv_nat_zero`: `kv_nat` at one token (`iter t = 1`, `axis s = 1`), a scan with ZERO steps. The runtime returns the
-    base overlay (`Y = Y0`, `Kh = K0`, `Vh = V0`) after validating the step block's assignment factors and step-mask
-    markers, a path no other Lean-generated fixture reaches. Pins: the emitted scan has `step_count == 0` and every
+    """`kv_nat_zero`: one token (`iter t = 1`, `axis s = 1`) with a step-only relu, a scan with ZERO steps.
+    The runtime validates static step metadata without executing the step, then returns the base overlay
+    (`Y = Y0`, `Kh = K0`, `Vh = V0`). Pins: the emitted scan has `step_count == 0` and every
     step-block include table (the softmax mask and the Iverson factor) is EMPTY; Y/Kh/Vh are the base values EXACTLY in
     all three views; the other exports match the `kv_nat` numpy model (which yields no step for one token)."""
     nm = "kv_nat_zero" + sfx
@@ -3723,6 +3718,11 @@ def kv_nat_zero_pins(by: dict, sfx: str) -> None:
     assert all(np.all(np.isfinite(a)) for a in inp.values()) and float(np.max(np.abs(inp["V0"]))) > 0, nm
     (sc,) = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
     assert sc["step_count"] == 0, (nm, "not a zero-step scan", sc["step_count"])
+    assert [n["fn"] for n in sc["step"]["nodes"] if n.get("kind") == "pointwise"] == ["relu"], nm
+    assert all(w["index"] == [] for w in sc["step_writes"]), nm
+    assert all(f["safe_index"] == [] and f["mask"] == []
+               for n in sc["step"]["nodes"] for t in n.get("terms", []) for f in t["factors"]
+               if f.get("tag", "read") == "read"), nm
     (aw,) = [n for n in sc["step"]["nodes"] if n.get("kind") == "axiswise"]
     assert aw["include"] == [] and aw.get("mask_context_rank") == 1, (nm, "softmax mask table", aw)
     ivs = [(t["iteration_shape"], fac["include"]) for n in sc["step"]["nodes"] for t in n.get("terms", [])
@@ -3736,6 +3736,120 @@ def kv_nat_zero_pins(by: dict, sfx: str) -> None:
             assert np.array_equal(np.asarray(out[n], dtype=np.float64), inp[base].astype(np.float64)[:, None]), (nm, who, n, "not the base value")
     print(f"{nm}: step_count 0, mask table {aw['include']}, Iverson table {ivs[0][1]} (shape {ivs[0][0]}); Y == Y0, Kh == K0, Vh == V0 exactly in lean/eager/jit", flush=True)
     print_conv_stats(nm)
+    zero_scan_node_pins(by, sfx)
+    zero_scan_capture_write_pins(by, sfx)
+
+
+def _zero_scan_checks(by, sfx, cases, accepts):
+    """Mutate only the named fault in a Lean-emitted zero-step plan; never evaluate its step block."""
+    fx = by["kv_nat_zero" + sfx]
+    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+    want = rt.run_named(fx["plan"], inputs, JDT)
+    for label, mutate, reason in cases + [(label, mutate, None) for label, mutate in accepts]:
+        for jit in (False, True):
+            plan = copy.deepcopy(fx["plan"])
+            scan = next(n for n in plan["nodes"] if n.get("kind") == "scan")
+            assert scan["step_count"] == 0 and all(w["index"] == [] for w in scan["step_writes"])
+            mutate(scan)
+            run_block = rt._run_block
+
+            def no_step(block, *args):
+                assert block is not scan["step"], (label, "zero-step body was evaluated")
+                return run_block(block, *args)
+
+            rt._run_block = no_step
+            try:
+                try:
+                    run = lambda xs: rt.run_named(plan, xs, JDT)
+                    got = jax.jit(run)(inputs) if jit else run(inputs)
+                except ValueError as err:
+                    assert reason is not None and reason in str(err), (label, jit, str(err), reason)
+                else:
+                    if reason is not None:
+                        raise AssertionError(("zero-step metadata silently admitted", label, jit))
+                    else:
+                        assert got.keys() == want.keys(), label
+                        for name in want:
+                            assert np.array_equal(np.asarray(got[name]).view(UDT), np.asarray(want[name]).view(UDT)), (label, jit, name)
+            finally:
+                rt._run_block = run_block
+    print(f"kv_nat_zero{sfx}: {len(cases)} zero-step refusals, {len(accepts)} accept-neighbours, eager/jit; no step executed", flush=True)
+
+
+def zero_scan_node_pins(by: dict, sfx: str) -> None:
+    def node(scan, kind):
+        return next(n for n in scan["step"]["nodes"] if n.get("kind", "assign") == kind)
+
+    def static_mask(scan):
+        axiswise = node(scan, "axiswise")
+        axiswise.pop("mask_context_rank")
+        axiswise["include"] = [1] * int(np.prod(axiswise["shape"]))
+
+    cases = [
+        ("unknown pointwise fn", lambda s: node(s, "pointwise").update(fn="future"), "unsupported pointwise fn"),
+        ("unknown axiswise fn", lambda s: node(s, "axiswise").update(fn="future"), "unsupported axiswise fn"),
+        ("zero-step missing include", lambda s: node(s, "axiswise").pop("include"), "steps * prod(shape)"),
+    ]
+    cases += [(f"step kind {kind}", lambda s, k=kind: node(s, "pointwise").update(kind=k), "unsupported scan step node kind")
+              for kind in ("future", "scan", "scatter")]
+    accepts = [(f"pointwise {fn}", lambda s, f=fn: node(s, "pointwise").update(fn=f))
+               for fn in ("relu", "sigmoid", "tanh", "gelu", "leakyrelu")]
+    accepts += [(f"axiswise {fn}", lambda s, f=fn: node(s, "axiswise").update(fn=f))
+                for fn in ("softmax", "normalize", "l2normalize")]
+    accepts.append(("static axiswise mask is not step-stacked", static_mask))
+    _zero_scan_checks(by, sfx, cases, accepts)
+
+
+def zero_scan_capture_write_pins(by: dict, sfx: str) -> None:
+    cases = []
+    for block in ("step", "base"):
+        captures = block + "_captures"
+        writes = block + "_writes"
+        cases += [
+            (f"{block} missing capture", lambda s, c=captures: s[c].pop(), "scan captures must cover block inputs"),
+            (f"{block} duplicate capture", lambda s, c=captures: s[c].append(copy.deepcopy(s[c][0])), "duplicate scan capture input_slot"),
+            (f"{block} noninput capture", lambda s, b=block, c=captures: s[c][0].update(
+                input_slot=next(i for i in range(s[b]["num_slots"]) if i not in s[b]["input_slots"])),
+             "scan capture input_slot is not a block input"),
+        ]
+        for bad in (-1, 10**6, True):
+            cases += [
+                (f"{block} capture input {bad}", lambda s, c=captures, v=bad: s[c][0].update(input_slot=v), "scan capture input_slot outside"),
+                (f"{block} capture external {bad}", lambda s, c=captures, v=bad: next(x for x in s[c] if "external" in x).update(external=v),
+                 "scan capture external outside"),
+                (f"{block} write state {bad}", lambda s, w=writes, v=bad: s[w][0].update(state=v), f"{block} write state outside"),
+                (f"{block} write output {bad}", lambda s, w=writes, v=bad: s[w][0].update(output_slot=v), f"{block} write output_slot outside"),
+            ]
+    for bad in (-1, 10**6, True):
+        cases.append((f"step capture state {bad}", lambda s, v=bad: next(c for c in s["step_captures"] if "state" in c).update(state=v),
+                      "scan capture state outside"))
+        cases.append((f"step node dest {bad}", lambda s, v=bad: s["step"]["nodes"][0].update(dest=v), "scan step dest outside"))
+        cases.append((f"step node source {bad}", lambda s, v=bad: next(n for n in s["step"]["nodes"] if n.get("kind") == "pointwise").update(source=v),
+                      "scan step source outside"))
+        cases.append((f"step factor source {bad}", lambda s, v=bad: next(
+            f for n in s["step"]["nodes"] for t in n.get("terms", []) for f in t["factors"] if f.get("tag", "read") == "read").update(source_slot=v),
+                      "scan step factor source_slot outside"))
+    cases += [
+        ("empty step term iteration shape", lambda s: s["step"]["nodes"][0]["terms"][0].update(iteration_shape=[]), "step extent != 0"),
+        ("wrong step term extent", lambda s: s["step"]["nodes"][0]["terms"][0]["iteration_shape"].__setitem__(0, 1), "step extent != 0"),
+        ("base cannot capture state", lambda s: s["base_captures"][0].update(state=s["base_captures"][0].pop("external")),
+         "a base block cannot capture a scan state"),
+        ("nonempty zero-step write", lambda s: s["step_writes"][0]["index"].append(0), "zero-step write index must be empty"),
+        ("nonempty zero-step safe_index", lambda s: next(
+            f for n in s["step"]["nodes"] for t in n.get("terms", []) for f in t["factors"] if f.get("tag", "read") == "read")["safe_index"].append(0),
+         "step factor table is not steps * local entries"),
+        ("nonempty zero-step mask", lambda s: next(
+            f for n in s["step"]["nodes"] for t in n.get("terms", []) for f in t["factors"] if f.get("tag", "read") == "read")["mask"].append(1),
+         "step factor table is not steps * local entries"),
+    ]
+    accepts = [
+        ("unchanged empty tables", lambda s: None),
+        ("step write output is a captured input", lambda s: s["step_writes"][0].update(output_slot=s["step"]["input_slots"][0])),
+        ("base write output is a captured input", lambda s: s["base_writes"][0].update(output_slot=s["base"]["input_slots"][0])),
+        ("last local output slot", lambda s: s["step_writes"][0].update(output_slot=s["step"]["num_slots"] - 1)),
+        ("capture order is immaterial", lambda s: (s["base_captures"].reverse(), s["step_captures"].reverse())),
+    ]
+    _zero_scan_checks(by, sfx, cases, accepts)
 
 
 DP_REAL_LIVE = lambda s, t: s <= t

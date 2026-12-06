@@ -115,6 +115,10 @@ pin (the old killer, `MAX-T1-SCAN-MIN`, flipped to acceptance). A failing `#guar
 
 ## Parked (Rule 14; none is needed for the goal)
 
+Historical list at min-plus landing. Follow-up 2026-12-06: E1/E2 are now implemented together on the
+Direct path (runtime guards and genuine Lean zero-step fixture provenance); the entries below retain
+the original pre-fix observations. Current scope/counts: the bridge README's zero-step follow-up.
+
 - Min-plus on scatter, pointwise and axiswise: the gates are default `.realOnly` / absent by design; owner decision.
 - `∅` KV-variant fixtures (windowed, multi-head, normalize) in min-plus or max-plus: about 1 dispatch each.
 - Zero-step runtime validation (audit E1): pointwise/axiswise `fn`, captures and step writes are not validated at zero steps; a naive

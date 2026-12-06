@@ -226,6 +226,17 @@ zero-step record exists, and none of the negative cases uses one. Cost: 1 Direct
 `contextProg` in `EvalPlanMaxPlusSmoke.lean`, re-point the 4 cases + accept-neighbour). A min-plus slice adding a min
 context fixture could add its `iter t = 1` twin at no extra dispatch.
 
+**Follow-up 2026-12-06 (E1/E2 implemented; observations above retained as pre-fix evidence).**
+The Python runtime now validates step kinds/functions, captures and local/state/external slots, stacked
+factor tables and zero-step-safe writes before returning the base overlay. Empty tables remain legal;
+a write output can be a block input. No step executes during zero-step validation.
+`scan_context_zero`, `scan_context_zero_min` and `bool_scan_zero` are Lean-emitted extent-one donors
+with reference values, consistent inputs and empty stacked tables. The old synthetic zero-step mutations
+are replaced; `kv_nat_zero` now includes a step-only relu so function-name regressions also use a genuine
+zero-step pointwise node. Both precisions run the same rejection and accept-neighbour checks.
+See the bridge README's dated follow-up for current counts and targeted commands; E3 and the other
+parked observations are unchanged.
+
 **E3. `JS-T1-04` baseline anchor: RE-OPENED (was fixed 2026-11-22, `a4552839`; line drift broke it again).**
 The control lives in `papers/semantics/jax_scatter_mutations_post.json` (not the f32 manifest). Its `old`
 (`    | .scatter s => entries := entries.push (← renderScatterNode sigs ni s)\n`) occurs exactly once (`renderAffineNodesArray`),
