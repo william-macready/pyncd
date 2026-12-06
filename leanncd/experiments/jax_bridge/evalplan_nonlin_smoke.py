@@ -2985,13 +2985,13 @@ def np_iv_hist(inp: dict, kind: str, live=None) -> dict:
     return dict(Y=y, Kn=X @ Wk.T, Vn=X @ Wv.T, Qr=X @ Wq.T)
 
 
-TROPICAL_NP = {"max": (max, -np.inf), "min": (min, np.inf)}  # direction -> (reduction, its identity: the empty reduction)
+TROPICAL_NP = {"max": (max, -np.inf, np.argmax), "min": (min, np.inf, np.argmin)}  # direction -> (reduction, its identity: the empty reduction, its argwinner)
 
 
 def np_dp_segment(d0, w, live, direction: str = "max") -> np.ndarray:
     """D[j, t+1] = max (`direction="min"`: min) over s with live(s, t) of D[j, s] + W[s, t] (-inf / +inf when empty), by a
     plain double loop."""
-    agg, empty = TROPICAL_NP[direction]
+    agg, empty, _ = TROPICAL_NP[direction]
     n_j, (n_s, n_t) = len(d0), w.shape
     d = np.full((n_j, n_t), empty)
     d[:, 0] = d0
@@ -3002,10 +3002,21 @@ def np_dp_segment(d0, w, live, direction: str = "max") -> np.ndarray:
     return d
 
 
+def prefix_winner_counts(inp: dict, cw, direction: str) -> np.ndarray:
+    """Analytic gradient w.r.t. W of sum(cw * D[:, 2:]) for D[j, t+1] = max (`direction="min"`: min) W[j, 0..t-1]: cw[j, t-1] at the
+    prefix's argwinner (`np.argmax` / `np.argmin` directly, no negation)."""
+    arg, w = TROPICAL_NP[direction][2], inp["W"]
+    ref = np.zeros(w.shape)
+    for j in range(len(w)):
+        for t in range(1, cw.shape[1] + 1):
+            ref[j, int(arg(w[j, :t]))] += float(cw[j, t - 1])
+    return ref
+
+
 def segment_tie_model(d0, w, live, rows, direction: str) -> tuple:
     """Independent plain-loop model of `np_dp_segment` over `rows`, sorting the candidates in the direction's own order (no
     negation): returns (D, best-vs-second gaps of every reduction with two finite candidates)."""
-    _, empty = TROPICAL_NP[direction]
+    _, empty, _ = TROPICAL_NP[direction]
     n_s, n_t = w.shape
     d, gaps = np.full((len(d0), n_t), empty), []
     d[:, 0] = d0
@@ -3735,7 +3746,7 @@ def np_dp_hist(inp: dict, h0, unwritten: float, live=DP_REAL_LIVE, direction: st
     `unwritten`. D[:, 0] = D0 and D[:, t+1] = max (`direction="min"`: min) over the slots s with `live(s, t)` of the history
     AS IT STANDS at step t (slot s is written iff s <= t, otherwise it still holds `unwritten`). `np_dp_realhist` and
     `np_dp_empty` are the max-plus instances, `dp_min_realhist` and `dp_min_empty` the min-plus ones."""
-    agg, empty = TROPICAL_NP[direction]
+    agg, empty, _ = TROPICAL_NP[direction]
     w, d0 = (np.asarray(inp[n], dtype=np.float64) for n in ("W", "D0"))
     n_j, n_t = w.shape
     h = np.full((n_j, n_t), unwritten)
@@ -3852,10 +3863,7 @@ def dp_empty_pins(by: dict, sfx: str) -> None:
 
     # ---- gradient of sum(cw * D[:, 2:6]) w.r.t. W: D[j, t+1] = max W[j, 0..t-1] for t >= 1, so the gradient is cw at the argmax
     cw = np.asarray([[0.7, -0.3, 0.9, -1.1], [-1.1, 0.8, -0.6, 0.4], [0.6, 1.2, -0.8, 0.3]], dtype=NDT)
-    ref = np.zeros((3, 6))
-    for j in range(3):
-        for t in range(1, 5):
-            ref[j, int(np.argmax(inp["W"][j, :t]))] += float(cw[j, t - 1])
+    ref = prefix_winner_counts(inp, cw, "max")
     jin = {n: jnp.asarray(a) for n, a in inp.items()}
     grad_plan = jax.grad(lambda m: jnp.sum(cw * rt.run_named(fx["plan"], {**jin, **m}, JDT)["D"][:, 2:6]))
     model_in = {"W": jin["W"]}
@@ -4056,10 +4064,7 @@ def dp_min_empty_pins(by: dict, sfx: str) -> None:
 
     # ---- gradient of sum(cw * D[:, 2:6]) w.r.t. W: D[j, t+1] = min W[j, 0..t-1] for t >= 1, so the gradient is cw at the argmin
     cw = np.asarray([[0.7, -0.3, 0.9, -1.1], [-1.1, 0.8, -0.6, 0.4], [0.6, 1.2, -0.8, 0.3]], dtype=NDT)
-    ref = np.zeros((3, 6))
-    for j in range(3):
-        for t in range(1, 5):
-            ref[j, int(np.argmin(inp["W"][j, :t]))] += float(cw[j, t - 1])
+    ref = prefix_winner_counts(inp, cw, "min")
     jin = {n: jnp.asarray(a) for n, a in inp.items()}
     grad_plan = jax.grad(lambda m: jnp.sum(cw * rt.run_named(fx["plan"], {**jin, **m}, JDT)["D"][:, 2:6]))
     model_in = {"W": jin["W"]}
