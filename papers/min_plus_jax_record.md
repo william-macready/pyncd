@@ -126,16 +126,20 @@ pin (the old killer, `MAX-T1-SCAN-MIN`, flipped to acceptance). A failing `#guar
   `iverson_admitted_in_maxplus-64/32` among them): pre-existing drift, untouched.
 - The three `dp_min_*` Lean programs stay clones of their max-plus donors (observation, not a task: `tlprog!` literals cannot be
   parametrised by direction).
-- Algebra tag / state-init marker hashing (executor review): the runtime looks the tag up in `_TROPICAL` and the marker in
-  `_STATE_INIT` by hash, so non-string metadata (a NumPy array, say) raises `TypeError` where the base raised `ValueError` or
-  initialised to zero. The Lean emitter never produces such metadata. About 1 Direct dispatch if supported.
-- Duplicated NumPy oracles (executor review): the gradient and tie-freedom oracles `dp_empty_pins`/`dp_min_empty_pins` and
-  `dp_grad_pins`/`dp_min_segment_pins` could share direction-parameterised helpers; fixture-specific assertions would stay.
-  About 1 Direct dispatch.
+- Algebra tag / state-init marker hashing (executor review): FIXED by the hygiene commit "min-plus hygiene: match algebra tag and
+  state-init marker by equality, as base did" (`_row` in the runtime; pinned by a numpy 0-d metadata check in
+  `evalplan_maxplus_smoke.py` and by the Python mutant R6; the max-plus runner summaries are unchanged).
+- Duplicated NumPy oracles (executor review): FIXED by two hygiene commits ("share the NumPy winner-count and tie-freedom oracles
+  by direction", "share the prefix winner-count oracle by direction"): `segment_tie_model` and `prefix_winner_counts` take a
+  direction and read `np.argmax`/`np.argmin` from `TROPICAL_NP`; min is never evaluated as negated max. Full float64 and float32
+  smokes were run after the first commit, the fast differential after both.
 - Stale inline emitter comments (executor review): FIXED by the follow-up commit "min-plus follow-up: fix emitter and runtime
   comments that contradict the code" (same line count, so no manifest locator moved).
-- Pre-existing numeric Lean line locators in prose (`leanncd/AGENTS.md`, `leanncd/docs/test_portfolio.md`): identifier-only
-  cleanup, about 1 Direct dispatch; untouched.
+- Pre-existing numeric Lean line locators in prose: FIXED in the maintained docs (every `AGENTS.md`, `leanncd/docs/*.md`, the
+  READMEs) by the hygiene commit "docs: replace numeric Lean locators with identifiers in maintained docs". Left as dated records:
+  `docs/superpowers/`, `leanncd/docs/superpowers/` and `papers/`. Still open in `leanncd/docs/test_portfolio.md`: it names
+  `StMatP'.toStMatP_wellFormed` (no longer exists; nearest live names `StMatP.wellFormed`, `reindexing_wellFormed`) and quotes a
+  predicate-aggregation guard that no longer matches the code.
 
 ## Follow-up after independent review (2026-12-05)
 
@@ -151,7 +155,7 @@ opposite-infinity history certifies any reader) kills the `realOverMin` refusal;
 statement) kills the `minOverMax` refusal; G-d (the scatter compute half graded under the tropical-admitting profile) kills the
 scatter refusal pins; G-b now also builds `JaxExperiment` and lists every observed failing pin. Not killable as a separate
 mutant: the Row 17 `pos_inf` marker clause (any `posInf` marker mutant also breaks `EvalPlanCodegen`'s own pins, and the Row 17 test
-module is downstream of that module, so it never builds; H-a kills the Row 17 guards by refusing the render). E-g's `expect` was re-observed for that reason: `TropicalDir.mem_all` now fails first (`Executable.lean:274:71: unsolved goals`), so no mutant reaches the `tropicalDirListed` pin separately (it is redundant to the theorem). Locator-only `expect`s
+module is downstream of that module, so it never builds; H-a kills the Row 17 guards by refusing the render). E-g's `expect` was re-observed for that reason: `TropicalDir.mem_all` now fails first (an `unsolved goals` error at the theorem; the exact locator is in the manifest entry), so no mutant reaches the `tropicalDirListed` pin separately (it is redundant to the theorem). Locator-only `expect`s
 of older entries are unchanged and still go stale on a line shift. Parked, not addressed: Python-side gaps (R1-R5 run float64
 only; no mutant for the Iverson annihilator under min or for the min gradient views).
 
