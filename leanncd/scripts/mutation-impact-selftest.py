@@ -50,10 +50,10 @@ def main() -> int:
         assert "IMPACTED lean papers/test_mutations.json dependent" in lines, lines
         assert not any("IMPACTED lean" in x and "independent" in x for x in lines), lines
         assert any(x.startswith("UNKNOWN papers/test_mutations.json unresolved unresolved_locator:") for x in lines), lines
-        assert lines[-1] == "SUMMARY lean 1/3 python 1/1 unknown 1", lines
+        assert lines[-1] == "SUMMARY lean 1/3 python 1/1 unknown 1 unmatched 0", lines
         lines = run("leanncd/lakefile.toml")
         assert "IMPACTED lean papers/test_mutations.json dependent independent unresolved" in lines, lines
-        assert lines[-1] == "SUMMARY lean 3/3 python 0/1 unknown 1", lines
+        assert lines[-1] == "SUMMARY lean 3/3 python 0/1 unknown 1 unmatched 0", lines
         lines = run("papers/test_mutations.json")
         assert "IMPACTED lean papers/test_mutations.json dependent independent unresolved" in lines, lines
         lines = run("leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py")
@@ -71,6 +71,16 @@ def main() -> int:
         )
         assert "IMPACTED lean papers/test_mutations.json independent" in lines, lines
         print("Batteries import: no UNKNOWN")
+        # A runner script or an uncovered module selects nothing; it must not look like a docs-only change.
+        for name in ("leanncd/scripts/runner.sh", "leanncd/Core/Uncovered.lean"):
+            lines = run(name)
+            assert f"UNMATCHED {name}" in lines, (name, lines)
+            assert lines[-1].endswith("unmatched 1"), (name, lines)
+        lines = run("leanncd/docs/notes.md", "leanncd/lakefile.toml", "papers/test_mutations.json")
+        assert not any(x.startswith("UNMATCHED") for x in lines), ("docs/config/manifest are matched", lines)
+        lines = run("leanncd/Core/Leaf.lean", "leanncd/scripts/runner.sh")
+        assert lines[-1].endswith("unmatched 1") and "UNMATCHED leanncd/Core/Leaf.lean" not in lines, lines
+        print("unmatched files: reported, docs/config/manifests/covered files are not")
     print("mutation-impact selftest: PASSED")
     return 0
 

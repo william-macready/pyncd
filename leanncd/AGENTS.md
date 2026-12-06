@@ -225,9 +225,12 @@ in entry order. An empty selection is an error. Optional `task` fields must be s
 an unknown task ID reports the manifest's available IDs (or none). The script's header documents the format.
 
 Companions to `--control end`: Python `only` selects fixtures/pins for mutated runs of the two
-`*_fast` verifiers, never baselines or controls. `python3 leanncd/scripts/mutation-impact.py --repo
-<checkout> --since <git-rev>` (or `--files <path>...`) reports advisory impact; UNKNOWN entries still
-need running and no gate is skipped.
+`*_fast` verifiers, never baselines or controls. Measured gain is small (min-plus 389.7 s to 335.6 s,
+explicit-empty 216.3 s to 187.9 s, verdicts identical): baseline, final control and per-process
+startup dominate, so do not expect more from further `only` work. `python3
+leanncd/scripts/mutation-impact.py --repo <checkout> --since <git-rev>` (or `--files <path>...`)
+reports advisory impact; UNKNOWN entries still need running, UNMATCHED files (a non-doc file no entry
+depends on, e.g. a runner script) mean the selector cannot say, and no gate is skipped.
 
 The controlling session should invoke mutation cycles directly rather than delegating the shell
 command to a subagent: subagent permission scope is loaded from the creator session's worktree,

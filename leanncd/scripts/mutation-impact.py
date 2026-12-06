@@ -154,6 +154,8 @@ def report(repo: Path, changed: set[str]) -> list[str]:
     deps = Dependencies(repo)
     impacted = {}
     unknown = []
+    covered = set()
+    manifests = set()
     totals = {"lean": 0, "python": 0}
     counts = {"lean": 0, "python": 0}
     for manifest in sorted((repo / "papers").rglob("*mutations*.json")):
@@ -161,6 +163,7 @@ def report(repo: Path, changed: set[str]) -> list[str]:
         if not isinstance(entries, list):
             continue
         path = manifest.relative_to(repo).as_posix()
+        manifests.add(path)
         for entry in entries:
             kind = "lean" if "targets" in entry else "python" if "runs" in entry else None
             if kind is None:
@@ -168,7 +171,9 @@ def report(repo: Path, changed: set[str]) -> list[str]:
             totals[kind] += 1
             force = path in changed or (kind == "lean" and bool(CONFIG & changed))
             try:
-                selected = bool(deps.entry(entry, kind) & changed) or force
+                depends = deps.entry(entry, kind)
+                covered |= depends
+                selected = bool(depends & changed) or force
             except Unknown as error:
                 unknown.append(f"UNKNOWN {path} {entry['label']} {error}")
                 selected = force
@@ -179,8 +184,15 @@ def report(repo: Path, changed: set[str]) -> list[str]:
     lines = [f"IMPACTED {kind} {path} {' '.join(sorted(labels))}"
              for (kind, path), labels in sorted(impacted.items())]
     lines.extend(sorted(unknown))
+    # A changed non-doc file that no entry depends on (a runner script, an uncovered module) selects
+    # nothing, which would otherwise read like the all-clear a docs-only change gets.
+    unmatched = sorted(p for p in changed
+                       if p not in covered and p not in manifests and p not in CONFIG
+                       and not p.endswith(".md"))
+    lines.extend(f"UNMATCHED {p}" for p in unmatched)
     lines.append(f"SUMMARY lean {counts['lean']}/{totals['lean']} "
-                 f"python {counts['python']}/{totals['python']} unknown {len(unknown)}")
+                 f"python {counts['python']}/{totals['python']} unknown {len(unknown)} "
+                 f"unmatched {len(unmatched)}")
     return lines
 
 
