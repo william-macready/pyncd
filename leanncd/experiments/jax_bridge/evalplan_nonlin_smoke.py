@@ -3002,6 +3002,23 @@ def np_dp_segment(d0, w, live, direction: str = "max") -> np.ndarray:
     return d
 
 
+def segment_tie_model(d0, w, live, rows, direction: str) -> tuple:
+    """Independent plain-loop model of `np_dp_segment` over `rows`, sorting the candidates in the direction's own order (no
+    negation): returns (D, best-vs-second gaps of every reduction with two finite candidates)."""
+    _, empty = TROPICAL_NP[direction]
+    n_s, n_t = w.shape
+    d, gaps = np.full((len(d0), n_t), empty), []
+    d[:, 0] = d0
+    for t in range(n_t - 1):
+        for j in rows:
+            c = sorted((d[j, s] + w[s, t] for s in range(n_s) if live(s, t)), reverse=direction == "max")
+            d[j, t + 1] = c[0] if c else empty
+            fin = [x for x in c if np.isfinite(x)]
+            if len(fin) >= 2:
+                gaps.append(abs(fin[0] - fin[1]))
+    return d, gaps
+
+
 IV_LIVE = {"kv_hist": lambda s, t: s <= t, "lin_hist": lambda s, t: s <= t and s > t - 3,
            "dp_segment": lambda s, t: s <= t and s > t - 3}
 
@@ -3217,16 +3234,7 @@ def dp_grad_pins(by: dict, sfx: str) -> None:
     assert w.shape == (5, 7) and len(d0) == 3, (nm, w.shape)  # 6 steps: D is (3, 7)
 
     # tie-freedom, independent of the runtime: best-vs-second finite candidate gap of every max the loss depends on
-    d = np.full((len(d0), n_t), -np.inf)
-    d[:, 0] = d0
-    gaps = []
-    for t in range(n_t - 1):
-        for j in rows:
-            c = sorted((d[j, s] + w[s, t] for s in range(n_s) if live(s, t)), reverse=True)
-            d[j, t + 1] = c[0] if c else -np.inf
-            fin = [x for x in c if np.isfinite(x)]
-            if len(fin) >= 2:
-                gaps.append(fin[0] - fin[1])
+    d, gaps = segment_tie_model(d0, w, live, rows, "max")
     want = np_dp_segment(d0, w, live)
     assert np.array_equal(want[rows], d[rows]), (nm, "plain loop vs np_dp_segment")
     assert len(gaps) >= 6, (nm, "too few multi-candidate maxes", len(gaps))
@@ -3909,16 +3917,7 @@ def dp_min_segment_pins(by: dict, sfx: str) -> None:
     # ---- gradient: tie-free (independent plain loop), eager = jit = pure-JAX jnp.min model = central differences --------
     rows = [0, 2]  # the finite output rows; row 1 is the absorbing +inf row (D0[1] = +inf)
     n_s, n_t = w.shape
-    d = np.full((len(d0), n_t), np.inf)
-    d[:, 0] = d0
-    gaps = []
-    for t in range(n_t - 1):
-        for j in rows:
-            c = sorted(d[j, s] + w[s, t] for s in range(n_s) if live(s, t))
-            d[j, t + 1] = c[0] if c else np.inf
-            fin = [x for x in c if np.isfinite(x)]
-            if len(fin) >= 2:
-                gaps.append(fin[1] - fin[0])
+    d, gaps = segment_tie_model(d0, w, live, rows, "min")
     assert np.array_equal(want[rows], d[rows]), (nm, "plain loop vs np_dp_segment (min)")
     assert len(gaps) >= 6 and min(gaps) > 1e-3, (nm, "not tie-free", len(gaps), min(gaps) if gaps else None)
     cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5, 1.3], [-1.1, 0.8, -0.6, 0.4, 1.3, -0.7]], dtype=NDT)
