@@ -2938,8 +2938,8 @@ def mhInputs : List (String × List Nat × Array Float) :=
 def mhEnv64 : HashMap String DenseTensor := env64 (mhInputs.map fun (n, s, d) => (n, t64 s d))
 def mhEnv32 : NamedDenseEnv32 := env32 (mhInputs.map fun (n, s, d) => (n, t32 s d))
 /-- `kv_nat_zero`: `kv_nat` at one token (`iter t = 1`, `axis s = 1`): the scan has ZERO steps, so the runtime
-returns the base overlay (`Y = Y0`, `Kh = K0`, `Vh = V0`) after validating the step block's assignment factors
-and step-mask markers. The one-token prefill of a KV cache. -/
+returns the base overlay (`Y = Y0`, `Kh = K0`, `Vh = V0`). The step-only relu supplies a genuine
+pointwise record for zero-step metadata validation without changing any output. -/
 def kvNatZeroProg : TLProgram := tlprog!{
   iter t = 1
   axis s : ℕ = 1
@@ -2955,7 +2955,7 @@ def kvNatZeroProg : TLProgram := tlprog!{
   Qr[t, k]    := Wq[k, i] · X[t, i]
   Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
   Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
-  Y[v, t +1]  := Yo[v]
+  Y[v, t +1]  := relu(Yo[v])
 }
 def kvNatZeroProg32 : TLProgram := tlprog!{
   iter t = 1
@@ -2972,7 +2972,7 @@ def kvNatZeroProg32 : TLProgram := tlprog!{
   Qr[t, k]    := Wq[k, i] · X[t, i]
   Pa[s.]      := softmax(where s ≤ t)(Kh[k, s] · Qr[t, k])
   Yo[v]       := Pa[s] · [s ≤ t] · Vh[v, s]
-  Y[v, t +1]  := Yo[v]
+  Y[v, t +1]  := relu(Yo[v])
 }
 /-- `dp_realhist`: a MAX-PLUS reader of a REAL-written history (the numeric twin of the Lean accept pin
 `maxOverReal`). `H` is written in the real algebra, so its unwritten cells hold real `0`; the `[s ≤ t]` guard
@@ -3660,7 +3660,7 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "kv_nat_qinl" kvNatQInlProg ivLinEnv64 0 1 (some (8, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_empty" kvNatEmptyProg ivLinEnv64 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nat_win" kvNatWinProg ivLinEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
-    ← fixture64 "kv_nat_zero" kvNatZeroProg ivZeroEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture64 "kv_nat_zero" kvNatZeroProg ivZeroEnv64 1 1 (some (11, 1, 1)) true (scans := 1),
     ← fixture64 "kv_mh" kvMhProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_mh_dep" kvMhDepProg mhEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture64 "kv_nrm" kvNrmProg kvPosEnv64 0 1 (some (11, 0, 1)) true (scans := 1),
@@ -3781,7 +3781,7 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "kv_nat_qinl32" kvNatQInlProg32 ivLinEnv32 0 1 (some (8, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_empty32" kvNatEmptyProg32 ivLinEnv32 0 1 (some (9, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nat_win32" kvNatWinProg32 ivLinEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
-    ← fixture32 "kv_nat_zero32" kvNatZeroProg32 ivZeroEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
+    ← fixture32 "kv_nat_zero32" kvNatZeroProg32 ivZeroEnv32 1 1 (some (11, 1, 1)) true (scans := 1),
     ← fixture32 "kv_mh32" kvMhProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_mh_dep32" kvMhDepProg32 mhEnv32 0 1 (some (11, 0, 1)) true (scans := 1),
     ← fixture32 "kv_nrm32" kvNrmProg32 kvPosEnv32 0 1 (some (11, 0, 1)) true (scans := 1),

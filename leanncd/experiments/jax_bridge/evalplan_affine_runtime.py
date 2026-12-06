@@ -402,7 +402,19 @@ def _nonlin_const(name: str, dtype: Any) -> jax.Array:
     return jnp.asarray(_F64_CONST[name], dtype=dtype)
 
 
+_NONLIN_FNS = {
+    "pointwise": ("relu", "sigmoid", "tanh", "gelu", "leakyrelu"),
+    "axiswise": ("softmax", "normalize", "l2normalize"),
+}
+
+
+def _check_fn(kind: str, fn: str) -> None:
+    if fn not in _NONLIN_FNS[kind]:
+        raise ValueError(f"unsupported {kind} fn {fn!r}")
+
+
 def _pointwise(fn: str, x: jax.Array, dtype: Any) -> jax.Array:
+    _check_fn("pointwise", fn)
     zero = jnp.zeros((), dtype)
     one = jnp.ones((), dtype)
     if fn == "relu":
@@ -418,7 +430,6 @@ def _pointwise(fn: str, x: jax.Array, dtype: Any) -> jax.Array:
         return (half * x) * (one + jnp.tanh(inner))
     if fn == "leakyrelu":
         return jnp.where(zero <= x, x, _nonlin_const("leak_slope", dtype) * x)
-    raise ValueError(f"unsupported pointwise fn {fn!r}")
 
 
 def _run_pointwise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> jax.Array:
@@ -435,6 +446,7 @@ def _row_fold(n: int, init: jax.Array, step: Any) -> jax.Array:
 
 def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
     """Rows are the last axis of `xm`; `inc` is the static include table (bool, same shape)."""
+    _check_fn("axiswise", fn)
     n = xm.shape[-1]
     zero = jnp.zeros((), dtype)
     one = jnp.ones((), dtype)
@@ -461,10 +473,10 @@ def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
         nz = ss != zero  # sqrt(ss) == 0 exactly when ss == 0
         s = jnp.sqrt(jnp.where(nz, ss, one))
         return jnp.where(inc & nz[..., None], xm / s[..., None], zero)
-    raise ValueError(f"unsupported axiswise fn {fn!r}")
 
 
 def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:
+    _check_fn("axiswise", node["fn"])
     x = store[node["source"]]
     shape, axis = tuple(node["shape"]), node["axis_pos"]
     if tuple(x.shape) != shape:
@@ -534,17 +546,37 @@ def _place(state: jax.Array, index: jax.Array, values: jax.Array) -> jax.Array:
     return jnp.reshape(out, state.shape)
 
 
+def _check_slot(slot: int, size: int, what: str) -> None:
+    if type(slot) is not int or not 0 <= slot < size:
+        raise ValueError(f"{what} outside [0, {size}): {slot!r}")
+
+
 def _bind_captures(
     block: dict[str, Any], captures: list[dict[str, Any]], outer: list[jax.Array], states: Any
 ) -> list[Any]:
     local: list[Any] = [None] * block["num_slots"]
+    inputs = set(block["input_slots"])
+    for slot in inputs:
+        _check_slot(slot, len(local), "scan block input_slot")
+    seen = set()
     for c in captures:
+        slot = c["input_slot"]
+        _check_slot(slot, len(local), "scan capture input_slot")
+        if slot not in inputs:
+            raise ValueError("scan capture input_slot is not a block input")
+        if slot in seen:
+            raise ValueError("duplicate scan capture input_slot")
+        seen.add(slot)
         if "external" in c:
-            local[c["input_slot"]] = outer[c["external"]]
+            _check_slot(c["external"], len(outer), "scan capture external")
+            local[slot] = outer[c["external"]]
         elif states is None:
             raise ValueError("a base block cannot capture a scan state")
         else:
-            local[c["input_slot"]] = states[c["state"]]
+            _check_slot(c["state"], len(states), "scan capture state")
+            local[slot] = states[c["state"]]
+    if seen != inputs:
+        raise ValueError("scan captures must cover block inputs")
     return local
 
 
@@ -552,6 +584,12 @@ def _run_block(block: dict[str, Any], local: list[Any], dtype: Any, slicer: Any 
     for node in block["nodes"]:
         local[node["dest"]] = _exec_node(node, local, dtype, "ordered", slicer)
     return local
+
+
+def _check_write_slots(write: dict[str, Any], block: dict[str, Any], states: list[Any], what: str) -> None:
+    _check_slot(write["state"], len(states), what + " state")
+    # A block output may be a captured input; no node producer is required.
+    _check_slot(write["output_slot"], block["num_slots"], what + " output_slot")
 
 
 def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> list[jax.Array]:
@@ -572,6 +610,7 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
     # Base block: once, no context.
     local = _run_block(node["base"], _bind_captures(node["base"], node["base_captures"], store, None), dtype)
     for w in node["base_writes"]:
+        _check_write_slots(w, node["base"], states, "base write")
         i = w["state"]
         out = local[w["output_slot"]]
         if len(w["index"]) != int(out.size):
@@ -579,7 +618,16 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
         _check_index(w["index"], int(states[i].size), "base write")
         if w["index"]:
             states[i] = _place(states[i], jnp.asarray(w["index"], dtype=_index_dtype()), out)
-    for n in node["step"]["nodes"]:  # validate the step block even when it never runs (steps == 0)
+    step = node["step"]
+    _bind_captures(step, node["step_captures"], store, states)
+    for n in step["nodes"]:  # validate metadata without evaluating a hypothetical step
+        kind = n.get("kind", "assign")
+        if kind not in ("assign", "pointwise", "axiswise"):
+            raise ValueError(f"unsupported scan step node kind {kind!r}")
+        _check_slot(n["dest"], step["num_slots"], "scan step dest")
+        if kind in _NONLIN_FNS:
+            _check_fn(kind, n["fn"])
+            _check_slot(n["source"], step["num_slots"], "scan step source")
         if "mask_context_rank" in n:  # step-aware mask marker: only a stacked step-major axiswise table carries it
             rank = n["mask_context_rank"]
             if n.get("kind") != "axiswise":
@@ -588,42 +636,53 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
                 raise ValueError(f"step-mask marker mask_context_rank {rank!r} is not an int >= 1")
             if "include" not in n or len(n["include"]) != steps * _prod(list(n["shape"])):
                 raise ValueError("step-aware axiswise include table is not steps * prod(shape) entries")
-        if n.get("kind", "assign") == "assign":
+        if kind == "assign":
             _check_factors(n["terms"], _algebra(n, dtype))
-    if steps == 0:
-        return states
+            for term in n["terms"]:
+                for factor in term["factors"]:
+                    if factor.get("tag", "read") == "read":
+                        _check_slot(factor["source_slot"], step["num_slots"], "scan step factor source_slot")
 
     # Step block: the carry is the pre-step snapshot. Tables are STACKED step-major, so they are reshaped
     # to (T, local) once, closed over (constants of the trace), and row r is taken inside the body.
-    step = node["step"]
     stacked: dict[int, tuple[jax.Array, jax.Array]] = {}
     for n in step["nodes"]:
-        if "mask_context_rank" in n:  # validated above; keyed by the node record itself
+        if "mask_context_rank" in n and steps:  # validated above; avoid the ambiguous reshape (0, -1)
             stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n["include"], dtype=bool), (steps, -1)))
         for t in n.get("terms", []):
             local_size = _prod(list(t["iteration_shape"][1:]))
-            if t["iteration_shape"][0] != steps:
+            if not t["iteration_shape"] or t["iteration_shape"][0] != steps:
                 raise ValueError(f"step term iteration_shape {t['iteration_shape']} has step extent != {steps}")
             for f in t["factors"]:
                 if f.get("tag") == "iverson":  # include table, stacked step-major like safe_index/mask
                     if len(f["include"]) != steps * local_size:
                         raise ValueError("step factor table is not steps * local entries")
-                    stacked[id(f)] = (None, jnp.reshape(jnp.asarray(f["include"], dtype=bool), (steps, local_size)))
+                    if steps:
+                        stacked[id(f)] = (None, jnp.reshape(jnp.asarray(f["include"], dtype=bool), (steps, local_size)))
                     continue
                 if len(f["safe_index"]) != steps * local_size or len(f["mask"]) != steps * local_size:
                     raise ValueError("step factor table is not steps * local entries")
-                stacked[id(f)] = (
-                    jnp.reshape(jnp.asarray(f["safe_index"], dtype=_index_dtype()), (steps, local_size)),
-                    jnp.reshape(jnp.asarray(f["mask"], dtype=bool), (steps, local_size)),
-                )
+                if steps:
+                    stacked[id(f)] = (
+                        jnp.reshape(jnp.asarray(f["safe_index"], dtype=_index_dtype()), (steps, local_size)),
+                        jnp.reshape(jnp.asarray(f["mask"], dtype=bool), (steps, local_size)),
+                    )
     write_idx: list[jax.Array | None] = []
     for w in node["step_writes"]:
+        _check_write_slots(w, step, states, "step write")
         idx = w["index"]
+        if steps == 0:
+            if idx:
+                raise ValueError("zero-step write index must be empty")
+            continue
         out_size = len(idx) // steps
         if out_size * steps != len(idx):
             raise ValueError(f"step write index has {len(idx)} entries, not a multiple of {steps}")
         _check_index(idx, int(states[w["state"]].size), "step write")
         write_idx.append(jnp.reshape(jnp.asarray(idx, dtype=_index_dtype()), (steps, out_size)) if idx else None)
+
+    if steps == 0:
+        return states
 
     def body(carry, r):
         def slicer(f):

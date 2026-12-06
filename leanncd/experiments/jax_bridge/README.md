@@ -721,7 +721,7 @@ and the `MAX-T1-SCAN-MIN` (now an acceptance pin), `MIN-T1-SCAN-F32`, `MIN-T1-SC
 the recurrence's algebra: an emitter that tags every empty node max-plus builds green and is killed only through the fixtures
 `kv_nat_empty` (the only real-sort killer) and `dp_min_empty` (manual cycle MC-1 in the record).
 
-The max-plus driver and runner also cover min-plus: `EvalPlanMaxPlusSmoke.lean` (17 min-plus driver cases, among them the `tropicalRaw` raw
+The max-plus driver and runner also cover min-plus (counts at the min-plus slice's landing; current follow-up below): `EvalPlanMaxPlusSmoke.lean` (17 min-plus driver cases, among them the `tropicalRaw` raw
 fixtures per direction and the `mixedMinProg` and `contextMinProg` scans) and `evalplan_maxplus_smoke.py` (max and min cases
 merged by direction) print `106 checked views, 80 refusals, 56 source views, 5 gradient input points, 20 point-forward views,
 20 gradient views, 8 min-plus gradient views` per precision (was `72 checked views, 54 refusals, 56 source views, 5 gradient input
@@ -734,6 +734,34 @@ Record: [`papers/min_plus_jax_record.md`](../../../papers/min_plus_jax_record.md
 `papers/min_plus_jax_mutations_post.json` (Lean half, E-a..E-i, G-a..G-d and H-a..H-d) and `papers/min_plus_jax_mutations_python.json` (Python
 half, R1..R6; R4, R5 and R6 need the gitignored `.cache/generated_evalplan_maxplus_smoke{64,32}.py` bundles: regenerate them with
 `run-evalplan-maxplus.py --python <venv python>`).
+
+### Zero-step validation follow-up (2026-12-06, audit E1/E2)
+
+Zero steps still require supported step-node kinds (`assign`, `pointwise`, `axiswise`), supported nonlinear
+function names, complete nonduplicated captures of block inputs, and valid local/external/state slot indices.
+Base and step writes validate their state and local output slots; a captured input is a legal block output,
+not necessarily a node destination. Step-stacked read/mask/include and step-write tables are empty at zero steps,
+even when state and per-step output shapes are nonempty; a static axiswise mask is not step-stacked.
+Validation neither divides by zero nor reshapes `(0, -1)`,
+and never executes a hypothetical step: the result remains the initial state plus the base overlay.
+This is targeted runtime metadata validation, not a general record parser or a change to Lean semantics.
+
+`scan_context_zero`, `scan_context_zero_min` (consistent one-row `Y` inputs) and `bool_scan_zero` now come
+from Lean's extent-one programs and reference execution. The old zero-step refusals clone these records,
+not multi-step records with only `step_count` changed. The max-plus runner now prints **112 checked views,
+80 refusals, 56 source views, 5 gradient input points, 20 point-forward views, 20 gradient views,
+8 min-plus gradient views** per precision; the generator emits **19 max-plus/real, 18 min-plus,
+19 Boolean** fixtures.
+
+`kv_nat_zero` / `kv_nat_zero32` retain exactly the same zero-step outputs and empty tables, with a
+never-executed step-only `relu` added to provide a genuine pointwise donor (plan pin `(11, 1, 1)`,
+formerly `(11, 0, 1)`). `kv_nat_zero_pins` runs rejection and accept-neighbour checks eagerly and under JIT,
+including all supported nonlinear names, static axiswise masks, reordered captures and writes of captured inputs; it asserts
+that no step block executes. Nonlin fixture counts remain **91/82**.
+For targeted regeneration use `bash run-evalplan-nonlin.sh --generate-only`, then
+`MUTATION_ONLY=kv_nat_zero,kv_nat_zero_pins <python> evalplan_nonlin_ivlift_fast.py float64|float32 <generated>`.
+The generation-only mode does not require Python; normal runs still validate the existing interpreter
+before building. Historical audit observations and slice counts above are retained as dated evidence.
 
 ## Scaling probe
 

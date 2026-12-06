@@ -37,7 +37,7 @@ names = ["kv_hist", "lin_hist", "dp_segment", "kv_nat", "kv_nat_inl", "kv_nat_in
          "dp_min_segment", "dp_min_realhist", "dp_min_empty"]
 pins = ["iverson_hist_pins", "kv_nat_pins", "kv_mh_pins", "kv_norm_pins", "dp_grad_pins",
         "kv_nat_zero_pins", "dp_realhist_pins", "dp_empty_pins", "dp_min_segment_pins",
-        "dp_min_realhist_pins", "dp_min_empty_pins"]
+        "dp_min_realhist_pins", "dp_min_empty_pins", "zero_scan_node_pins", "zero_scan_capture_write_pins"]
 only = os.environ.get("MUTATION_ONLY", "")
 if only:
     items = only.split(",")
@@ -51,6 +51,8 @@ if only:
         print(f"MUTATION_ONLY runs nothing: {items!r}", file=sys.stderr)
         sys.exit(2)
     print(f"only: {items}")
+else:
+    pins = [p for p in pins if p not in ("zero_scan_node_pins", "zero_scan_capture_write_pins")]
 for n in names:
     sm.run_fixture(by[n + sfx])
 print(f"run_fixture ok: {[n + sfx for n in names]}")

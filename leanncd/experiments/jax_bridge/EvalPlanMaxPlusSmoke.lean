@@ -248,8 +248,25 @@ def contextMinProg : TLProgram := tlprog!{
   S[i, t +1] := minreduce(Y[t, i])
 }
 
-def contextFixtureOf (name : String) (prog : TLProgram) : IO String := do
-  let inputs : NamedDenseEnv := HashMap.ofList [("X", dense [2] #[3, 5]), ("Y", dense [4, 2] #[7, 11, 13, 17, 19, 23, 29, 31])]
+def contextZeroProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  iter t = 1
+  tensor f64 X(i), Y(t, i), S(i, t)
+  S[i, 0] := X[i]
+  S[i, t +1] := maxreduce(Y[t, i])
+}
+
+def contextMinZeroProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  iter t = 1
+  tensor f64 X(i), Y(t, i), S(i, t)
+  S[i, 0] := X[i]
+  S[i, t +1] := minreduce(Y[t, i])
+}
+
+def contextFixtureOf (name : String) (prog : TLProgram) (extent : Nat := 4) : IO String := do
+  let inputs : NamedDenseEnv := HashMap.ofList [("X", dense [2] #[3, 5]),
+    ("Y", dense [extent, 2] (#[7, 11, 13, 17, 19, 23, 29, 31].extract 0 (extent * 2)))]
   let mut fields := []
   for is32 in [false, true] do
     let s ← compile name (if is32 then retag32 prog else prog)
@@ -348,6 +365,16 @@ def blStepGeProg : TLProgram := tlprog!{
   Closed[j] := S[j, 3]
 }
 
+def blStepZeroProg : TLProgram := tlprog!{
+  axis j : ℕ = 3
+  iter l = 1
+  predicate Seed(j), S(j, l)
+  tensor f64 Closed(j)
+  S[j, 0] := Seed[j]
+  S[j, l +1] := S[j, l] · [j ≤ l]
+  Closed[j] := S[j, 0]
+}
+
 /-- The step-dependent toy `S[j, l+1] := S[j, l] · [j ≤ l]` (Boolean scan, stacked include table):
     prepared, rendered and run through Lean's own `runDenseScan` in both precisions. -/
 def blScanFixture (name : String) (prog : TLProgram) (inputs : NamedDenseEnv) : IO String := do
@@ -429,6 +456,8 @@ def booleanRaw : IO (List String) := do
   out := out ++ [← blScanFixture "bool_scan_step_iverson" blStepProg
     (HashMap.ofList [("Seed", dense [3] #[1, 0.5, 2])])]
   out := out ++ [← blScanFixture "bool_scan_step_iverson_ge" blStepGeProg
+    (HashMap.ofList [("Seed", dense [3] #[1, 0.5, 2])])]
+  out := out ++ [← blScanFixture "bool_scan_zero" blStepZeroProg
     (HashMap.ofList [("Seed", dense [3] #[1, 0.5, 2])])]
   -- (i) a unary read in a Boolean statement pads with real 0 THEN applies the unary (Lean `gatherFactorWith`).
   out := out ++ [← rawFixture "bool_unary_sqrt_oob" #[blSig #[2], blSig #[4]]
@@ -526,17 +555,19 @@ def minCases : IO (List String) := do
   let mixed ← mixedContextFixtureOf "scan_mixed_init_holes_min" mixedMinProg [.zero, .posInf]
   let mixed3 ← mixedContextFixtureOf "scan_mixed_init_holes_maxmin" mixedMaxMinProg [.zero, .negInf, .posInf]
   let ctx ← contextFixtureOf "scan_context_holes_min" contextMinProg
+  let zero ← contextFixtureOf "scan_context_zero_min" contextMinZeroProg 1
   let iv ← ivMinUnstacked
-  return raw ++ [mixed, mixed3, ctx] ++ iv
+  return raw ++ [mixed, mixed3, ctx, zero] ++ iv
 
 end JaxBridge.MaxPlusSmoke
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
   let adv ← JaxBridge.MaxPlusSmoke.adversarial
   let ctx ← JaxBridge.MaxPlusSmoke.contextFixture
+  let zero ← JaxBridge.MaxPlusSmoke.contextFixtureOf "scan_context_zero" JaxBridge.MaxPlusSmoke.contextZeroProg 1
   let bl ← JaxBridge.MaxPlusSmoke.booleanRaw
   let iv ← JaxBridge.MaxPlusSmoke.ivUnstacked
   let mn ← JaxBridge.MaxPlusSmoke.minCases
-  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx] ++ iv ++ mn) ++ "\n]\n" ++
+  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx, zero] ++ iv ++ mn) ++ "\n]\n" ++
     "BOOLEAN = [\n" ++ String.intercalate ",\n" bl ++ "\n]\n")
-  IO.println s!"max-plus: generated {adv.length + 1 + iv.length} checked edge cases, {mn.length} min-plus cases, {bl.length} Boolean raw fixtures"
+  IO.println s!"max-plus: generated {adv.length + 2 + iv.length} checked edge cases, {mn.length} min-plus cases, {bl.length} Boolean raw fixtures"

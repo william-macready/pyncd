@@ -205,9 +205,9 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 35, "18 max-plus/real fixtures followed by the 17 min-plus ones"
+    assert len(fixtures) == 37, "19 max-plus/real fixtures followed by the 18 min-plus ones"
     bool_fixtures = checked_module.BOOLEAN
-    assert len(bool_fixtures) == 18
+    assert len(bool_fixtures) == 19
     for f in fixtures + bool_fixtures:
         for jit in (False, True):
             output = run(f, jit)
@@ -320,16 +320,21 @@ def verify(precision, checked_path, logic_path=None):
         f["scan" + suffix].update(changes)
         cases.append((name, f))
     # Hole in the scan-level checks: an empty step range must still validate the step block.
-    f = copy.deepcopy(by["scan_context_holes"])
-    f["scan" + suffix].update(step_count=0)
+    f = copy.deepcopy(by["scan_context_zero"])
     f["scan" + suffix]["step"]["nodes"][0]["algebra"] = "no_such_algebra"
     cases.append(("empty_step_unknown_algebra", f))
     # Accept-neighbour: the same empty-range record with an unmodified step block is admitted, in both directions.
-    for prefix, fixture in (("", "scan_context_holes"), ("min_", "scan_context_holes_min")):
+    for prefix, fixture in (("", "scan_context_zero"), ("min_", "scan_context_zero_min")):
         f = copy.deepcopy(by[fixture])
-        f["scan" + suffix].update(step_count=0)
+        scan = f["scan" + suffix]
+        assert scan["step_count"] == 0 and scan["state_shapes"] == [[2, 1]], fixture
+        assert all(w["index"] == [] for w in scan["step_writes"]), fixture
+        assert all(t["iteration_shape"][0] == 0 and fac["safe_index"] == [] and fac["mask"] == []
+                   for n in scan["step"]["nodes"] for t in n["terms"] for fac in t["factors"]), fixture
         for jit in (False, True):
-            assert len(run(f, jit)) == 1, (prefix + "empty step range with a valid step block must run", jit)
+            out = run(f, jit)
+            assert len(out) == 1, (fixture, jit)
+            assert np.array_equal(np.asarray(out[0]), np.asarray([[3], [-np.inf if not prefix else np.inf]], dtype=nd)), (fixture, jit, out)
         f["scan" + suffix]["step"]["nodes"][0]["terms"][0]["factors"][0]["bool_to_tropical"] = None
         cases.append(("empty_step_" + prefix + "bad_factor_metadata", f))
     # A max-plus scan whose states all start at 0 is legal (the Lean emitter writes `state_init` only
@@ -375,7 +380,8 @@ def verify(precision, checked_path, logic_path=None):
         "unknown_init", "init_count", "init_inf_spelling", "init_wrong_case", "init_not_a_string")})
     unknown_reason.update({name: "min-plus requires ordered_min_plus_v1" for name in (
         "min_unknown_semantics", "min_missing_semantics", "min_plus_with_max_semantics")})
-    unknown_reason.update({"max_plus_with_min_semantics": "max-plus requires ordered_max_plus_v1",
+    unknown_reason.update({"empty_step_bad_factor_metadata": "explicit cast metadata",
+                           "max_plus_with_min_semantics": "max-plus requires ordered_max_plus_v1",
                            "min_missing_cast": "explicit cast metadata", "min_non_bool_cast": "explicit cast metadata",
                            "empty_step_min_bad_factor_metadata": "explicit cast metadata",
                            "min_real_to_bool": "real_to_bool is not supported",
@@ -489,17 +495,22 @@ def verify(precision, checked_path, logic_path=None):
     # real and max-plus nodes now admit Iverson factors; their values are pinned by the nonlin differential.)
     # Scan-level: an empty step range must still validate the Boolean step block's include table.
     s = "bool_scan_step_iverson"
-    refusal("bool_scan_empty_step_bad_include", s, lambda n: (n.update(step_count=0), next(
+    refusal("bool_scan_empty_step_bad_include", "bool_scan_zero", lambda n: next(
         f for nd_ in n["step"]["nodes"] for tm in nd_["terms"] for f in tm["factors"]
-        if f.get("tag") == "iverson")["include"].pop()), scan=True)
-    refusal("bool_scan_empty_step_include_entry_2", s, lambda n: (n.update(step_count=0), next(
+        if f.get("tag") == "iverson")["include"].append(1), scan=True)
+    refusal("bool_scan_empty_step_include_entry_2", "bool_scan_zero", lambda n: next(
         f for nd_ in n["step"]["nodes"] for tm in nd_["terms"] for f in tm["factors"]
-        if f.get("tag") == "iverson")["include"].__setitem__(0, 2)), scan=True)
+        if f.get("tag") == "iverson")["include"].append(2), scan=True)
     # Accept-neighbour: the same empty-range record with an unmodified step block is admitted.
-    f = copy.deepcopy(bby[s])
-    f["scan" + suffix].update(step_count=0)
+    f = copy.deepcopy(bby["bool_scan_zero"])
+    scan = f["scan" + suffix]
+    assert scan["step_count"] == 0 and all(w["index"] == [] for w in scan["step_writes"])
+    assert all(fac["include"] == [] if fac.get("tag") == "iverson" else
+               fac["safe_index"] == [] and fac["mask"] == []
+               for n in scan["step"]["nodes"] for t in n["terms"] for fac in t["factors"])
     for jit in (False, True):
-        assert len(run(f, jit)) == 1, ("empty step range with a valid Boolean step block must run", jit)
+        out = run(f, jit)
+        assert len(out) == 1 and np.array_equal(np.asarray(out[0]), np.asarray([[1], [.5], [1]], dtype=nd)), ("bool_scan_zero", jit, out)
     bool_reason = {name: "ordered_boolean_v1 semantics" for name in (
         "bool_unknown_semantics", "bool_missing_semantics", "bool_max_plus_semantics", "bool_min_plus_semantics")}
     bool_reason.update({name: "boolean read requires" for name in (
