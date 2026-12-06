@@ -769,14 +769,17 @@ between factors, but `agg` reinterprets what "combine" and "reduce" mean arithme
 #### What it would take, pipeline stage by stage
 
 1. **`DSL/Ast.lean`** — `AggOp` is currently a flat `inductive AggOp | sum | max | min`,
-   each implicitly bundling an aggregate *and* an assumed `⊗ = ×`. It needs to carry an
+   each implicitly bundling an aggregate *and* an assumed `⊗ = ×` (already done in effect:
+   `AggOp.algebra` maps `max`/`min` to the `maxPlus`/`minPlus` `SortAlgebra`, whose ⊗ is `+`). It needs to carry an
    independent `(⊕, ⊗)` pair instead (e.g. two small enums packaged in a structure), so `min`
    aggregation can pair with either `×` (today's `minreduce`) or `+` (min-plus).
 2. **`DSL/Syntax.lean`** — add a new `agg(⊕,⊗)` `tl_agg` production alongside the
    existing bare `maxreduce`/`minreduce` keyword productions. Those keywords stay as sugar for
    `agg(max,×)`/`agg(min,×)`, so no existing test needs to change.
 3. **`DSL/Elab.lean`** (`elabTLAgg`) — extend to build the richer `AggOp` from the new
-   `agg(⊕,⊗)` syntax form (currently it only matches the two bare keywords).
+   `agg(⊕,⊗)` syntax form (today it accepts exactly `maxreduce` and `minreduce` and returns
+   `.max`/`.min`; any other form throws unsupported syntax, `sum` being the keyword-less default,
+   and no `agg(` form exists in `DSL/`).
 4. **`DSL/Pipeline/Structural.lean`** — the predicate-dtype guard
    (`else if !(rhs.agg == .sum) then throw (CompileError.predicateAgg nm)`) compares against a literal `.sum`
    today; it needs to check "is this the `(sum, ×)` identity combo" instead, with a decision on
@@ -790,15 +793,17 @@ between factors, but `agg` reinterprets what "combine" and "reduce" mean arithme
    `BrOp`-mentioning theorems are the `Bridge/AcsetCodec.lean` ones listed in the verdict below,
    which a new `BrOp` variant would touch — hence none is added). So this is a purely mechanical relabeling:
    destructure the new `AggOp` shape, keep picking the `BrOp` tag from the ⊕ half alone.
-6. **`Eval/Contract.lean`** — `Combine` (currently `{mul, combine, unit0}`) needs
-   a 4th field, the ⊗-identity (e.g. `unitOtimes`); `combineFor` needs to derive both
-   `mul` and `unitOtimes` from the ⊗ choice (today `Combine.max`/`.min` hardcode
-   `mul := (·*·)`). The literal `prod := 1.0` hardcoded in `evalAssignWith`/`evalAssignSeeded`
-   becomes `prod := c.unitOtimes`. Natural accompanying cleanup: pass the whole
-   `Combine` struct into those two functions instead of three loose `(mul, combine, unit0)`
-   params, since a 4th loose parameter would make an already-wide signature noisier.
-7. **`Eval/Scan.lean`** — the same `Combine`-from-`rhs.agg` selection used for scan steps
-   needs the identical generalization, so `agg(min,+)` composes with a scan step exactly the way
+6. **`Eval/Contract.lean`** — already done: `Combine` is `{mul, combine, unit0, unit1}`
+   (`unit1` is the ⊗-identity), `Combine.tropical op zero` builds max-plus/min-plus with
+   `mul := (· + ·)` and `unit1 := 0.0`, `combineFor` picks `Combine.max`/`.min`/`.bool`/`.real`
+   from the `AggOp` and the destination's declaration, and the product fold starts from
+   `unit1` (no hardcoded `prod := 1.0` remains in `Eval/`). Still missing: a ⊗ choice that
+   `combineFor` derives from an explicit `(⊕,⊗)` pair rather than a fixed per-sort `mul`.
+   `evalAssignSeeded`/`evalAssignWith` still take four loose parameters
+   `(mul, combine, unit0, unit1)`, so the optional cleanup of passing the whole `Combine`
+   struct into them instead is still open.
+7. **`Eval/Scan.lean`** — scan steps already select their `Combine` through `combineFor` from
+   the state's sort (`stateCombine`), so they need the identical generalization, so `agg(min,+)` composes with a scan step exactly the way
    `maxreduce`-in-scan already does (RC5/RC10).
 8. **Test:** TR5 (§11) flips from a documented `[F]` gap to a live `[N]` test, e.g.
    `D[i,k] := agg(min, +)(D[i,j] · W[j,k])` for a min-plus shortest-path step.
