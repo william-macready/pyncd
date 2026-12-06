@@ -6,6 +6,9 @@
   "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
   "new": "return jnp.ones(output_shape, dtype=dtype)",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "kv_nat_empty"
+  ],
   "runs": [
    "float64"
   ],
@@ -21,6 +24,9 @@
   "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
   "new": "return jnp.zeros(output_shape, dtype=dtype)",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "dp_empty"
+  ],
   "runs": [
    "float64"
   ],
@@ -36,6 +42,9 @@
   "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
   "new": "return jnp.full(output_shape, -math.inf, dtype=dtype)",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "kv_nat_empty"
+  ],
   "runs": [
    "float64"
   ],

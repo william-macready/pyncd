@@ -7,6 +7,8 @@ verifier invocations (`float64` / `float32`) executed against the pre-generated 
 `.cache` (produced by `run-evalplan-scatter.sh`). An entry may carry `"verifier": "<stem>"` (default
 `evalplan_scatter_smoke`) to run `<stem>.py` against `.cache/generated_<stem>{64,32}.py` instead, e.g.
 `evalplan_nonlin_smoke` (produced by `run-evalplan-nonlin.sh`).
+The two `evalplan_nonlin_*_fast` verifiers accept a nonempty string list `only`:
+it targets fixtures/pins for the mutated run only. Baselines and controls stay full.
 
 Usage: mutation_python_manifest.py [--observe] [--control each|end] <manifest.json>   (from anywhere)
 Per entry: sha256 the file, require `old` to occur exactly once, mutate, run every verifier, require
@@ -40,18 +42,24 @@ from pathlib import Path
 HERE = Path(os.environ.get("MUTATION_PY_HERE") or Path(__file__).resolve().parent)
 PY = HERE / ".cache" / "python" / "bin" / "python"
 DEFAULT_VERIFIER = "evalplan_scatter_smoke"  # an entry may name another with a `verifier` field
+ONLY_VERIFIERS = {"evalplan_nonlin_ivlift_fast", "evalplan_nonlin_stepmask_fast"}
 SUFFIX = {"float64": "64", "float32": "32"}
 # A mutation that keeps the file size, restored within the same second, would leave a stale `.pyc`
 # (validated by whole-second mtime and size) and make the post-restore baseline run the mutant.
 ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+ENV.pop("MUTATION_ONLY", None)
 
 
-def verify(runs: list[str], verifier: str = DEFAULT_VERIFIER) -> tuple[int, str]:
+def verify(runs: list[str], verifier: str = DEFAULT_VERIFIER,
+           only: list[str] | None = None) -> tuple[int, str]:
     out, code = "", 0
+    env = ENV.copy()
+    if only is not None:
+        env["MUTATION_ONLY"] = ",".join(only)
     for r in runs:
         module = HERE / ".cache" / f"generated_{verifier}{SUFFIX[r]}.py"
         p = subprocess.run([str(PY), str(HERE / f"{verifier}.py"), r, str(module)],
-                           capture_output=True, text=True, env=ENV)
+                           capture_output=True, text=True, env=env)
         out += p.stdout + p.stderr
         code = code or p.returncode
     return code, out
@@ -85,6 +93,21 @@ def main(argv: list[str] | None = None) -> int:
     failed = 0
     for e in entries:
         v = e.get("verifier", DEFAULT_VERIFIER)
+        only = e.get("only")
+        if "only" in e:
+            if v not in ONLY_VERIFIERS:
+                print(f"FAIL {e['label']}: only unsupported for verifier {v}")
+                failed += 1
+                continue
+            if not isinstance(only, list) or not only or not all(isinstance(x, str) for x in only):
+                print(f"FAIL {e['label']}: only must be a non-empty list of strings")
+                failed += 1
+                continue
+            invalid = next((x for x in only if not x or "," in x), None)
+            if invalid is not None:
+                print(f"FAIL {e['label']}: invalid only item {invalid!r}")
+                failed += 1
+                continue
         path = HERE / e["file"]
         before, text = sha(path), path.read_text()
         if text.count(e["old"]) != 1:
@@ -93,13 +116,16 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             path.write_text(text.replace(e["old"], e["new"]))
-            code, out = verify(e["runs"], v)
+            code, out = verify(e["runs"], v, only)
         finally:
             path.write_text(text)
         restored = sha(path) == before
         rcode = 0 if end else verify(["float64", "float32"], v)[0]
         killed = code != 0
-        if observe and killed:
+        selection_error = only is not None and code == 2
+        if selection_error:
+            print(f"FAIL {e['label']}: verifier exited with status 2:\n{out}")
+        if observe and killed and not selection_error:
             lines = [l for l in out.splitlines() if "Error" in l]
             # The traceback's `raise` line only names the assertion KIND; also pin WHICH fixture failed
             # (the `AssertionError: <fixture> <mode> <output>` prefix of each failing run's last line),
@@ -111,7 +137,8 @@ def main(argv: list[str] | None = None) -> int:
                     if w not in who:
                         who.append(w)
             e["expect"] = ([lines[0][:90]] if lines else []) + who
-        ok = killed and restored and rcode == 0 and all(x in out for x in e.get("expect", []))
+        ok = (killed and not selection_error and restored and rcode == 0
+              and all(x in out for x in e.get("expect", [])))
         if end:
             tail = "| restored (control deferred)" if restored else "| NOT RESTORED"
         else:

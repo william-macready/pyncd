@@ -14,8 +14,11 @@ Usage: evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE
 `"verifier": "evalplan_nonlin_ivlift_fast"` against `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py`,
 which are symlinks to the generated nonlin modules `generated_evalplan_nonlin_smoke{64,32}.py`).
 It is NOT a substitute for the full runner, which is a final gate.
+MUTATION_ONLY selects comma-separated fixture base names or pin function names;
+unset or empty runs the full verifier.
 """
 import importlib.util
+import os
 import sys
 import time
 from pathlib import Path
@@ -32,18 +35,25 @@ sfx = "" if sys.argv[1] == "float64" else "32"
 names = ["kv_hist", "lin_hist", "dp_segment", "kv_nat", "kv_nat_inl", "kv_nat_inl_win", "kv_nat_qinl", "kv_nat_empty", "kv_nat_win", "kv_nat_zero", "kv_mh", "kv_mh_inl",
          "kv_mh_dep", "kv_nrm", "kv_l2", "kv_nrm_win", "kv_l2_win", "kv_nrm_inl", "kv_l2_inl", "dp_realhist", "dp_empty",
          "dp_min_segment", "dp_min_realhist", "dp_min_empty"]
+pins = ["iverson_hist_pins", "kv_nat_pins", "kv_mh_pins", "kv_norm_pins", "dp_grad_pins",
+        "kv_nat_zero_pins", "dp_realhist_pins", "dp_empty_pins", "dp_min_segment_pins",
+        "dp_min_realhist_pins", "dp_min_empty_pins"]
+only = os.environ.get("MUTATION_ONLY", "")
+if only:
+    items = only.split(",")
+    for item in items:
+        if item not in names and item not in pins:
+            print(f"unknown MUTATION_ONLY item: {item!r}", file=sys.stderr)
+            sys.exit(2)
+    names = [n for n in names if n in items]
+    pins = [p for p in pins if p in items]
+    if not names and not pins:
+        print(f"MUTATION_ONLY runs nothing: {items!r}", file=sys.stderr)
+        sys.exit(2)
+    print(f"only: {items}")
 for n in names:
     sm.run_fixture(by[n + sfx])
 print(f"run_fixture ok: {[n + sfx for n in names]}")
-sm.iverson_hist_pins(by, sfx)
-sm.kv_nat_pins(by, sfx)
-sm.kv_mh_pins(by, sfx)
-sm.kv_norm_pins(by, sfx)
-sm.dp_grad_pins(by, sfx)
-sm.kv_nat_zero_pins(by, sfx)
-sm.dp_realhist_pins(by, sfx)
-sm.dp_empty_pins(by, sfx)
-sm.dp_min_segment_pins(by, sfx)
-sm.dp_min_realhist_pins(by, sfx)
-sm.dp_min_empty_pins(by, sfx)
+for p in pins:
+    getattr(sm, p)(by, sfx)
 print(f"wall {time.time() - t0:.1f}s")

@@ -6,6 +6,9 @@
   "old": "\"min_plus\": (\"ordered_min_plus_v1\", _ordered_min, math.inf, \"min-plus\")}",
   "new": "\"min_plus\": (\"ordered_min_plus_v1\", _ordered_min, -math.inf, \"min-plus\")}",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "dp_min_segment"
+  ],
   "runs": [
    "float64"
   ],
@@ -21,6 +24,9 @@
   "old": "\"pos_inf\": math.inf}",
   "new": "\"pos_inf\": -math.inf}",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "dp_min_segment"
+  ],
   "runs": [
    "float64"
   ],
@@ -36,6 +42,9 @@
   "old": "return jnp.full(output_shape, reduce_id, dtype=dtype)",
   "new": "return jnp.zeros(output_shape, dtype=dtype) if reduce_op is _ordered_min else jnp.full(output_shape, reduce_id, dtype=dtype)",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "dp_min_empty"
+  ],
   "runs": [
    "float64"
   ],
