@@ -6,6 +6,9 @@
   "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
   "new": "jnp.reshape(jnp.where(include, reduce_id, factor_id), iter_shape)",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "lin_hist"
+  ],
   "runs": [
    "float64"
   ],
@@ -21,6 +24,9 @@
   "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
   "new": "jnp.reshape(jnp.where(include, factor_id, factor_id), iter_shape)",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "lin_hist"
+  ],
   "runs": [
    "float64"
   ],
@@ -36,6 +42,9 @@
   "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
   "new": "jnp.reshape(jnp.where(include, factor_id, dtype(0)), iter_shape)",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "dp_segment"
+  ],
   "runs": [
    "float64"
   ],
@@ -51,6 +60,9 @@
   "old": "stacked[id(f)] = (None, jnp.reshape(jnp.asarray(f[\"include\"], dtype=bool), (steps, local_size)))",
   "new": "stacked[id(f)] = (None, jnp.tile(jnp.reshape(jnp.asarray(f[\"include\"], dtype=bool), (steps, local_size))[:1], (steps, 1)))",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "lin_hist"
+  ],
   "runs": [
    "float64"
   ],
@@ -66,6 +78,9 @@
   "old": "stacked[id(f)] = (None, jnp.reshape(jnp.asarray(f[\"include\"], dtype=bool), (steps, local_size)))",
   "new": "stacked[id(f)] = (None, jnp.reshape(jnp.asarray(f[\"include\"], dtype=bool), (local_size, steps)).T)",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "lin_hist"
+  ],
   "runs": [
    "float64"
   ],
@@ -125,6 +140,9 @@
   "old": "inc = jnp.reshape(slicer(node)[1], shape)",
   "new": "inc = jnp.reshape(slicer(node)[1], tuple(reversed(shape))).T",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "kv_mh"
+  ],
   "runs": [
    "float64"
   ],
@@ -139,6 +157,9 @@
   "old": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))",
   "new": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i] & (i > 0), acc + xm[..., i], acc))",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "kv_nrm"
+  ],
   "runs": [
    "float64"
   ],
@@ -153,6 +174,9 @@
   "old": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))",
   "new": "s = _row_fold(n, row0, lambda i, acc: acc + xm[..., i])",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "kv_nrm_win"
+  ],
   "runs": [
    "float64"
   ],
@@ -167,6 +191,9 @@
   "old": "ss = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i] * xm[..., i], acc))",
   "new": "ss = _row_fold(n, row0, lambda i, acc: acc + xm[..., i] * xm[..., i])",
   "verifier": "evalplan_nonlin_ivlift_fast",
+  "only": [
+   "kv_l2_win"
+  ],
   "runs": [
    "float64"
   ],

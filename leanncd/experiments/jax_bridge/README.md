@@ -624,6 +624,8 @@ stale, and a Python mutation manifest runs against whatever is there. Then, from
 (Lean gate and emitter, 11 entries; add `--check` first to validate the pins without building).
 The Python runner takes `--control end`: no per-entry control re-run, one control per verifier at the end
 (default `each` is unchanged); `mutation_python_manifest_selftest.py` checks its control flow.
+`only` narrows mutants for the two `*_fast` verifiers; baselines and controls remain full.
+`leanncd/scripts/mutation-impact.py --repo <checkout> --since <git-rev>` is advisory only; UNKNOWN entries still need running.
 
 ### Iverson factors in real and max-plus scans (the Iverson lift)
 

@@ -224,6 +224,11 @@ entries unvalidated. Schema, duplicate-label and selected-file problems are repo
 in entry order. An empty selection is an error. Optional `task` fields must be strings not starting with `--` and match `--task` exactly;
 an unknown task ID reports the manifest's available IDs (or none). The script's header documents the format.
 
+Companions to `--control end`: Python `only` selects fixtures/pins for mutated runs of the two
+`*_fast` verifiers, never baselines or controls. `python3 leanncd/scripts/mutation-impact.py --repo
+<checkout> --since <git-rev>` (or `--files <path>...`) reports advisory impact; UNKNOWN entries still
+need running and no gate is skipped.
+
 The controlling session should invoke mutation cycles directly rather than delegating the shell
 command to a subagent: subagent permission scope is loaded from the creator session's worktree,
 which may predate these allow rules even when the target implementation worktree contains them.

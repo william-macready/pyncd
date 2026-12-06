@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Synthetic impact-selector checks; no builds or third-party dependencies."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+SCRIPT = Path(__file__).with_name("mutation-impact.py")
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as directory:
+        repo = Path(directory)
+        files = {
+            "leanncd/lakefile.toml": '[[lean_lib]]\nname = "Core"\n\n'
+                                    '[[lean_lib]]\nname = "JaxExperiment"\nsrcDir = "experiments/jax_bridge"\n'
+                                    'globs = ["EvalPlanScatterSmoke"]\n',
+            "leanncd/Core/Leaf.lean": "",
+            "leanncd/Core/User.lean": "import Core.Leaf\n",
+            "leanncd/Core/Other.lean": "",
+            "leanncd/experiments/jax_bridge/EvalPlanScatterSmoke.lean": "import Core.Leaf\n",
+            "leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py": "import helper\n",
+            "leanncd/experiments/jax_bridge/helper.py": "",
+            "leanncd/experiments/jax_bridge/evalplan_affine_runtime.py": "",
+            "papers/test_mutations.json": json.dumps([
+                {"label": "dependent", "file": "Core/User.lean", "targets": ["+Core.User"]},
+                {"label": "independent", "file": "Core/Other.lean", "targets": ["Core.Other"]},
+                {"label": "unresolved", "file": "Core/User.lean", "targets": ["Core.User"],
+                 "expect": ["missing/Ghost.lean:1:2"]},
+            ]),
+            "papers/test_mutations_python.json": json.dumps([
+                {"label": "python", "file": "evalplan_affine_runtime.py", "runs": ["float64"]},
+            ]),
+        }
+        for name, content in files.items():
+            path = repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        subprocess.run(["/usr/bin/git", "-C", str(repo), "init", "-q"], check=True)
+        subprocess.run(["/usr/bin/git", "-C", str(repo), "add", "leanncd", "papers"], check=True)
+
+        def run(*paths):
+            p = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--files", *paths],
+                               capture_output=True, text=True)
+            assert p.returncode == 0, p.stdout + p.stderr
+            return p.stdout.splitlines()
+
+        lines = run("leanncd/Core/Leaf.lean")
+        assert "IMPACTED lean papers/test_mutations.json dependent" in lines, lines
+        assert not any("IMPACTED lean" in x and "independent" in x for x in lines), lines
+        assert any(x.startswith("UNKNOWN papers/test_mutations.json unresolved unresolved_locator:") for x in lines), lines
+        assert lines[-1] == "SUMMARY lean 1/3 python 1/1 unknown 1", lines
+        lines = run("leanncd/lakefile.toml")
+        assert "IMPACTED lean papers/test_mutations.json dependent independent unresolved" in lines, lines
+        assert lines[-1] == "SUMMARY lean 3/3 python 0/1 unknown 1", lines
+        lines = run("papers/test_mutations.json")
+        assert "IMPACTED lean papers/test_mutations.json dependent independent unresolved" in lines, lines
+        lines = run("leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py")
+        assert "IMPACTED python papers/test_mutations_python.json python" in lines, lines
+        lines = run("leanncd/experiments/jax_bridge/helper.py")
+        assert "IMPACTED python papers/test_mutations_python.json python" in lines, lines
+        lines = run("leanncd/Core/Other.lean")
+        assert "IMPACTED lean papers/test_mutations.json independent" in lines, lines
+        lines = run("leanncd/experiments/jax_bridge/EvalPlanScatterSmoke.lean")
+        assert "IMPACTED python papers/test_mutations_python.json python" in lines, lines
+        (repo / "leanncd/Core/Other.lean").write_text("import Batteries.Tactic.OpenPrivate\n")
+        lines = run("leanncd/Core/Other.lean")
+        assert not any(x.startswith("UNKNOWN papers/test_mutations.json independent ") for x in lines), (
+            "Batteries import must not be UNKNOWN", lines
+        )
+        assert "IMPACTED lean papers/test_mutations.json independent" in lines, lines
+        print("Batteries import: no UNKNOWN")
+    print("mutation-impact selftest: PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

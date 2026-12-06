@@ -6,6 +6,9 @@
     "old": "            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1)))",
     "new": "            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (-1, steps)).T)",
     "verifier": "evalplan_nonlin_stepmask_fast",
+    "only": [
+      "kv_where"
+    ],
     "runs": [
       "float64",
       "float32"
@@ -22,6 +25,9 @@
     "old": "            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1)))",
     "new": "            stacked[id(n)] = (None, jnp.roll(jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1)), 1, axis=0))",
     "verifier": "evalplan_nonlin_stepmask_fast",
+    "only": [
+      "kv_where"
+    ],
     "runs": [
       "float64",
       "float32"
@@ -53,6 +59,9 @@
     "old": "            stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1)))",
     "new": "            stacked[id(n)] = (None, jnp.tile(jnp.reshape(jnp.asarray(n[\"include\"], dtype=bool), (steps, -1))[:1], (steps, 1)))",
     "verifier": "evalplan_nonlin_stepmask_fast",
+    "only": [
+      "kv_where"
+    ],
     "runs": [
       "float64",
       "float32"

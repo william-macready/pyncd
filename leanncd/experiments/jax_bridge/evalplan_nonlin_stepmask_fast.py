@@ -11,8 +11,11 @@ which are symlinks to the generated nonlin modules; see the plan).
 
 Shipped location: `leanncd/experiments/jax_bridge/` (copied there by the plan's T2 from
 `papers/jax_step_mask_files/`). It is NOT a substitute for the full runner, which is a final gate.
+MUTATION_ONLY selects kv_where, kv_slide or kv_stepmask_pins (comma-separated);
+unset or empty runs the full verifier.
 """
 import importlib.util
+import os
 import sys
 import time
 from pathlib import Path
@@ -27,10 +30,25 @@ spec.loader.exec_module(mod)
 by = {f["name"]: f for f in mod.FIXTURES}
 sfx = "" if sys.argv[1] == "float64" else "32"
 names = ["kv_where", "kv_slide"]
+pins = ["kv_stepmask_pins"]
+only = os.environ.get("MUTATION_ONLY", "")
+if only:
+    items = only.split(",")
+    for item in items:
+        if item not in names and item not in pins:
+            print(f"unknown MUTATION_ONLY item: {item!r}", file=sys.stderr)
+            sys.exit(2)
+    names = [n for n in names if n in items]
+    pins = [p for p in pins if p in items]
+    if not names and not pins:
+        print(f"MUTATION_ONLY runs nothing: {items!r}", file=sys.stderr)
+        sys.exit(2)
+    print(f"only: {items}")
 for n in names:
     sm.run_fixture(by[n + sfx])
 print(f"run_fixture ok: {[n + sfx for n in names]}")
-sm.kv_stepmask_pins(by, sfx)
+for p in pins:
+    getattr(sm, p)(by, sfx)
 for n in names:
     sm.print_conv_stats(n + sfx)
 print(f"wall {time.time() - t0:.1f}s")
