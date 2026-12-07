@@ -196,7 +196,8 @@ def run_fast(mod, by: dict) -> None:
             assert "fast" in str(e) and "real-only" in str(e), e
         else:
             raise AssertionError(f"{f['name']}: fast mode ran a tropical scatter")
-    # A Boolean scatter destination (hand-built plan only: Lean and the gate refuse it) is refused too.
+    # A Boolean scatter destination is refused too (Lean admits it, the gate refuses it; the plan is hand-built here
+    # only to reach the runtime past the gate).
     bad = {**trop[0]["plan"], "nodes": [{**n, "algebra": "boolean", "semantics": "ordered_boolean_v1"}
                                         for n in trop[0]["plan"]["nodes"]]}
     try:

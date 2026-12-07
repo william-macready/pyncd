@@ -78,6 +78,46 @@ run_cmd do
   assertAgree "two terms OR" twoTerms
     (("E", [3], [1, 0, 0]) :: ("F", [3], [0, 0, 1]) :: wIn) "Out" [1, 0, 0, 0, 1, 0]
 
+/-- `assertAgree` with a 1e-6 tolerance: the binary32 plan rounds `exp(-1)`; every other cell is exact. -/
+def assertClose (label : String) (p : TLProgram) (xs : Ins) (nm : String) (expected : List Float) :
+    Lean.Elab.Command.CommandElabM Unit :=
+  match agreeWith (fun a b => (a - b).abs < 1e-6) label p xs nm expected with
+  | .ok () => pure ()
+  | .error e => throwError e
+
+/-- REAL sources with a collision, a unary read, a division and a real product. The reference and both
+plans agree on all of them, including the cells that hold a value other than `0`/`1`: a Boolean destination
+read through a unary function or a division stores that function's value for a write, not a clamped truth
+value (`exp(-1)` stays `0.367879`, `E / D` stays `0.5`), in the reference and in both plans alike. The
+fixtures pin that agreement; they do not endorse the values. -/
+def realColl : TLProgram := tlprog!{
+  predicate Out(i)
+  Out[2*i] := E[i, j] }
+def expRead : TLProgram := tlprog!{
+  predicate Out(i)
+  Out[2*i] := exp(E[i]) }
+def sqrtRead : TLProgram := tlprog!{
+  predicate Out(i)
+  Out[2*i] := sqrt(E[i]) }
+def divRead : TLProgram := tlprog!{
+  predicate Out(i)
+  Out[2*i] := E[i] / D[i] }
+def mulRead : TLProgram := tlprog!{
+  predicate Out(i)
+  Out[2*i] := E[i] · D[i] }
+
+run_cmd do
+  assertClose "real collision ORs nonzero reads" realColl
+    [("E", [3, 2], [0, 0, 0, 0.25, 4, -4])] "Out" [0, 0, 1, 0, 1, 0]
+  assertClose "unary exp: exp 0 = 1 is a true write" expRead
+    [("E", [3], [0, 2, -1])] "Out" [1, 0, 1, 0, 0.36787944117144233, 0]
+  assertClose "unary sqrt" sqrtRead
+    [("E", [3], [0, 4, 1])] "Out" [0, 0, 1, 0, 1, 0]
+  assertClose "division keeps its value" divRead
+    [("E", [3], [4, 0, 1]), ("D", [3], [2, 2, 0.5])] "Out" [0.5, 0, 0, 0, 1, 0]
+  assertClose "real product" mulRead
+    [("E", [3], [0.5, 0, 1]), ("D", [3], [0.5, 2, 0])] "Out" [1, 0, 0, 0, 0, 0]
+
 /-- A tropical aggregation into a predicate destination never reaches the scatter plan: the source
 compiler rejects it (`predicateAgg`), for a scatter exactly as for a plain assign. This is what keeps the
 reference's tropical `combineFor` arm (it picks `Combine.bool` for `.sum` only) from ever disagreeing

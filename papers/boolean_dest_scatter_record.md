@@ -11,7 +11,7 @@ reference. It has now been compared, agrees, and the refusal and its constructor
 ## Verification of the checked path (observed)
 
 The refusal was bypassed in a scratch copy and a scatter-into-predicate corpus was run through the reference, the
-binary64 plan and the binary32 plan. All three agree on every program the reference accepts:
+binary64 plan and the binary32 plan. All three agree on every program listed below (the corpus is hand-picked, not exhaustive):
 
 | Program | Result (cells) |
 |---|---|
@@ -21,6 +21,8 @@ binary64 plan and the binary32 plan. All three agree on every program the refere
 | diagonal `Out[i, i]`, Boolean source | identity, off-diagonal `0` |
 | `E[i,j] · X[j]` | AND inside a term, OR across the collision |
 | two terms | OR across terms |
+| real source, collision over `j` | cell true iff any contributing read is nonzero |
+| `exp(E[i])`, `sqrt(E[i])`, `E[i] / D[i]`, real `E[i] · D[i]` | identical in all three, incl. non-0/1 cells (`exp(-1)` stays `0.3679`, `E/D` stays `0.5`) |
 | scan-local predicate scatter (`scanConstPred`) | row `j = 2` true, others `0`, all three agree |
 
 Not a divergence: a tropical aggregation (`maxreduce`/`minreduce`) into a predicate destination is rejected by the source
@@ -50,3 +52,13 @@ binary32 plan (`storageKindMismatch`); the f32 fixtures carry one unrelated `f32
 
 A compiled Boolean-destination scatter now reaches `checkJaxScatterSupport`, where the closing destination-dtype check refuses
 it as `destinationDType` under every profile; the Python runtime still refuses a Boolean-algebra scatter. Both come off in B2.
+
+## Parked (Rule 14; B2 does not need them)
+
+1. A Boolean destination written through a unary function or a division holds that value, not a clamped truth value
+   (`exp(-1)` stays `0.3679`), identically in the reference and both plans. Pinned, not endorsed; whether a predicate
+   should clamp is a semantics question, not a B1 one.
+2. Unverified shapes: a predicate scatter inside a scan body with a collision or a strided slot (only the constant-slot
+   `scanConstPred` is run), and multi-writer collection into one predicate destination (the reference refuses
+   `multiWriterScatter` on the probe program, so there is nothing to compare yet).
+3. No numeric constant factor exists in the DSL, so a constant in a Boolean-destination scatter cannot be written.

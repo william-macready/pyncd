@@ -325,6 +325,8 @@ fragment.
   `maxreduce`/`minreduce` scatter too (`scatterFillNotIdentity`), so the divergence is closed by a
   shared refusal, and `evalScatter` is now dtype-aware for predicate destinations (`combineFor`);
   the checked `predicateScatterDest` rejection is kept until the checked Boolean scatter is verified.
+  (Update 2026-12-07, Slice B1: verified, and the rejection and its constructor are gone; see
+  `papers/boolean_dest_scatter_record.md`. The live-producer count below predates that.)
   The experimental `jax_bridge` backend rejects a `.scatter` step categorically (`unsupportedStep`)
   — there is no JAX scatter execution. (Superseded by the JAX scatter slice: `affineReference`
   now renders and runs scatter steps; `einsumOnly` and the evidence path still refuse them. Since the
