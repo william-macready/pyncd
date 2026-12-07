@@ -1,0 +1,645 @@
+diff --git a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+index 91d6d062..c9e5a09e 100644
+--- a/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
++++ b/leanncd/experiments/jax_bridge/EvalPlanCodegen.lean
+@@ -3060,4 +3060,27 @@ private def widthNarrow : PosBoolExpr := .rel .eq (.affine ⟨#[1, 0], 0⟩) (.a
+   rejectedWith (.iversonPredicateFailed 4 5 6) (iversonIncludeTable 4 5 6 #[2, 2] (.and widthOk widthWide)) &&
+   rejectedWith (.iversonPredicateFailed 4 5 6) (iversonIncludeTable 4 5 6 #[2, 2] (.not widthWide))
+ 
++-- The render path's scatter gate runs under `.booleanReach`, not `.maxPlus` (found by mutation L2 of
++-- `papers/tropical_scatter_mutations.json`: every other guard reads a REAL-source or tropical scatter,
++-- which `.maxPlus` admits too): a real-destination scatter reading a Boolean source renders only under
++-- `.booleanReach` (`.maxPlus` refuses it as `sourceDType`, see `ExecutableTest`'s scatter-gate block).
++#guard (match checkScatter boolSourceSigs
++    { compute := idAssign, destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] } with
++  | .error _ => false
++  | .ok cs => (match requireJaxScatterSupport boolSourceSigs 0 cs with | .ok () => true | _ => false))
++
++-- The renderer APPLIES the scatter gate (found by mutation JS-T1-05 of `papers/semantics/jax_scatter_mutations_post.json`:
++-- once the gate admits tropical scatter, every earlier end-to-end guard renders with or without it): a scatter
++-- whose compute half reads through a unary function, which the gate refuses under every profile, fails to render
++-- with the located `unaryFactor`.
++def unaryScatterRaw : RawEvalPlan :=
++  { tensorSigs := idSigs, inputSlots := #[0]
++    steps := #[PlanStep.scatter
++      { compute := { idAssign with terms := #[{ idAssign.terms[0]! with factors := #[.read unaryRead] }] }
++        destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] }] }
++
++#guard (match checkPlan unaryScatterRaw with
++  | .error _ => false
++  | .ok c => rejectedWith (.unaryFactor 0 0 0) (renderAffinePlanPositional c))
++
+ end JaxBridge
+diff --git a/leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py b/leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py
+index fb825ff1..9cb1f741 100644
+--- a/leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py
++++ b/leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py
+@@ -113,6 +113,13 @@ def run_fixture(f: dict) -> None:
+     kinds = [n.get("kind", "assign") for n in plan["nodes"]]
+     if kinds.count("scatter") != f["n_scatter"] or f["n_scatter"] < 1:
+         raise AssertionError(f"{f['name']}: plan nodes {kinds} vs n_scatter {f['n_scatter']}")
++    # The `trop_*_{max,min}` fixtures share one program per case (`withDir` re-points the direction), so
++    # the bit comparison alone cannot tell a min fixture that silently stayed max-plus: pin the direction.
++    stem = f["name"].removesuffix("32")
++    want = ("max_plus" if stem.endswith("_max") else "min_plus") if stem.startswith("trop_") else "real"
++    got = [n.get("algebra", "real") for n in plan["nodes"]]
++    if got != [want] * len(got):
++        raise AssertionError(f"{f['name']}: node algebras {got}, expected every node {want}")
+     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
+     eager = rt.run_named(plan, inputs, JDT)
+     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT))(inputs)
+diff --git a/papers/f32_jax_mutations_post.json b/papers/f32_jax_mutations_post.json
+index 26c063b3..4eef93b0 100644
+--- a/papers/f32_jax_mutations_post.json
++++ b/papers/f32_jax_mutations_post.json
+@@ -9,7 +9,7 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:1895:0: Expression"
++      "ExecutableTest.lean:1977:0: Expression"
+     ]
+   },
+   {
+@@ -22,8 +22,8 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:1874:0: Expression",
+-      "ExecutableTest.lean:1883:0: Expression"
++      "ExecutableTest.lean:1956:0: Expression",
++      "ExecutableTest.lean:1965:0: Expression"
+     ]
+   },
+   {
+@@ -37,7 +37,7 @@
+     ],
+     "expect": [
+       "ExecutableTest.lean:587:0: Expression",
+-      "ExecutableTest.lean:1929:0: Expression"
++      "ExecutableTest.lean:2011:0: Expression"
+     ]
+   },
+   {
+@@ -50,7 +50,7 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:1938:0: Expression"
++      "ExecutableTest.lean:2020:0: Expression"
+     ]
+   },
+   {
+@@ -63,7 +63,7 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:1946:0: Expression"
++      "ExecutableTest.lean:2028:0: Expression"
+     ]
+   },
+   {
+@@ -76,15 +76,15 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:1883:0: Expression"
++      "ExecutableTest.lean:1965:0: Expression"
+     ]
+   },
+   {
+     "label": "J7 (aggregation not keyed off storage kind)",
+     "task": "1",
+     "file": "LeanNCD/Eval/Plan/Executable.lean",
+-    "old": "  if evidences.all (\u00b7 == orderedReferenceFor kind) then orderedReferenceFor kind\n",
+-    "new": "  if evidences.all (\u00b7 == .orderedReference64) then .orderedReference64\n",
++    "old": "  if evidences.all (· == orderedReferenceFor kind) then orderedReferenceFor kind\n",
++    "new": "  if evidences.all (· == .orderedReference64) then .orderedReference64\n",
+     "targets": [
+       "Eval.Plan.ExecutableTest"
+     ],
+@@ -151,8 +151,8 @@
+     "label": "J12 (lowerCheckPlanToCandidate aggregates under binary64)",
+     "task": "1",
+     "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+-    "old": "         , evidence := aggregateEvidenceList plan.plan.storageKind (steps.map (\u00b7.evidence))\n",
+-    "new": "         , evidence := aggregateEvidenceList .float64 (steps.map (\u00b7.evidence))\n",
++    "old": "         , evidence := aggregateEvidenceList plan.plan.storageKind (steps.map (·.evidence))\n",
++    "new": "         , evidence := aggregateEvidenceList .float64 (steps.map (·.evidence))\n",
+     "targets": [
+       "JaxExperiment"
+     ],
+@@ -196,8 +196,8 @@
+       "JaxExperiment"
+     ],
+     "expect": [
+-      "EvalPlanCodegen.lean:1742:0: Expression",
+-      "EvalPlanCodegen.lean:2442:0: Expression"
++      "EvalPlanCodegen.lean:1745:0: Expression",
++      "EvalPlanCodegen.lean:2445:0: Expression"
+     ]
+   }
+ ]
+diff --git a/papers/min_plus_jax_mutations_post.json b/papers/min_plus_jax_mutations_post.json
+index 9d911355..ff4661d2 100644
+--- a/papers/min_plus_jax_mutations_post.json
++++ b/papers/min_plus_jax_mutations_post.json
+@@ -9,8 +9,8 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:2159:0: Expression",
+-      "ExecutableTest.lean:2184:0: Expression"
++      "ExecutableTest.lean:2241:0: Expression",
++      "ExecutableTest.lean:2266:0: Expression"
+     ]
+   },
+   {
+@@ -23,8 +23,8 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:2047:0: Expression",
+-      "ExecutableTest.lean:2048:0: Expression"
++      "ExecutableTest.lean:2129:0: Expression",
++      "ExecutableTest.lean:2130:0: Expression"
+     ]
+   },
+   {
+@@ -114,11 +114,11 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:2143:0: Expression",
+-      "ExecutableTest.lean:2144:0: Expression",
+-      "ExecutableTest.lean:2152:0: Expression",
+-      "ExecutableTest.lean:2153:0: Expression",
+-      "ExecutableTest.lean:2184:0: Expression"
++      "ExecutableTest.lean:2225:0: Expression",
++      "ExecutableTest.lean:2226:0: Expression",
++      "ExecutableTest.lean:2234:0: Expression",
++      "ExecutableTest.lean:2235:0: Expression",
++      "ExecutableTest.lean:2266:0: Expression"
+     ]
+   },
+   {
+@@ -138,19 +138,10 @@
+       "ExecutableTest.lean:671:0: Expression",
+       "ExecutableTest.lean:1276:0: Expression",
+       "ExecutableTest.lean:1686:0: Expression",
+-      "ExecutableTest.lean:1938:0: Expression",
+-      "ExecutableTest.lean:2000:0: Expression",
+-      "ExecutableTest.lean:2041:0: Expression",
+-      "ExecutableTest.lean:2049:0: Expression",
+-      "ExecutableTest.lean:2145:0: Expression",
+-      "ExecutableTest.lean:2149:0: Expression",
+-      "ExecutableTest.lean:2154:0: Expression",
+-      "ExecutableTest.lean:2160:0: Expression",
+-      "EvalPlanCodegen.lean:2584:0: Expression",
+-      "EvalPlanCodegen.lean:2596:0: Expression",
+-      "EvalPlanCodegen.lean:2613:0: Expression",
+-      "MAX-T1-DEFAULT: shared support must remain real-only",
+-      "MIN-T1-DEFAULT: shared support must refuse min-plus"
++      "ExecutableTest.lean:1737:0: Expression",
++      "ExecutableTest.lean:1739:0: Expression",
++      "ExecutableTest.lean:2020:0: Expression",
++      "ExecutableTest.lean:2082:0: Expression"
+     ]
+   },
+   {
+@@ -163,8 +154,8 @@
+       "Eval.Plan.ExecutableTest"
+     ],
+     "expect": [
+-      "ExecutableTest.lean:2047:0: Expression",
+-      "ExecutableTest.lean:2048:0: Expression"
++      "ExecutableTest.lean:2129:0: Expression",
++      "ExecutableTest.lean:2130:0: Expression"
+     ]
+   },
+   {
+@@ -179,7 +170,7 @@
+     "expect": [
+       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
+       "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
+-      "EvalPlanCodegen.lean:2961:0: Expression"
++      "EvalPlanCodegen.lean:2971:0: Expression"
+     ]
+   },
+   {
+@@ -194,7 +185,7 @@
+     "expect": [
+       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
+       "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
+-      "EvalPlanCodegen.lean:2961:0: Expression"
++      "EvalPlanCodegen.lean:2971:0: Expression"
+     ]
+   },
+   {
+@@ -238,17 +229,19 @@
+     "label": "G-d (scatter compute half is graded under the tropical-admitting profile)",
+     "task": "MP",
+     "file": "LeanNCD/Eval/Plan/Executable.lean",
+-    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute\n",
+-    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute (profile := .maxPlus)\n",
++    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile\n",
++    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false .maxPlus\n",
+     "targets": [
+       "Eval.Plan.ExecutableTest",
+       "JaxExperiment"
+     ],
+     "expect": [
+       "ExecutableTest.lean:1686:0: Expression",
+-      "EvalPlanCodegen.lean:2584:0: Expression",
+-      "EvalPlanCodegen.lean:2596:0: Expression",
+-      "EvalPlanCodegen.lean:2613:0: Expression"
++      "ExecutableTest.lean:1737:0: Expression",
++      "ExecutableTest.lean:1739:0: Expression",
++      "ExecutableTest.lean:1747:0: Expression",
++      "ExecutableTest.lean:1773:0: Expression",
++      "EvalPlanCodegen.lean:3067:0: Expression"
+     ]
+   },
+   {
+diff --git a/papers/semantics/jax_boolean_reach_mutations_post.json b/papers/semantics/jax_boolean_reach_mutations_post.json
+index 6ff56d6f..5a03e76b 100644
+--- a/papers/semantics/jax_boolean_reach_mutations_post.json
++++ b/papers/semantics/jax_boolean_reach_mutations_post.json
+@@ -88,7 +88,7 @@
+    "JaxExperiment"
+   ],
+   "expect": [
+-   "experiments/jax_bridge/EvalPlanCodegen.lean:2961:0: Expression"
++   "experiments/jax_bridge/EvalPlanCodegen.lean:2971:0: Expression"
+   ]
+  },
+  {
+diff --git a/papers/semantics/jax_scan_mutations_post.json b/papers/semantics/jax_scan_mutations_post.json
+index f8d21ac3..10666632 100644
+--- a/papers/semantics/jax_scan_mutations_post.json
++++ b/papers/semantics/jax_scan_mutations_post.json
+@@ -9,7 +9,7 @@
+    "Eval.Plan.ExecutableTest"
+   ],
+   "expect": [
+-   "error: test/Eval/Plan/ExecutableTest.lean:2000:0: Expression"
++   "error: test/Eval/Plan/ExecutableTest.lean:2082:0: Expression"
+   ]
+  },
+  {
+@@ -35,7 +35,7 @@
+    "Eval.Plan.ExecutableTest"
+   ],
+   "expect": [
+-   "error: test/Eval/Plan/ExecutableTest.lean:2014:0: Expression"
++   "error: test/Eval/Plan/ExecutableTest.lean:2096:0: Expression"
+   ]
+  },
+  {
+@@ -48,7 +48,7 @@
+    "Eval.Plan.ExecutableTest"
+   ],
+   "expect": [
+-   "error: test/Eval/Plan/ExecutableTest.lean:1989:0: Expression"
++   "error: test/Eval/Plan/ExecutableTest.lean:2071:0: Expression"
+   ]
+  },
+  {
+@@ -61,8 +61,8 @@
+    "Eval.Plan.ExecutableTest"
+   ],
+   "expect": [
+-   "error: test/Eval/Plan/ExecutableTest.lean:1975:0: Expression",
+-   "error: test/Eval/Plan/ExecutableTest.lean:1989:0: Expression"
++   "error: test/Eval/Plan/ExecutableTest.lean:2057:0: Expression",
++   "error: test/Eval/Plan/ExecutableTest.lean:2071:0: Expression"
+   ]
+  },
+  {
+diff --git a/papers/semantics/jax_scatter_mutations_post.json b/papers/semantics/jax_scatter_mutations_post.json
+index 31cce1d3..b8bf7600 100644
+--- a/papers/semantics/jax_scatter_mutations_post.json
++++ b/papers/semantics/jax_scatter_mutations_post.json
+@@ -9,7 +9,9 @@
+    "JaxExperiment"
+   ],
+   "expect": [
+-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2470:0: Expression"
++   "EvalPlanCodegen.lean:2553:0: Expression",
++   "EvalPlanCodegen.lean:2558:0: Expression",
++   "EvalPlanCodegen.lean:2603:0: Expression"
+   ]
+  },
+  {
+@@ -22,7 +24,10 @@
+    "JaxExperiment"
+   ],
+   "expect": [
+-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2470:0: Expression"
++   "EvalPlanCodegen.lean:2553:0: Expression",
++   "EvalPlanCodegen.lean:2558:0: Expression",
++   "EvalPlanCodegen.lean:2577:0: Expression",
++   "EvalPlanCodegen.lean:2603:0: Expression"
+   ]
+  },
+  {
+@@ -35,7 +40,7 @@
+    "JaxExperiment"
+   ],
+   "expect": [
+-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2492:0: Expression"
++   "EvalPlanCodegen.lean:2575:0: Expression"
+   ]
+  },
+  {
+@@ -48,7 +53,8 @@
+    "JaxExperiment"
+   ],
+   "expect": [
+-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2475:0: Expression"
++   "EvalPlanCodegen.lean:2558:0: Expression",
++   "EvalPlanCodegen.lean:2603:0: Expression"
+   ]
+  },
+  {
+@@ -61,14 +67,14 @@
+    "JaxExperiment"
+   ],
+   "expect": [
+-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2515:0: Expression"
++   "EvalPlanCodegen.lean:3081:0: Expression"
+   ]
+  },
+  {
+   "label": "JS-T1-06 (checkJaxScatterSupport skips the compute-half policy)",
+   "task": "T1",
+   "file": "LeanNCD/Eval/Plan/Executable.lean",
+-  "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute\n",
++  "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile\n",
+   "new": "  pure ()\n",
+   "targets": [
+    "Eval.Plan.ExecutableTest",
+diff --git a/papers/semantics/jax_scatter_mutations_python.json b/papers/semantics/jax_scatter_mutations_python.json
+index 81212be3..3beedc78 100644
+--- a/papers/semantics/jax_scatter_mutations_python.json
++++ b/papers/semantics/jax_scatter_mutations_python.json
+@@ -3,8 +3,8 @@
+   "label": "JS-T2-01 (ordered fold reversed)",
+   "task": "T2",
+   "file": "evalplan_affine_runtime.py",
+-  "old": "        c = idx_arr[k]\n        return acc.at[c].set(acc[c] + source[k])",
+-  "new": "        j = len(idx) - 1 - k\n        c = idx_arr[j]\n        return acc.at[c].set(acc[c] + source[j])",
++  "old": "        c = idx_arr[k]\n        return acc.at[c].set(reduce_op(acc[c], source[k]))",
++  "new": "        j = len(idx) - 1 - k\n        c = idx_arr[j]\n        return acc.at[c].set(reduce_op(acc[c], source[j]))",
+   "runs": [
+    "float64",
+    "float32"
+@@ -14,11 +14,11 @@
+   ]
+  },
+  {
+-  "label": "JS-T2-02 (reduceId init wrong: ones, not the real sum-product identity 0)",
++  "label": "JS-T2-02 (unwritten-cell seed wrong: ones instead of the algebra's reduceId; kills the real fixtures, P1 in tropical_scatter_mutations_python kills the tropical ones)",
+   "task": "T2",
+   "file": "evalplan_affine_runtime.py",
+-  "old": "dest = jnp.zeros((_prod(list(dest_shape)),), dtype=dtype)",
+-  "new": "dest = jnp.ones((_prod(list(dest_shape)),), dtype=dtype)",
++  "old": "jnp.full((_prod(list(dest_shape)),), reduce_id, dtype=dtype)",
++  "new": "jnp.ones((_prod(list(dest_shape)),), dtype=dtype)",
+   "runs": [
+    "float64"
+   ],
+@@ -27,10 +27,10 @@
+   ]
+  },
+  {
+-  "label": "JS-T2-03 (collision overwrites instead of summing)",
++  "label": "JS-T2-03 (collision overwrites instead of folding with the algebra's reduce_op)",
+   "task": "T2",
+   "file": "evalplan_affine_runtime.py",
+-  "old": "acc.at[c].set(acc[c] + source[k])",
++  "old": "acc.at[c].set(reduce_op(acc[c], source[k]))",
+   "new": "acc.at[c].set(source[k])",
+   "runs": [
+    "float64"
+@@ -40,11 +40,11 @@
+   ]
+  },
+  {
+-  "label": "JS-T2-04 (copy-on-first-write: signed zero kept instead of reduceId + v)",
++  "label": "JS-T2-04 (copy-on-first-write: signed zero kept instead of reduce_op(reduceId, v))",
+   "task": "T2",
+   "file": "evalplan_affine_runtime.py",
+-  "old": "acc.at[c].set(acc[c] + source[k])",
+-  "new": "acc.at[c].set(jnp.where(acc[c] == 0, source[k], acc[c] + source[k]))",
++  "old": "acc.at[c].set(reduce_op(acc[c], source[k]))",
++  "new": "acc.at[c].set(jnp.where(acc[c] == 0, source[k], reduce_op(acc[c], source[k])))",
+   "runs": [
+    "float64"
+   ],
+@@ -69,8 +69,8 @@
+   "label": "JS-T2-06 (float32 destination inside a float64 run: precision path mixed)",
+   "task": "T2",
+   "file": "evalplan_affine_runtime.py",
+-  "old": "dest = jnp.zeros((_prod(list(dest_shape)),), dtype=dtype)",
+-  "new": "dest = jnp.zeros((_prod(list(dest_shape)),), dtype=jnp.float32)",
++  "old": "jnp.full((_prod(list(dest_shape)),), reduce_id, dtype=dtype)",
++  "new": "jnp.full((_prod(list(dest_shape)),), reduce_id, dtype=jnp.float32)",
+   "runs": [
+    "float64"
+   ],
+@@ -130,7 +130,7 @@
+    "float32"
+   ],
+   "expect": [
+-   "    raise AssertionError(f\"{f['name']}: {label} program has {got} scatter-add, expected {w"
++   "    raise ValueError(f\"scatter_mode='fast' is real-only; {algebra} scatter needs scatter_m"
+   ]
+  },
+  {
+@@ -144,7 +144,9 @@
+    "float32"
+   ],
+   "expect": [
+-   "    raise AssertionError(f\"{f['name']}: {label} program has {got} scatter-add, expected {w"
++   "    raise AssertionError(f\"{label}: bits differ from Lean: {got.tolist()} vs {exp.tolist()",
++   "AssertionError: trop_boolSrc_max eager Out",
++   "AssertionError: trop_boolSrc_max32 eager Out"
+   ]
+  },
+  {
+diff --git a/papers/tropical_scatter_mutations.json b/papers/tropical_scatter_mutations.json
+new file mode 100644
+index 00000000..b59f26f3
+--- /dev/null
++++ b/papers/tropical_scatter_mutations.json
+@@ -0,0 +1,66 @@
++[
++  {
++    "label": "L1 (the render path's scatter gate runs under .realOnly: tropical scatter refused again, in both directions)",
++    "task": "TS",
++    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
++    "old": "checkJaxScatterSupport sigs nodeIndex checked .booleanReach",
++    "new": "checkJaxScatterSupport sigs nodeIndex checked .realOnly",
++    "targets": [
++      "JaxExperiment"
++    ],
++    "expect": [
++      "EvalPlanCodegen.lean:2588:0: Expression",
++      "EvalPlanCodegen.lean:2603:0: Expression",
++      "EvalPlanCodegen.lean:2623:0: Expression"
++    ]
++  },
++  {
++    "label": "L2 (the render path's scatter gate runs under .maxPlus, not .booleanReach: a real destination reading a Boolean source is refused)",
++    "task": "TS",
++    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
++    "old": "checkJaxScatterSupport sigs nodeIndex checked .booleanReach",
++    "new": "checkJaxScatterSupport sigs nodeIndex checked .maxPlus",
++    "targets": [
++      "JaxExperiment"
++    ],
++    "expect": [
++      "EvalPlanCodegen.lean:3067:0: Expression"
++    ]
++  },
++  {
++    "label": "L3 (closing destination-dtype check of checkJaxScatterSupport deleted: a hand-built Boolean destination passes under .booleanReach)",
++    "task": "TS",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "  match sigs[checked.plan.compute.destinationSlot]? with\n  | some destSig =>\n      unless destSig.dtype == (jaxRealCarrier checked.storageKind).1 do\n        throw (.destinationDType nodeIndex checked.plan.compute.destinationSlot destSig.dtype)\n  | none => pure ()\n",
++    "new": "",
++    "targets": [
++      "Eval.Plan.ExecutableTest"
++    ],
++    "expect": [
++      "ExecutableTest.lean:1767:0: Expression"
++    ]
++  },
++  {
++    "label": "L4 (checkJaxScatterSupport ignores its profile: the compute half is always graded under .realOnly)",
++    "task": "TS",
++    "file": "LeanNCD/Eval/Plan/Executable.lean",
++    "old": "checked.plan.compute false false profile\n",
++    "new": "checked.plan.compute false false .realOnly\n",
++    "targets": [
++      "Eval.Plan.ExecutableTest",
++      "JaxExperiment"
++    ],
++    "expect": [
++      "ExecutableTest.lean:1733:0: Expression",
++      "ExecutableTest.lean:1734:0: Expression",
++      "ExecutableTest.lean:1735:0: Expression",
++      "ExecutableTest.lean:1736:0: Expression",
++      "ExecutableTest.lean:1742:0: Expression",
++      "ExecutableTest.lean:1743:0: Expression",
++      "ExecutableTest.lean:1744:0: Expression",
++      "ExecutableTest.lean:1747:0: Expression",
++      "ExecutableTest.lean:1760:0: Expression",
++      "ExecutableTest.lean:1773:0: Expression"
++    ]
++  }
++]
+diff --git a/papers/tropical_scatter_mutations_python.json b/papers/tropical_scatter_mutations_python.json
+new file mode 100644
+index 00000000..55ba8c47
+--- /dev/null
++++ b/papers/tropical_scatter_mutations_python.json
+@@ -0,0 +1,97 @@
++[
++ {
++  "label": "P1 (unwritten-cell seed is 0 whatever the algebra: right for the real sum, wrong for -inf / +inf identities)",
++  "task": "TS",
++  "file": "evalplan_affine_runtime.py",
++  "old": "jnp.full((_prod(list(dest_shape)),), reduce_id, dtype=dtype)",
++  "new": "jnp.zeros((_prod(list(dest_shape)),), dtype=dtype)",
++  "runs": [
++   "float64",
++   "float32"
++  ],
++  "expect": [
++   "    raise AssertionError(f\"{label}: bits differ from Lean: {got.tolist()} vs {exp.tolist()",
++   "AssertionError: trop_boolSrc_max eager Out",
++   "AssertionError: trop_boolSrc_max32 eager Out"
++  ]
++ },
++ {
++  "label": "P2 (collision adds instead of folding with the algebra's reduce_op: right for real, wrong for max-plus and min-plus)",
++  "task": "TS",
++  "file": "evalplan_affine_runtime.py",
++  "old": "acc.at[c].set(reduce_op(acc[c], source[k]))",
++  "new": "acc.at[c].set(acc[c] + source[k])",
++  "runs": [
++   "float64",
++   "float32"
++  ],
++  "expect": [
++   "    raise AssertionError(f\"{label}: bits differ from Lean: {got.tolist()} vs {exp.tolist()",
++   "AssertionError: trop_boolSrc_max eager Out",
++   "AssertionError: trop_boolSrc_max32 eager Out"
++  ]
++ },
++ {
++  "label": "P3 (fast-mode refusal of non-real algebras dropped: a tropical scatter would be silently summed by .at[].add)",
++  "task": "TS",
++  "file": "evalplan_affine_runtime.py",
++  "old": "    if scatter_mode == \"fast\" and algebra != \"real\":",
++  "new": "    if False:",
++  "runs": [
++   "float64",
++   "float32"
++  ],
++  "expect": [
++   "    raise AssertionError(f\"{f['name']}: fast mode ran a tropical scatter\")",
++   "AssertionError: trop_boolSrc_max",
++   "AssertionError: trop_boolSrc_max32"
++  ]
++ },
++ {
++  "label": "P4 (boolean-algebra refusal dropped: a Boolean destination scatter, which Lean refuses, would run)",
++  "task": "TS",
++  "file": "evalplan_affine_runtime.py",
++  "old": "    if algebra == \"boolean\":",
++  "new": "    if False:",
++  "runs": [
++   "float64",
++   "float32"
++  ],
++  "expect": [
++   "    raise ValueError(\"boolean read requires explicit tag read, real_to_bool false, no bool",
++   "AssertionError: boolean read requires explicit tag read, real_to_bool false, no bool_to_tropical"
++  ]
++ },
++ {
++  "label": "P5 (direction-blind collision: every non-real algebra folds with _ordered_max; kills ONLY the min-plus fixtures, max-plus and real are untouched)",
++  "task": "TS",
++  "file": "evalplan_affine_runtime.py",
++  "old": "    _, _, reduce_op, reduce_id, _ = _algebra(node, dtype)\n    source = jnp.reshape(_run_node(node, store, dtype), (-1,))",
++  "new": "    _, _, reduce_op, reduce_id, _ = _algebra(node, dtype)\n    if algebra != \"real\":\n        reduce_op = _ordered_max\n    source = jnp.reshape(_run_node(node, store, dtype), (-1,))",
++  "runs": [
++   "float64",
++   "float32"
++  ],
++  "expect": [
++   "    raise AssertionError(f\"{label}: bits differ from Lean: {got.tolist()} vs {exp.tolist()",
++   "AssertionError: trop_boolSrc_min eager Out",
++   "AssertionError: trop_boolSrc_min32 eager Out"
++  ]
++ },
++ {
++  "label": "P6 (signed zero: the scatter source's zeros lose the tropical (x) normalisation, +0.0 becomes -0.0; scatter path only, the assignment path is untouched)",
++  "task": "TS",
++  "file": "evalplan_affine_runtime.py",
++  "old": "    source = jnp.reshape(_run_node(node, store, dtype), (-1,))",
++  "new": "    source = jnp.reshape(_run_node(node, store, dtype), (-1,))\n    source = jnp.where(source == 0, -jnp.zeros_like(source), source)",
++  "runs": [
++   "float64",
++   "float32"
++  ],
++  "expect": [
++   "    raise AssertionError(f\"{label}: bits differ from Lean: {got.tolist()} vs {exp.tolist()",
++   "AssertionError: trop_zeroCollide_max eager Out",
++   "AssertionError: trop_zeroCollide_max32 eager Out"
++  ]
++ }
++]

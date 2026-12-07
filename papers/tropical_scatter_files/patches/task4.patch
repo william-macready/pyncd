@@ -1,0 +1,340 @@
+diff --git a/leanncd/AGENTS.md b/leanncd/AGENTS.md
+index 3d191bf2..d35e4aad 100644
+--- a/leanncd/AGENTS.md
++++ b/leanncd/AGENTS.md
+@@ -373,7 +373,7 @@ Small subsystems (no dedicated node — each <170 lines, single-file or near it)
+ | Experimental/scratch work | `spikes/` — gitignored except thirteen tracked files, all off the default build: `spikes/BrNF.lean` (for its wiring-combinator technique) and the twelve pre-Scatter audit probes (`spikes/Axis*Probe.lean` plus their `.output.txt` captures). The semantic-core prototype lives separately in `LeanNCD/Semantics/` and is checked by the non-default `SemanticCoreSpike` target. ⚠️ The ignore pattern is `spikes/*`, **not** `spikes/` — a directory-pattern ignore short-circuits before per-file `!` negations are consulted for *untracked* paths, so `!spikes/<file>` only works under the `spikes/*` form. `!spikes/BrNF.lean` appeared to work under the old `spikes/` form only because that file was `git mv`'d while already tracked and so never faced the ignore check at all. |
+ | What the checked-plan backend does NOT support, and the write-geometry/boundary audit of it | `../papers/backend_missing_functionality.md` is the active inventory. `../papers/pre_scatter_backend_audit.md` is the pre-Scatter findings record; its `[snippet]` evidence is the twelve tracked `spikes/Axis*Probe.lean` files, but its scatter boundary is superseded by the shipped S-A/S-B implementation. |
+ | Scatter/affine-write design and current boundary | `../papers/scatter_affine_lhs_writes.md`. S-A admits top-level scatter; S-B admits positive one-axis affine placement in non-advancing scan-state dimensions for both base and recurrence writes. The checked worker remains `AssignPlan` compute followed by `StateWriteMap` placement—there is no `BlockStep.scatter`. |
+-| Feasibility experiments: checked `EvalPlan` -> JAX | `experiments/jax_bridge/` — see its README for runners and exact boundaries. `affineReference` renders real sum-product, max-plus and min-plus assignments and single-axis scans in both precisions (the two tropical directions are ONE descriptor, `TropicalDir` in `Eval/Plan/Executable.lean`: algebra per storage kind, scan-state init, one `JaxRenderProfile.admitsTropical`, wildcard-free matches, so a new direction is compile-guided in Lean, `TropicalDir.all` included via `TropicalDir.mem_all`; the emitter strings and the Python runtime tables are guarded only by the runner and fixtures, `state_init` marker `pos_inf` for min-plus); `run-evalplan-maxplus.py` (max and min-plus, merged by direction) checks Viterbi values and unique-winner gradients, and runs the six Boolean reachability fixtures against the BFS oracle. Its `.maxPlus` render profile preserves explicit Boolean-source cast flags, algebra-specific padding and zero/negative-infinity state initialization; `.booleanReach` (what `renderAffineNode`/`renderScanNode` pass) is a superset that also runs Boolean destinations and Boolean-algebra Iverson factors (static `include` tables) over the real carrier. Default evidence/einsum/scatter policies remain real-only; max rendering is not an executable-evidence claim. Real, max-plus and min-plus Iverson factors are admitted on the affine-reference path (static `include` tables, `where(include, factor_id, reduce_id)`; [slice record](../papers/jax_iverson_lift_record.md); min-plus: [record](../papers/min_plus_jax_record.md)); the einsum candidate path, `realToBool`, non-real scatter (min-plus scatter included), outer contextual assignments and multi-axis scans remain refused. Inline unary reads retain the documented unchecked domain precondition. The full 3,832-case affine corpus runner builds `JaxExperiment` plus `Tests`, checks every materialized output eagerly and JIT-checks representatives; data stays in ignored `.cache/`. These are empirical experiments, not production imports. |
++| Feasibility experiments: checked `EvalPlan` -> JAX | `experiments/jax_bridge/` — see its README for runners and exact boundaries. `affineReference` renders real sum-product, max-plus and min-plus assignments and single-axis scans in both precisions (the two tropical directions are ONE descriptor, `TropicalDir` in `Eval/Plan/Executable.lean`: algebra per storage kind, scan-state init, one `JaxRenderProfile.admitsTropical`, wildcard-free matches, so a new direction is compile-guided in Lean, `TropicalDir.all` included via `TropicalDir.mem_all`; the emitter strings and the Python runtime tables are guarded only by the runner and fixtures, `state_init` marker `pos_inf` for min-plus); `run-evalplan-maxplus.py` (max and min-plus, merged by direction) checks Viterbi values and unique-winner gradients, and runs the six Boolean reachability fixtures against the BFS oracle. Its `.maxPlus` render profile preserves explicit Boolean-source cast flags, algebra-specific padding and zero/negative-infinity state initialization; `.booleanReach` (what `renderAffineNode`/`renderScanNode` pass) is a superset that also runs Boolean destinations and Boolean-algebra Iverson factors (static `include` tables) over the real carrier. Default evidence/einsum policies and the default scatter profile (`checkJaxScatterSupport` defaults to `.realOnly`) remain real-only; max rendering is not an executable-evidence claim. Real, max-plus and min-plus Iverson factors are admitted on the affine-reference path (static `include` tables, `where(include, factor_id, reduce_id)`; [slice record](../papers/jax_iverson_lift_record.md); min-plus: [record](../papers/min_plus_jax_record.md)); the einsum candidate path, `realToBool`, Boolean-destination scatter, outer contextual assignments and multi-axis scans remain refused. Scatter steps run real, max-plus and min-plus scatter with plain or Boolean-source reads (`requireJaxScatterSupport` passes `.booleanReach` to `checkJaxScatterSupport`, which then refuses any non-real destination under every profile; the runtime's `_run_scatter_node` folds with `_algebra`'s `reduce_op`/`reduce_id`, shared by both directions; `scatter_mode="fast"` stays real-only; [record](../papers/tropical_scatter_record.md)). Inline unary reads retain the documented unchecked domain precondition. The full 3,832-case affine corpus runner builds `JaxExperiment` plus `Tests`, checks every materialized output eagerly and JIT-checks representatives; data stays in ignored `.cache/`. These are empirical experiments, not production imports. |
+ 
+ ### Global Invariants (Contracts)
+ 
+@@ -399,7 +399,7 @@ spelling): see the last bullet there before writing an eval-based test.
+ - **The R=Bool XOR-ring trap** (`Algebra/AGENTS.md`) — Mathlib's `Bool` ring instance is XOR, not `(∨,∧)`; `Mat Bool` typechecks but computes the wrong thing.
+ - **Top-level, inferred, and checked-scan scatter extents must share `LHSSlot.outExtent`** (`Eval/AGENTS.md`) — a real, previously-shipped duplicate-formula soundness bug is fixed; `scatterOutShape`, `scatterOutputShapes`, and checked scan geometry's `scatterDestExtent` adapter now converge on the stride-aligned rule.
+ - **`brCancelPoint` (`Base/`) is a known-hard, well-scoped open sorry**, not a mystery — it needs a non-bijective gs-monoidal/cospan model; the bijective-wiring approach (`spikes/BrNF.lean`) is proven inadequate. Nothing load-bearing (Bridge/Eval/DSL) depends on it.
+-- **"Boolean outputs are admitted" ≠ "the backend has a Boolean carrier, or JAX runs them"** — in the checked `Eval/Plan/` backend `ScalarDType.bool` is a semantic algebra/signature tag over the graph's real carrier — `Float` or `Float32` storage (destination selects the algebra; source/destination dtypes need not match; runtime values are NOT validated as 0/1). JAX runs Boolean outputs only under the `affineReference` `.booleanReach` profile, over the real carrier (Boolean destinations and Boolean-algebra Iverson lowering); under tropical (max/min-plus) rendering a Boolean-source (mask-tensor) read is admitted with its checked cast flag. Real, max-plus and min-plus Iverson factors are also admitted on the affine-reference path (static `include` tables, `where(include, factor_id, reduce_id)`); the einsum candidate path (`iversonFactor`), `realToBool` and non-real scatter stay refused. See `LeanNCD/Eval/Plan/AGENTS.md` Contracts and `papers/boolean_predicate_output_evalplan.md`.
++- **"Boolean outputs are admitted" ≠ "the backend has a Boolean carrier, or JAX runs them"** — in the checked `Eval/Plan/` backend `ScalarDType.bool` is a semantic algebra/signature tag over the graph's real carrier — `Float` or `Float32` storage (destination selects the algebra; source/destination dtypes need not match; runtime values are NOT validated as 0/1). JAX runs Boolean outputs only under the `affineReference` `.booleanReach` profile, over the real carrier (Boolean destinations and Boolean-algebra Iverson lowering); under tropical (max/min-plus) rendering a Boolean-source (mask-tensor) read is admitted with its checked cast flag. Real, max-plus and min-plus Iverson factors are also admitted on the affine-reference path (static `include` tables, `where(include, factor_id, reduce_id)`); the einsum candidate path (`iversonFactor`), `realToBool` and Boolean-destination scatter stay refused. See `LeanNCD/Eval/Plan/AGENTS.md` Contracts and `papers/boolean_predicate_output_evalplan.md`.
+ - **A checked-plan scan `where=` mask can't see the live scan axis** (`lowerMaskPredicate`, `Eval/Plan/Compile.lean`) — its basis is deliberately the statement's non-seeded output axes only, so a mask referencing the scan's own `.iterAt`/`.iterNext` axis densifies that axis to a constant 0 instead of erroring. This means the top-level pyncd `CLAUDE.md`'s "causal masking goes through `softmax(..., where=predicate)`" guidance does not carry over to a scan recurrence in the checked backend — that specific shape compiles and runs silently wrong, not rejected. Tested/documented as an intentional Slice 5 scope limit, not a bug (`papers/predicate_boolean_backend_parity.md`, `backend_missing_functionality.md`'s masks/predicates entry).
+ 
+ ### Boundaries
+diff --git a/leanncd/LeanNCD/Eval/Plan/AGENTS.md b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+index ae9af855..d3f53cd4 100644
+--- a/leanncd/LeanNCD/Eval/Plan/AGENTS.md
++++ b/leanncd/LeanNCD/Eval/Plan/AGENTS.md
+@@ -57,8 +57,8 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
+   max-plus and min-plus statements, and Boolean-source reads under those algebras (exact checked cast flag),
+   plus a Boolean destination under `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under
+   `.booleanReach` only, under the real sum-product algebra. Real sources in Boolean statements
+-  (`realToBool`) and outer non-empty `contextShape` stay refused (as do min-plus scatter and the einsum/evidence
+-  paths). Every match on `TropicalDir` is wildcard-free and `TropicalDir.mem_all` guards the `all` list, so adding a direction is compile-guided in Lean;
++  (`realToBool`) and outer non-empty `contextShape` stay refused (as do Boolean-destination scatter and the
++  einsum/evidence paths). Every match on `TropicalDir` is wildcard-free and `TropicalDir.mem_all` guards the `all` list, so adding a direction is compile-guided in Lean;
+   the emitter (`tropicalAlgebraTag`, `tropicalSemantics`, `stateInitMarker`, keys via `TropicalDir.ofAlgebra?`)
+   and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables NO compiler guards (a missing Python row is a
+   runtime `ValueError`, caught only by the runner and fixtures), and a gate-only change can no longer
+@@ -70,8 +70,14 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
+   A `.scatter` is rendered by `affineReference` only: compute tables plus `dest_shape` and the
+   source-ordered static `dest_flat_index`. The default ordered collision fold is bit-exact;
+   opt-in `scatter_mode="fast"` uses the same table with vectorised `.at[].add`, exact only without
+-  collisions or with exact intermediate sums. `checkJaxScatterSupport` retains the real-only
+-  compute policy; tropical, Boolean, contextual and unary-read scatters stay refused.
++  collisions or with exact intermediate sums, and stays REAL-ONLY (a tropical scatter under it raises
++  `ValueError`). `checkJaxScatterSupport` takes a `JaxRenderProfile` (default `.realOnly`) forwarded to
++  `jaxAssignSupported`; `requireJaxScatterSupport` (`experiments/jax_bridge/EvalPlanCodegen.lean`) passes
++  `.booleanReach`, so real, max-plus and min-plus scatter render, with plain or Boolean-source reads, and the
++  runtime folds with `_algebra`'s `reduce_op`/`reduce_id` seeded from the algebra's identity (both directions
++  share every line). A closing check refuses any non-real destination under every profile (Lean's compile
++  preflight `CapabilityError.predicateScatterDest` refuses a Boolean destination earlier). Contextual and
++  unary-read scatters stay refused, as does a Boolean destination.
+   `einsumOnly` and the evidence path still refuse scatter as `unsupportedStep`.
+   Pointwise/axiswise rendering is unchanged: checked slots, shape and function, axis position and
+   optional static `include` table from `axiswiseIncludedPredicate`; the step's checker already ran
+diff --git a/leanncd/docs/test_portfolio.md b/leanncd/docs/test_portfolio.md
+index 1e39912a..8a8e6adf 100644
+--- a/leanncd/docs/test_portfolio.md
++++ b/leanncd/docs/test_portfolio.md
+@@ -355,12 +355,12 @@ under the `.booleanReach` render profile (a superset of `.maxPlus`), their value
+ BFS oracle with no tolerance (14 of 14 logic fixtures carry JAX fields; the fourteenth, `reachability_weighted`, feeds non-0/1 `Edge` values through both entry points and is checked by a walk-enumeration oracle). Pins: the gate arms in
+ [`ExecutableTest.lean`](../test/Eval/Plan/ExecutableTest.lean) (assignment gate and scan gate sections for
+ `.booleanReach`: Boolean destination and source accepted, real source in a Boolean statement and `realToBool`
+-refused, `.realOnly`/`.maxPlus` refusals unchanged, f32 twins) and
++refused, `.realOnly`/`.maxPlus` refusals unchanged, f32 twins; and the block "The scatter gate under each `JaxRenderProfile`": `checkJaxScatterSupport` admits real, max-plus and min-plus scatter and Boolean-source reads per profile and refuses any non-real destination under every profile) and
+ [`ScanJaxGateTest.lean`](../test/Eval/Plan/ScanJaxGateTest.lean) (the compiled `reachProg` scan under all three profiles);
+ the emitter's Boolean record keys and Iverson `include` tables in
+ [`ScanAffineEmitTest.lean`](../experiments/jax_bridge/ScanAffineEmitTest.lean) (`reachProg`, `Closed`, f32, step-dependent toy)
+-and the in-file guards of `EvalPlanCodegen.lean` (per-predicate-family `iversonIncludeTable` pins and the
+-`iversonPredicateFailed` backstop); the runtime and verifier in `evalplan_maxplus_smoke.py` (19 raw Boolean
++and the in-file guards of `EvalPlanCodegen.lean` (per-predicate-family `iversonIncludeTable` pins, the
++`iversonPredicateFailed` backstop, tropical scatter now rendering, a real-destination Boolean-source scatter and the unary-read scatter refusal); the runtime and verifier in `evalplan_maxplus_smoke.py` (19 raw Boolean
+ fixtures, 18 metadata-refusal cases, the six reachability fixtures, `positional_ran`). Mutation records:
+ `papers/semantics/jax_boolean_reach_mutations_post.json` (9 Lean entries) and
+ `papers/semantics/jax_boolean_reach_mutations_python.json` (33 runtime/verifier entries).
+diff --git a/leanncd/experiments/jax_bridge/README.md b/leanncd/experiments/jax_bridge/README.md
+index 9aaf42f0..801e2777 100644
+--- a/leanncd/experiments/jax_bridge/README.md
++++ b/leanncd/experiments/jax_bridge/README.md
+@@ -330,12 +330,25 @@ private slots feeding one collector assignment) now renders and runs under `affi
+ precisions. `renderScatterNode` emits the compute half's tables (a SOURCE-shaped tensor) plus
+ `"kind": "scatter"`, `"dest_shape"` and a static `"dest_flat_index"` table: one destination offset per
+ source coordinate, in the dense worker's `allCoords` order, computed in Lean by the worker's own
+-`applyAffine`/`inBoundsPerDim`/`flatIndex`. The runtime (`_run_scatter_node`) starts the destination at
+-`reduceId` (`0`) and adds the source values one at a time in table order (`fori_loop`), the exact left
+-fold of `runDenseScatter`/`runDenseScatter32`, so colliding float writes are BIT-identical to Lean.
+-An out-of-range placement is unreachable for a checked plan (`scatterRangeViolation`); the codegen
++`applyAffine`/`inBoundsPerDim`/`flatIndex`. The runtime (`_run_scatter_node`) seeds the destination with
++the node algebra's reduce identity (`0` real, `-inf` max-plus, `+inf` min-plus) and folds the source values
++one at a time in table order (`fori_loop`) with the algebra's reduce operation (`+`, ordered max, ordered
++min), the exact left fold of `runDenseScatter`/`runDenseScatter32`, so colliding writes are BIT-identical
++to Lean. An out-of-range placement is unreachable for a checked plan (`scatterRangeViolation`); the codegen
+ still refuses it (`scatterPlacementOutOfRange`) rather than emit the index.
+ 
++Admitted: real, max-plus and min-plus scatter with plain or Boolean-source reads (a Boolean source reads
++true/false as `0.0`/`-inf` under max-plus, `0.0`/`+inf` under min-plus, and `1`/`0` under a real
++destination). `checkJaxScatterSupport` takes a `JaxRenderProfile` (default `.realOnly`) and forwards it to
++`jaxAssignSupported`; `requireJaxScatterSupport` in `EvalPlanCodegen.lean` passes `.booleanReach`, and a
++closing check then refuses any non-real destination under every profile. Max-plus and min-plus share every
++line of the runtime: `_run_scatter_node` uses `_algebra`'s `reduce_op`/`reduce_id`, the one pair the compute
++half already uses, with no per-direction branch, and the Lean fixtures come from one `TropicalDir.all` loop
++(`tropCases`, `withDir`, `tropCorpus` in `EvalPlanScatterSmoke.lean`). A Boolean DESTINATION scatter stays
++refused: Lean's compile preflight refuses it (`CapabilityError.predicateScatterDest`), the closing check
++refuses it for a hand-built plan, and the runtime raises on a Boolean-algebra scatter; lifting that is a
++separate slice (see `papers/tropical_scatter_record.md`).
++
+ **Fast mode** (`scatter_mode="fast"` on `run_named` / `run_plan_positional`; default `"ordered"`, an
+ unknown value raises `ValueError`) swaps ONLY the placement fold for one vectorised
+ `zeros.at[dest_flat_index].add(source, mode="promise_in_bounds")` (XLA scatter-add) over the same static
+@@ -352,19 +365,29 @@ fixture were nonetheless bit-identical to ordered/Lean (XLA CPU applies updates
+ observation that proves nothing about other backends or a future XLA. The static table is range-checked at trace time (`ValueError`), because JAX's default
+ for a scatter would silently DROP an out-of-range update; with the check, `promise_in_bounds` is a fact.
+ The verifier tells the folds apart by counting `scatter-add` primitives in the traced program (default
+-and ordered: none; fast: one per non-empty scatter node), since results alone cannot.
++and ordered: none; fast: one per non-empty scatter node), since results alone cannot. Fast mode is
++REAL-ONLY by owner decision: the vectorised scatter-add is a sum, so a max-plus or min-plus scatter under
++`scatter_mode="fast"` raises `ValueError` ("`scatter_mode='fast'` is real-only"); tropical scatter runs in
++ordered mode only, and the driver asserts that refusal on every tropical fixture.
+ 
+ | Still refused | Where |
+ | --- | --- |
+ | scatter under `einsumOnly` | `unsupportedStep` (einsum is a gather; no scatter form) |
+ | scatter in the evidence path | `lowerCheckPlanToCandidate` / `JaxExecutableWellFormed`: `unsupportedStep` (no `ExecutionEvidence` for a scatter) |
+-| tropical, Boolean, contextful or unary-read scatter | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. |
++| contextful or unary-read scatter, a Boolean destination, a real source into a Boolean destination | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. (contextful earlier by `checkScatter`; a Boolean destination also by Lean's compile preflight, `CapabilityError.predicateScatterDest`) |
++| tropical scatter under `scatter_mode="fast"` | the runtime: `ValueError` (fast mode is real-only) |
+ | scan under `einsumOnly`, the candidate conversions or the evidence path | `unsupportedStep` (`affineReference` itself lowers single-axis real scans; see "Scan (affineReference)") |
+ 
+-Run: `./run-evalplan-scatter.sh` (generates `EvalPlanScatterSmoke.lean`'s binary64 + binary32
+-fixtures, then `evalplan_scatter_smoke.py float64|float32`: eager and jit bit comparison, a pinned
+-collision-order case, a signed-zero case, a gradient). Mutation record for the Python half:
+-`mutation_python_manifest.py` (`papers/semantics/jax_scatter_mutations_python.json`).
++Run: `./run-evalplan-scatter.sh` (also builds `Eval.ExplicitF64`; generates `EvalPlanScatterSmoke.lean`'s
++19 binary64 fixtures (10 base + 9) and 14 binary32 fixtures (5 base + 9); the 9 added are `boolSrc`, `realSrc`,
++`overlap` and `zeroCollide` in each direction (`trop_<kind>_max`/`trop_<kind>_min`) plus the real-destination
++Boolean-source `realBoolSrc`; then `evalplan_scatter_smoke.py float64|float32`: eager and jit bit comparison
++against Lean for every fixture, a pinned collision-order case, a signed-zero case, a gradient, each fixture's
++node algebra asserted by name (`trop_*_max*` is max_plus, `trop_*_min*` min_plus, the rest real) and fast
++mode on a tropical fixture asserted to refuse). Mutation records: the Python half by
++`mutation_python_manifest.py` (`papers/semantics/jax_scatter_mutations_python.json` and
++`papers/tropical_scatter_mutations_python.json`), the Lean gate and emitter by `mutation-manifest.sh`
++(`papers/semantics/jax_scatter_mutations_post.json` and `papers/tropical_scatter_mutations.json`).
+ 
+ ### Pointwise and axiswise steps (tolerance-compared, JAX pointwise slice)
+ 
+@@ -598,8 +621,8 @@ split `[.5, .5, 0]` and `[1/3, 1/3, 1/3]`), because the ordered max keeps the ri
+ `a <= b`. When the output is NaN (for example `+inf` plus `-inf` in one factor product) the gradient
+ is finite and one-hot onto the first NaN-producing entry (the ordered max keeps the first NaN it
+ meets). Neither is part of the winning-path gradient the pins above check.
+-Non-real scatter and executable evidence
+-remain outside this capability (min-plus assignments and scans are admitted since the min-plus slice: "Min-plus on JAX" below). See [the max-plus plan](../../../papers/semantics/jax_maxplus_plan.md)
++Boolean-destination scatter and executable evidence
++remain outside this capability (min-plus assignments and scans are admitted since the min-plus slice: "Min-plus on JAX" below; max-plus and min-plus scatter since the tropical-scatter slice: "Scatter steps" above). See [the max-plus plan](../../../papers/semantics/jax_maxplus_plan.md)
+ and, for the Boolean-algebra extension, "Boolean reachability on JAX" below.
+ 
+ Gradients: `jax.grad` works through the emitted `lax.scan` as is (no runtime change). The driver pins the gradient of `sum(C * H[:, :, 2])` of `transformer_scan` over every
+@@ -709,7 +732,7 @@ statement is admitted (true -> `0`, false -> `+inf`, the exact checked cast flag
+ `_ordered_min` keeps its FIRST operand, so the first minimal element receives the gradient (the max-plus rule mirrored; pinned by
+ `min_multi_term_tie_grad`); `bool_min_tie_order` pins the signed-zero tie order of the forward value.
+ 
+-Still refused: scatter (the default `.realOnly` profile of `checkJaxScatterSupport`), the einsum, candidate and evidence paths, a real
++Min-plus scatter is admitted by the tropical-scatter slice ("Scatter steps" above), through the same runtime lines as max-plus. Still refused: Boolean-destination scatter, the einsum, candidate and evidence paths, a real
+ source in a Boolean statement (`realToBool`), cross-sort casts the DSL refuses (`sortCastUnsupported`), and a REAL reader of a
+ min-plus history under an Iverson guard (`stateReadNotCausal`). Pointwise and axiswise nodes carry no algebra field and are unchanged.
+ 
+diff --git a/papers/backend_missing_functionality.md b/papers/backend_missing_functionality.md
+index dab9aec0..ed89fc32 100644
+--- a/papers/backend_missing_functionality.md
++++ b/papers/backend_missing_functionality.md
+@@ -327,7 +327,9 @@ fragment.
+   the checked `predicateScatterDest` rejection is kept until the checked Boolean scatter is verified.
+   The experimental `jax_bridge` backend rejects a `.scatter` step categorically (`unsupportedStep`)
+   — there is no JAX scatter execution. (Superseded by the JAX scatter slice: `affineReference`
+-  now renders and runs scatter steps; `einsumOnly` and the evidence path still refuse them.)
++  now renders and runs scatter steps; `einsumOnly` and the evidence path still refuse them. Since the
++  tropical-scatter slice, 2026-12-06 (`papers/tropical_scatter_record.md`), real, max-plus and min-plus
++  scatter with plain or Boolean-source reads run on JAX; a Boolean destination still does not.)
+   **Not** included: Boolean/predicate scatter destinations — deferred, rejected at capability tier
+   as `predicateScatterDest` rather than admitted; closing them required teaching the reference
+   `evalScatter` to be dtype-aware (done), and now needs the checked Boolean scatter verified.
+diff --git a/papers/min_plus_jax_record.md b/papers/min_plus_jax_record.md
+index a5701cf8..ca36ff30 100644
+--- a/papers/min_plus_jax_record.md
++++ b/papers/min_plus_jax_record.md
+@@ -16,7 +16,7 @@ evidence; the two sections after it are filled at close-out.
+    (evidence, einsum, candidate, scatter) is unchanged.
+ 3. A Boolean source read by a min-plus statement is admitted (true -> `0`, false -> `+inf`, exact checked cast flag preserved); so is
+    an Iverson factor (`where(include, 0, +inf)`).
+-4. Scatter, pointwise and axiswise stay out by design (default `.realOnly` scatter gate; pointwise/axiswise nodes carry no algebra field).
++4. Scatter, pointwise and axiswise stay out by design (default `.realOnly` scatter gate; pointwise/axiswise nodes carry no algebra field). (Scatter superseded 2026-12-06: see `papers/tropical_scatter_record.md`.)
+ 5. One slice, no plan-layer change: the plan layer already admitted and evaluated min-plus.
+ 6. No `File.lean:NNN` locators in shipped prose; identifiers only.
+ 
+@@ -119,7 +119,7 @@ Historical list at min-plus landing. Follow-up 2026-12-06: E1/E2 are now impleme
+ Direct path (runtime guards and genuine Lean zero-step fixture provenance); the entries below retain
+ the original pre-fix observations. Current scope/counts: the bridge README's zero-step follow-up.
+ 
+-- Min-plus on scatter, pointwise and axiswise: the gates are default `.realOnly` / absent by design; owner decision.
++- Min-plus on scatter, pointwise and axiswise: the gates are default `.realOnly` / absent by design; owner decision. (Scatter superseded 2026-12-06: see `papers/tropical_scatter_record.md`; pointwise and axiswise remain parked.)
+ - `∅` KV-variant fixtures (windowed, multi-head, normalize) in min-plus or max-plus: about 1 dispatch each.
+ - Zero-step runtime validation (audit E1): pointwise/axiswise `fn`, captures and step writes are not validated at zero steps; a naive
+   fix hits `ZeroDivisionError` in `len(idx) // steps`. About 1 Direct dispatch.
+diff --git a/papers/semantics/jax_scatter_record.md b/papers/semantics/jax_scatter_record.md
+index e7013f55..76401f20 100644
+--- a/papers/semantics/jax_scatter_record.md
++++ b/papers/semantics/jax_scatter_record.md
+@@ -415,7 +415,7 @@ and apply/hash/commit telemetry. Timing not explicitly listed is not measured.
+ | Not done | Consequence / cost line |
+ | --- | --- |
+ | **`route` and diagram rendering: the Python diagram stack, `Bridge/`, the diagram viewer, `tsncd`.** Untouched. `route` keeps refusing B5 groups with `routeUnsupportedMultiWriter`. | **No owner and no estimate.** The user does not need it. |
+-| Tropical, Boolean, predicate, contextful and unary-read scatter on JAX | Still refused by the compute-half gate (`checkJaxScatterSupport`), guarded end to end by the T3 guard. FINDINGS gives no cost line; not estimated. |
++| Tropical, Boolean, predicate, contextful and unary-read scatter on JAX | Still refused by the compute-half gate (`checkJaxScatterSupport`), guarded end to end by the T3 guard. FINDINGS gives no cost line; not estimated. (Tropical and Boolean-source scatter superseded 2026-12-06: see `papers/tropical_scatter_record.md`.) |
+ | Scan, pointwise and axiswise steps on JAX | Still `unsupportedStep` in `renderAffineNodesArray`. Not estimated. |
+ | `einsumOnly` mode for a scatter | Stays refused, pinned `unsupportedStep 0` for both `generateNamed .einsumOnly` and `lowerCheckPlanToCandidate`. Not estimated. |
+ | Scatter evidence: the `JaxKernelCandidate` arm, `stepTiedToPreparedStep`, an `ExecutableTest.lean` rewrite | The evidence path is unchanged, so a scatter plan runs through JAX but exposes no `ExecutionEvidence`. About 3 dispatches; touches core `Executable.lean`. |
+diff --git a/papers/tropical_scatter_record.md b/papers/tropical_scatter_record.md
+new file mode 100644
+index 00000000..46733142
+--- /dev/null
++++ b/papers/tropical_scatter_record.md
+@@ -0,0 +1,120 @@
++# Tropical and Boolean-source scatter on the JAX bridge: slice record
++
++Slice A: make max-plus AND min-plus scatter, and Boolean-source reads in a scatter compute half, render and run on the JAX
++bridge (`affineReference`, ordered mode), in binary64 and binary32. The JAX scatter slice (`papers/semantics/jax_scatter_record.md`)
++is the template for the real case; the min-plus slice (`papers/min_plus_jax_record.md`) supplies the `TropicalDir` descriptor
++this slice reuses. Base: local `main` after the min-plus record fixes; prototype branch `proto-tropical-scatter`. Written
++2026-12-06.
++
++## What landed
++
++Three code commits and one tooling commit, then this documentation commit:
++
++1. Gate: `checkJaxScatterSupport` (`Eval/Plan/Executable.lean`) takes a `JaxRenderProfile` (default `.realOnly`) and forwards it
++   to `jaxAssignSupported`; `requireJaxScatterSupport` (`experiments/jax_bridge/EvalPlanCodegen.lean`) passes `.booleanReach`. A
++   closing check refuses any non-real destination under every profile. Pins: the block "The scatter gate under each
++   `JaxRenderProfile`" in `ExecutableTest.lean`.
++2. Runtime and fixtures: `_run_scatter_node` (`evalplan_affine_runtime.py`) seeds the destination with `_algebra`'s `reduce_id`
++   and folds `reduce_op(dest[c], v)` in table order; it refuses a Boolean-algebra scatter; `scatter_mode="fast"` stays real-only.
++   The Lean fixtures come from one `TropicalDir.all` loop (`tropCases`, `withDir`, `tropCorpus` in `EvalPlanScatterSmoke.lean`).
++   `EvalPlanCodegen.lean` inline guards flipped (tropical scatter now renders) plus two appended pins (a real destination reading
++   a Boolean source, and the unary-read scatter refusal `JS-T1-05`).
++3. Mutation tooling: new manifests `papers/tropical_scatter_mutations.json` (Lean) and
++   `papers/tropical_scatter_mutations_python.json` (Python); the driver `evalplan_scatter_smoke.py` asserts each fixture's node
++   algebra; the existing scatter, min-plus and legacy manifests were rewritten for the profile-aware gate.
++4. This commit: README scatter section, the `leanncd/AGENTS.md` jax_bridge row and global pitfall, the
++   `LeanNCD/Eval/Plan/AGENTS.md` JAX node, `leanncd/docs/test_portfolio.md`, dated pointers in superseded records.
++
++Admitted now: real, max-plus and min-plus scatter, with plain or Boolean-source reads (a Boolean source under max/min casts true
++to `0.0` and false to `-inf`/`+inf`; under a real destination, `1`/`0`). Still refused: unary-read scatter, contextful scatter
++(refused earlier by `checkScatter`), einsum and evidence scatter, Boolean-destination scatter (Lean's compile preflight
++`CapabilityError.predicateScatterDest`, and the closing check for a hand-built plan), real source into a Boolean destination.
++
++## Decisions
++
++1. `scatter_mode="fast"` stays REAL-ONLY (owner decision): the vectorised scatter-add is a sum. A tropical fixture under fast mode
++   raises `ValueError`, and the driver asserts it.
++2. The profile is chosen at the call site: `requireJaxScatterSupport` passes `.booleanReach`; the checker's default stays
++   `.realOnly`, so every non-affine caller is unchanged.
++3. A closing destination-dtype check refuses any non-real destination under every profile, so widening the profile cannot admit
++   a Boolean destination.
++4. Boolean DESTINATION scatter is Slice B, not this slice.
++5. Reuse, no per-direction code: the runtime uses the one `reduce_op`/`reduce_id` pair `_algebra` already returns for the compute
++   half; max-plus and min-plus share every runtime line. The Lean side iterates `TropicalDir.all`. Adding a direction to the
++   descriptor therefore adds scatter fixtures with no new scatter code.
++6. No `File.lean:NNN` locators in shipped prose; identifiers only.
++
++## Verification summary (observed)
++
++| Check | Result |
++|---|---|
++| Scatter smoke, binary64 | 19 fixtures (10 base + 9), eager and jit bit-identical to Lean |
++| Scatter smoke, binary32 | 14 fixtures (5 base + 9), eager and jit bit-identical to Lean |
++| Fast mode on tropical fixtures | asserted to refuse (`ValueError`) |
++| Driver direction assertion | `trop_*_max*` is max_plus, `trop_*_min*` is min_plus, the rest real; observed once by hand to fire on a `withDir` that rewrote only `.scatter` (not a manifest entry: neither runner can express it) |
++| New Lean manifest `tropical_scatter_mutations.json` | 4 entries (L1-L4), 4/4 observed killed |
++| New Python manifest `tropical_scatter_mutations_python.json` | 6 entries (P1-P6), 6/6 observed killed |
++| Rewritten `min_plus_jax_mutations_post.json` | 17/17 observed |
++| Rewritten `semantics/jax_scatter_mutations_post.json` | 6/6 observed |
++| Rewritten `semantics/jax_scatter_mutations_python.json` | 16/16 observed |
++| Manifest totals after the slice (`mutation-impact.py` summary) | Lean 874 entries, Python 129 entries (870 and 123 before); by a plain count of `papers/**/*mutations*.json`, 73 Lean manifests with 880 entries and 11 Python manifests with 129 entries (the two definitions differ by one manifest and six entries at the base too; not reconciled) |
++
++The new Lean mutants: L1 (the render path's scatter gate runs under `.realOnly`; killed by `EvalPlanCodegen` guards), L2 (the
++render path runs under `.maxPlus` instead of `.booleanReach`, so a real destination reading a Boolean source is refused; first
++run SURVIVED, then killed by the new pin), L3 (the closing destination-dtype check deleted; killed by the `ExecutableTest` gate
++block) and L4 (the gate ignores its profile; killed by the same block). The new Python mutants: P1 seed `0` whatever the
++algebra (killed first by `trop_boolSrc_max`), P2 add instead of the algebra's reduce, P3 fast-mode refusal dropped, P4 Boolean
++refusal dropped (weak kill, parked item 4), P5 every non-real algebra folds with `_ordered_max` (killed by `trop_boolSrc_min`
++only), P6 the source's zeros become `-0.0` (killed by `trop_zeroCollide_max`). `JS-T1-05` (unary-read scatter) SURVIVED once the gate admitted tropical
++scatter, because the end-to-end tropical render guard renders with or without the gate; one pin (`unaryScatterRaw`) fixed it.
++
++## Silently-ignored cells (case x class, read from the code, not run)
++
++R = required or admitted, F = forbidden or refused, S = silently ignored (no gate arm says anything).
++
++| Case | Scatter gate | Assign gate | Scan gate |
++|---|---|---|---|
++| real | R | R | R |
++| max-plus / min-plus | R iff the profile admits tropical | same | same, plus state init by profile |
++| Boolean source | R under tropical, Boolean, or real algebra with `admitsBoolean` | same | same |
++| Boolean destination | F under every profile (closing check) | `.booleanReach` with Boolean algebra only | as assign |
++| contextful | F | F | R |
++| unary read | F | F unless `allowUnary` | R |
++| Iverson factor | S (`jaxAssignSupported` is `pure ()`; relies on `checkAssign`/`checkScatter`) | S | S |
++
++In the Python runtime the corresponding silent cells are a scatter node carrying `context_pos` (never read: scatter calls
++`_run_node` without a slicer or shift) and a Boolean-algebra scatter with a real destination (admitted by the gate under
++`.booleanReach`, refused only at run time). The fast-mode scatter-add-count assertion is shadowed in two legacy Python entries.
++
++## Parked (Rule 14; none is needed for the goal)
++
++1. Iverson factor in a scatter compute half: the gate does nothing and relies on `checkScatter`.
++2. `context_pos` on a scatter node: the Python runtime never reads it.
++3. Real-destination Boolean-algebra scatter: the gate admits it under `.booleanReach`, Python refuses it at run time,
++   `checkScatter`'s verdict was not observed.
++4. Python mutant P4 (Boolean refusal dropped) is a WEAK kill: the mutant falls into `_check_factors`, whose `ValueError` is raised
++   because the driver's hand-built plan keeps tropical read metadata, so only the message check catches it; a well-formed Boolean
++   scatter plan would not be refused without the dropped lines.
++5. The scatter-add-count assertion is shadowed in `JS-T6-03` and `JS-T6-04` (earlier tropical fixtures fail first).
++6. Legacy manifest debt, not caused by this slice: `f32_jax_mutations_post.json` 8/15, `jax_boolean_reach_mutations_post.json` 6/9
++   and `jax_scan_mutations_post.json` 8/11 (observed passing out of the entries each lists), and `jax_nonlin_mutations_post.json`
++   unrunnable; the failing entries (`J8`-`J14`, `BR-T2-*`, `JS-L-e3`/`e5`/`c1`, all of `jax_nonlin`) expect `EvalPlanCodegen` locators
++   already 79 to 240 lines off at the base, so this slice (43 insertions and 10 deletions in that file) cannot have caused it. They
++   are left exactly as at the base. Every other remapped entry in those manifests was run with `--control end` and passes.
++7. Tropical `fast` mode stays real-only by owner decision.
++8. Gradients through tropical scatter are untested.
++9. `requireJaxScatterSupport` hard-codes `.booleanReach`: a profile-per-caller choice is not exposed.
++
++## Slice B entry conditions (not started; do not claim)
++
++Boolean DESTINATION scatter on JAX needs, in order: lift `CapabilityError.predicateScatterDest` (`Compile.lean`, `Error.lean`);
++flip the pins that assert it in `CompileTest`, `ScatterSurfaceTest`, `DifferentialTest` and `ScanTest`; verify the checked path
++against the reference `Combine.bool` collision-OR and unwritten-`0` semantics; then JAX support (the closing destination-dtype
++check and the runtime Boolean refusal both come off, with fixtures and mutants).
++
++## Execution results
++
++| Item | Value |
++|---|---|
++| Execution tokens | not measured per slice |
++| Authoring tokens | not measured per slice |
