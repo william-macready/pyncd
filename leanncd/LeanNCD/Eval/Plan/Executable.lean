@@ -447,9 +447,14 @@ def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     domain, so `checkAssign` would refuse every scatter. This verdict covers only the compute half's
     semantics (dtype, algebra, context, plain reads); the placement map's own rendering is the
     caller's. Evidence for the rendering path only: no `JaxKernelCandidate` carries a scatter, so
-    `JaxExecutableWellFormed` still refuses every scatter step. -/
+    `JaxExecutableWellFormed` still refuses every scatter step.
+
+    `profile` (default `.realOnly`) is forwarded to the shared policy. The destination must be the
+    graph's real carrier under EVERY profile (a Boolean destination scatter is refused by Lean's
+    compile preflight, and by the closing check here for a hand-built plan under `.booleanReach`). -/
 def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
-    (checked : CheckedScatterPlan) : Except JaxSupportError Unit := do
+    (checked : CheckedScatterPlan) (profile : JaxRenderProfile := .realOnly) :
+    Except JaxSupportError Unit := do
   let recheck :=
     match checked.storageKind with
     | .float64 => checkScatter sigs checked.plan
@@ -457,7 +462,15 @@ def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
   match recheck with
   | .error e => throw (.invalidSignatureContext nodeIndex e)
   | .ok _ => pure ()
-  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute
+  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile
+  -- A Boolean DESTINATION scatter stays refused under every profile: Lean's compile preflight refuses it
+  -- (`CapabilityError.predicateScatterDest`), but a hand-built raw plan can reach here and `.booleanReach`
+  -- would admit it. Under `.realOnly`/`.maxPlus` the call above has already thrown the same error.
+  match sigs[checked.plan.compute.destinationSlot]? with
+  | some destSig =>
+      unless destSig.dtype == (jaxRealCarrier checked.storageKind).1 do
+        throw (.destinationDType nodeIndex checked.plan.compute.destinationSlot destSig.dtype)
+  | none => pure ()
 
 /-- The scan runtime steps exactly one history axis. Its own predicate so it is testable on a raw
     plan too (`ScanJaxGateTest` also pins it on the compiled two-axis `coupledSched`). -/

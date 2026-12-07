@@ -660,10 +660,12 @@ private def renderAffineFields (nodeIndex : Nat) (a : AssignPlan) : Except JaxCo
 
 /-- The scatter counterpart of `requireJaxSupport` (`checkJaxScatterSupport` in `Executable.lean`):
     the scatter checker is re-run under `sigs`, then the one JAX support policy grades the compute
-    half. Located at `nodeIndex`. -/
+    half. Located at `nodeIndex`. Passes `.booleanReach` (the assignment renderer's profile): real,
+    max-plus and min-plus destinations, Boolean sources under tropical or real statements; a Boolean
+    DESTINATION scatter stays refused by `checkJaxScatterSupport` itself. -/
 def requireJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedScatterPlan) : Except JaxCodegenError Unit :=
-  match checkJaxScatterSupport sigs nodeIndex checked with
+  match checkJaxScatterSupport sigs nodeIndex checked .booleanReach with
   | .ok _ => .ok ()
   | .error e => .error (codegenErrorOfSupport e)
 
@@ -1074,7 +1076,8 @@ def buildAssignFixture (name : String) (sigs : Array TensorSignature) (a : Assig
     `affineReference` returns static plan DATA for the `f64`/`f32` real sum-product, tropical and
     (`.booleanReach`) Boolean-reachability fragment described at the top of this file (plain/unary
     reads, Boolean-source reads, Boolean-destination assignments with Iverson include tables,
-    real-only scatters, pointwise/axiswise steps and single-axis scans, no outer contextual
+    scatters (real, max-plus and min-plus compute halves, never a Boolean destination),
+    pointwise/axiswise steps and single-axis scans, no outer contextual
     assignment); every unsupported category fails loud with its located `JaxCodegenError`. -/
 def generateNamed (mode : LoweringMode) (plan : PreparedPlan) :
     Except JaxCodegenError String := do
@@ -2580,19 +2583,23 @@ def b5FirstScatter : Option (Nat × CheckedScatterPlan × Array TensorSignature)
      | .error (.scatterPlacementOutOfRange 0 [-1] [0]) => true | _ => false))
 
 -- The scatter support gate grades the compute half: clone the donor's checked scatter, change the
--- compute algebra only (max-plus; real-only support) and re-check.
+-- compute algebra only (max-plus) and re-check. Tropical scatter is ADMITTED (the render path passes
+-- `.booleanReach`); this was a `.unsupportedAlgebra 0` refusal while scatter support was `.realOnly`.
 #guard (match b5FirstScatter with
   | none => false
   | some (ni, s, sigs) =>
     match checkScatter sigs { s.plan with compute := { s.plan.compute with algebra := admittedAlgebraMax } } with
     | .error _ => false
     | .ok cs => match requireJaxScatterSupport sigs ni cs with
-        | .error (.unsupportedAlgebra 0) => true
+        | .ok () => true
         | _ => false)
 
 -- END-TO-END compute-half gate (found by mutation JS-T1-05: removing the gate from the renderer
 -- survived the direct `requireJaxScatterSupport` guard above): clone the donor's raw plan, change the
--- FIRST scatter's compute algebra only (max-plus), re-check, and render the plan.
+-- FIRST scatter's compute algebra only (max-plus), re-check, and render the plan. The tropical scatter
+-- now RENDERS (it was `.unsupportedAlgebra 0` while scatter support was `.realOnly`): its record carries
+-- the algebra/semantics fields (observed from a real render), and the other scatter and the collector,
+-- which stay real, carry none.
 #guard (match b5ScatterPrepared with
   | none => false
   | some p =>
@@ -2603,20 +2610,23 @@ def b5FirstScatter : Option (Nat × CheckedScatterPlan × Array TensorSignature)
         let raw : RawEvalPlan := { p.plan.raw with steps := p.plan.raw.steps.set! 0 tropical }
         match checkPlan raw with
         | .ok c => (match renderAffinePlanPositional c with
-                    | .error (.unsupportedAlgebra 0) => true | _ => false)
+                    | .ok t =>
+                        (t.splitOn "\"algebra\"").length == 2 &&
+                        (t.splitOn "\"algebra\": \"max_plus\", \"semantics\": \"ordered_max_plus_v1\", \"dest_shape\": [4], \"dest_flat_index\": [0, 2]").length == 2
+                    | .error _ => false)
         | .error _ => false
     | _ => false)
 
 -- The min-plus twin of the scatter support guard above (the max-plus compute clone): tropical
--- scatter stays refused in BOTH directions (scatter support is `.realOnly`), although the assignment
--- renderers now admit min-plus.
+-- scatter is ADMITTED in BOTH directions (the render path passes `.booleanReach`), like the assignment
+-- renderers; one shared gate, so the twin differs from the max-plus guard above only in the algebra.
 #guard (match b5FirstScatter with
   | none => false
   | some (ni, s, sigs) =>
     match checkScatter sigs { s.plan with compute := { s.plan.compute with algebra := admittedAlgebraMin } } with
     | .error _ => false
     | .ok cs => match requireJaxScatterSupport sigs ni cs with
-        | .error (.unsupportedAlgebra 0) => true
+        | .ok () => true
         | _ => false)
 
 /-! ## 11. Pointwise and axiswise rendering (JAX pointwise slice, tolerance-compared)
@@ -3049,5 +3059,28 @@ private def widthNarrow : PosBoolExpr := .rel .eq (.affine ⟨#[1, 0], 0⟩) (.a
   rejectedWith (.iversonPredicateFailed 4 5 6) (iversonIncludeTable 4 5 6 #[2, 2] widthNarrow) &&
   rejectedWith (.iversonPredicateFailed 4 5 6) (iversonIncludeTable 4 5 6 #[2, 2] (.and widthOk widthWide)) &&
   rejectedWith (.iversonPredicateFailed 4 5 6) (iversonIncludeTable 4 5 6 #[2, 2] (.not widthWide))
+
+-- The render path's scatter gate runs under `.booleanReach`, not `.maxPlus` (found by mutation L2 of
+-- `papers/tropical_scatter_mutations.json`: every other guard reads a REAL-source or tropical scatter,
+-- which `.maxPlus` admits too): a real-destination scatter reading a Boolean source renders only under
+-- `.booleanReach` (`.maxPlus` refuses it as `sourceDType`, see `ExecutableTest`'s scatter-gate block).
+#guard (match checkScatter boolSourceSigs
+    { compute := idAssign, destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] } with
+  | .error _ => false
+  | .ok cs => (match requireJaxScatterSupport boolSourceSigs 0 cs with | .ok () => true | _ => false))
+
+-- The renderer APPLIES the scatter gate (found by mutation JS-T1-05 of `papers/semantics/jax_scatter_mutations_post.json`:
+-- once the gate admits tropical scatter, every earlier end-to-end guard renders with or without it): a scatter
+-- whose compute half reads through a unary function, which the gate refuses under every profile, fails to render
+-- with the located `unaryFactor`.
+def unaryScatterRaw : RawEvalPlan :=
+  { tensorSigs := idSigs, inputSlots := #[0]
+    steps := #[PlanStep.scatter
+      { compute := { idAssign with terms := #[{ idAssign.terms[0]! with factors := #[.read unaryRead] }] }
+        destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] }] }
+
+#guard (match checkPlan unaryScatterRaw with
+  | .error _ => false
+  | .ok c => rejectedWith (.unaryFactor 0 0 0) (renderAffinePlanPositional c))
 
 end JaxBridge

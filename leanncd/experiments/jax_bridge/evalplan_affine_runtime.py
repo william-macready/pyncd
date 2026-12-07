@@ -54,14 +54,16 @@ Load-bearing properties (whole-branch review gate):
 * **Graph order.** Positional nodes execute in checked order, each writing its destination slot
   before any later node reads it.
 * **Scatter nodes (`"kind": "scatter"`).** The compute half runs through the unchanged assignment
-  machinery (a SOURCE-shaped tensor, `output_shape`); the destination starts at `reduceId` (`0`, both
-  admitted real algebras) and absorbs the source values one at a time, in the static
-  `dest_flat_index` order (the dense worker's `allCoords` order), each with `dest[c] = dest[c] + v`
-  in a sequential `fori_loop` — the same left fold `runDenseScatter`/`runDenseScatter32` perform, so
+  machinery (a SOURCE-shaped tensor, `output_shape`); the destination starts at the node algebra's
+  `reduceId` (`0` real, `-inf` max-plus, `+inf` min-plus: the same `_algebra` pair the compute half
+  folds with) and absorbs the source values one at a time, in the static `dest_flat_index` order (the
+  dense worker's `allCoords` order), each with `dest[c] = reduce_op(dest[c], v)` (`+` for real) in a
+  sequential `fori_loop` — the same left fold `runDenseScatter`/`runDenseScatter32` perform, so
   colliding writes agree bit-for-bit. Placement indices are static and checked in range by Lean; the
   runtime never relies on JAX's out-of-bounds scatter behavior. A node of unknown kind fails loud.
   `scatter_mode="fast"` (opt-in; default `"ordered"`) replaces ONLY this fold with one vectorised
-  `zeros.at[dest_flat_index].add(source)` (XLA scatter-add, same static table, same compute half).
+  `zeros.at[dest_flat_index].add(source)` (XLA scatter-add, same static table, same compute half);
+  it is real-only, and a tropical scatter node under it raises `ValueError`.
   It is bit-identical to ordered/Lean when no two source coordinates share a destination cell (or
   every partial sum is exactly representable); with collisions XLA's accumulation order is
   unspecified, so float results agree only within rounding. The table is range-checked at trace time.
@@ -355,15 +357,23 @@ def _run_node(
 def _run_scatter_node(
     node: dict[str, Any], store: list[jax.Array], dtype: Any, scatter_mode: str = "ordered"
 ) -> jax.Array:
-    """One scatter node: source-shaped compute half, then the ordered (default) or fast placement fold."""
-    if node.get("algebra", "real") != "real":
-        raise ValueError("scatter requires real algebra")
+    """One scatter node: source-shaped compute half, then the ordered (default) or fast placement fold.
+
+    The collision op and the unwritten-cell seed are the node algebra's `reduce_op`/`reduce_id` (the same
+    pair `_run_node` folds with): real sums from 0, max-plus / min-plus fold from -inf / +inf. A Boolean
+    destination is refused (Lean refuses it earlier); fast mode is real-only (`.at[].add`)."""
+    algebra = node.get("algebra", "real")
+    if algebra == "boolean":
+        raise ValueError("scatter requires real or tropical algebra, not boolean")
+    if scatter_mode == "fast" and algebra != "real":
+        raise ValueError(f"scatter_mode='fast' is real-only; {algebra} scatter needs scatter_mode='ordered'")
+    _, _, reduce_op, reduce_id, _ = _algebra(node, dtype)
     source = jnp.reshape(_run_node(node, store, dtype), (-1,))
     dest_shape = tuple(node["dest_shape"])
     idx = node["dest_flat_index"]
     if int(source.shape[0]) != len(idx):
         raise ValueError(f"scatter table has {len(idx)} entries for {int(source.shape[0])} sources")
-    dest = jnp.zeros((_prod(list(dest_shape)),), dtype=dtype)  # reduceId of the real sum-product
+    dest = jnp.full((_prod(list(dest_shape)),), reduce_id, dtype=dtype)  # unwritten cells hold reduceId
     if not idx:
         return jnp.reshape(dest, dest_shape)  # empty source box: nothing is written
     idx_arr = jnp.asarray(idx, dtype=_index_dtype())
@@ -377,7 +387,7 @@ def _run_scatter_node(
 
     def body(k, acc):
         c = idx_arr[k]
-        return acc.at[c].set(acc[c] + source[k])
+        return acc.at[c].set(reduce_op(acc[c], source[k]))
 
     return jnp.reshape(jax.lax.fori_loop(0, len(idx), body, dest), dest_shape)
 

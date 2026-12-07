@@ -28,6 +28,7 @@ mkdir -p "$CACHE_DIR"
   cd "$LEANNCD_ROOT"
   "$LAKE" build LeanNCD
   "$LAKE" build JaxExperiment
+  "$LAKE" build Eval.ExplicitF64   # `TLProgram.explicitF64`: the tropical cases run in binary64 and binary32
   "$LAKE" env lean --run "$HERE/EvalPlanScatterSmoke.lean" "$GEN64" "$GEN32"
 )
 

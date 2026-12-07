@@ -88,7 +88,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegen.lean:2961:0: Expression"
+   "experiments/jax_bridge/EvalPlanCodegen.lean:2971:0: Expression"
   ]
  },
  {
