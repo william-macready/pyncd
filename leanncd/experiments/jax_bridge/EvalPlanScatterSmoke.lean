@@ -1,5 +1,6 @@
 import LeanNCD.Eval.Entry
 import LeanNCD.DSL.Compile
+import Eval.ExplicitF64
 import LeanNCD.Eval.Plan.Adapter32
 import EvalPlanCodegen
 
@@ -57,7 +58,10 @@ def prepared (name : String) (sched : ScheduledProgram) (sig : InputSignature) :
 def fixture64 (name : String) (prog : TLProgram) (inputs : HashMap String DenseTensor)
     (minScatters : Nat := 1) : IO String := do
   let sched ← scheduled name prog
-  let p ← prepared name sched (InputSignature.ofDenseInputs inputs)
+  let sig ← match InputSignature.ofDenseInputsForDecls sched.decls inputs with
+    | .ok s => pure s
+    | .error e => throw (IO.userError s!"{name} binary64 signature failed: {repr e}")
+  let p ← prepared name sched sig
   let planData ← checkAndRender name p minScatters
   let report ← match runPreparedDense p inputs with
     | .ok r => pure r
@@ -114,6 +118,91 @@ def t32 (shape : List Nat) (data : Array Float) : DenseTensor32 :=
   ⟨shape, data.map Float.toFloat32⟩
 def env64 (xs : List (String × DenseTensor)) : HashMap String DenseTensor := HashMap.ofList xs
 def env32 (xs : List (String × DenseTensor32)) : NamedDenseEnv32 := HashMap.ofList xs
+
+/-! ## tropical and Boolean-source scatter: ONE case list, both directions, both precisions
+
+Each program is written once (annotated `maxreduce`, undeclared tensors) and `withDir` re-points its
+scatter statements at the direction under test, so max-plus and min-plus share every program, every
+input and the emitting loop `tropCorpus`; `emit64`/`emit32` are the only precision-specific code
+(binary64 declares the undeclared names `f64` via `explicitF64`; undeclared names are binary32). -/
+
+/-- Named inputs: name, shape, row-major data (the precision is chosen by `emit64`/`emit32`). -/
+abbrev Ins := List (String × List Nat × List Float)
+
+/-- The aggregation annotation of direction `d`. -/
+def dirAgg : TropicalDir → AggOp
+  | .max => .max
+  | .min => .min
+
+def dirTag : TropicalDir → String
+  | .max => "max"
+  | .min => "min"
+
+/-- `p` with every statement's annotation set to direction `d`'s. (A scatter-shaped statement is an
+    `.assign` with an affine LHS slot until lowering, so both constructors are rewritten.) -/
+def withDir (d : TropicalDir) (p : TLProgram) : TLProgram :=
+  { p with stmts := p.stmts.map fun
+      | .scatter n l r => .scatter n l { r with agg := dirAgg d }
+      | .assign n l r => .assign n l { r with agg := dirAgg d }
+      | s => s }
+
+-- A Boolean (predicate) source read under the tropical algebra (donor: `BoolCastTest` scatter): a
+-- true edge casts to `0_⊗ = 0`, a false edge to the algebra's zero, cells 1, 3, 5 are never written.
+def boolSrcProg : TLProgram := tlprog!{
+  predicate edge(i, j)
+  Out[2*i] := maxreduce(edge[i, j] · X[j]) }
+-- A REAL source with a contraction; odd cells unwritten, every value negative so a `0` seed shows.
+def realSrcProg : TLProgram := tlprog!{
+  Out[2*i] := maxreduce(A[i, j] · X[j]) }
+-- Two writers overlapping on cell 2 (donor: `b5OverlapProg`): A[1] and B[0] collide; cells 1, 3 unwritten.
+def overlapProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  axis k : ℕ = 6
+  tensor A(i), B(i), S(k)
+  S[2*i] := maxreduce(A[i])
+  S[2*i+2] := maxreduce(B[i]) }
+-- Multi-axis `Out[a+b]` over a grid of mixed-sign zeros: collisions of +0.0 with -0.0 in cells 1-3 and
+-- a lone -0.0 in cells 0 and 4 (the tropical ⊗ is `0.0 + v`, which makes every written cell +0.0).
+def zeroCollideProg : TLProgram := tlprog!{
+  Out[a + b] := maxreduce(X[a, b]) }
+-- A REAL destination (`sum`) reading a Boolean source: the gate admits it, no tropical algebra involved.
+def realBoolSrcProg : TLProgram := tlprog!{
+  predicate edge(i, j)
+  Out[2*i] := edge[i, j] · X[j] }
+
+/-- (kind, program, inputs, minimum scatter steps). Used once per direction and precision. -/
+def tropCases : List (String × TLProgram × Ins × Nat) :=
+  [ ("boolSrc", boolSrcProg,
+      [("edge", [3, 2], [1, 1, 0, 1, 0, 0]), ("X", [2], [-1, -3])], 1),
+    ("realSrc", realSrcProg,
+      [("A", [3, 2], [-1.0, -2.0, -3.0, -0.5, -4.0, -6.0]), ("X", [2], [-1, -3])], 1),
+    ("overlap", overlapProg, [("A", [2], [-5.0, -2.0]), ("B", [2], [-7.0, -3.0])], 2),
+    ("zeroCollide", zeroCollideProg,
+      [("X", [3, 3], [-0.0, 0.0, -0.0, -0.0, 0.0, -0.0, 0.0, -0.0, -0.0])], 1) ]
+
+/-- The corpus tail shared by both precisions: every case in every direction, then the real-destination
+    Boolean-source fixture. `emit` is `fixture64`/`fixture32` applied to the case's own inputs. -/
+def tropCorpus (emit : String → TLProgram → Ins → Nat → IO String) : IO (Array String) := do
+  let mut out : Array String := #[]
+  for d in TropicalDir.all do
+    for (kind, prog, ins, minScatters) in tropCases do
+      out := out.push (← emit s!"trop_{kind}_{dirTag d}" (withDir d prog) ins minScatters)
+  out.push <$> emit "realBoolSrc" realBoolSrcProg
+    [("edge", [3, 2], [1, 1, 0, 1, 0, 0]), ("X", [2], [1.5, -3.0])] 1
+
+/-- The program in binary64: a plain `tensor` declaration (binary32 by default) is re-spelled `tensor f64`,
+    then every undeclared name is declared `f64`. -/
+def asF64 (p : TLProgram) : TLProgram :=
+  ({ p with decls := p.decls.map fun (d : Decl) =>
+      match d with | .tensor n a => .typedTensor .f64 n a | d => d }).explicitF64
+
+def emit64 (name : String) (p : TLProgram) (ins : Ins) (minScatters : Nat) : IO String :=
+  fixture64 name (asF64 p) (HashMap.ofList (ins.map fun (n, s, v) => (n, ⟨s, v.toArray⟩)))
+    minScatters
+
+def emit32 (name : String) (p : TLProgram) (ins : Ins) (minScatters : Nat) : IO String :=
+  fixture32 (name ++ "32") p
+    (HashMap.ofList (ins.map fun (n, s, v) => (n, ⟨s, v.toArray.map Float.toFloat32⟩))) minScatters
 
 /-! ## binary64 corpus -/
 
@@ -203,7 +292,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "chain" chainProg (env64 [("A", t64 [3] one)]),
     -- Signed zero: `reduceId + (-0.0)` is `+0.0` in the worker; a copy-on-first-write runtime
     -- would produce `-0.0`. Eager-only in the verifier (jit drops the +0 fold seed).
-    ← fixture64 "negZero" shiftProg (env64 [("A", t64 [3] #[-0.0, 0.0, 2.0])])]
+    ← fixture64 "negZero" shiftProg (env64 [("A", t64 [3] #[-0.0, 0.0, 2.0])])
+  ] ++ (← tropCorpus emit64)
 
 /-! ## binary32 corpus -/
 
@@ -250,7 +340,8 @@ def corpus32 : IO (Array String) := do
         (env32 [("A", t32 [2, 3] #[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]), ("B", t32 [3] #[0.5, 0.25, 2.0])]),
     ← fixture32 "b5Overlap32" b5Overlap32Prog
         (env32 [("A", t32 [2] #[16777216.0, 1.0]), ("B", t32 [2] #[1.0, 0.1])]) 2,
-    ← fixture32 "empty32" empty32Prog (env32 [("A", t32 [0] #[])])]
+    ← fixture32 "empty32" empty32Prog (env32 [("A", t32 [0] #[])])
+  ] ++ (← tropCorpus emit32)
 
 end JaxBridge.ScatterSmoke
 

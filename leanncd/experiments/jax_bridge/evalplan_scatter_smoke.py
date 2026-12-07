@@ -122,11 +122,17 @@ def run_fixture(f: dict) -> None:
             require_bits(jitted[name], exp, f"{f['name']} jit {name}")
 
 
+def tropical(plan: dict) -> bool:
+    """A plan with a non-real node: fast mode (`.at[].add`) is real-only, `ordered` is the tropical path."""
+    return any(n.get("algebra", "real") != "real" for n in plan["nodes"])
+
+
 def run_fast(mod, by: dict) -> None:
-    cols = [f["name"] for f in mod.FIXTURES if collides(f["plan"])]
-    assert sorted(cols) == sorted(k for k in by if k.startswith(("multi", "contract"))), cols
-    agree = {f["name"]: run_fast_fixture(f) for f in mod.FIXTURES}
-    n_exact = len(mod.FIXTURES) - len(cols)
+    real = [f for f in mod.FIXTURES if not tropical(f["plan"])]
+    cols = [f["name"] for f in real if collides(f["plan"])]
+    assert sorted(cols) == sorted(k for k in by if k.startswith(("multi", "contract", "realBoolSrc"))), cols
+    agree = {f["name"]: run_fast_fixture(f) for f in real}
+    n_exact = len(real) - len(cols)
     print(f"fast mode: {n_exact} collision-free fixtures bit-identical to Lean, {len(cols)} colliding "
           f"within rtol {RTOL[_DT]} (eager + jit); default/ordered traced without scatter-add, fast with it")
     print(f"fast colliding fixtures also bit-identical to Lean on this backend (observation, not a guarantee): "
@@ -172,6 +178,27 @@ def run_fast(mod, by: dict) -> None:
         else:
             raise AssertionError(f"fast mode accepted out-of-range placement {bad}")
     print("fast mode: unknown scatter_mode and out-of-range placement rejected")
+    # Fast mode is real-only: every tropical fixture must be refused loudly, never silently summed.
+    trop = [f for f in mod.FIXTURES if tropical(f["plan"])]
+    assert trop, "no tropical fixture to check the fast-mode refusal on"
+    for f in trop:
+        ins = {n: reconstruct(e) for n, e in f["inputs"].items()}
+        try:
+            rt.run_named(f["plan"], ins, JDT, "fast")
+        except ValueError as e:
+            assert "fast" in str(e) and "real-only" in str(e), e
+        else:
+            raise AssertionError(f"{f['name']}: fast mode ran a tropical scatter")
+    # A Boolean scatter destination (hand-built plan only: Lean and the gate refuse it) is refused too.
+    bad = {**trop[0]["plan"], "nodes": [{**n, "algebra": "boolean", "semantics": "ordered_boolean_v1"}
+                                        for n in trop[0]["plan"]["nodes"]]}
+    try:
+        rt.run_named(bad, {n: reconstruct(e) for n, e in trop[0]["inputs"].items()}, JDT)
+    except ValueError as e:
+        assert "not boolean" in str(e), e
+    else:
+        raise AssertionError("a boolean scatter destination was accepted")
+    print(f"fast mode: {len(trop)} tropical fixtures refused (real-only); boolean scatter destination refused")
 
 
 def main() -> None:
@@ -191,6 +218,13 @@ def main() -> None:
     assert cell2 == big, f"{key}: cell 2 = {cell2!r}, forward fold must give {big!r}"
     assert (NDT(1.0) + NDT(1.0)) + big != big, "fixture would not distinguish fold order"
     print(f"collision order pinned: {key} cell 2 = {cell2!r} (the reversed fold differs)")
+
+    # Tropical signed zero: the source passes through the tropical ⊗ (`0.0 + v`) before the collision fold,
+    # so Lean's written cells are +0.0 even where every input there was -0.0.
+    for k in (k for k in by if "zeroCollide" in k):
+        out = np.array(by[k]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
+        assert (out == 0).sum() == 5 and not np.signbit(out[out == 0]).any(), f"{k}: {out!r}"
+    print("tropical signed zero pinned: every written zero cell is +0.0 in Lean's output")
 
     run_fast(mod, by)
 
