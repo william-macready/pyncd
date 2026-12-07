@@ -450,8 +450,9 @@ def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     `JaxExecutableWellFormed` still refuses every scatter step.
 
     `profile` (default `.realOnly`) is forwarded to the shared policy. The destination must be the
-    graph's real carrier under EVERY profile (a Boolean destination scatter is refused by Lean's
-    compile preflight, and by the closing check here for a hand-built plan under `.booleanReach`). -/
+    graph's real carrier under EVERY profile: the Lean compile path admits a Boolean-destination scatter,
+    so a compiled one reaches here and the closing check is its only refusal on the JAX side
+    (`.booleanReach` alone would admit it). -/
 def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedScatterPlan) (profile : JaxRenderProfile := .realOnly) :
     Except JaxSupportError Unit := do
@@ -463,9 +464,9 @@ def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
   | .error e => throw (.invalidSignatureContext nodeIndex e)
   | .ok _ => pure ()
   jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile
-  -- A Boolean DESTINATION scatter stays refused under every profile: Lean's compile preflight refuses it
-  -- (`CapabilityError.predicateScatterDest`), but a hand-built raw plan can reach here and `.booleanReach`
-  -- would admit it. Under `.realOnly`/`.maxPlus` the call above has already thrown the same error.
+  -- A Boolean DESTINATION scatter stays refused under every profile: the Lean compile path admits it, so a
+  -- compiled predicate scatter reaches here, and `.booleanReach` alone would admit it. JAX has no Boolean
+  -- scatter runtime yet. Under `.realOnly`/`.maxPlus` the call above has already thrown the same error.
   match sigs[checked.plan.compute.destinationSlot]? with
   | some destSig =>
       unless destSig.dtype == (jaxRealCarrier checked.storageKind).1 do

@@ -1135,8 +1135,8 @@ run_cmd do
 
 -- Shape 2 (top-level scatter into a `predicate` destination). `evalScatter` took no declarations,
 --   so it always ran the real (×, Σ) algebra and left {0,1}. Donor: the CompileTest
---   `predicateScatterDest` program `predicate Out(i); Out[2*i] := E[i] + E[i]`, E = [1,0,1] (the
---   checked path still REFUSES it, `predicateScatterDest`; this is the reference's own semantics).
+--   CompileTest program `predicate Out(i); Out[2*i] := E[i] + E[i]`, E = [1,0,1] (the checked path
+--   now runs it too, see `BoolDestScatterTest`; this is the reference's own semantics).
 --   The two readings differ: real sum doubles to [2,0,0,0,2,0]; Boolean ∃ keeps [1,0,0,0,1,0].
 private def mkPlainD (decls : List Decl) (stmt : Stmt) (env : List (String × DenseTensor))
     (sizes : List (Nat × Nat)) : Except EvalError (String × DenseTensor) :=

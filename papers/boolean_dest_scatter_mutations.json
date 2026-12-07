@@ -1,0 +1,45 @@
+[
+  {
+    "label": "BD1 (capability preflight refuses a predicate scatter destination again)",
+    "task": "B1",
+    "file": "LeanNCD/Eval/Plan/Compile.lean",
+    "old": "      | .scatter .. => pure ()\n",
+    "new": "      | .scatter nm _ _ =>\n          if sched.decls.any (fun d => match d with | .predicate n _ => n == nm | _ => false) then\n            throw (.unloweredScatterAssign \"mutant: predicate scatter destination\")\n",
+    "targets": [
+      "Eval.Plan.CompileTest",
+      "Eval.Plan.ScatterSurfaceTest",
+      "Eval.Plan.BoolDestScatterTest"
+    ],
+    "expect": [
+      "CompileTest.lean:",
+      "ScatterSurfaceTest.lean:",
+      "BoolDestScatterTest.lean:"
+    ]
+  },
+  {
+    "label": "BD2 (scatter compute half takes the real algebra for a predicate destination)",
+    "task": "B1",
+    "file": "LeanNCD/Eval/Plan/Compile.lean",
+    "old": "        let computePlan := { computePlan with algebra := algebraForDest destDtype rhs.agg }",
+    "new": "        let computePlan := { computePlan with algebra := algebraForDest (if destDtype == .bool then .f64 else destDtype) rhs.agg }",
+    "targets": [
+      "Eval.Plan.BoolDestScatterTest"
+    ],
+    "expect": [
+      "BoolDestScatterTest.lean:"
+    ]
+  },
+  {
+    "label": "BD3 (scatter compute half never casts a real source into a predicate destination)",
+    "task": "B1",
+    "file": "LeanNCD/Eval/Plan/Compile.lean",
+    "old": "            (dtypeOfDecl (declEnv[nm]?) == .bool) destSlot srcShape rhs.agg rhs.body.terms",
+    "new": "            false destSlot srcShape rhs.agg rhs.body.terms",
+    "targets": [
+      "Eval.Plan.BoolDestScatterTest"
+    ],
+    "expect": [
+      "real source reads stored != 0"
+    ]
+  }
+]

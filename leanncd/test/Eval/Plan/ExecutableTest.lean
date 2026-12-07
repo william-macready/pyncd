@@ -1760,10 +1760,10 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
 #guard [JaxRenderProfile.maxPlus, .booleanReach].all fun pf =>
   (match scatterGate boolSrcSigs { idScatter with compute := { unaryAssign with algebra := admittedAlgebraMax } } pf with
    | some (.error (.unaryFactor 0 0 0)) => true | _ => false)
--- Boolean DESTINATION. Lean's compile preflight refuses it first (`CapabilityError.predicateScatterDest`,
--- pinned in `CompileTest` "predicateScatterDest"), so no compiled plan reaches the gate; a HAND-BUILT
--- all-Boolean plan does reach it, and `.booleanReach` alone would admit it (observed before the closing
--- destination check in `checkJaxScatterSupport`). Now refused under every profile as `destinationDType`.
+-- Boolean DESTINATION. The Lean compile path admits it (`BoolDestScatterTest`), so a compiled predicate
+-- scatter reaches the gate; here the all-Boolean plan is hand-built, and `.booleanReach` alone would admit
+-- it (observed before the closing destination check in `checkJaxScatterSupport`). Refused under every
+-- profile as `destinationDType` until JAX has a Boolean scatter runtime.
 #guard [JaxRenderProfile.realOnly, .maxPlus, .booleanReach].all fun pf =>
   (match scatterGate #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .bool } ]
       (boolSrcScatter admittedAlgebraBool false) pf with

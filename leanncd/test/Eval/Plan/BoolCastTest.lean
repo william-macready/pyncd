@@ -529,8 +529,8 @@ non-predicate source sees truth `stored != 0`, as 1 / 0, on reference, binary64 
 predicate `P` gives `{1, 1, 0, 1, 1}`; the identity read (the pre-D1 behaviour) gives `{0.25, 0.75, 0,
 NaN, 0}` (the Boolean accumulator's `max(0, min(1, v))`). One fixture per plan CALLER of
 `residualizeAssignment` that can carry a predicate destination: top-level plain assign, scan BASE and scan
-STEP. The fourth caller, a scatter compute half, can never see one: `capabilityPreflight` rejects a
-predicate scatter destination (`predicateScatterDest`), so its flag is structurally always false.
+STEP. The fourth caller, a scatter compute half, sees one too since the predicate-destination refusal was
+lifted: `BoolDestScatterTest` pins the coercion there (`-2` and `NaN` read true).
 Neighbours: a bool source is unchanged (identity, NaN kept), a unary-function read is not coerced, and the
 out-of-range pad stays `0` (j5; under the bool algebra the pad is `0` and coercing `0` gives `0`, so j5
 cannot distinguish a coerced pad from an uncoerced one: it pins the value only). -/

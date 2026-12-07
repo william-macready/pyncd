@@ -301,9 +301,10 @@ def scanConstPinned : TLProgram := tlprog!{
 }
 #guard compErr scanConstPinned == none
 #guard agreeOf "G" scanConstPinned [2, 3] #[0, 0, 0, 6, 42, 294] #[0, 0, 0, 6, 42, 294]
--- Review R3: a PREDICATE scan state with a constant slot. The reference runs it; both checked plans refuse
--- it at the existing predicate-scatter-destination capability tier (no new geometry; same split as the
--- top-level predicate scatter in `ScanTest`).
+-- Review R3: a PREDICATE scan state with a constant slot. It was refused at the predicate-scatter-destination
+-- capability tier; with that tier lifted, the reference, the binary64 plan and the binary32 plan all run it and
+-- agree cell for cell: `X` is real and nonzero, so the pinned row `j = 2` reads true (1) and every other row,
+-- never written, is 0 (the Boolean identity, not the real sum's 6/42/294 of `scanConstPinned`).
 def scanConstPred : TLProgram := tlprog!{
   iter l = 3
   predicate G(j, l)
@@ -311,13 +312,11 @@ def scanConstPred : TLProgram := tlprog!{
   G[=2, 0] := X[j]
   G[=2, l +1] := G[j, l] · W[j, k]
 }
-#guard compErr scanConstPred ==
-  some "preflight LeanNCD.Eval.Plan.CapabilityError.predicateScatterDest \"G: predicate scatter destination\""
+#guard compErr scanConstPred == none
 #guard refErr scanConstPred == none
-#guard planErr64 scanConstPred ==
-  some (some (.capability (.predicateScatterDest "G: predicate scatter destination")))
-#guard planErr32 scanConstPred ==
-  some (some (.capability (.predicateScatterDest "G: predicate scatter destination")))
+#guard planErr64 scanConstPred == some none
+#guard planErr32 scanConstPred == some none
+#guard agreeOf "G" scanConstPred [3, 3] #[0, 0, 0, 0, 0, 0, 1, 1, 1] #[0, 0, 0, 0, 0, 0, 1, 1, 1]
 
 -- R1/R2 (D5 pinned observation; review finding L1-1). Donor: the surface fixture `f1Surf` above (same
 -- pinned-declaration constant writers), with a rank-2 destination `S(k, b)` where EVERY declared axis is

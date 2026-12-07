@@ -105,12 +105,12 @@ In the Python runtime the corresponding silent cells are a scatter node carrying
 8. Gradients through tropical scatter are untested.
 9. `requireJaxScatterSupport` hard-codes `.booleanReach`: a profile-per-caller choice is not exposed.
 
-## Slice B entry conditions (not started; do not claim)
+## Slice B entry conditions
 
-Boolean DESTINATION scatter on JAX needs, in order: lift `CapabilityError.predicateScatterDest` (`Compile.lean`, `Error.lean`);
-flip the pins that assert it in `CompileTest`, `ScatterSurfaceTest`, `DifferentialTest` and `ScanTest`; verify the checked path
-against the reference `Combine.bool` collision-OR and unwritten-`0` semantics; then JAX support (the closing destination-dtype
-check and the runtime Boolean refusal both come off, with fixtures and mutants).
+Boolean DESTINATION scatter on JAX needs, in order: lift `CapabilityError.predicateScatterDest`; flip the pins; verify the
+checked path against the reference `Combine.bool`; then JAX support (the closing destination-dtype check and the runtime
+Boolean refusal both come off, with fixtures and mutants). The first three steps are B1, done: see
+`papers/boolean_dest_scatter_record.md`. The JAX step (B2) is open.
 
 ## Execution results
 
