@@ -116,5 +116,110 @@ check and the runtime Boolean refusal both come off, with fixtures and mutants).
 
 | Item | Value |
 |---|---|
-| Execution tokens | not measured per slice |
+| Execution tokens | not measured: prescribed reporter returned `no transcript for session f3ef55f0-82b4-45a7-8c37-6170a9050122` on both attempts |
 | Authoring tokens | not measured per slice |
+| Execution base (`main`) | `cc7563ec392d586ed59d4d284f3e0fcab2427797` |
+| Tip before close-out | `855232dd054f85887578e200ae21af8fe80f34d8` |
+| Task 1 | `c6bdd3ec280523e9e41567228c01b4d064f8aafc` |
+| Task 2 | `6898799b233bb763e7088d1c50b9842d288edbe7` |
+| Task 3 | `8304f2077219b64ffb4536b943084022eb6f05cd` |
+| Task 4 | `855232dd054f85887578e200ae21af8fe80f34d8` |
+| Patch integrity | All four applied unmodified, in order; every staged after-blob and touched-file list matched `tropical_scatter_files/blob_hashes.md` |
+| Setup | Mathlib 8101 built / 8094 sources (100%); 492 project oleans; per-worktree JAX 0.10.0, CPU |
+| Tool selftests | Lean mutation runner 128 checks passed; Python runner `selftest PASSED`; mutation-impact `PASSED` at setup and Task 4 |
+| Baseline B | Exit 0; 10 float64 and 5 float32 scatter fixtures bit-identical eager + jit; fast 8 collision-free + 2 colliding at rtol 1e-12, and 3 + 2 at rtol 1e-05 |
+| Task 1 checks | Old tropical-refusal guard search empty; exactly three still-true refusal comments; build exit 0, 8530 jobs, no errors; observed-verdict pins passed |
+| Task 2 differential | Exit 0; 19 float64 / 14 float32 bit-identical eager + jit; 81.32 seconds; signed-zero and fast-mode/refusal checks passed |
+| Original base line-set output | Both precisions: `missing 1 added 10`; execution stopped under the original check |
+| D8 corrected base-preservation check | Both precisions: `missing 1 comma-only 1 new 9`, exit 0; the sole missing base record occurs with one appended separator comma in the regenerated module |
+| Reuse R, Task 2 and final Lens B | PASS: one profile-aware scatter gate, two runtime `_algebra` call sites sharing its reduction identity/operator, one direction loop and rewrite use, two precision emit calls, no `minreduce` clone or direction-specific scatter fold |
+| Task 3a | Build exit 0, 8528 jobs, 26.23 seconds; V64/V32 exit 0 on reused Task 2 generated modules; manifest applicability checks 4/4, 17/17 and 6/6 selected with unique old strings |
+| Tropical Lean manifest | 4/4 PASS; final control PASS (1/1 exit 0); 73.30 seconds |
+| Existing scatter Lean manifest | 6/6 PASS; final control PASS (1/1 exit 0); 90.01 seconds |
+| Min-plus Lean manifest | 17/17 PASS; final control PASS (1/1 exit 0); 457.62 seconds |
+| f32 authorized Lean subset | 8/8 PASS; final control PASS (1/1 exit 0); 132.57 seconds |
+| Boolean-reach authorized Lean subset | 6/6 PASS; final control PASS (1/1 exit 0); 116.40 seconds |
+| Scan authorized Lean subset | 8/8 PASS; final control PASS (1/1 exit 0); 151.86 seconds |
+| Lean restoration | All 49 cycles had byte-identical restoration and expected killers; after each of six runs status showed only the permitted untracked ledger |
+| Tropical Python manifest | 6/6 PASS, killed/restored, exit 0 including deferred final controls; 118.59 seconds |
+| Existing scatter Python manifest | 16/16 PASS, killed/restored, exit 0 including deferred final controls; 162.68 seconds |
+| Python ordering/restoration | Both manifests completed before MC-1; no tracked modification after both runs |
+| MC-1 mutant | Exit 1, 68.34 seconds: `AssertionError: trop_boolSrc_min: node algebras ['max_plus'], expected every node min_plus` |
+| MC-1 restore, D9 | Original reverse-one-liner anchor failed its assertion; controller restored with the actual closing-brace anchor; executor confirmed empty diff and status only the permitted ledger |
+| MC-1 restored differential | Exit 0, 81.49 seconds; regenerated modules replaced mutant output; 19/14 bit-identical and all signed-zero, fast-mode and refusal lines passed |
+| Task 4 prose checks | Exact stale-value grep empty, exit 1; new-value hits present; no numeric Lean locators in the four checked prose files |
+| AGENTS hook sizes | Global Pitfalls 2992 and plan Pitfalls 2070 characters excluding heading text but retaining its trailing newline; including headings 3011 / 2081 |
+| Eight-driver check | Exit 0, 269.80 seconds; `LeanNCD JaxExperiment Tests` built; eight PASS lines listed below |
+| G1 full build | Exit 0, no errors, 8990 jobs, 1027.10 seconds; all requested targets supplied: `LeanNCD Tests JaxExperiment SemanticCoreSpike IndexedExecutionExperiment` |
+| G2 | Completed Task 3b evidence stands; Task 4 and close-out touch no manifest input; no manifest rerun |
+| Per-task reviews | Tasks 1, 2 and 3: no findings requiring a fix; no action |
+| Final soundness lens | No new load-bearing findings or silently ignored cell; 306 seconds elapsed |
+| Final reuse/drift lens | Reuse R PASS; one P3 stale `renderScatterNode` docstring, adjudicated no action as below; 315 seconds elapsed |
+| Review-fix commits | None |
+| Measured command wall-time subtotal | 2857.31 seconds; excludes unmeasured setup, baseline, Task 1 build, V64/V32, review durations, and controller STOP waits; not total elapsed execution time |
+| Budget reporting | No reviewer reported exceeding 60 turns or 250k context peak; cumulative input tokens unavailable, so no numerical total or cap-compliance claim |
+| Planned omissions | Only the explicitly excluded legacy entries/nonlin manifest and parked scope; no required step left skipped at close-out |
+
+Observed final restored scatter output (the signed-zero line appeared in both precisions):
+
+```text
+19 float64 scatter fixtures bit-identical to Lean (eager + jit)
+tropical signed zero pinned: every written zero cell is +0.0 in Lean's output
+fast mode: 8 collision-free fixtures bit-identical to Lean, 3 colliding within rtol 1e-12 (eager + jit); default/ordered traced without scatter-add, fast with it
+fast mode: 8 tropical fixtures refused (real-only); boolean scatter destination refused
+14 float32 scatter fixtures bit-identical to Lean (eager + jit)
+tropical signed zero pinned: every written zero cell is +0.0 in Lean's output
+fast mode: 3 collision-free fixtures bit-identical to Lean, 3 colliding within rtol 1e-05 (eager + jit); default/ordered traced without scatter-add, fast with it
+fast mode: 8 tropical fixtures refused (real-only); boolean scatter destination refused
+```
+
+Step R observed outputs: a single `checkJaxScatterSupport` definition and production call
+`checkJaxScatterSupport sigs nodeIndex checked .booleanReach`; gate window has no direction branch.
+Direction/algebra references in `Executable.lean` lie outside the gate. `_run_node` and
+`_run_scatter_node` each call `_algebra(node, dtype)` once (the literal grep also matches the helper
+definition); the scatter body has no direction-specific grep hit. Fixture hits are one
+`for d in TropicalDir.all do`, one `(withDir d prog)`, `tropCorpus emit64`, and `tropCorpus emit32`;
+`minreduce` has no hit. Both directions share the one placement fold.
+
+Observed driver output:
+
+```text
+PASS  EvalPlanSmoke
+PASS  EvalPlanAffineSmoke
+PASS  EvalPlanAffineCorpus
+PASS  EvalPlanAffineSmoke32
+PASS  EvalPlanScatterSmoke
+PASS  EvalPlanNonlinSmoke
+PASS  EvalPlanMaxPlusSmoke
+PASS  EvalPlanLogicSmoke
+```
+
+### Execution deviations and review adjudication
+
+- D1's controller-regenerated patches were used as supplied, not edited. Task 4 applied cleanly;
+  the Task 2 runtime after-blob was exactly `5d2a3f70d473a16ea023a08b2cc850fc98e18010`.
+- D8 (controller ruling): raw line comparison counted the final base fixture's newly required
+  list-separator comma as a missing/added record. The authorized replacement check proved exactly
+  one comma-only difference and nine genuinely new records in each precision; no fixture edit.
+- D9 (controller ruling): the plan's reverse-one-liner anchor omitted the closing brace in
+  `      | s => s }\n`. The failed restore wrote nothing; the controller inserted the original
+  `.assign` arm using the corrected anchor. Source restoration was independently confirmed and
+  restored SCATTER regenerated clean fixtures. No manifest was rerun.
+- All commits carry the requested Claude trailer plus an additional Copilot trailer, including
+  Task 1. Setup used a plain Python exec command to set the required working directory because
+  the shell tool has no directory parameter. Measured commands used `/usr/bin/time -p`.
+- The first executor-written hook-size measurement command had a Python quoting SyntaxError;
+  simple read-only measurements replaced it. No repository code or patch was changed.
+- Both final reviewers could not append to the temporary report path. The executor persisted
+  their inline results on receipt rather than as findings were discovered. Reports are in
+  `tropical_scatter_files/review_*.md`; no-finding reviews contain one line.
+- Final Lens B P3: the pre-existing, untouched `renderScatterNode` docstring still describes
+  seed zero and addition. Adjudication: no action in this execution; this is not a gate/runtime
+  defect, updated primary docs are truthful, patched-file tidying is forbidden and changing this
+  manifest-input file would require reruns prohibited on resume. Park a focused docstring correction
+  (about 0.5-1 Direct dispatch plus required validation). No load-bearing finding remains.
+- G1 was green but not the expected near-no-op: measured 1027.10 seconds. Other observed times
+  above replace prototype estimates. Final reuse grep includes the helper definition in addition
+  to the required two call sites; this is not a duplicate implementation.
+- Primary checkout modifications to `.claude/settings.json` and `papers/course/00-prerequisites.md`
+  were never staged, edited, stashed, reverted or committed. No push was performed.
