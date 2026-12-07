@@ -57,8 +57,8 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
   max-plus and min-plus statements, and Boolean-source reads under those algebras (exact checked cast flag),
   plus a Boolean destination under `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under
   `.booleanReach` only, under the real sum-product algebra. Real sources in Boolean statements
-  (`realToBool`) and outer non-empty `contextShape` stay refused (as do min-plus scatter and the einsum/evidence
-  paths). Every match on `TropicalDir` is wildcard-free and `TropicalDir.mem_all` guards the `all` list, so adding a direction is compile-guided in Lean;
+  (`realToBool`) and outer non-empty `contextShape` stay refused (as do Boolean-destination scatter and the
+  einsum/evidence paths). Every match on `TropicalDir` is wildcard-free and `TropicalDir.mem_all` guards the `all` list, so adding a direction is compile-guided in Lean;
   the emitter (`tropicalAlgebraTag`, `tropicalSemantics`, `stateInitMarker`, keys via `TropicalDir.ofAlgebra?`)
   and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables NO compiler guards (a missing Python row is a
   runtime `ValueError`, caught only by the runner and fixtures), and a gate-only change can no longer
@@ -70,8 +70,14 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
   A `.scatter` is rendered by `affineReference` only: compute tables plus `dest_shape` and the
   source-ordered static `dest_flat_index`. The default ordered collision fold is bit-exact;
   opt-in `scatter_mode="fast"` uses the same table with vectorised `.at[].add`, exact only without
-  collisions or with exact intermediate sums. `checkJaxScatterSupport` retains the real-only
-  compute policy; tropical, Boolean, contextual and unary-read scatters stay refused.
+  collisions or with exact intermediate sums, and stays REAL-ONLY (a tropical scatter under it raises
+  `ValueError`). `checkJaxScatterSupport` takes a `JaxRenderProfile` (default `.realOnly`) forwarded to
+  `jaxAssignSupported`; `requireJaxScatterSupport` (`experiments/jax_bridge/EvalPlanCodegen.lean`) passes
+  `.booleanReach`, so real, max-plus and min-plus scatter render, with plain or Boolean-source reads, and the
+  runtime folds with `_algebra`'s `reduce_op`/`reduce_id` seeded from the algebra's identity (both directions
+  share every line). A closing check refuses any non-real destination under every profile (Lean's compile
+  preflight `CapabilityError.predicateScatterDest` refuses a Boolean destination earlier). Contextual and
+  unary-read scatters stay refused, as does a Boolean destination.
   `einsumOnly` and the evidence path still refuse scatter as `unsupportedStep`.
   Pointwise/axiswise rendering is unchanged: checked slots, shape and function, axis position and
   optional static `include` table from `axiswiseIncludedPredicate`; the step's checker already ran

@@ -415,7 +415,7 @@ and apply/hash/commit telemetry. Timing not explicitly listed is not measured.
 | Not done | Consequence / cost line |
 | --- | --- |
 | **`route` and diagram rendering: the Python diagram stack, `Bridge/`, the diagram viewer, `tsncd`.** Untouched. `route` keeps refusing B5 groups with `routeUnsupportedMultiWriter`. | **No owner and no estimate.** The user does not need it. |
-| Tropical, Boolean, predicate, contextful and unary-read scatter on JAX | Still refused by the compute-half gate (`checkJaxScatterSupport`), guarded end to end by the T3 guard. FINDINGS gives no cost line; not estimated. |
+| Tropical, Boolean, predicate, contextful and unary-read scatter on JAX | Still refused by the compute-half gate (`checkJaxScatterSupport`), guarded end to end by the T3 guard. FINDINGS gives no cost line; not estimated. (Tropical and Boolean-source scatter superseded 2026-12-06: see `papers/tropical_scatter_record.md`.) |
 | Scan, pointwise and axiswise steps on JAX | Still `unsupportedStep` in `renderAffineNodesArray`. Not estimated. |
 | `einsumOnly` mode for a scatter | Stays refused, pinned `unsupportedStep 0` for both `generateNamed .einsumOnly` and `lowerCheckPlanToCandidate`. Not estimated. |
 | Scatter evidence: the `JaxKernelCandidate` arm, `stepTiedToPreparedStep`, an `ExecutableTest.lean` rewrite | The evidence path is unchanged, so a scatter plan runs through JAX but exposes no `ExecutionEvidence`. About 3 dispatches; touches core `Executable.lean`. |

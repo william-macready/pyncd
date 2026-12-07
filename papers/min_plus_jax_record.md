@@ -16,7 +16,7 @@ evidence; the two sections after it are filled at close-out.
    (evidence, einsum, candidate, scatter) is unchanged.
 3. A Boolean source read by a min-plus statement is admitted (true -> `0`, false -> `+inf`, exact checked cast flag preserved); so is
    an Iverson factor (`where(include, 0, +inf)`).
-4. Scatter, pointwise and axiswise stay out by design (default `.realOnly` scatter gate; pointwise/axiswise nodes carry no algebra field).
+4. Scatter, pointwise and axiswise stay out by design (default `.realOnly` scatter gate; pointwise/axiswise nodes carry no algebra field). (Scatter superseded 2026-12-06: see `papers/tropical_scatter_record.md`.)
 5. One slice, no plan-layer change: the plan layer already admitted and evaluated min-plus.
 6. No `File.lean:NNN` locators in shipped prose; identifiers only.
 
@@ -119,7 +119,7 @@ Historical list at min-plus landing. Follow-up 2026-12-06: E1/E2 are now impleme
 Direct path (runtime guards and genuine Lean zero-step fixture provenance); the entries below retain
 the original pre-fix observations. Current scope/counts: the bridge README's zero-step follow-up.
 
-- Min-plus on scatter, pointwise and axiswise: the gates are default `.realOnly` / absent by design; owner decision.
+- Min-plus on scatter, pointwise and axiswise: the gates are default `.realOnly` / absent by design; owner decision. (Scatter superseded 2026-12-06: see `papers/tropical_scatter_record.md`; pointwise and axiswise remain parked.)
 - `∅` KV-variant fixtures (windowed, multi-head, normalize) in min-plus or max-plus: about 1 dispatch each.
 - Zero-step runtime validation (audit E1): pointwise/axiswise `fn`, captures and step writes are not validated at zero steps; a naive
   fix hits `ZeroDivisionError` in `len(idx) // steps`. About 1 Direct dispatch.
