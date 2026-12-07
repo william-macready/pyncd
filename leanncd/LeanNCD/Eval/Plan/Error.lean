@@ -280,28 +280,6 @@ inductive CapabilityError
       statement such as `G[j + k, l +1]` raises it at preflight (pinned in `ScatterSurfaceTest`);
       a hand-built `ScheduledProgram` reaches it too. -/
   | multiAxisScatterLhs  (context : String)
-  /-- A top-level scatter's DESTINATION is `predicate`/`bool`-declared. The reference evaluator
-      `evalScatter` (`Eval/Scatter.lean`) WAS not dtype-aware (reference-alignment made it so, via
-      `combineFor`): it selected its algebra from `rhs.agg` only (`.sum ⇒ Combine.real`, real
-      sum-product), so a Boolean destination ran real sum-product in the reference while the
-      checked backend's `algebraForDest` selects `admittedAlgebraBool` — a silent divergence with no
-      diagnostic. The rejection below is KEPT until the checked runner's Boolean scatter is
-      verified against the now-dtype-aware reference. Rejected here, at capability
-      tier, with a source locator naming the destination, so the honest report is "not in the
-      fragment", not a differential failure downstream.
-      
-      Detected on the `Stmt.scatter` shape a source predicate scatter presents at capability tier
-      (post-`lowerArith`, the surface-compiled case). The OTHER shape a scatter-shaped write can take
-      at this tier — a `Stmt.assign` whose LHS `slotsBecomeScatter`, reachable only from a hand-built
-      `ScheduledProgram` that bypassed `lowerArith` — is rejected one step earlier by
-      `unloweredScatterAssign` (below) regardless of destination dtype, since an unlowered
-      scatter-shaped assign is malformed for a reason that does not depend on the destination's
-      declaration. S-A supports only real-sum-product and (since S3b T3) the two tropical semirings;
-      a predicate scatter destination is a third algebra that had no
-      reference match, and closing it meant teaching the reference to be dtype-aware (done), not
-      admitting it in the checked backend alone; admitting it now needs the checked runner's Boolean
-      scatter verified against the reference. -/
-  | predicateScatterDest (context : String)
   /-- A scatter-shaped LHS (`slotsBecomeScatter` — an affine `Out[2*i]` or diagonal `Out[i, i]`
       write) reached capability preflight as a `Stmt.assign` node rather than a `Stmt.scatter`. The
       source pipeline's `lowerArith` (`DSL/Pipeline/Structural.lean`) UNCONDITIONALLY reclassifies
@@ -314,8 +292,8 @@ inductive CapabilityError
       backend `[[1,2],[2,0]]`, and NEITHER is the intended diagonal `[[1,0],[0,2]]` the
       properly-lowered `.scatter` produces). The canonical encoding of a diagonal/affine write is
       `Stmt.scatter`; this constructor names an assign node that should have been one. Distinct from
-      `predicateScatterDest`, which rejects a WELL-FORMED `.scatter` on the grounds of its destination
-      algebra alone. -/
+      a WELL-FORMED `.scatter`, which is admitted whatever its destination dtype (a `predicate`
+      destination runs the Boolean `(∧, ∃)` algebra, as the reference does). -/
   | unloweredScatterAssign (context : String)
   deriving DecidableEq, BEq, Repr, Inhabited
 

@@ -112,7 +112,6 @@ private def capabilityCategory : CapabilityError → String
   | .recurrenceOrCallback _ => "recurrenceOrCallback"
   | .noAdvancingAxis _ => "noAdvancingAxis"
   | .multiAxisScatterLhs _ => "multiAxisScatterLhs"
-  | .predicateScatterDest _ => "predicateScatterDest"
   | .unloweredScatterAssign _ => "unloweredScatterAssign"
 
 private inductive SweepOutcome

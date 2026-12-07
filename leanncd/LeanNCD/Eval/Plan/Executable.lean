@@ -463,9 +463,9 @@ def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
   | .error e => throw (.invalidSignatureContext nodeIndex e)
   | .ok _ => pure ()
   jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile
-  -- A Boolean DESTINATION scatter stays refused under every profile: Lean's compile preflight refuses it
-  -- (`CapabilityError.predicateScatterDest`), but a hand-built raw plan can reach here and `.booleanReach`
-  -- would admit it. Under `.realOnly`/`.maxPlus` the call above has already thrown the same error.
+  -- A Boolean DESTINATION scatter stays refused under every profile: the Lean compile path admits it, so a
+  -- compiled predicate scatter reaches here, and `.booleanReach` alone would admit it. JAX has no Boolean
+  -- scatter runtime yet. Under `.realOnly`/`.maxPlus` the call above has already thrown the same error.
   match sigs[checked.plan.compute.destinationSlot]? with
   | some destSig =>
       unless destSig.dtype == (jaxRealCarrier checked.storageKind).1 do

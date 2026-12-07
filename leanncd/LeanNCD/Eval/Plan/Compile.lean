@@ -321,52 +321,34 @@ def checkScanStmt : ScanStmt → Except CapabilityError Unit
     `unsupportedDtype` is thrown here only by `checkDecl`, for a complex element type.
 
     After the per-`ScanStmt` checks, one further pass over every source statement, including scan
-    base and recurrence lists, rejects two scatter-shaped forms that would otherwise silently
-    diverge from the reference evaluator:
+    base and recurrence lists, rejects any `Stmt.assign` whose LHS `slotsBecomeScatter`
+    (`unloweredScatterAssign`), REGARDLESS of dtype — such an assign is a scatter-shaped write that
+    was never lowered to `Stmt.scatter`. `lowerArith` reclassifies every such assign on the source
+    path, so this fires only on a hand-built `ScheduledProgram`; an unlowered scatter-shaped assign
+    has no agreed semantics between the two backends, so it is refused rather than run.
 
-    * a well-formed `Stmt.scatter` whose DESTINATION is `predicate`/`bool`-declared
-      (`predicateScatterDest`) — the reference `evalScatter` WAS not dtype-aware (it now is, via
-      `combineFor`; reference-alignment), so a Boolean destination used to run real sum-product
-      there while the checked backend runs Boolean min/max. The rejection is KEPT: lifting it needs
-      the checked scatter runner's Boolean algebra verified against the reference first. A
-      `.tensor`/`f64` scatter is fine and passes. The destination-declaration lookup scans
-      `sched.decls` directly (not the cached `sched.env`), matching `.predicate` — the same
-      classification `dtypeOfDecl` (`Signature.lean`) applies at Step D.
-    * any `Stmt.assign` whose LHS `slotsBecomeScatter` (`unloweredScatterAssign`), REGARDLESS of
-      dtype — such an assign is a scatter-shaped write that was never lowered to `Stmt.scatter`.
-      `lowerArith` reclassifies every such assign on the source path, so this fires only on a
-      hand-built `ScheduledProgram`; an unlowered scatter-shaped assign has no agreed semantics
-      between the two backends, so it is refused rather than run.
+    A well-formed `Stmt.scatter` is admitted whatever its destination dtype. A `predicate`/`bool`
+    destination runs the Boolean `(∧, ∃)` algebra (`algebraForDest`), which agrees with the
+    reference `evalScatter` (dtype-aware through `combineFor`): collisions OR, an unwritten cell is
+    `0` (`BoolDestScatterTest`). It was refused until that agreement was verified.
 
     Placed AFTER the per-statement sub-construct checks so a program violating both (e.g.
     `predicate Out(i)` with a raw constant `Out[3]` that bypassed `lowerArith`) is reported by the
-    FORM error (`scatterOrAffineLhs`) rather than by the DEST error, preserving the sub-construct-first precedence the rest of this file's
-    fixtures rely on. See the constructor docstrings on `CapabilityError.predicateScatterDest` and
-    `CapabilityError.unloweredScatterAssign` for why each is a rejection and not an admission. -/
+    FORM error (`scatterOrAffineLhs`) rather than by the later check, preserving the
+    sub-construct-first precedence the rest of this file's fixtures rely on. See the constructor
+    docstring on `CapabilityError.unloweredScatterAssign` for why that form is a rejection and not
+    an admission. -/
 def capabilityPreflight (sched : ScheduledProgram) : Except CapabilityError Unit := do
   for d in sched.decls do checkDecl d
   for s in sched.stmts do checkScanStmt s
-  -- Post-pass over the statements: two scatter-shaped forms silently diverge from the reference and
-  -- are refused here (see the two constructor docstrings). A predicate/bool scatter DESTINATION is a
-  -- third algebra that `evalScatter` (`Eval/Scatter.lean`) COULD not compute — it used to pick its
-  -- algebra from `rhs.agg` alone and never saw `decls`; since reference-alignment it is dtype-aware,
-  -- and the rejection is kept until the checked Boolean scatter is verified against it — so it is
-  -- rejected when the destination is `.predicate`-declared (a simple linear scan over `sched.decls`,
-  -- which carries few predicates).
-  -- A scatter-shaped `.assign` (LHS `slotsBecomeScatter`) is an UNLOWERED scatter — `lowerArith`
-  -- turns every such assign into `Stmt.scatter` on the source path, so this fires only on a
-  -- hand-built schedule — and is refused regardless of dtype, since neither backend agrees on an
-  -- unlowered scatter-shaped assign.
-  let isPredicateName (nm : String) : Bool :=
-    sched.decls.any (fun d => match d with
-      | .predicate n _ => n == nm
-      | _ => false)
+  -- Post-pass over the statements: a scatter-shaped `.assign` (LHS `slotsBecomeScatter`) is an
+  -- UNLOWERED scatter — `lowerArith` turns every such assign into `Stmt.scatter` on the source
+  -- path, so this fires only on a hand-built schedule — and is refused regardless of dtype, since
+  -- neither backend agrees on an unlowered scatter-shaped assign.
   for sc in sched.stmts do
     for s in sc.sourceStmts do
       match s with
-      | .scatter nm _ _ =>
-          if isPredicateName nm then
-            throw (.predicateScatterDest s!"{nm}: predicate scatter destination")
+      | .scatter .. => pure ()
       | .assign nm slots _ =>
           if slotsBecomeScatter slots then
             throw (.unloweredScatterAssign s!"{nm}: scatter-shaped LHS reached as an unlowered assign")
@@ -750,11 +732,8 @@ def algebraForAggF32 : AggOp → ContractionAlgebra
     independently mutation-testable from the destination-dtype DERIVATION it consumes.
 
     Called on the plain-`.assign` branch AND the `.plain (.scatter …)` branch. The `.bool` arm is
-    UNREACHABLE from the scatter branch: `capabilityPreflight`'s `predicateScatterDest` post-pass
-    rejects a `predicate`/`bool`-declared scatter destination before Step D can call this on one —
-    kept for the plain assignment path (where a `bool` destination is a fully supported case,
-    Task 4.3) and to keep this function's own destination-classification total and independent from
-    the caller. -/
+    Reached from the scatter branch with a `bool` destination too: a `predicate`-declared scatter
+    destination runs `admittedAlgebraBool`, matching the reference's `Combine.bool`. -/
 def algebraForDest (destDtype : ScalarDType) (agg : AggOp) : ContractionAlgebra :=
   match destDtype with
   | .bool => admittedAlgebraBool

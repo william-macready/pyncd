@@ -345,9 +345,10 @@ closing check then refuses any non-real destination under every profile. Max-plu
 line of the runtime: `_run_scatter_node` uses `_algebra`'s `reduce_op`/`reduce_id`, the one pair the compute
 half already uses, with no per-direction branch, and the Lean fixtures come from one `TropicalDir.all` loop
 (`tropCases`, `withDir`, `tropCorpus` in `EvalPlanScatterSmoke.lean`). A Boolean DESTINATION scatter stays
-refused: Lean's compile preflight refuses it (`CapabilityError.predicateScatterDest`), the closing check
-refuses it for a hand-built plan, and the runtime raises on a Boolean-algebra scatter; lifting that is a
-separate slice (see `papers/tropical_scatter_record.md`).
+refused on JAX: the Lean compile path admits it (checked Boolean scatter, agreeing with the reference), so
+a compiled one reaches the gate, where the closing check refuses it, and the runtime raises on a
+Boolean-algebra scatter; lifting that is the JAX half of the Boolean-destination work (see
+`papers/tropical_scatter_record.md`).
 
 **Fast mode** (`scatter_mode="fast"` on `run_named` / `run_plan_positional`; default `"ordered"`, an
 unknown value raises `ValueError`) swaps ONLY the placement fold for one vectorised
@@ -374,7 +375,7 @@ ordered mode only, and the driver asserts that refusal on every tropical fixture
 | --- | --- |
 | scatter under `einsumOnly` | `unsupportedStep` (einsum is a gather; no scatter form) |
 | scatter in the evidence path | `lowerCheckPlanToCandidate` / `JaxExecutableWellFormed`: `unsupportedStep` (no `ExecutionEvidence` for a scatter) |
-| contextful or unary-read scatter, a Boolean destination, a real source into a Boolean destination | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. (contextful earlier by `checkScatter`; a Boolean destination also by Lean's compile preflight, `CapabilityError.predicateScatterDest`) |
+| contextful or unary-read scatter, a Boolean destination, a real source into a Boolean destination | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. (contextful earlier by `checkScatter`; a Boolean destination by the closing destination-dtype check, `destinationDType`) |
 | tropical scatter under `scatter_mode="fast"` | the runtime: `ValueError` (fast mode is real-only) |
 | scan under `einsumOnly`, the candidate conversions or the evidence path | `unsupportedStep` (`affineReference` itself lowers single-axis real scans; see "Scan (affineReference)") |
 

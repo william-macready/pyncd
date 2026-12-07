@@ -195,7 +195,7 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
      .iterAt scanScatterAxis 0]] []))
   == some (.multiAxisScatterLhs "S: affine LHS slot")
 
--- Sub-construct form checking precedes the predicate-destination post-pass.
+-- Sub-construct form checking runs before the post-pass, whatever the destination dtype.
 #guard errOf (capabilityPreflight (scanScatterSched
   [scanScatterStmt "P"
     [.affine (.affine 0 [(1, scanScatterDataAxis), (1, scanScatterAxis)]),
@@ -208,11 +208,11 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
     { body := { terms := [] }, nonlin := .pointwise .relu }] []))
   == some (.unsupportedNonlin "S: scatter nonlinearity")
 
--- The capability post-pass traverses scan bodies as well as plain statements.
-#guard errOf (capabilityPreflight (scanScatterSched
+-- A scan-local scatter into a `predicate` destination is admitted (the Boolean algebra agrees with the
+-- reference; pinned end to end in `BoolDestScatterTest` and `ScatterSurfaceTest`).
+#guard isOk (capabilityPreflight (scanScatterSched
   [scanScatterStmt "P" [.free scanScatterDataAxis, .iterAt scanScatterAxis 0]] []
   [.predicate "P" [scanScatterDataAxis, scanScatterAxis]]))
-  == some (.predicateScatterDest "P: predicate scatter destination")
 
 #guard errOf (capabilityPreflight (scanScatterSched []
   [.assign "S" [.free scanScatterDataAxis, .free scanScatterDataAxis,
@@ -352,35 +352,26 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
     { acceptedSched with stmts := [.plain (.recurMorphism "R" ⟨"l", 0, .nat⟩ default)] })
   == some (.recurrenceOrCallback "R")
 
--- predicateScatterDest: a top-level `Stmt.scatter` whose destination is `predicate`-declared. This
--- is the fixture pinning the Critical review finding: `Out[2*i] := A[i] + B[i]` for
--- `predicate Out(i)` used to pass `capabilityPreflight`/`prepareEvalPlan`/`runPreparedDense` and
--- silently return `[1, 0, 1, 0]` where the reference `evalScatter` (`Eval/Scatter.lean`) returns
--- `[2, 0, 2, 0]` — the checked emitter selected `admittedAlgebraBool` (Boolean min/max) for the
--- destination while `evalScatter` selected `Combine.real` from `rhs.agg` alone (never seeing
--- `decls`). Rejected HERE, at capability tier, with a locator naming the destination — the same
--- tier that already refuses a tropical fill for the same reason (no reference semantics can match
--- it). Detected on the surface-compiled shape (`Stmt.scatter` post-`lowerArith`).
-#guard errOf (capabilityPreflight
+-- A top-level `Stmt.scatter` whose destination is `predicate`-declared is ADMITTED. It used to be refused
+-- (`predicateScatterDest`) because the reference `evalScatter` was not dtype-aware and ran real
+-- sum-product there (`Out[2*i] := A[i] + B[i]` gave `[2, 0, 2, 0]`, the checked Boolean min/max
+-- `[1, 0, 1, 0]`). The reference now selects `Combine.bool` for a predicate destination (`combineFor`), and
+-- `BoolDestScatterTest` runs the checked plan against it. Both shapes the refusal covered stay pinned as
+-- accepted: the strided `Out[2*i]` and the diagonal `Out[i, i]` (a `.scatter` with repeated free slots).
+#guard isOk (capabilityPreflight
     { acceptedSched with
         decls := [.predicate "Out" [⟨"i", 0, .nat⟩]]
       , stmts :=
         [.plain (.scatter "Out" [.affine (.scale 2 ⟨"i", 0, .nat⟩)]
           { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0, .nat⟩]] }] }
           , nonlin := .identity })] })
-  == some (.predicateScatterDest "Out: predicate scatter destination")
-
--- Same rejection on the diagonal-write shape (`Out[i, i]` for `predicate Out(i, j)`): a `.scatter`
--- carrying repeated free-axis slots (no `.affine` slot), the shape `slotsBecomeScatter` also
--- recognises through its duplicate-axis clause, and the second reproduction from the review.
-#guard errOf (capabilityPreflight
+#guard isOk (capabilityPreflight
     { acceptedSched with
         decls := [.predicate "Out" [⟨"i", 0, .nat⟩, ⟨"j", 1, .nat⟩]]
       , stmts :=
         [.plain (.scatter "Out" [.free ⟨"i", 0, .nat⟩, .free ⟨"i", 0, .nat⟩]
           { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0, .nat⟩]] }] }
           , nonlin := .identity })] })
-  == some (.predicateScatterDest "Out: predicate scatter destination")
 
 -- unloweredScatterAssign: a scatter-shaped `.assign` (LHS `slotsBecomeScatter`) that reached
 -- preflight WITHOUT being lowered to `Stmt.scatter`. `lowerArith` reclassifies every such assign on
@@ -396,7 +387,7 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 --
 -- With a PREDICATE-declared destination: still `unloweredScatterAssign` (the structural
 -- unlowered-ness is the defect, not the destination algebra — a source predicate diagonal is
--- lowered to `.scatter` and would be caught by `predicateScatterDest` instead).
+-- lowered to `.scatter`, which is admitted).
 #guard errOf (capabilityPreflight
     { acceptedSched with
         decls := [.predicate "Out" [⟨"i", 0, .nat⟩, ⟨"j", 1, .nat⟩]]

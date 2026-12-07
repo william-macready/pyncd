@@ -75,9 +75,10 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
   `jaxAssignSupported`; `requireJaxScatterSupport` (`experiments/jax_bridge/EvalPlanCodegen.lean`) passes
   `.booleanReach`, so real, max-plus and min-plus scatter render, with plain or Boolean-source reads, and the
   runtime folds with `_algebra`'s `reduce_op`/`reduce_id` seeded from the algebra's identity (both directions
-  share every line). A closing check refuses any non-real destination under every profile (Lean's compile
-  preflight `CapabilityError.predicateScatterDest` refuses a Boolean destination earlier). Contextual and
-  unary-read scatters stay refused, as does a Boolean destination.
+  share every line). A closing check refuses any non-real destination under every profile: the Lean compile
+  path itself admits a Boolean-destination scatter (checked Boolean `(∧, ∃)` plan, pinned against the reference
+  in `BoolDestScatterTest`), so a compiled one reaches the gate and is refused there (`destinationDType`).
+  Contextual and unary-read scatters stay refused, as does a Boolean destination.
   `einsumOnly` and the evidence path still refuse scatter as `unsupportedStep`.
   Pointwise/axiswise rendering is unchanged: checked slots, shape and function, axis position and
   optional static `include` table from `axiswiseIncludedPredicate`; the step's checker already ran
