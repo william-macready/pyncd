@@ -1696,6 +1696,88 @@ def idStepCandidate (raw : RawEvalPlan) : Option JaxExecutableCandidate :=
               | .error (.unaryFactor 0 0 0) => true | _ => false)
   | .error _ => false
 
+/-! ### The scatter gate under each `JaxRenderProfile`
+
+`checkJaxScatterSupport` takes the render profile (default `.realOnly`, unchanged); the render path
+(`requireJaxScatterSupport` in `EvalPlanCodegen.lean`) passes `.booleanReach`, which admits exactly the
+scatters the Lean evaluator runs and the bridge can render: real, max-plus and min-plus compute halves,
+with Boolean SOURCES under a tropical or a real statement. Every verdict below was OBSERVED from a run
+of the gate, never derived. Donors: `BoolCastTest` `scatterMax`/`scatterMin` (d1/d2: `Out[2*i] :=
+maxreduce(edge[i, j] · X[j])` over a `predicate edge`); here reduced to the identity placement of
+`idScatter` with one Boolean-source read (`boolToTropical` for the tropical statements, as the compiler
+sets it). `.maxPlus` is NOT enough for the render path: it refuses a real destination reading a Boolean
+source (`sourceDType`), which `.booleanReach` admits. -/
+
+def boolSrcSigs : Array TensorSignature :=
+  #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .f64 } ]
+
+/-- `idScatter` whose compute half reads the Boolean source slot 0 under `alg`, with the read's
+    `boolToTropical` flag set as the compiler sets it for a tropical statement. -/
+def boolSrcScatter (alg : ContractionAlgebra) (flag : Bool) : ScatterPlan :=
+  { idScatter with compute :=
+      { idAssign with algebra := alg
+                    , terms := #[{ idAssign.terms[0]! with factors := #[.read { idRead with boolToTropical := flag }] }] } }
+
+/-- The gate's verdict on `sp` (after the scatter checker) under a profile; `.error none` is a checker refusal. -/
+def scatterGate (sigs : Array TensorSignature) (sp : ScatterPlan) (profile : JaxRenderProfile) :
+    Option (Except JaxSupportError Unit) :=
+  match checkScatter sigs sp with
+  | .ok c => some (checkJaxScatterSupport sigs 0 c profile)
+  | .error _ => none
+
+def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
+  match r with | some (.ok _) => true | _ => false
+
+-- ACCEPT: max-plus and min-plus scatter reading a Boolean source (BoolCastTest d1/d2) under `.maxPlus`
+-- and `.booleanReach`; the default policy still refuses the algebra (`.realOnly` is unchanged).
+#guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMax true) .maxPlus)
+#guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMax true) .booleanReach)
+#guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMin true) .maxPlus)
+#guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMin true) .booleanReach)
+#guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMax true) .realOnly with
+        | some (.error (.unsupportedAlgebra 0 _)) => true | _ => false)
+#guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMin true) .realOnly with
+        | some (.error (.unsupportedAlgebra 0 _)) => true | _ => false)
+-- Real-source tropical scatter (the clones of `idScatter` above): same split, both directions.
+#guard gateAccepts (scatterGate idSigs { idScatter with compute := { idAssign with algebra := admittedAlgebraMax } } .booleanReach)
+#guard gateAccepts (scatterGate idSigs { idScatter with compute := { idAssign with algebra := admittedAlgebraMin } } .booleanReach)
+#guard gateAccepts (scatterGate idSigs { idScatter with compute := { idAssign with algebra := admittedAlgebraMin } } .maxPlus)
+-- A REAL destination reading a Boolean source (a `predicate` read in a sum-product statement): admitted
+-- by `.booleanReach` only; `.realOnly` and `.maxPlus` refuse the source.
+#guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebra false) .booleanReach)
+#guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebra false) .maxPlus with
+        | some (.error (.sourceDType 0 0 0 .bool)) => true | _ => false)
+#guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebra false) .realOnly with
+        | some (.error (.sourceDType 0 0 0 .bool)) => true | _ => false)
+-- Accept neighbour: the real scatter is admitted under every profile, as before.
+#guard gateAccepts (scatterGate idSigs idScatter .realOnly)
+#guard gateAccepts (scatterGate idSigs idScatter .maxPlus)
+#guard gateAccepts (scatterGate idSigs idScatter .booleanReach)
+-- STILL REFUSED, under every profile. Unary read (real and tropical statement): `unaryFactor`.
+#guard [JaxRenderProfile.realOnly, .maxPlus, .booleanReach].all fun pf =>
+  (match scatterGate idSigs { idScatter with compute := unaryAssign } pf with
+   | some (.error (.unaryFactor 0 0 0)) => true | _ => false)
+#guard [JaxRenderProfile.maxPlus, .booleanReach].all fun pf =>
+  (match scatterGate boolSrcSigs { idScatter with compute := { unaryAssign with algebra := admittedAlgebraMax } } pf with
+   | some (.error (.unaryFactor 0 0 0)) => true | _ => false)
+-- Boolean DESTINATION. Lean's compile preflight refuses it first (`CapabilityError.predicateScatterDest`,
+-- pinned in `CompileTest` "predicateScatterDest"), so no compiled plan reaches the gate; a HAND-BUILT
+-- all-Boolean plan does reach it, and `.booleanReach` alone would admit it (observed before the closing
+-- destination check in `checkJaxScatterSupport`). Now refused under every profile as `destinationDType`.
+#guard [JaxRenderProfile.realOnly, .maxPlus, .booleanReach].all fun pf =>
+  (match scatterGate #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .bool } ]
+      (boolSrcScatter admittedAlgebraBool false) pf with
+   | some (.error (.destinationDType 0 1 .bool)) => true | _ => false)
+-- A REAL source into a Boolean destination: `destinationDType` under `.realOnly`/`.maxPlus`; under
+-- `.booleanReach` the SOURCE is what the policy refuses (a `realToBool` read stays refused).
+#guard (match scatterGate #[ { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .bool } ]
+      { idScatter with compute := { idAssign with algebra := admittedAlgebraBool } } .booleanReach with
+   | some (.error (.sourceDType 0 0 0 .f64)) => true | _ => false)
+-- Contextful scatter: the scatter checker refuses it before the gate (`contextProjectionMismatch`), so
+-- the gate's `contextualAssignment` is behind the checker for a scatter.
+#guard (match checkScatter idSigs { idScatter with compute := { idAssign with contextShape := #[2] } } with
+   | .error (.contextProjectionMismatch 0 #[] #[2]) => true | _ => false)
+
 /-! ### The same evidence refusal for pointwise and axiswise steps
 
 The scatter block above pins the wildcard arm of `stepTiedToPreparedStep` for a scatter only. A
