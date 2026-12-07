@@ -9,7 +9,7 @@
    "Eval.Plan.ExecutableTest"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:2000:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:2082:0: Expression"
   ]
  },
  {
@@ -35,7 +35,7 @@
    "Eval.Plan.ExecutableTest"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:2014:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:2096:0: Expression"
   ]
  },
  {
@@ -48,7 +48,7 @@
    "Eval.Plan.ExecutableTest"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:1989:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:2071:0: Expression"
   ]
  },
  {
@@ -61,8 +61,8 @@
    "Eval.Plan.ExecutableTest"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:1975:0: Expression",
-   "error: test/Eval/Plan/ExecutableTest.lean:1989:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:2057:0: Expression",
+   "error: test/Eval/Plan/ExecutableTest.lean:2071:0: Expression"
   ]
  },
  {

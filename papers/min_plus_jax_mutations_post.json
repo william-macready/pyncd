@@ -9,8 +9,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2159:0: Expression",
-      "ExecutableTest.lean:2184:0: Expression"
+      "ExecutableTest.lean:2241:0: Expression",
+      "ExecutableTest.lean:2266:0: Expression"
     ]
   },
   {
@@ -23,8 +23,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2047:0: Expression",
-      "ExecutableTest.lean:2048:0: Expression"
+      "ExecutableTest.lean:2129:0: Expression",
+      "ExecutableTest.lean:2130:0: Expression"
     ]
   },
   {
@@ -114,11 +114,11 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2143:0: Expression",
-      "ExecutableTest.lean:2144:0: Expression",
-      "ExecutableTest.lean:2152:0: Expression",
-      "ExecutableTest.lean:2153:0: Expression",
-      "ExecutableTest.lean:2184:0: Expression"
+      "ExecutableTest.lean:2225:0: Expression",
+      "ExecutableTest.lean:2226:0: Expression",
+      "ExecutableTest.lean:2234:0: Expression",
+      "ExecutableTest.lean:2235:0: Expression",
+      "ExecutableTest.lean:2266:0: Expression"
     ]
   },
   {
@@ -138,19 +138,10 @@
       "ExecutableTest.lean:671:0: Expression",
       "ExecutableTest.lean:1276:0: Expression",
       "ExecutableTest.lean:1686:0: Expression",
-      "ExecutableTest.lean:1938:0: Expression",
-      "ExecutableTest.lean:2000:0: Expression",
-      "ExecutableTest.lean:2041:0: Expression",
-      "ExecutableTest.lean:2049:0: Expression",
-      "ExecutableTest.lean:2145:0: Expression",
-      "ExecutableTest.lean:2149:0: Expression",
-      "ExecutableTest.lean:2154:0: Expression",
-      "ExecutableTest.lean:2160:0: Expression",
-      "EvalPlanCodegen.lean:2584:0: Expression",
-      "EvalPlanCodegen.lean:2596:0: Expression",
-      "EvalPlanCodegen.lean:2613:0: Expression",
-      "MAX-T1-DEFAULT: shared support must remain real-only",
-      "MIN-T1-DEFAULT: shared support must refuse min-plus"
+      "ExecutableTest.lean:1737:0: Expression",
+      "ExecutableTest.lean:1739:0: Expression",
+      "ExecutableTest.lean:2020:0: Expression",
+      "ExecutableTest.lean:2082:0: Expression"
     ]
   },
   {
@@ -163,8 +154,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2047:0: Expression",
-      "ExecutableTest.lean:2048:0: Expression"
+      "ExecutableTest.lean:2129:0: Expression",
+      "ExecutableTest.lean:2130:0: Expression"
     ]
   },
   {
@@ -179,7 +170,7 @@
     "expect": [
       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
       "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
-      "EvalPlanCodegen.lean:2961:0: Expression"
+      "EvalPlanCodegen.lean:2971:0: Expression"
     ]
   },
   {
@@ -194,7 +185,7 @@
     "expect": [
       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
       "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
-      "EvalPlanCodegen.lean:2961:0: Expression"
+      "EvalPlanCodegen.lean:2971:0: Expression"
     ]
   },
   {
@@ -238,17 +229,19 @@
     "label": "G-d (scatter compute half is graded under the tropical-admitting profile)",
     "task": "MP",
     "file": "LeanNCD/Eval/Plan/Executable.lean",
-    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute\n",
-    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute (profile := .maxPlus)\n",
+    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile\n",
+    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false .maxPlus\n",
     "targets": [
       "Eval.Plan.ExecutableTest",
       "JaxExperiment"
     ],
     "expect": [
       "ExecutableTest.lean:1686:0: Expression",
-      "EvalPlanCodegen.lean:2584:0: Expression",
-      "EvalPlanCodegen.lean:2596:0: Expression",
-      "EvalPlanCodegen.lean:2613:0: Expression"
+      "ExecutableTest.lean:1737:0: Expression",
+      "ExecutableTest.lean:1739:0: Expression",
+      "ExecutableTest.lean:1747:0: Expression",
+      "ExecutableTest.lean:1773:0: Expression",
+      "EvalPlanCodegen.lean:3067:0: Expression"
     ]
   },
   {

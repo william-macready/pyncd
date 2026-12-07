@@ -9,7 +9,9 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2470:0: Expression"
+   "EvalPlanCodegen.lean:2553:0: Expression",
+   "EvalPlanCodegen.lean:2558:0: Expression",
+   "EvalPlanCodegen.lean:2603:0: Expression"
   ]
  },
  {
@@ -22,7 +24,10 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2470:0: Expression"
+   "EvalPlanCodegen.lean:2553:0: Expression",
+   "EvalPlanCodegen.lean:2558:0: Expression",
+   "EvalPlanCodegen.lean:2577:0: Expression",
+   "EvalPlanCodegen.lean:2603:0: Expression"
   ]
  },
  {
@@ -35,7 +40,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2492:0: Expression"
+   "EvalPlanCodegen.lean:2575:0: Expression"
   ]
  },
  {
@@ -48,7 +53,8 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2475:0: Expression"
+   "EvalPlanCodegen.lean:2558:0: Expression",
+   "EvalPlanCodegen.lean:2603:0: Expression"
   ]
  },
  {
@@ -61,14 +67,14 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2515:0: Expression"
+   "EvalPlanCodegen.lean:3081:0: Expression"
   ]
  },
  {
   "label": "JS-T1-06 (checkJaxScatterSupport skips the compute-half policy)",
   "task": "T1",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
-  "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute\n",
+  "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile\n",
   "new": "  pure ()\n",
   "targets": [
    "Eval.Plan.ExecutableTest",

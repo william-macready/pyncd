@@ -113,6 +113,13 @@ def run_fixture(f: dict) -> None:
     kinds = [n.get("kind", "assign") for n in plan["nodes"]]
     if kinds.count("scatter") != f["n_scatter"] or f["n_scatter"] < 1:
         raise AssertionError(f"{f['name']}: plan nodes {kinds} vs n_scatter {f['n_scatter']}")
+    # The `trop_*_{max,min}` fixtures share one program per case (`withDir` re-points the direction), so
+    # the bit comparison alone cannot tell a min fixture that silently stayed max-plus: pin the direction.
+    stem = f["name"].removesuffix("32")
+    want = ("max_plus" if stem.endswith("_max") else "min_plus") if stem.startswith("trop_") else "real"
+    got = [n.get("algebra", "real") for n in plan["nodes"]]
+    if got != [want] * len(got):
+        raise AssertionError(f"{f['name']}: node algebras {got}, expected every node {want}")
     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
     eager = rt.run_named(plan, inputs, JDT)
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT))(inputs)

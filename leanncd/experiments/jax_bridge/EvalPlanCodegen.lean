@@ -3060,4 +3060,27 @@ private def widthNarrow : PosBoolExpr := .rel .eq (.affine ⟨#[1, 0], 0⟩) (.a
   rejectedWith (.iversonPredicateFailed 4 5 6) (iversonIncludeTable 4 5 6 #[2, 2] (.and widthOk widthWide)) &&
   rejectedWith (.iversonPredicateFailed 4 5 6) (iversonIncludeTable 4 5 6 #[2, 2] (.not widthWide))
 
+-- The render path's scatter gate runs under `.booleanReach`, not `.maxPlus` (found by mutation L2 of
+-- `papers/tropical_scatter_mutations.json`: every other guard reads a REAL-source or tropical scatter,
+-- which `.maxPlus` admits too): a real-destination scatter reading a Boolean source renders only under
+-- `.booleanReach` (`.maxPlus` refuses it as `sourceDType`, see `ExecutableTest`'s scatter-gate block).
+#guard (match checkScatter boolSourceSigs
+    { compute := idAssign, destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] } with
+  | .error _ => false
+  | .ok cs => (match requireJaxScatterSupport boolSourceSigs 0 cs with | .ok () => true | _ => false))
+
+-- The renderer APPLIES the scatter gate (found by mutation JS-T1-05 of `papers/semantics/jax_scatter_mutations_post.json`:
+-- once the gate admits tropical scatter, every earlier end-to-end guard renders with or without it): a scatter
+-- whose compute half reads through a unary function, which the gate refuses under every profile, fails to render
+-- with the located `unaryFactor`.
+def unaryScatterRaw : RawEvalPlan :=
+  { tensorSigs := idSigs, inputSlots := #[0]
+    steps := #[PlanStep.scatter
+      { compute := { idAssign with terms := #[{ idAssign.terms[0]! with factors := #[.read unaryRead] }] }
+        destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] }] }
+
+#guard (match checkPlan unaryScatterRaw with
+  | .error _ => false
+  | .ok c => rejectedWith (.unaryFactor 0 0 0) (renderAffinePlanPositional c))
+
 end JaxBridge

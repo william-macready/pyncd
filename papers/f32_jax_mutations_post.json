@@ -9,7 +9,7 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:1895:0: Expression"
+      "ExecutableTest.lean:1977:0: Expression"
     ]
   },
   {
@@ -22,8 +22,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:1874:0: Expression",
-      "ExecutableTest.lean:1883:0: Expression"
+      "ExecutableTest.lean:1956:0: Expression",
+      "ExecutableTest.lean:1965:0: Expression"
     ]
   },
   {
@@ -37,7 +37,7 @@
     ],
     "expect": [
       "ExecutableTest.lean:587:0: Expression",
-      "ExecutableTest.lean:1929:0: Expression"
+      "ExecutableTest.lean:2011:0: Expression"
     ]
   },
   {
@@ -50,7 +50,7 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:1938:0: Expression"
+      "ExecutableTest.lean:2020:0: Expression"
     ]
   },
   {
@@ -63,7 +63,7 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:1946:0: Expression"
+      "ExecutableTest.lean:2028:0: Expression"
     ]
   },
   {
@@ -76,15 +76,15 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:1883:0: Expression"
+      "ExecutableTest.lean:1965:0: Expression"
     ]
   },
   {
     "label": "J7 (aggregation not keyed off storage kind)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Executable.lean",
-    "old": "  if evidences.all (\u00b7 == orderedReferenceFor kind) then orderedReferenceFor kind\n",
-    "new": "  if evidences.all (\u00b7 == .orderedReference64) then .orderedReference64\n",
+    "old": "  if evidences.all (· == orderedReferenceFor kind) then orderedReferenceFor kind\n",
+    "new": "  if evidences.all (· == .orderedReference64) then .orderedReference64\n",
     "targets": [
       "Eval.Plan.ExecutableTest"
     ],
@@ -151,8 +151,8 @@
     "label": "J12 (lowerCheckPlanToCandidate aggregates under binary64)",
     "task": "1",
     "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
-    "old": "         , evidence := aggregateEvidenceList plan.plan.storageKind (steps.map (\u00b7.evidence))\n",
-    "new": "         , evidence := aggregateEvidenceList .float64 (steps.map (\u00b7.evidence))\n",
+    "old": "         , evidence := aggregateEvidenceList plan.plan.storageKind (steps.map (·.evidence))\n",
+    "new": "         , evidence := aggregateEvidenceList .float64 (steps.map (·.evidence))\n",
     "targets": [
       "JaxExperiment"
     ],
@@ -196,8 +196,8 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:1742:0: Expression",
-      "EvalPlanCodegen.lean:2442:0: Expression"
+      "EvalPlanCodegen.lean:1745:0: Expression",
+      "EvalPlanCodegen.lean:2445:0: Expression"
     ]
   }
 ]

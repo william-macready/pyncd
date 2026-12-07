@@ -1,0 +1,66 @@
+[
+  {
+    "label": "L1 (the render path's scatter gate runs under .realOnly: tropical scatter refused again, in both directions)",
+    "task": "TS",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "checkJaxScatterSupport sigs nodeIndex checked .booleanReach",
+    "new": "checkJaxScatterSupport sigs nodeIndex checked .realOnly",
+    "targets": [
+      "JaxExperiment"
+    ],
+    "expect": [
+      "EvalPlanCodegen.lean:2588:0: Expression",
+      "EvalPlanCodegen.lean:2603:0: Expression",
+      "EvalPlanCodegen.lean:2623:0: Expression"
+    ]
+  },
+  {
+    "label": "L2 (the render path's scatter gate runs under .maxPlus, not .booleanReach: a real destination reading a Boolean source is refused)",
+    "task": "TS",
+    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "old": "checkJaxScatterSupport sigs nodeIndex checked .booleanReach",
+    "new": "checkJaxScatterSupport sigs nodeIndex checked .maxPlus",
+    "targets": [
+      "JaxExperiment"
+    ],
+    "expect": [
+      "EvalPlanCodegen.lean:3067:0: Expression"
+    ]
+  },
+  {
+    "label": "L3 (closing destination-dtype check of checkJaxScatterSupport deleted: a hand-built Boolean destination passes under .booleanReach)",
+    "task": "TS",
+    "file": "LeanNCD/Eval/Plan/Executable.lean",
+    "old": "  match sigs[checked.plan.compute.destinationSlot]? with\n  | some destSig =>\n      unless destSig.dtype == (jaxRealCarrier checked.storageKind).1 do\n        throw (.destinationDType nodeIndex checked.plan.compute.destinationSlot destSig.dtype)\n  | none => pure ()\n",
+    "new": "",
+    "targets": [
+      "Eval.Plan.ExecutableTest"
+    ],
+    "expect": [
+      "ExecutableTest.lean:1767:0: Expression"
+    ]
+  },
+  {
+    "label": "L4 (checkJaxScatterSupport ignores its profile: the compute half is always graded under .realOnly)",
+    "task": "TS",
+    "file": "LeanNCD/Eval/Plan/Executable.lean",
+    "old": "checked.plan.compute false false profile\n",
+    "new": "checked.plan.compute false false .realOnly\n",
+    "targets": [
+      "Eval.Plan.ExecutableTest",
+      "JaxExperiment"
+    ],
+    "expect": [
+      "ExecutableTest.lean:1733:0: Expression",
+      "ExecutableTest.lean:1734:0: Expression",
+      "ExecutableTest.lean:1735:0: Expression",
+      "ExecutableTest.lean:1736:0: Expression",
+      "ExecutableTest.lean:1742:0: Expression",
+      "ExecutableTest.lean:1743:0: Expression",
+      "ExecutableTest.lean:1744:0: Expression",
+      "ExecutableTest.lean:1747:0: Expression",
+      "ExecutableTest.lean:1760:0: Expression",
+      "ExecutableTest.lean:1773:0: Expression"
+    ]
+  }
+]
