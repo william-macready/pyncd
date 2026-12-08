@@ -116,7 +116,7 @@ POSTROLE_TOL = {"float64": 1e-12, "float32": 1e-6}
 # MEASURED worst case (state H layer 2 / unrolled H2, all views): float64 6.7e-16, float32 9.4e-7 (the binary32
 # headroom is thin, <10%: the residual stream reaches |H| ~ 5 after two layers, so binary32 rounding is ~3e-7 per op).
 MODEL_TOL = {"float64": 1e-12, "float32": 1e-6}
-# Per-fixture binary32 override for `check_np` / `print_conv_stats` only. The 2-D U-Net's 3 x 3 convolutions sum 36 to 90 products with Lean's
+# Per-fixture binary32 override, consulted only by `check_np`, `print_np_stats` and `print_conv_stats` (the numpy-model pin and its statistics). The 2-D U-Net's 3 x 3 convolutions sum 36 to 90 products with Lean's
 # sequential binary32 accumulation: MEASURED worst scaled difference vs the float64 numpy model 2.2e-6 (`unet2d_add32`, at `Y3`) and 2.8e-6
 # (`unet2d_cat32`, at `Y3`); even the first convolution alone (36 terms) reaches 9.9e-7. 1e-5 keeps a 3.5x margin; every wrong model the
 # 2-D pins use differs by more than 1e-2, so the pin stays 1000x tighter than any bug it must catch. Binary64 keeps `MODEL_TOL`.
@@ -2074,8 +2074,10 @@ def unet2d_pins(by: dict, sfx: str) -> None:
         # the pool is real: each of the four cells of a 2 x 2 window wins somewhere (max pool); the pooled map is not any single cell alone
         win = want["E1"].reshape(n_p, 2, n_r, 2, n_d)
         cells =win.transpose(0, 2, 1, 3, 4).reshape(n_p, n_r, 4, n_d)  # cells[p, r, 2k + m, d]
-        wins = [int(np.sum(cells[:, :, c] == cells.max(axis=2))) for c in range(4)]
-        assert min(wins) > 0, (name, "a cell of the pool window never wins", wins)
+        # STRICT wins: the cell is the unique maximum of its window (an all-zero relu window is a tie and counts for no cell)
+        wins = [int(np.sum(cells[:, :, c] > np.delete(cells, c, axis=2).max(axis=2))) for c in range(4)]
+        n_ties = int(np.sum(np.sort(cells, axis=2)[:, :, -1] == np.sort(cells, axis=2)[:, :, -2]))
+        assert min(wins) > 0, (name, "a cell of the pool window never wins outright", wins)
         wrong = {"no skip path": np_unet2d(fin, cat=cat, skip=False), "no bias": np_unet2d(fin, cat=cat, bias=False),
                  "no encoder relu": np_unet2d(fin, cat=cat, relu1=False), "pool = top-left cell of each window": np_unet2d(fin, cat=cat, pool="first"),
                  "encoder kernel transposed": np_unet2d(fin, cat=cat, swap_taps=True)}
@@ -2130,7 +2132,7 @@ def unet2d_pins(by: dict, sfx: str) -> None:
         print(f"{name}: extents o={n_o}, s={n_s}, c={n_c}, i=a=j=b=l=e=3, d={n_d}, f={n_f}, g={n_g}, p={n_p}, r={n_r}, k=m={n_k}"
               f"{', z=' + str(z3) if cat else ''}; plan = {UNET2D_KINDS[stem].count('assign')} assign, "
               f"{UNET2D_KINDS[stem].count('scatter')} scatter, {UNET2D_KINDS[stem].count('pointwise')} relu, exactly {', '.join(out_names)} exported; every export == numpy explicit-loop model on Lean, "
-              f"eager and jit; relus clamp some and pass some; the pool window cells win {wins} times; "
+              f"eager and jit; relus clamp some and pass some; the pool window cells win outright {wins} times of {n_p * n_r * n_d} windows ({n_ties} ties, all-zero relu windows); "
               f"{'Cat = E1 beside Up and all four nearest-neighbour block cells equal Q, bitwise' if cat else 'P = max of each 2 x 2 window bitwise'}; numpy differs from "
               f"{', '.join(f'{w} by {g:.3f}' for w, g in gaps.items())}; LOCALITY for all {n_o * n_s} pixels: moved export pixels match the numpy model; "
               f"Out is non-causal (X[t, u] reaches a pixel above or left of it for {backward}/{n_o * n_s} positions; row offsets {min(row_offsets)}..{max(row_offsets)}, "
