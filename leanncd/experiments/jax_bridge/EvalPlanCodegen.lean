@@ -692,9 +692,9 @@ def buildScatterPlacement (nodeIndex : Nat) (s : ScatterPlan) :
 /-- One scatter node's static record: `"kind": "scatter"`, the compute half's fields (so the runtime
     evaluates the SOURCE-shaped tensor with the unchanged assignment machinery), `"dest_shape"`, and
     `"dest_flat_index"` — one entry per source coordinate in worker order. No fill or collision
-    policy is emitted: like the worker, the runtime starts from `reduceId` (0 for both admitted real
-    algebras) and folds each write with `+`, in table order. PRIVATE: reached only through
-    `renderAffineNodesArray`, after the scatter support gate. -/
+    policy is emitted: like the worker, the runtime starts from the compute half's `reduceId` (its
+    algebra's `0_K`: 0, `-inf`, `+inf` or `false`) and folds each write with that `reduceOp`, in
+    table order. PRIVATE: reached only through `renderAffineNodesArray`, after the support gate. -/
 private def renderScatterNode (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedScatterPlan) : Except JaxCodegenError String := do
   requireJaxScatterSupport sigs nodeIndex checked
