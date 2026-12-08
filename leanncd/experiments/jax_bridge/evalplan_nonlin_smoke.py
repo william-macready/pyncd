@@ -1701,7 +1701,8 @@ def conv_grad_pins(by: dict, sfx: str) -> None:
 
 
 # Node kinds of the U-Net fixtures in plan order (observed; scatters are their own node kind). add: Y1 conv, Y1 bias, E1 relu, P (max pool),
-# Y2 conv, Y2 bias, E2 relu, Up (scatter), Sk (skip add), Y3 conv, Y3 bias, E3 relu, Out. cat: ..., Q conv, Q bias, Up x2 (scatter), Cat x2 (scatter), ...
+# Y2 conv, Y2 bias, E2 relu, Up (scatter), Sk (skip add), Y3 conv, Y3 bias, E3 relu, Out. cat: Y1 conv, Y1 bias, E1 relu, P (mean pool), Y2 conv, Y2 bias, E2 relu, Q (one assign), Up (scatter, scatter, finalising assign),
+# Cat (scatter, scatter, finalising assign), Y3 conv, Y3 bias, E3 relu, Out.
 UNET_KINDS = {
     "unet1d_add": ["assign", "assign", "pointwise", "assign", "assign", "assign", "pointwise", "scatter", "assign", "assign", "assign", "pointwise", "assign"],
     "unet1d_cat": ["assign", "assign", "pointwise", "assign", "assign", "assign", "pointwise", "assign", "scatter", "scatter", "assign", "scatter",

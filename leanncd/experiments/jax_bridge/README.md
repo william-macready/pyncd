@@ -537,7 +537,7 @@ Observed numbers, the binary32 headroom (3.7x, 13.6x, 2.8x), the mutation table 
 convolution. `unet1d_add` uses MAX pooling (`maxreduce(E1[2 * p + k, d])`, a true max), a TRANSPOSED-convolution upsample (`Up[2 * p + k, d]`, a bijective multi-axis scatter) and a SUM skip; `unet1d_cat` uses MEAN pooling (scalar input `Hf = 1 / 2`),
 a NEAREST-neighbour upsample (two scatters into one tensor) and a CONCATENATED skip (two scatters into `Cat[o, z]`). A binary32 program must declare the multi-writer tensors (`tensor Up(o, d), Cat(o, z)`). Pinned against numpy explicit-loop
 models with wrong-model gaps, bitwise placement, eager-runtime locality (the U-Net is not causal) and gradients against a pure-JAX `lax.conv` model and finite differences. A U-Net body inside a scan is NOT supported: strided reads of
-step-local intermediates, step-local scatters and multi-axis scatters into the state are refused on the Lean side. `unet1d_cat32` binary32 headroom is thin (1.2x). Numbers, the probe, the mutation table (10 kills, 1 refusal) and the parked list: section 33 of the record.
+step-local intermediates, step-local scatters, two writers into the scan state and multi-axis scatters inside a scan are refused on the Lean side. `unet1d_cat32` binary32 headroom is thin (1.2x). Numbers, the probe, the mutation table (10 kills, 1 refusal) and the parked list: section 33 of the record.
 
 `rnn_gru`, `rnn_lstm` and `rnn_bi` (each with a `32` sibling) scan over TIME instead of layers: the scan axis indexes the input sequence (`X[t, i]`, a per-step input read), the weights are shared across the six steps, the state is a vector read through a renamed axis
 (`Uz[d, e] · H[e, t]`) and the update is a gated nonlinear cell. A GRU with a sequence-to-one head (a PINNED read of the final state `H[d, 6]`, then a softmax), an LSTM with TWO states in one scan and a per-step readout that keeps the time axis (`Yt[t, v]`), and a
@@ -791,7 +791,7 @@ not multi-step records with only `step_count` changed. The max-plus runner now p
 never-executed step-only `relu` added to provide a genuine pointwise donor (plan pin `(11, 1, 1)`,
 formerly `(11, 0, 1)`). `kv_nat_zero_pins` runs rejection and accept-neighbour checks eagerly and under JIT,
 including all supported nonlinear names, static axiswise masks, reordered captures and writes of captured inputs; it asserts
-that no step block executes. Nonlin fixture counts remain **91/82**.
+that no step block executes. Nonlin fixture counts stayed at **91/82** for that slice (now 93/84 with the U-Net fixtures).
 For targeted regeneration use `bash run-evalplan-nonlin.sh --generate-only`, then
 `MUTATION_ONLY=kv_nat_zero,kv_nat_zero_pins <python> evalplan_nonlin_ivlift_fast.py float64|float32 <generated>`.
 The generation-only mode does not require Python; normal runs still validate the existing interpreter
