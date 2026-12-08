@@ -63,6 +63,8 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "conv1d_cnn", "conv1d_cnn32", "conv1d_causal", "conv1d_causal32", "vit_patch", "vit_patch32",
                         "unet1d_add", "unet1d_add32", "unet1d_cat", "unet1d_cat32",
                         "unet2d_add", "unet2d_add32", "unet2d_cat", "unet2d_cat32",
+                        "unet1d_add_scan", "unet1d_add_scan32", "unet1d_cat_scan", "unet1d_cat_scan32",
+                        "scan_scratch_collide", "scan_scratch_collide32",
                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
@@ -1729,7 +1731,7 @@ def np_unet(inp: dict, cat: bool = False, pool: str | None = None, up: str | Non
     definition (`np_conv` loops; the pool pairs are `E1[2p]`, `E1[2p + 1]`; the upsample puts `E2[p]`'s image at rows `2p`, `2p + 1`).
     Every convolution is causal: tap `i` of output `o` reads input row `o + i - pad` (zero outside), pads 2 / 3 / 2 for the encoder, the bottleneck
     and the decoder. The keyword arguments build WRONG models for the non-vacuity pins: `pool` ("mean" / "max" / "first") overrides the pool,
-    `up` ("one-phase" / "shifted") the nearest-neighbour upsample, `skip=False` drops the encoder path, `swap_cat` orders the concatenation
+    `up` ("one-phase" / "shifted" / "even-only") the nearest-neighbour upsample, `skip=False` drops the encoder path, `swap_cat` orders the concatenation
     upsample-first, `bias=False` drops every bias, `flip_up` reverses the transposed-convolution taps, `relu1=False` removes the encoder relu."""
     f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
     b = (lambda n: f[n]) if bias else (lambda n: np.zeros_like(f[n]))
@@ -1751,6 +1753,8 @@ def np_unet(inp: dict, cat: bool = False, pool: str | None = None, up: str | Non
         elif up == "shifted":  # row 2p + 1 and 2p + 2 instead of 2p and 2p + 1
             upm[1::2] = q
             upm[2::2] = q[:-1]
+        elif up == "even-only":  # the odd phase written to the even row: rows 2p get Q[p] (once), rows 2p + 1 stay empty
+            upm[0::2] = q
         else:
             upm[0::2], upm[1::2] = q, q
         skip_in = e1 if skip else np.zeros_like(e1)
@@ -4261,6 +4265,145 @@ def kv_nat_zero_pins(by: dict, sfx: str) -> None:
     zero_scan_capture_write_pins(by, sfx)
 
 
+# The U-Net-in-a-scan fixtures: stem -> concatenation-skip variant (see the Lean comment of `unet1d_add_scan` / `unet1d_cat_scan`).
+UNET_SCAN = {"unet1d_add_scan": False, "unet1d_cat_scan": True}
+
+
+def scan_step_kinds(fx: dict) -> list:
+    """Node kinds of the plan's single scan's STEP block (asserts there is exactly one top-level scan)."""
+    scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
+    assert len(scans) == 1, (fx["name"], "expected exactly one scan node", len(scans))
+    return [n.get("kind", "assign") for n in scans[0]["step"]["nodes"]]
+
+
+def np_unet_scan(inp: dict, cat: bool, steps: int = 2, **wrong) -> dict:
+    """Numpy loop model of `unet1d_add_scan` / `unet1d_cat_scan`: `steps` applications of the feed-forward `np_unet` step (the oracle of
+    `unet1d_add` / `unet1d_cat`, unchanged) to the state, with the residual update `Z <- Z + Out`. The cat variant's split weights are
+    re-joined into `unet1d_cat`'s `W3[g, l, z]` (`E1` half first). Returns the LAST step's intermediates and the state history `Z[o, c, t]`
+    (`iter t = 3`: `Z` holds t = 0, 1, 2, so TWO steps run). `wrong` is passed to every `np_unet` step (the wrong models of the non-vacuity pins)."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    if cat:
+        f["W3"] = np.concatenate([f["W3a"], f["W3b"]], axis=2)
+    zs = [f["X"]]
+    for _ in range(steps):
+        out = np_unet(dict(f, X=zs[-1]), cat=cat, **wrong)
+        zs.append(zs[-1] + out["Out"])
+    out["Z"] = np.stack(zs, axis=-1)
+    return out
+
+
+def unet_scan_pins(by: dict, sfx: str) -> None:
+    """Pins of the U-Net-in-a-scan fixtures. Structure: one scan whose step block holds exactly one scatter (the scratch `Up`); the cat
+    variant's `W3a`/`W3b` are bitwise the halves of `unet1d_cat`'s `W3` and `Ones` is all ones. Values: every export (the last step's
+    intermediates and the state history `Z`) on Lean, eager and jit against `np_unet_scan`. Non-vacuity: the skip dropped, and the
+    transposed-convolution taps reversed (add) / the odd phase of the nearest-neighbour upsample written to the even row (cat)."""
+    for stem, cat in UNET_SCAN.items():
+        name = f"{stem}{sfx}"
+        fx = by[name]
+        fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        kinds = scan_step_kinds(fx)
+        assert kinds.count("scatter") == 1, (name, "the scan step must hold exactly one scatter", kinds)
+        if cat:
+            w3 = lean_array(by["unet1d_cat" + sfx]["inputs"]["W3"])
+            assert np.array_equal(np.concatenate([fin["W3a"], fin["W3b"]], axis=2), w3), (name, "split weights are not the halves of W3")
+            assert fin["Ones"].shape == (2,) and np.all(fin["Ones"] == 1.0), (name, fin["Ones"])
+        want = np_unet_scan(fin, cat)
+        views = conv_views(by, name)
+        exports = sorted(views["lean"])
+        assert "Z" in exports and set(exports) <= set(want), (name, exports)
+        assert views["lean"]["Z"].shape == want["Z"].shape, (name, views["lean"]["Z"].shape)
+        for who, outs in views.items():
+            assert sorted(outs) == exports, (name, who, sorted(outs))
+            for n in exports:
+                check_np(name, who, n, outs[n], want[n])
+        wrong = {"skip dropped": np_unet_scan(fin, cat, skip=False)}
+        if cat:
+            wrong["odd-phase upsample written to the even row"] = np_unet_scan(fin, True, up="even-only")
+        else:
+            wrong["transposed-convolution taps reversed"] = np_unet_scan(fin, False, flip_up=True)
+        gaps = {what: max(float(np.max(np.abs(want[n] - m[n]))) for n in exports) for what, m in wrong.items()}
+        for what, g in gaps.items():
+            assert g > 1e-2, (name, "the scan U-Net pin is indistinguishable from", what, g)
+        print_conv_stats(name)
+        print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
+
+
+def np_scan_collide(inp: dict, steps: int = 2, last_wins: bool = False) -> dict:
+    """Numpy loop model of `scan_scratch_collide`: per step `E = Z[:p] We^T`, `R = relu(E)`, the overlapping placement `Up[p + j] += Wc[:, j] R[p]`
+    folded with `np.add.at` (collisions SUM), `Y3 = Up Wy^T`, `Z <- Z + Y3`. `last_wins=True` is the wrong model where a colliding row keeps
+    only its last write (placement order p-major, j minor)."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    n_p, n_j = 4, f["Wc"].shape[1]
+    rows = (np.arange(n_p)[:, None] + np.arange(n_j)[None, :]).reshape(-1)
+    zs = [f["X0"]]
+    for _ in range(steps):
+        e = zs[-1][:n_p] @ f["We"].T
+        r = np.maximum(e, 0.0)
+        vals = np.einsum("djf,pf->pjd", f["Wc"], r).reshape(len(rows), -1)
+        up = np.zeros((zs[-1].shape[0], vals.shape[1]))
+        if last_wins:
+            up[rows] = vals
+        else:
+            np.add.at(up, rows, vals)
+        y3 = up @ f["Wy"].T
+        zs.append(zs[-1] + y3)
+    return {"E": e, "R": r, "Up": up, "Y3": y3, "Z": np.stack(zs, axis=-1)}
+
+
+def scan_collide_pins(by: dict, sfx: str) -> None:
+    """Pins of `scan_scratch_collide`: one scan whose step holds one scatter; the placement really collides (rows written 2-3 times); every
+    export on Lean, eager and jit equals the `np.add.at` model (collisions SUM); a last-writer-wins fold is a wrong model the pin rejects."""
+    name = "scan_scratch_collide" + sfx
+    fx = by[name]
+    fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    kinds = scan_step_kinds(fx)
+    assert kinds.count("scatter") == 1, (name, kinds)
+    hits = np.bincount((np.arange(4)[:, None] + np.arange(3)[None, :]).reshape(-1))
+    assert int(np.sum(hits > 1)) == 4 and int(hits.max()) == 3, (name, hits)
+    want, lww = np_scan_collide(fin), np_scan_collide(fin, last_wins=True)
+    views = conv_views(by, name)
+    exports = sorted(views["lean"])
+    assert "Z" in exports and set(exports) <= set(want), (name, exports)
+    for who, outs in views.items():
+        assert sorted(outs) == exports, (name, who, sorted(outs))
+        for n in exports:
+            check_np(name, who, n, outs[n], want[n])
+    gap = max(float(np.max(np.abs(want[n] - lww[n]))) for n in exports)
+    assert gap > 1e-2, (name, "collision sum is indistinguishable from last-writer-wins", gap)
+    print_conv_stats(name)
+    print(f"  {name} step kinds {kinds}; exports {exports}; rows hit {hits.tolist()}; last-writer-wins gap {gap:.3e}")
+
+
+def scan_scatter_node_pins(by: dict, sfx: str) -> None:
+    """A MALFORMED scratch-scatter node in a scan step block is rejected by the Python runtime (eager and jit) with its own message: an
+    out-of-range destination index, a placement table shorter than the source, a `context_pos` other than `[0]`. Parked: a MISSING
+    `context_pos` is not validated by the runtime (it fails inside JAX with a TypeError on the step-stacked tables)."""
+    fx = by["scan_scratch_collide" + sfx]
+    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+
+    def scat(scan):
+        return next(n for n in scan["step"]["nodes"] if n.get("kind") == "scatter")
+
+    cases = [
+        ("out-of-range destination index", lambda s: scat(s)["dest_flat_index"].__setitem__(0, int(np.prod(scat(s)["dest_shape"]))),
+         "scan step scatter: index outside"),
+        ("table length != source cells", lambda s: scat(s)["dest_flat_index"].pop(), "scan step scatter table is not one entry per source coordinate"),
+        ("context_pos not [0]", lambda s: scat(s).update(context_pos=[1]), "step assignment needs a step slicer and context_pos [0]"),
+    ]
+    for label, mutate, reason in cases:
+        for jit in (False, True):
+            plan = copy.deepcopy(fx["plan"])
+            mutate(next(n for n in plan["nodes"] if n.get("kind") == "scan"))
+            run = lambda xs: rt.run_named(plan, xs, JDT)
+            try:
+                (jax.jit(run) if jit else run)(inputs)
+            except ValueError as err:
+                assert reason in str(err), (label, jit, str(err))
+                continue
+            raise AssertionError(f"scan step scatter node {label} ({'jit' if jit else 'eager'}): accepted")
+    print(f"scan step scatter node pins: {len(cases)} malformed scratch-scatter nodes rejected (eager + jit)")
+
+
 def _zero_scan_checks(by, sfx, cases, accepts):
     """Mutate only the named fault in a Lean-emitted zero-step plan; never evaluate its step block."""
     fx = by["kv_nat_zero" + sfx]
@@ -6262,6 +6405,11 @@ def main() -> None:
     unet_pins(by, sfx)
     # 2-D U-NET (the same two programs on an image, 3 x 3 convolutions, 2 x 2 pools / upsamples): see `unet2d_pins`.
     unet2d_pins(by, sfx)
+    # 1-D U-NET INSIDE A SCAN (a scratch scatter in the scan step) and a COLLIDING scratch scatter: see `unet_scan_pins`, `scan_collide_pins`,
+    # `scan_scatter_node_pins`.
+    unet_scan_pins(by, sfx)
+    scan_collide_pins(by, sfx)
+    scan_scatter_node_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see
     # `rnn_gru_pins`, `rnn_lstm_pins`, `rnn_bi_pins`.
