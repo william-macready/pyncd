@@ -200,14 +200,16 @@ def boolDestDiagProg : TLProgram := tlprog!{
   predicate Out(i, j)
   Out[i, i] := E[i]
   Z[m] := W[m] }
--- AND inside a term, OR across the collision.
+-- AND inside a term, OR across the collision. With `X = [1, 1]` cell 0 gets two true products (a real sum
+-- would give 2), so the case can tell a Boolean fold from a real one.
 def boolDestAndOrProg : TLProgram := tlprog!{
   predicate E(i, j)
   predicate X(j)
   predicate Out(i)
   Out[2*i] := E[i, j] · X[j]
   Z[m] := W[m] }
--- OR across two terms.
+-- OR across two terms. Cell 4 is true in BOTH terms (a real sum would give 2); the terms are OR'd inside the
+-- compute half, so the scatter fold sees ONE write per cell and this case does not witness the fold.
 def boolDestTwoTermsProg : TLProgram := tlprog!{
   predicate E(i)
   predicate F(i)
@@ -219,8 +221,8 @@ def boolDestCases : List (String × TLProgram × Ins × Nat) :=
   let w : String × List Nat × List Float := ("W", [2], [1, 2])
   [ ("collide", boolDestCollideProg, [("E", [3, 2], [1, 1, 0, 0, 0, 1]), w], 1),
     ("diag", boolDestDiagProg, [("E", [2], [1, 1]), w], 1),
-    ("andOr", boolDestAndOrProg, [("E", [3, 2], [1, 1, 0, 1, 1, 0]), ("X", [2], [1, 0]), w], 1),
-    ("twoTerms", boolDestTwoTermsProg, [("E", [3], [1, 0, 0]), ("F", [3], [0, 0, 1]), w], 1) ]
+    ("andOr", boolDestAndOrProg, [("E", [3, 2], [1, 1, 0, 1, 1, 0]), ("X", [2], [1, 1]), w], 1),
+    ("twoTerms", boolDestTwoTermsProg, [("E", [3], [1, 0, 1]), ("F", [3], [0, 0, 1]), w], 1) ]
 
 /-- The corpus tail shared by both precisions: every case in every direction, then the real-destination
     Boolean-source fixture, then the Boolean-destination cases. `emit` is `fixture64`/`fixture32` applied

@@ -60,5 +60,21 @@
    "AssertionError: boolDest_collide eager Out",
    "AssertionError: boolDest_collide32 eager Out"
   ]
+ },
+ {
+  "label": "BP5 (a Boolean scatter folds a collision with real addition)",
+  "task": "predicate-nonboolean-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        return acc.at[c].set(reduce_op(acc[c], source[k]))",
+  "new": "        return acc.at[c].set((acc[c] + source[k]) if algebra == \"boolean\" else reduce_op(acc[c], source[k]))",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: bits differ from Lean: {got.tolist()} vs {exp.tolist()",
+   "AssertionError: boolDest_collide eager Out",
+   "AssertionError: boolDest_collide32 eager Out"
+  ]
  }
 ]

@@ -219,10 +219,14 @@ def main() -> None:
 
     # Boolean destination: collisions OR (cell 0 of `boolDest_collide` receives two trues and must read 1, not
     # the real sum 2), and every unwritten cell is 0. The Lean bits are the authority above; this pins the values.
-    key = "boolDest_collide" + ("" if _DT == "float64" else "32")
-    out = np.array(by[key]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
-    assert out.tolist() == [1, 0, 0, 0, 1, 0], f"{key}: {out.tolist()}"
-    print(f"boolean destination pinned: {key} collision ORs to 1 and unwritten cells are 0")
+    # `andOr` also folds two true writes into cell 0, so it too tells a Boolean fold from a real sum; `twoTerms`
+    # (cell 4 true in both terms) pins the OR across terms inside the compute half, not the scatter fold.
+    for stem, want in (("boolDest_collide", [1, 0, 0, 0, 1, 0]), ("boolDest_andOr", [1, 0, 1, 0, 1, 0]),
+                       ("boolDest_twoTerms", [1, 0, 0, 0, 1, 0])):
+        key = stem + ("" if _DT == "float64" else "32")
+        out = np.array(by[key]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
+        assert out.tolist() == want, f"{key}: {out.tolist()}"
+        print(f"boolean destination pinned: {key} collision ORs to 1 and unwritten cells are 0")
 
     # Collision ORDER: one cell receives [big, 1, 1] in row-major order; the forward left fold stays
     # at `big`, the reversed fold (1 + 1 first) lands above it. Lean's bits are the forward one.
