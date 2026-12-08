@@ -62,6 +62,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "transformer_cross_wide", "transformer_cross_wide32",
                         "conv1d_cnn", "conv1d_cnn32", "conv1d_causal", "conv1d_causal32", "vit_patch", "vit_patch32",
                         "unet1d_add", "unet1d_add32", "unet1d_cat", "unet1d_cat32",
+                        "unet2d_add", "unet2d_add32", "unet2d_cat", "unet2d_cat32",
                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
@@ -115,6 +116,17 @@ POSTROLE_TOL = {"float64": 1e-12, "float32": 1e-6}
 # MEASURED worst case (state H layer 2 / unrolled H2, all views): float64 6.7e-16, float32 9.4e-7 (the binary32
 # headroom is thin, <10%: the residual stream reaches |H| ~ 5 after two layers, so binary32 rounding is ~3e-7 per op).
 MODEL_TOL = {"float64": 1e-12, "float32": 1e-6}
+# Per-fixture binary32 override, consulted only by `check_np`, `print_np_stats` and `print_conv_stats` (the numpy-model pin and its statistics). The 2-D U-Net's 3 x 3 convolutions sum 36 to 90 products with Lean's
+# sequential binary32 accumulation: MEASURED worst scaled difference vs the float64 numpy model 2.2e-6 (`unet2d_add32`, at `Y3`) and 2.8e-6
+# (`unet2d_cat32`, at `Y3`); even the first convolution alone (36 terms) reaches 9.9e-7. 1e-5 keeps a 3.5x margin; every wrong model the
+# 2-D pins use differs by more than 1e-2, so the pin stays 1000x tighter than any bug it must catch. Binary64 keeps `MODEL_TOL`.
+MODEL_TOL_FIXTURE = {"unet2d_add32": 1e-5, "unet2d_cat32": 1e-5}
+
+
+def model_tol(fixture: str) -> float:
+    return MODEL_TOL_FIXTURE.get(fixture, MODEL_TOL[_DT])
+
+
 # Gradient pins (`grad_fixture_pins`): max over entries of |grad - reference| / max(1, |reference|) for the scan plan's `jax.grad`
 # against the unrolled plan's and a pure-JAX model's (carrier dtype), MEASURED (eager and jit, max over inputs): float64 1.2e-15 (pure-JAX
 # model) / 2.1e-15 (unrolled), float32 1.3e-6 / 1.5e-6; a wrong gradient entry is O(1e-1) or more. `GRAD_FD_TOL` bounds the directional
@@ -287,13 +299,13 @@ def check_np(fixture: str, who: str, name: str, got, want) -> None:
     err = float(np.max(np.abs(g - w) / np.maximum(1.0, np.abs(w))))
     s = NUM_STATS.setdefault((fixture, name), [0.0, 0.0])
     s[0], s[1] = max(s[0], err), max(s[1], float(np.max(np.abs(g - w))))
-    assert err < MODEL_TOL[_DT], (f"pin numpy model: {fixture} {who} {name}", err, g.tolist(), w.tolist())
+    assert err < model_tol(fixture), (f"pin numpy model: {fixture} {who} {name}", err, g.tolist(), w.tolist())
 
 
 def print_np_stats(fixture: str) -> None:
     for n in sorted(n for fx, n in NUM_STATS if fx == fixture):
         sc_err, ab = NUM_STATS[(fixture, n)]
-        print(f"  {n:8s} vs numpy: max scaled {sc_err:.3e}  max abs {ab:.3e}  (tol {MODEL_TOL[_DT]:.0e})")
+        print(f"  {n:8s} vs numpy: max scaled {sc_err:.3e}  max abs {ab:.3e}  (tol {model_tol(fixture):.0e})")
 
 
 def flat_nodes(nodes):
@@ -419,7 +431,7 @@ def run_fixture(f: dict) -> None:
     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
     eager = rt.run_named(plan, inputs, JDT)
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT))(inputs)
-    if any(n.get("kind") == "scan" for n in plan["nodes"]) or f["name"].startswith(("transformer_unrolled", "conv1d_", "unet1d_", "gnn_", "moe_")):
+    if any(n.get("kind") == "scan" for n in plan["nodes"]) or f["name"].startswith(("transformer_unrolled", "conv1d_", "unet1d_", "unet2d_", "gnn_", "moe_")):
         EAGER[f["name"]] = {"eager": eager, "jit": jitted}
     for name, exp in f["expected"].items():
         nan_layer = (f["name"], name) in NAN_LAYER_OUTPUTS
@@ -1363,8 +1375,8 @@ def print_conv_stats(name: str) -> None:
     print(f"{name}: per-output measured difference vs numpy and vs Lean:")
     print_np_stats(name)
     worst = max(NUM_STATS[(name, n)][0] for fx_, n in NUM_STATS if fx_ == name)
-    room = "unbounded (bit-identical to numpy)" if worst == 0.0 else f"{MODEL_TOL[_DT] / worst:.1f}x"
-    print(f"  worst scaled difference vs numpy {worst:.3e}: headroom to MODEL_TOL {room} (tol {MODEL_TOL[_DT]:.0e})")
+    room = "unbounded (bit-identical to numpy)" if worst == 0.0 else f"{model_tol(name) / worst:.1f}x"
+    print(f"  worst scaled difference vs numpy {worst:.3e}: headroom to MODEL_TOL {room} (tol {model_tol(name):.0e})")
     for n in sorted(n for fx_, n in OUT_STATS if fx_ == name):
         rel, ab, ex, tot = OUT_STATS[(name, n)]
         print(f"  {n:8s} max rel {rel:.3e}  max abs {ab:.3e}  bit-identical {ex}/{tot}")
@@ -1930,6 +1942,280 @@ def unet_grad_pins(by: dict, sfx: str) -> None:
                      f"differences of the numpy model (|dot| {min(abs(x) for x in dots):.2f} to {max(abs(x) for x in dots):.2f}) max scaled {fd_err:.3e} "
                      f"(headroom {GRAD_FD_TOL[_DT] / max(fd_err, 1e-300):.1f}x)")
     print(f"gradients of the U-Net fixtures (Out; every float input, tol {GRAD_TOL[_DT]:.0e} vs the pure-JAX model, {GRAD_FD_TOL[_DT]:.0e} vs finite differences):")
+    for line in lines:
+        print(line)
+
+
+# Node kinds of the 2-D U-Net fixtures in plan order (observed): the 1-D sequences with one scatter per window cell (add: 1 transposed-convolution
+# scatter; cat: FOUR nearest-neighbour scatters + finalising assign, then the two concatenation scatters + finalising assign).
+UNET2D_KINDS = {
+    "unet2d_add": UNET_KINDS["unet1d_add"],
+    "unet2d_cat": ["assign", "assign", "pointwise", "assign", "assign", "assign", "pointwise", "assign", "scatter", "scatter", "scatter", "scatter",
+                   "assign", "scatter", "scatter", "assign", "assign", "assign", "pointwise", "assign"],
+}
+
+
+def np_conv2d(X, W, n_o, n_s, pad=2, swap_taps=False):
+    """2-D convolution written from the ENGLISH definition (explicit loops, nothing shared with the plan):
+    `Y[o, s, d] = sum over taps (i, a) and channels c of W[d, i, a, c] * X[o + i - pad, s + a - pad, c]`, with a zero outside the image
+    (top-left zero padding, extent `n_o x n_s` preserved). `swap_taps` applies the kernel TRANSPOSED (tap `(a, i)` for `(i, a)`): a wrong model."""
+    f_x, f_w = np.asarray(X, dtype=np.float64), np.asarray(W, dtype=np.float64)
+    n_h, n_w, chans = f_x.shape
+    n_d, n_i, n_a, n_c = f_w.shape
+    assert n_c == chans, (f_w.shape, f_x.shape)
+    y = np.zeros((n_o, n_s, n_d))
+    for o in range(n_o):
+        for s in range(n_s):
+            for d in range(n_d):
+                acc = 0.0
+                for i in range(n_i):
+                    for a in range(n_a):
+                        t, u = o + i - pad, s + a - pad
+                        if t < 0 or t >= n_h or u < 0 or u >= n_w:
+                            continue
+                        w_tap = f_w[d, a, i] if swap_taps else f_w[d, i, a]
+                        for c in range(chans):
+                            acc += w_tap[c] * f_x[t, u, c]
+                y[o, s, d] = acc
+    return y
+
+
+def np_unet2d(inp: dict, cat: bool = False, pool: str | None = None, up: str | None = None, skip: bool = True, swap_cat: bool = False,
+              bias: bool = True, swap_up: bool = False, relu1: bool = True, swap_taps: bool = False) -> dict:
+    """Float64 model of `unet2d_add` (`cat=False`: 2 x 2 max pool, transposed-convolution upsample, sum skip) and `unet2d_cat` (`cat=True`: 2 x 2 mean
+    pool by the scalar input `Hf`, nearest-neighbour upsample of a 1x1 convolution, channel-concatenated skip) from the inputs only, written from the
+    ENGLISH definition (`np_conv2d` loops; the pool windows are `E1[2p + k, 2r + m]`; the upsample puts `E2[p, r]`'s image at the 2 x 2 block of
+    `(2p, 2r)`). Every convolution is causal (top-left zero padding): output `(o, s)` tap `(i, a)` reads input `(o + i - 2, s + a - 2)`. The keyword
+    arguments build WRONG models for the non-vacuity pins: `pool` ("mean" / "max" / "first") overrides the pool, `up` ("odd-odd" / "rows-only") the
+    nearest-neighbour upsample, `skip=False` drops the encoder path, `swap_cat` orders the concatenation upsample-first, `bias=False` drops every bias,
+    `swap_up` exchanges the two window axes of the transposed convolution, `relu1=False` removes the encoder relu, `swap_taps` transposes the encoder kernel."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    b = (lambda n: f[n]) if bias else (lambda n: np.zeros_like(f[n]))
+    relu = lambda a: np.maximum(a, 0.0)
+    n_o, n_s = f["X"].shape[:2]
+    n_p, n_r = n_o // 2, n_s // 2
+    y1 = np_conv2d(f["X"], f["W1"], n_o, n_s, swap_taps=swap_taps) + b("B1")
+    e1 = relu(y1) if relu1 else y1
+    win = e1.reshape(n_p, 2, n_r, 2, -1)  # win[p, k, r, m, d] = E1[2p + k, 2r + m, d]
+    kind = pool or ("mean" if cat else "max")
+    p_ = {"max": win.max(axis=(1, 3)), "mean": win.sum(axis=(1, 3)) * (f["Hf"] if cat else 0.25), "first": win[:, 0, :, 0]}[kind]
+    y2 = np_conv2d(p_, f["W2"], n_p, n_r) + b("B2")
+    e2 = relu(y2)
+    out = {"Y1": y1, "E1": e1, "P": p_, "Y2": y2, "E2": e2}
+    if cat:
+        q = e2 @ f["Wn"].T + b("Bn")
+        upm = np.zeros((n_o, n_s, q.shape[2]))
+        if up == "odd-odd":  # only the (2p + 1, 2r + 1) cell of each block
+            upm[1::2, 1::2] = q
+        elif up == "rows-only":  # the block's two columns are not both written: only column 2r
+            upm[0::2, 0::2], upm[1::2, 0::2] = q, q
+        else:
+            for k in (0, 1):
+                for m in (0, 1):
+                    upm[k::2, m::2] = q
+        skip_in = e1 if skip else np.zeros_like(e1)
+        catm = np.concatenate([upm, skip_in] if swap_cat else [skip_in, upm], axis=2)
+        y3 = np_conv2d(catm, f["W3"], n_o, n_s) + b("B3")
+        out.update(Q=q, Up=upm, Cat=catm)
+    else:
+        wt = f["Wt"].transpose(0, 2, 1, 3) if swap_up else f["Wt"]
+        upm = np.einsum("dkmf,prf->pkrmd", wt, e2).reshape(n_o, n_s, -1)  # Up[2p + k, 2r + m, d] = sum_f Wt[d, k, m, f] E2[p, r, f]
+        sk = (e1 if skip else 0.0) + upm
+        y3 = np_conv2d(sk, f["W3"], n_o, n_s) + b("B3")
+        out.update(Up=upm, Sk=sk)
+    e3 = relu(y3)
+    out.update(Y3=y3, E3=e3, Out=e3 @ f["Wo"].T + b("Bo"))
+    return out
+
+
+def unet2d_pins(by: dict, sfx: str) -> None:
+    """Pins of the two 2-D U-Net fixtures (`unet2d_add`, `unet2d_cat`; see the Lean comment for the programs). Reference `np_unet2d` (explicit loops,
+    from the exported inputs only). Value pins on Lean, eager and jit for EVERY export; structure (input names, node kinds, exports, extents,
+    `Hf = 1 / 4`); non-vacuity against wrong models (each pool, each upsample variant, no skip, swapped concatenation, no bias, the transposed
+    convolution's window axes exchanged, the encoder kernel transposed, no encoder relu); every 2 x 2 pool window is won by each of its four cells
+    somewhere; the upsample and the concatenation are pure placements; LOCALITY on the jit runtime: perturbing the pixel `X[t, u]` moves exactly
+    the pixels of each export that the numpy model moves, and the U-Net is NOT causal (the pool windows pair a pixel with its successors)."""
+    cases = {
+        "unet2d_add": (False, ["B1", "B2", "B3", "Bo", "W1", "W2", "W3", "Wo", "Wt", "X"],
+                       ["Y1", "E1", "P", "Y2", "E2", "Up", "Sk", "Y3", "E3", "Out"]),
+        "unet2d_cat": (True, ["B1", "B2", "B3", "Bn", "Bo", "Hf", "W1", "W2", "W3", "Wn", "Wo", "X"],
+                       ["Y1", "E1", "P", "Y2", "E2", "Q", "Up", "Cat", "Y3", "E3", "Out"]),
+    }
+    for stem, (cat, in_names, out_names) in cases.items():
+        name = f"{stem}{sfx}"
+        fx = by[name]
+        fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        assert sorted(fin) == in_names, (name, sorted(fin))
+        assert sorted(m for m, _ in fx["plan"]["materialized"]) == sorted(out_names), (name, fx["plan"]["materialized"])
+        kinds = [n.get("kind", "assign") for n in fx["plan"]["nodes"]]
+        assert kinds == UNET2D_KINDS[stem], (name, kinds)
+        n_o, n_s, n_c = fin["X"].shape
+        (n_d, n_i, n_a, c1), (n_f, n_j, n_b, d2) = fin["W1"].shape, fin["W2"].shape
+        n_g, n_l, n_e, z3 = fin["W3"].shape
+        n_p, n_r, n_k = n_o // 2, n_s // 2, 2
+        assert (n_o, n_s, n_c, n_i, n_a, n_j, n_b, n_l, n_e) == (8, 12, 4, 3, 3, 3, 3, 3, 3) and (n_d, n_f, n_g) == (5, 6, 7) and (c1, d2) == (n_c, n_d), (name, fin["W1"].shape)
+        assert fin["Wo"].shape == (n_c, n_g) and fin["B1"].shape == (n_d,) and fin["B2"].shape == (n_f,) and fin["B3"].shape == (n_g,), name
+        assert fin["Bo"].shape == (n_c,), name
+        if cat:
+            assert z3 == 2 * n_d and fin["Wn"].shape == (n_d, n_f) and fin["Bn"].shape == (n_d,), (name, z3)
+            assert fin["Hf"].shape == () and float(fin["Hf"]) == 1.0 / (n_k * n_k), (name, fin["Hf"])  # the pool scale from the 2 x 2 window
+        else:
+            assert z3 == n_d and fin["Wt"].shape == (n_d, n_k, n_k, n_f), (name, z3, fin["Wt"].shape)
+        want = np_unet2d(fin, cat=cat)
+        assert sorted(want) == sorted(out_names), (name, sorted(want))
+        shapes = {"Y1": (n_o, n_s, n_d), "E1": (n_o, n_s, n_d), "P": (n_p, n_r, n_d), "Y2": (n_p, n_r, n_f), "E2": (n_p, n_r, n_f), "Up": (n_o, n_s, n_d),
+                  "Sk": (n_o, n_s, n_d), "Q": (n_p, n_r, n_d), "Cat": (n_o, n_s, 2 * n_d), "Y3": (n_o, n_s, n_g), "E3": (n_o, n_s, n_g),
+                  "Out": (n_o, n_s, n_c)}
+        for n in out_names:
+            assert want[n].shape == shapes[n], (name, n, want[n].shape)
+        # every relu is real: it clamps some entries and passes others
+        for y, a in (("Y1", "E1"), ("Y2", "E2"), ("Y3", "E3")):
+            assert np.array_equal(want[a], np.maximum(want[y], 0.0)) and np.any(want[y] < 0) and np.any(want[a] > 0) and np.any(want[a] == 0), (name, a)
+        # the pool is real: each of the four cells of a 2 x 2 window wins somewhere (max pool); the pooled map is not any single cell alone
+        win = want["E1"].reshape(n_p, 2, n_r, 2, n_d)
+        cells =win.transpose(0, 2, 1, 3, 4).reshape(n_p, n_r, 4, n_d)  # cells[p, r, 2k + m, d]
+        # STRICT wins: the cell is the unique maximum of its window (an all-zero relu window is a tie and counts for no cell)
+        wins = [int(np.sum(cells[:, :, c] > np.delete(cells, c, axis=2).max(axis=2))) for c in range(4)]
+        n_ties = int(np.sum(np.sort(cells, axis=2)[:, :, -1] == np.sort(cells, axis=2)[:, :, -2]))
+        assert min(wins) > 0, (name, "a cell of the pool window never wins outright", wins)
+        wrong = {"no skip path": np_unet2d(fin, cat=cat, skip=False), "no bias": np_unet2d(fin, cat=cat, bias=False),
+                 "no encoder relu": np_unet2d(fin, cat=cat, relu1=False), "pool = top-left cell of each window": np_unet2d(fin, cat=cat, pool="first"),
+                 "encoder kernel transposed": np_unet2d(fin, cat=cat, swap_taps=True)}
+        if cat:
+            wrong.update({"max pool": np_unet2d(fin, cat=True, pool="max"), "upsample at the bottom-right cell only": np_unet2d(fin, cat=True, up="odd-odd"),
+                          "upsample missing the odd columns": np_unet2d(fin, cat=True, up="rows-only"),
+                          "concatenation order swapped": np_unet2d(fin, cat=True, swap_cat=True)})
+        else:
+            wrong.update({"mean pool": np_unet2d(fin, pool="mean"), "transposed-convolution window axes exchanged": np_unet2d(fin, swap_up=True)})
+        gaps = {what: dict_gap(want, m) for what, m in wrong.items()}
+        for what, g in gaps.items():
+            assert g > 1e-2, (name, "the 2-D U-Net pin is indistinguishable from", what, g)
+        views = conv_views(by, name)
+        for who, outs in views.items():
+            assert sorted(outs) == sorted(want), (name, who, sorted(outs))
+            for n in sorted(want):
+                check_np(name, who, n, outs[n], want[n])
+            # placement is exact: the pool-free paths copy values bit for bit
+            if cat:
+                assert np.array_equal(bits(outs["Cat"][..., :n_d]), bits(outs["E1"])) and np.array_equal(bits(outs["Cat"][..., n_d:]), bits(outs["Up"])), (name, who, "Cat is not E1 beside Up")
+                for k in (0, 1):
+                    for m in (0, 1):
+                        assert np.array_equal(bits(outs["Up"][k::2, m::2]), bits(outs["Q"])), (name, who, "nearest-neighbour block cell differs from Q", k, m)
+            else:
+                assert np.array_equal(bits(outs["P"]), bits(np.maximum(np.maximum(outs["E1"][0::2, 0::2], outs["E1"][0::2, 1::2]),
+                                                                       np.maximum(outs["E1"][1::2, 0::2], outs["E1"][1::2, 1::2])))), (name, who, "P is not the max of each 2 x 2 window (bitwise)")
+        # LOCALITY on the jit runtime (compiled once: 96 eager perturbation runs per fixture were minutes): perturb X[t, u]; each export's moved
+        # pixels == the numpy model's moved pixels; base and perturbed runs go through the same compiled function, so bit comparisons are like for like
+        inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+        run_jit = jax.jit(lambda i: rt.run_named(fx["plan"], i, JDT))
+        base, row_offsets, col_offsets, backward = run_jit(inputs), set(), set(), 0
+        for t in range(n_o):
+            for u in range(n_s):
+                x_p = np.array(fin["X"], dtype=NDT)
+                x_p[t, u] += NDT(0.5)
+                pert = run_jit(dict(inputs, X=jnp.asarray(x_p)))
+                want_p = np_unet2d(dict(fin, X=x_p), cat=cat)
+                for n in out_names:
+                    bb, pp = np.asarray(base[n]), np.asarray(pert[n])
+                    shape2 = bb.shape[:2]
+                    got_px = {(a, c) for a in range(shape2[0]) for c in range(shape2[1]) if not np.array_equal(bits(bb[a, c]), bits(pp[a, c]))}
+                    ref_px = {(a, c) for a in range(shape2[0]) for c in range(shape2[1]) if np.max(np.abs(want_p[n][a, c] - want[n][a, c])) > 1e-6}
+                    # the numpy model is float64 from float32 inputs in the binary32 run: compare only pixels clearly moved by the numpy model
+                    assert ref_px <= got_px, (name, n, f"X[{t}, {u}]: numpy moves pixels the runtime leaves bitwise unchanged", sorted(ref_px - got_px))
+                    assert got_px <= {(a, c) for a in range(shape2[0]) for c in range(shape2[1]) if np.max(np.abs(want_p[n][a, c] - want[n][a, c])) > 0.0}, (name, n, t, u, "runtime moves pixels the model does not")
+                    if n == "Out":
+                        row_offsets |= {a - t for a, _ in got_px}
+                        col_offsets |= {c - u for _, c in got_px}
+                        backward += int(any(a < t or c < u for a, c in got_px))
+        assert min(row_offsets) < 0 and min(col_offsets) < 0, (name, sorted(row_offsets), sorted(col_offsets))  # not causal in either axis
+        assert max(row_offsets) >= 6 and max(col_offsets) >= 8, (name, sorted(row_offsets), sorted(col_offsets))  # the two-level reach is real (observed 7 / 9)
+        print(f"{name}: extents o={n_o}, s={n_s}, c={n_c}, i=a=j=b=l=e=3, d={n_d}, f={n_f}, g={n_g}, p={n_p}, r={n_r}, k=m={n_k}"
+              f"{', z=' + str(z3) if cat else ''}; plan = {UNET2D_KINDS[stem].count('assign')} assign, "
+              f"{UNET2D_KINDS[stem].count('scatter')} scatter, {UNET2D_KINDS[stem].count('pointwise')} relu, exactly {', '.join(out_names)} exported; every export == numpy explicit-loop model on Lean, "
+              f"eager and jit; relus clamp some and pass some; the pool window cells win outright {wins} times of {n_p * n_r * n_d} windows ({n_ties} ties, all-zero relu windows); "
+              f"{'Cat = E1 beside Up and all four nearest-neighbour block cells equal Q, bitwise' if cat else 'P = max of each 2 x 2 window bitwise'}; numpy differs from "
+              f"{', '.join(f'{w} by {g:.3f}' for w, g in gaps.items())}; LOCALITY for all {n_o * n_s} pixels: moved export pixels match the numpy model; "
+              f"Out is non-causal (X[t, u] reaches a pixel above or left of it for {backward}/{n_o * n_s} positions; row offsets {min(row_offsets)}..{max(row_offsets)}, "
+              f"column offsets {min(col_offsets)}..{max(col_offsets)})")
+        print_conv_stats(name)
+
+
+def lax_conv_2d(x, w, pad, n_out):
+    """Pure-JAX causal 2-D cross-correlation `y[o, s, d] = sum x[o + i - pad, s + a - pad, c] w[d, i, a, c]` (zero outside) with `n_out = (rows, columns)`:
+    `jax.lax.conv_general_dilated` with explicit zero padding, nothing shared with the plan's gather."""
+    pads = [(pad, n_out[k] - x.shape[k] - pad + w.shape[1 + k] - 1) for k in (0, 1)]
+    y = jax.lax.conv_general_dilated(x[None], w, (1, 1), pads, dimension_numbers=("NHWC", "OHWI", "NHWC"))
+    return y[0]
+
+
+def unet2d_hand(i: dict, cat: bool):
+    """Pure-JAX model of the 2-D U-Net fixtures (autodiff reference for the gradient pins): `lax.conv_general_dilated` convolutions, reshape-based pool and
+    upsample, no plan and no scatter."""
+    relu = lambda a: jnp.maximum(a, 0.0)
+    n_o, n_s = i["X"].shape[:2]
+    n_p, n_r = n_o // 2, n_s // 2
+    a1 = relu(lax_conv_2d(i["X"], i["W1"], 2, (n_o, n_s)) + i["B1"])
+    win = a1.reshape(n_p, 2, n_r, 2, -1)
+    p = i["Hf"] * win.sum(axis=(1, 3)) if cat else win.max(axis=(1, 3))
+    a2 = relu(lax_conv_2d(p, i["W2"], 2, (n_p, n_r)) + i["B2"])
+    if cat:
+        up = jnp.repeat(jnp.repeat(a2 @ i["Wn"].T + i["Bn"], 2, axis=0), 2, axis=1)
+        dec_in = jnp.concatenate([a1, up], axis=2)
+    else:
+        up = jnp.einsum("dkmf,prf->pkrmd", i["Wt"], a2).reshape(n_o, n_s, -1)
+        dec_in = a1 + up
+    a3 = relu(lax_conv_2d(dec_in, i["W3"], 2, (n_o, n_s)) + i["B3"])
+    return a3 @ i["Wo"].T + i["Bo"]
+
+
+def unet2d_grad_pins(by: dict, sfx: str) -> None:
+    """Gradient pins of the two 2-D U-Net fixtures: `jax.grad` of `L = sum(C * Out)` through the emitted plan over EVERY float input (eager and jit),
+    against (b) the autodiff of `unet2d_hand` (pure JAX, no plan) and (c) central finite differences of `np_unet2d` along random directions. Every input
+    gradient is finite and non-trivial, including the pool scale `Hf` and the biases."""
+    lines = []
+    for stem, cat in (("unet2d_add", False), ("unet2d_cat", True)):
+        name = f"{stem}{sfx}"
+        fx = by[name]
+        sin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        C = np.sin(1.0 + np.arange(8 * 12 * 4)).reshape(8, 12, 4).astype(NDT)
+        jin = {n: jnp.asarray(a) for n, a in sin.items()}
+        loss_plan = lambda inp, fx=fx, C=C: jnp.sum(C * rt.run_named(fx["plan"], inp, JDT)["Out"])
+        loss_hand = lambda inp, C=C, cat=cat: jnp.sum(C * unet2d_hand(inp, cat))
+        grads = {"eager": jax.grad(loss_plan)(jin), "jit": jax.jit(jax.grad(loss_plan))(jin)}
+        g_hand = jax.grad(loss_hand)(jin)
+        scaled = lambda a, b: float(np.max(np.abs(np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)) / np.maximum(1.0, np.abs(np.asarray(b, dtype=np.float64)))))
+        err = {}
+        for who, g in grads.items():
+            assert sorted(g) == sorted(sin), (name, who, sorted(g))
+            for n, v in g.items():
+                assert np.all(np.isfinite(np.asarray(v))) and np.asarray(v).dtype == NDT, (name, who, n, "gradient not finite")
+                assert float(np.max(np.abs(np.asarray(v)))) > 1e-3, (name, who, n, "trivial gradient")
+                e_ref = scaled(v, g_hand[n])
+                assert e_ref < GRAD_TOL[_DT], (f"gradient pin: {name} vs pure-JAX lax.conv model", who, n, e_ref)
+                err[n] = max(err.get(n, 0.0), e_ref)
+        gx = np.array(grads["eager"]["X"])
+        gp = gx.copy()
+        gp.flat[int(np.argmax(np.abs(gx)))] += NDT(1e-3)
+        assert scaled(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
+        base = {n: a.astype(np.float64) for n, a in sin.items()}
+        rng = np.random.default_rng(11)
+        loss_np = lambda inp, C=C, cat=cat: float(np.sum(C.astype(np.float64) * np_unet2d(inp, cat=cat)["Out"]))
+        fd_err, dots = 0.0, []
+        for _ in range(3):
+            d = {n: rng.standard_normal(a.shape) for n, a in base.items()}
+            eps = 1e-6
+            fd = (loss_np({n: base[n] + eps * d[n] for n in base}) - loss_np({n: base[n] - eps * d[n] for n in base})) / (2 * eps)
+            for who, g in grads.items():
+                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d[n]) for n in base))
+                assert abs(dot) > 1e-3, (name, "finite-difference direction is trivial", dot)
+                fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            dots.append(dot)
+        assert fd_err < GRAD_FD_TOL[_DT], (f"gradient pin: {name} directional derivative vs finite differences of the numpy model", fd_err)
+        lines.append(f"  {name}: all {len(sin)} float inputs, eager and jit, finite and non-trivial; vs pure-JAX lax.conv model max scaled "
+                     f"{max(err.values()):.3e} (headroom {GRAD_TOL[_DT] / max(max(err.values()), 1e-300):.1f}x); directional derivatives vs central "
+                     f"differences of the numpy model (|dot| {min(abs(x) for x in dots):.2f} to {max(abs(x) for x in dots):.2f}) max scaled {fd_err:.3e} "
+                     f"(headroom {GRAD_FD_TOL[_DT] / max(fd_err, 1e-300):.1f}x)")
+    print(f"gradients of the 2-D U-Net fixtures (Out; every float input, tol {GRAD_TOL[_DT]:.0e} vs the pure-JAX model, {GRAD_FD_TOL[_DT]:.0e} vs finite differences):")
     for line in lines:
         print(line)
 
@@ -5974,6 +6260,8 @@ def main() -> None:
 
     # 1-D U-NET (two levels: max / mean pool, transposed-convolution / nearest-neighbour upsample, sum / concatenated skip): see `unet_pins`.
     unet_pins(by, sfx)
+    # 2-D U-NET (the same two programs on an image, 3 x 3 convolutions, 2 x 2 pools / upsamples): see `unet2d_pins`.
+    unet2d_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see
     # `rnn_gru_pins`, `rnn_lstm_pins`, `rnn_bi_pins`.
@@ -6026,6 +6314,7 @@ def main() -> None:
 
     # GRADIENTS through the U-Net fixtures (plan vs a pure-JAX lax.conv model and finite differences): see `unet_grad_pins`.
     unet_grad_pins(by, sfx)
+    unet2d_grad_pins(by, sfx)
 
     # GRADIENTS through the recurrent fixtures (backpropagation through time; plan vs unrolled pure-JAX models and finite differences): see
     # `rnn_grad_pins`.
