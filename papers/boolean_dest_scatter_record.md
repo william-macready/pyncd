@@ -22,7 +22,8 @@ binary64 plan and the binary32 plan. All three agree on every program listed bel
 | `E[i,j] · X[j]` | AND inside a term, OR across the collision |
 | two terms | OR across terms |
 | real source, collision over `j` | cell true iff any contributing read is nonzero |
-| `exp(E[i])`, `sqrt(E[i])`, `E[i] / D[i]`, real `E[i] · D[i]` | identical in all three, incl. non-0/1 cells (`exp(-1)` stays `0.3679`, `E/D` stays `0.5`) |
+| real `E[i] · D[i]` | identical in all three |
+| `exp(E[i])`, `sqrt(E[i])`, `E[i] / D[i]` | REFUSED by the source compiler (`predicateNonBoolean`), added after B1 (see Parked 1) |
 | scan-local predicate scatter (`scanConstPred`) | row `j = 2` true, others `0`, all three agree |
 
 Not a divergence: a tropical aggregation (`maxreduce`/`minreduce`) into a predicate destination is rejected by the source
@@ -56,9 +57,12 @@ it as `destinationDType` under every profile; the Python runtime still refuses a
 
 ## Parked (Rule 14; B2 does not need them)
 
-1. A Boolean destination written through a unary function or a division holds that value, not a clamped truth value
-   (`exp(-1)` stays `0.3679`), identically in the reference and both plans. Pinned, not endorsed; whether a predicate
-   should clamp is a semantics question, not a B1 one.
+1. RESOLVED after B1 (2026-12-07, owner decision: raise an informative error). A Boolean destination written through a
+   unary function or a division held that value, not a clamped truth value (`exp(-1)` stayed `0.3679`), identically in
+   the reference and both plans. `checkPredicateOutput` now refuses any `exp/log/sin/cos/sqrt` or `/` factor in a
+   predicate-destination statement with `CompileError.predicateNonBoolean dest factor`, for plain assigns, scatters and
+   scan bodies alike. The rule is syntactic (`sqrt` of a 0/1 source would have stayed Boolean and is refused too). Still
+   parked: a predicate INPUT that holds non-0/1 values is not validated at run time.
 2. Unverified shapes: multi-writer collection into one predicate destination (the reference refuses
    `multiWriterScatter` on the probe program, so there is nothing to compare yet). A predicate scatter inside a scan body
    (strided and pinned-constant, with collisions) was verified afterwards, in B2's review: `ScatterSurfaceTest`.

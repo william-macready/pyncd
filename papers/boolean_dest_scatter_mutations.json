@@ -41,5 +41,18 @@
     "expect": [
       "real source reads stored != 0"
     ]
+  },
+  {
+    "label": "BD4 (a unary-function or division factor into a predicate destination is accepted)",
+    "task": "predicate-nonboolean",
+    "file": "LeanNCD/DSL/Pipeline/Structural.lean",
+    "old": "                    throw (CompileError.predicateNonBoolean nm shown)",
+    "new": "                    pure ()",
+    "targets": [
+      "Eval.Plan.BoolCastTest"
+    ],
+    "expect": [
+      "BoolCastTest.lean:"
+    ]
   }
 ]

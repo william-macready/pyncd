@@ -43,8 +43,7 @@ and BP1 are their B2 counterparts, pointing the other way.
 ## Parked (Rule 14)
 
 1. A REAL source into a Boolean destination (`realToBool`) has no JAX form, for scatter and assignment alike.
-2. Unary and division reads leave non-0/1 values in a Boolean destination (B1 parked item 1); the runtime reproduces them
-   because it mirrors Lean, but no JAX fixture pins one.
+2. (Resolved: unary and division factors into a predicate destination are now a compile error, `predicateNonBoolean`.)
 3. The stale `renderScatterNode` docstring in `EvalPlanCodegen.lean` (zero seed / addition): fixing it shifts the line locators
    of manifests that pin that file (tropical L1/L2 and others), so it needs a targeted rebuild and manifest reruns.
 4. Multi-writer collection into one predicate destination is still unverified (the reference refuses `multiWriterScatter`).
@@ -52,6 +51,6 @@ and BP1 are their B2 counterparts, pointing the other way.
    pinned in `ScatterSurfaceTest`; JAX scan bodies do not render scatters, so there is no JAX fixture for it.
 5. Only `boolDest_collide` kills a mutant that makes an emitted Boolean scatter silently real-sum (the other three fixtures are
    collision-free, so their bits match either way); the driver's scatter-node algebra pin is the second guard.
-6. The pinned `exp`/`division` cells in `BoolDestScatterTest` hold non-0/1 values although `Eval/Scatter.lean` and
-   `Eval/Eval.lean` state that a predicate destination stays {0,1}: the three backends agree, the documented invariant is
-   what they all violate. A semantics question for the owner, not a B2 one.
+6. (Resolved with item 2 for unary and division factors only: the `exp`/division fixtures in `BoolDestScatterTest` became
+   rejection pins. A predicate INPUT holding non-0/1 values is still not validated; see `boolean_dest_scatter_record.md`
+   Parked 1.)

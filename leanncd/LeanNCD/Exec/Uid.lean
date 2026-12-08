@@ -27,6 +27,8 @@ inductive CompileError
   | normAxisNotReal      : String → CompileError            -- axis used in freeNorm but kind is ℕ
   | predicateNonlin      : String → CompileError            -- predicate tensor with non-identity nonlin
   | predicateAgg         : String → CompileError            -- predicate tensor with non-sum aggregation
+  | predicateNonBoolean  : String → String → CompileError   -- predicate tensor (name) fed by a unary-function or
+                                                             -- division factor (rendered, e.g. `exp(E)`): its value is not 0/1
   | tropicalNonlin       : String → CompileError            -- tropical-sort statement (destination not a
                                                              -- predicate, `agg` max/min) with non-identity nonlin
   | scanStateAlgebraMismatch : String → CompileError        -- the statements of one scan state vote conflicting

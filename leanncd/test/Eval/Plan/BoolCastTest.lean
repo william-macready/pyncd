@@ -531,9 +531,17 @@ NaN, 0}` (the Boolean accumulator's `max(0, min(1, v))`). One fixture per plan C
 `residualizeAssignment` that can carry a predicate destination: top-level plain assign, scan BASE and scan
 STEP. The fourth caller, a scatter compute half, sees one too since the predicate-destination refusal was
 lifted: `BoolDestScatterTest` pins the coercion there (`-2` and `NaN` read true).
-Neighbours: a bool source is unchanged (identity, NaN kept), a unary-function read is not coerced, and the
+Neighbours: a bool source is unchanged (identity, NaN kept), a unary-function read into a predicate is refused (j4), and the
 out-of-range pad stays `0` (j5; under the bool algebra the pad is `0` and coercing `0` gives `0`, so j5
 cannot distinguish a coerced pad from an uncoerced one: it pins the value only). -/
+/-- The source compiler refuses a predicate destination fed by a unary-function or division factor
+(`CompileError.predicateNonBoolean dest factor`): the stored value would not be 0/1. Shared with
+`BoolDestScatterTest`. -/
+def rejectsNonBoolean (p : TLProgram) (dest factor : String) : Bool :=
+  match p.compileToScheduled.run 0 with
+  | .error (.predicateNonBoolean d f) _ => d == dest && f == factor
+  | _ => false
+
 def rtbTop : TLProgram := tlprog!{
   predicate P(i)
   P[i] := X[i] }
@@ -567,7 +575,6 @@ run_cmd do
   assertAgree "j2 binary source unchanged" rtbTop [("X", [5], [1, 0, 1, 1, 0])] "P" [1, 0, 1, 1, 0]
   agreeNaN64 "j3 bool source unchanged (identity, NaN kept)" rtbBoolSrc [("Q", [5], rtbReal)] "P"
     [0.25, 0.75, 0, nan, 0]
-  assertAgree "j4 unary read not coerced" rtbUnary [("X", [2], [0.25, 4])] "P" [0.5, 1]
   assertAgree "j5 pad stays 0 (coerce-blind)" rtbOob [("X", [3], [0.25, 0, -2])] "P" [0, 1, 0]
   assertAgree "j6 scan base" rtbScanBase [("X", [5], rtbReal)] "S"
     [1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1]
@@ -575,6 +582,10 @@ run_cmd do
     [("B", [5], [1, 1, 1, 1, 1]), ("Y", [5], rtbReal)] "S"
     [1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1]
 
+
+-- j4: a unary-function read into a predicate is refused outright (it was once "not coerced" and stored
+-- `sqrt x`, a non-0/1 value in a 0/1 tensor).
+#guard rejectsNonBoolean rtbUnary "P" "sqrt(X)"
 
 -- j8-j10 (rej F8): a real source `-0.0` is FALSE (IEEE `!=`, never a bit-pattern test) on all three
 -- backends and all three callers, next to `+0.0` (false) and a nonzero (true); a bit-pattern
@@ -593,7 +604,7 @@ The reference, the binary64 plan and the binary32 plan all agree (comparing with
 reads out of range, so its only term is absent: `-inf` (max-plus) / `+inf` (min-plus). The pre-fix
 value there was `exp(0) = 1`, which also WINS over the negative-data in-range cells in the pooling
 window (`P[1]`, k3/k4: `exp(0) = 1` beat `e^-2`). The real neighbour (k5) keeps `exp(0) = 1`
-(`exp` of the real pad `0`), the bool neighbour (k6) too. Scan base and step (k7/k8) and a scatter
+(`exp` of the real pad `0`); the bool neighbour (k6) is now a compile error. Scan base and step (k7/k8) and a scatter
 compute half (k9) read the same rule. -/
 def near (a b : Float) : Bool := a == b || (a - b).abs <= 1e-5 * (1 + b.abs)
 
@@ -634,8 +645,9 @@ run_cmd do
     [2.718281828459045, 7.38905609893065]
   assertNear "k5 real neighbour keeps exp(0)" unOobReal [("X", [3], [-1, -2, -3])] "H"
     [0.1353352832366127, 0.049787068367863944, 1]
-  assertNear "k6 bool neighbour keeps exp(0)" unOobBool [("X", [3], [-1, -2, -3])] "B"
-    [0.1353352832366127, 0.049787068367863944, 1]
+
+-- k6: the bool neighbour is no longer expressible: `exp` into a predicate is `predicateNonBoolean`.
+#guard rejectsNonBoolean unOobBool "B" "exp(X)"
 
 def unScanStep : TLProgram := tlprog!{
   iter t = 3
