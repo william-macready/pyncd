@@ -344,11 +344,15 @@ destination). `checkJaxScatterSupport` takes a `JaxRenderProfile` (default `.rea
 closing check then refuses any non-real destination under every profile. Max-plus and min-plus share every
 line of the runtime: `_run_scatter_node` uses `_algebra`'s `reduce_op`/`reduce_id`, the one pair the compute
 half already uses, with no per-direction branch, and the Lean fixtures come from one `TropicalDir.all` loop
-(`tropCases`, `withDir`, `tropCorpus` in `EvalPlanScatterSmoke.lean`). A Boolean DESTINATION scatter stays
-refused on JAX: the Lean compile path admits it (checked Boolean scatter, agreeing with the reference), so
-a compiled one reaches the gate, where the closing check refuses it, and the runtime raises on a
-Boolean-algebra scatter; lifting that is the JAX half of the Boolean-destination work (see
-`papers/tropical_scatter_record.md`).
+(`tropCases`, `withDir`, `tropCorpus` in `EvalPlanScatterSmoke.lean`). A Boolean DESTINATION scatter is admitted
+too (Slice B2): the Lean compile path admits it (the checked Boolean scatter agrees with the reference,
+`papers/boolean_dest_scatter_record.md`), the gate has no closing destination check, so `.booleanReach`
+renders a Boolean destination reading Boolean sources under the Boolean algebra, and `_run_scatter_node` folds
+it with `_algebra`'s Boolean pair (`_ordered_max` from `0`: a collision of two true writes stays `1`, an unwritten
+cell is `0`). `scatter_mode="fast"` still refuses it (real-only). A REAL source into a Boolean destination stays
+refused (`sourceDType`: a `realToBool` read has no JAX form). The `boolDest_*` fixtures
+(`boolDestCases` in `EvalPlanScatterSmoke.lean`, both precisions, bit-identical to Lean) carry one unrelated
+`Z[m] := W[m]` statement that makes the schedule binary32.
 
 **Fast mode** (`scatter_mode="fast"` on `run_named` / `run_plan_positional`; default `"ordered"`, an
 unknown value raises `ValueError`) swaps ONLY the placement fold for one vectorised
@@ -375,7 +379,7 @@ ordered mode only, and the driver asserts that refusal on every tropical fixture
 | --- | --- |
 | scatter under `einsumOnly` | `unsupportedStep` (einsum is a gather; no scatter form) |
 | scatter in the evidence path | `lowerCheckPlanToCandidate` / `JaxExecutableWellFormed`: `unsupportedStep` (no `ExecutionEvidence` for a scatter) |
-| contextful or unary-read scatter, a Boolean destination, a real source into a Boolean destination | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. (contextful earlier by `checkScatter`; a Boolean destination by the closing destination-dtype check, `destinationDType`) |
+| contextful or unary-read scatter, a real source into a Boolean destination | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. (contextful earlier by `checkScatter`; a real source into a Boolean destination as `sourceDType`) |
 | tropical scatter under `scatter_mode="fast"` | the runtime: `ValueError` (fast mode is real-only) |
 | scan under `einsumOnly`, the candidate conversions or the evidence path | `unsupportedStep` (`affineReference` itself lowers single-axis real scans; see "Scan (affineReference)") |
 
@@ -622,8 +626,8 @@ split `[.5, .5, 0]` and `[1/3, 1/3, 1/3]`), because the ordered max keeps the ri
 `a <= b`. When the output is NaN (for example `+inf` plus `-inf` in one factor product) the gradient
 is finite and one-hot onto the first NaN-producing entry (the ordered max keeps the first NaN it
 meets). Neither is part of the winning-path gradient the pins above check.
-Boolean-destination scatter and executable evidence
-remain outside this capability (min-plus assignments and scans are admitted since the min-plus slice: "Min-plus on JAX" below; max-plus and min-plus scatter since the tropical-scatter slice: "Scatter steps" above). See [the max-plus plan](../../../papers/semantics/jax_maxplus_plan.md)
+Executable evidence
+remains outside this capability (min-plus assignments and scans are admitted since the min-plus slice: "Min-plus on JAX" below; max-plus, min-plus and Boolean-destination scatter since the tropical-scatter and Boolean-destination slices: "Scatter steps" above). See [the max-plus plan](../../../papers/semantics/jax_maxplus_plan.md)
 and, for the Boolean-algebra extension, "Boolean reachability on JAX" below.
 
 Gradients: `jax.grad` works through the emitted `lax.scan` as is (no runtime change). The driver pins the gradient of `sum(C * H[:, :, 2])` of `transformer_scan` over every
@@ -733,7 +737,7 @@ statement is admitted (true -> `0`, false -> `+inf`, the exact checked cast flag
 `_ordered_min` keeps its FIRST operand, so the first minimal element receives the gradient (the max-plus rule mirrored; pinned by
 `min_multi_term_tie_grad`); `bool_min_tie_order` pins the signed-zero tie order of the forward value.
 
-Min-plus scatter is admitted by the tropical-scatter slice ("Scatter steps" above), through the same runtime lines as max-plus. Still refused: Boolean-destination scatter, the einsum, candidate and evidence paths, a real
+Min-plus scatter is admitted by the tropical-scatter slice ("Scatter steps" above), through the same runtime lines as max-plus. Boolean-destination scatter is admitted by Slice B2 (see above). Still refused: the einsum, candidate and evidence paths, a real
 source in a Boolean statement (`realToBool`), cross-sort casts the DSL refuses (`sortCastUnsupported`), and a REAL reader of a
 min-plus history under an Iverson guard (`stateReadNotCausal`). Pointwise and axiswise nodes carry no algebra field and are unchanged.
 

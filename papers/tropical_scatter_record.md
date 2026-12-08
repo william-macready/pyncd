@@ -29,6 +29,8 @@ Admitted now: real, max-plus and min-plus scatter, with plain or Boolean-source 
 to `0.0` and false to `-inf`/`+inf`; under a real destination, `1`/`0`). Still refused: unary-read scatter, contextful scatter
 (refused earlier by `checkScatter`), einsum and evidence scatter, Boolean-destination scatter (Lean's compile preflight
 `CapabilityError.predicateScatterDest`, and the closing check for a hand-built plan), real source into a Boolean destination.
+(Update 2026-12-07: Boolean-destination scatter with Boolean sources has since been admitted, Lean side in B1 and JAX in B2:
+`papers/boolean_dest_scatter_record.md`, `papers/boolean_dest_jax_record.md`; the closing check and the runtime refusal are gone.)
 
 ## Decisions
 
@@ -110,7 +112,7 @@ In the Python runtime the corresponding silent cells are a scatter node carrying
 Boolean DESTINATION scatter on JAX needs, in order: lift `CapabilityError.predicateScatterDest`; flip the pins; verify the
 checked path against the reference `Combine.bool`; then JAX support (the closing destination-dtype check and the runtime
 Boolean refusal both come off, with fixtures and mutants). The first three steps are B1, done: see
-`papers/boolean_dest_scatter_record.md`. The JAX step (B2) is open.
+`papers/boolean_dest_scatter_record.md`. The JAX step (B2) is done: `papers/boolean_dest_jax_record.md`.
 
 ## Execution results
 

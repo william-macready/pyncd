@@ -1760,11 +1760,11 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
 #guard [JaxRenderProfile.maxPlus, .booleanReach].all fun pf =>
   (match scatterGate boolSrcSigs { idScatter with compute := { unaryAssign with algebra := admittedAlgebraMax } } pf with
    | some (.error (.unaryFactor 0 0 0)) => true | _ => false)
--- Boolean DESTINATION. The Lean compile path admits it (`BoolDestScatterTest`), so a compiled predicate
--- scatter reaches the gate; here the all-Boolean plan is hand-built, and `.booleanReach` alone would admit
--- it (observed before the closing destination check in `checkJaxScatterSupport`). Refused under every
--- profile as `destinationDType` until JAX has a Boolean scatter runtime.
-#guard [JaxRenderProfile.realOnly, .maxPlus, .booleanReach].all fun pf =>
+-- Boolean DESTINATION. The Lean compile path admits it (`BoolDestScatterTest`) and `.booleanReach` renders it
+-- (accepted, and the real-source case refused, in the section "Boolean-destination scatter" at the end of
+-- this file). Without a Boolean-capable profile the destination is still the policy's `destinationDType`
+-- refusal: the scatter has no Boolean destination under `.realOnly` or `.maxPlus`.
+#guard [JaxRenderProfile.realOnly, .maxPlus].all fun pf =>
   (match scatterGate #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .bool } ]
       (boolSrcScatter admittedAlgebraBool false) pf with
    | some (.error (.destinationDType 0 1 .bool)) => true | _ => false)
@@ -2281,5 +2281,15 @@ def tropicalDirListed : TropicalDir → Bool
   | .min => TropicalDir.all.contains .min
 #guard tropicalDirListed .max
 #guard tropicalDirListed .min
+
+/-! ### Boolean-destination scatter (Slice B2)
+
+`checkJaxScatterSupport` no longer has a closing destination check: the shared policy decides the destination,
+so a Boolean destination reading Boolean sources under the Boolean algebra is ADMITTED under `.booleanReach`
+(reused: `scatterGate`, `boolSrcScatter`, `gateAccepts`, `boolBoolSigs`; the all-Boolean plan is the one the
+`.realOnly`/`.maxPlus` refusal above uses). Every other profile still refuses it, and a real source into a
+Boolean destination is still refused as `sourceDType` (a `realToBool` read has no JAX form; pinned above). -/
+
+#guard gateAccepts (scatterGate boolBoolSigs (boolSrcScatter admittedAlgebraBool false) .booleanReach)
 
 end LeanNCD.Eval.Plan.ExecutableTest

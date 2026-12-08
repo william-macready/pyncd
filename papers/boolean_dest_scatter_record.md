@@ -1,6 +1,6 @@
 # Boolean-destination scatter, Slice B1: the Lean compile path
 
-Status: landed on the `worktree-boolean-dest-b1` branch. B2 (JAX) is not started.
+Status: landed (local main 2cac4d99). B2 (JAX) is `papers/boolean_dest_jax_record.md`.
 
 ## Goal and result
 
@@ -51,7 +51,8 @@ binary32 plan (`storageKindMismatch`); the f32 fixtures carry one unrelated `f32
 ## State of the JAX side (unchanged by B1)
 
 A compiled Boolean-destination scatter now reaches `checkJaxScatterSupport`, where the closing destination-dtype check refuses
-it as `destinationDType` under every profile; the Python runtime still refuses a Boolean-algebra scatter. Both come off in B2.
+it as `destinationDType` under every profile; the Python runtime still refuses a Boolean-algebra scatter. Both came off in B2
+(`papers/boolean_dest_jax_record.md`).
 
 ## Parked (Rule 14; B2 does not need them)
 

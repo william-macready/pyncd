@@ -63,7 +63,7 @@ Load-bearing properties (whole-branch review gate):
   runtime never relies on JAX's out-of-bounds scatter behavior. A node of unknown kind fails loud.
   `scatter_mode="fast"` (opt-in; default `"ordered"`) replaces ONLY this fold with one vectorised
   `zeros.at[dest_flat_index].add(source)` (XLA scatter-add, same static table, same compute half);
-  it is real-only, and a tropical scatter node under it raises `ValueError`.
+  it is real-only, and a tropical or Boolean scatter node under it raises `ValueError`.
   It is bit-identical to ordered/Lean when no two source coordinates share a destination cell (or
   every partial sum is exactly representable); with collisions XLA's accumulation order is
   unspecified, so float results agree only within rounding. The table is range-checked at trace time.
@@ -360,11 +360,10 @@ def _run_scatter_node(
     """One scatter node: source-shaped compute half, then the ordered (default) or fast placement fold.
 
     The collision op and the unwritten-cell seed are the node algebra's `reduce_op`/`reduce_id` (the same
-    pair `_run_node` folds with): real sums from 0, max-plus / min-plus fold from -inf / +inf. A Boolean
-    destination is refused (Lean refuses it earlier); fast mode is real-only (`.at[].add`)."""
+    pair `_run_node` folds with): real sums from 0, max-plus / min-plus fold from -inf / +inf, a Boolean
+    destination ORs (`_ordered_max`) from 0, so a collision of two true writes stays 1. Fast mode is
+    real-only (`.at[].add`): a tropical or Boolean scatter raises under it."""
     algebra = node.get("algebra", "real")
-    if algebra == "boolean":
-        raise ValueError("scatter requires real or tropical algebra, not boolean")
     if scatter_mode == "fast" and algebra != "real":
         raise ValueError(f"scatter_mode='fast' is real-only; {algebra} scatter needs scatter_mode='ordered'")
     _, _, reduce_op, reduce_id, _ = _algebra(node, dtype)

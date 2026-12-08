@@ -48,21 +48,6 @@
   ]
  },
  {
-  "label": "P4 (boolean-algebra refusal dropped: a Boolean destination scatter, which Lean refuses, would run)",
-  "task": "TS",
-  "file": "evalplan_affine_runtime.py",
-  "old": "    if algebra == \"boolean\":",
-  "new": "    if False:",
-  "runs": [
-   "float64",
-   "float32"
-  ],
-  "expect": [
-   "    raise ValueError(\"boolean read requires explicit tag read, real_to_bool false, no bool",
-   "AssertionError: boolean read requires explicit tag read, real_to_bool false, no bool_to_tropical"
-  ]
- },
- {
   "label": "P5 (direction-blind collision: every non-real algebra folds with _ordered_max; kills ONLY the min-plus fixtures, max-plus and real are untouched)",
   "task": "TS",
   "file": "evalplan_affine_runtime.py",

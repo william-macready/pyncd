@@ -57,7 +57,7 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
   max-plus and min-plus statements, and Boolean-source reads under those algebras (exact checked cast flag),
   plus a Boolean destination under `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under
   `.booleanReach` only, under the real sum-product algebra. Real sources in Boolean statements
-  (`realToBool`) and outer non-empty `contextShape` stay refused (as do Boolean-destination scatter and the
+  (`realToBool`) and outer non-empty `contextShape` stay refused (as do the
   einsum/evidence paths). Every match on `TropicalDir` is wildcard-free and `TropicalDir.mem_all` guards the `all` list, so adding a direction is compile-guided in Lean;
   the emitter (`tropicalAlgebraTag`, `tropicalSemantics`, `stateInitMarker`, keys via `TropicalDir.ofAlgebra?`)
   and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables NO compiler guards (a missing Python row is a
@@ -75,10 +75,11 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
   `jaxAssignSupported`; `requireJaxScatterSupport` (`experiments/jax_bridge/EvalPlanCodegen.lean`) passes
   `.booleanReach`, so real, max-plus and min-plus scatter render, with plain or Boolean-source reads, and the
   runtime folds with `_algebra`'s `reduce_op`/`reduce_id` seeded from the algebra's identity (both directions
-  share every line). A closing check refuses any non-real destination under every profile: the Lean compile
-  path itself admits a Boolean-destination scatter (checked Boolean `(∧, ∃)` plan, pinned against the reference
-  in `BoolDestScatterTest`), so a compiled one reaches the gate and is refused there (`destinationDType`).
-  Contextual and unary-read scatters stay refused, as does a Boolean destination.
+  share every line). There is no closing destination check: the Lean compile path admits a Boolean-destination
+  scatter (checked Boolean `(∧, ∃)` plan, pinned against the reference in `BoolDestScatterTest`) and the shared
+  policy decides the destination, so `.booleanReach` renders a Boolean destination reading Boolean sources under
+  the Boolean algebra (a real source into it stays refused as `sourceDType`; `.realOnly`/`.maxPlus` refuse it as
+  `destinationDType`). Contextual and unary-read scatters stay refused.
   `einsumOnly` and the evidence path still refuse scatter as `unsupportedStep`.
   Pointwise/axiswise rendering is unchanged: checked slots, shape and function, axis position and
   optional static `include` table from `axiswiseIncludedPredicate`; the step's checker already ran
