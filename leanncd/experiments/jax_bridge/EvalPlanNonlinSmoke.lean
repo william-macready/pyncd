@@ -44,6 +44,7 @@ def pyTensorEntry32 (t : DenseTensor32) : String :=
 def flatSteps (p : PreparedPlan) : Array PlanStep :=
   let asPlan : BlockStep → PlanStep
     | .assign a => .assign a | .pointwise q => .pointwise q | .axiswise a => .axiswise a
+    | .scatter s => .scatter s
   p.plan.raw.steps.foldl (fun acc st => match st with
     | .scan sc => acc ++ sc.baseBlock.steps.map asPlan ++ sc.stepBlock.steps.map asPlan
     | _ => acc.push st) #[]

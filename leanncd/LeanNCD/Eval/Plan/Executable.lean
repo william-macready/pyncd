@@ -226,9 +226,6 @@ inductive JaxSupportError
   -- A scan over more (or fewer) than one history axis: the scan runtime steps ONE axis. Located at
   -- the scan's outer step index.
   | scanMultiAxis          (nodeIndex : Nat)
-  -- A scan block containing a scratch scatter (`BlockStep.scatter`): the Lean checked path runs it,
-  -- the scan runtime does not emit it yet. Located at the scan's outer step index.
-  | scanScratchScatter     (nodeIndex : Nat)
   deriving DecidableEq, BEq, Repr
 
 /-- The one real dtype and the one real sum-product algebra this backend renders for a plan of
@@ -457,7 +454,8 @@ def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     Boolean-capable profile with the Boolean algebra (the Lean compile path admits such a scatter, and
     `.booleanReach` renders it; a real source into it stays refused as `sourceDType`). -/
 def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
-    (checked : CheckedScatterPlan) (profile : JaxRenderProfile := .realOnly) :
+    (checked : CheckedScatterPlan) (profile : JaxRenderProfile := .realOnly)
+    (allowContext : Bool := false) :
     Except JaxSupportError Unit := do
   let recheck :=
     match checked.storageKind with
@@ -466,7 +464,7 @@ def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
   match recheck with
   | .error e => throw (.invalidSignatureContext nodeIndex e)
   | .ok _ => pure ()
-  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile
+  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext profile
 
 /-- The scan runtime steps exactly one history axis. Its own predicate so it is testable on a raw
     plan too (`ScanJaxGateTest` also pins it on the compiled two-axis `coupledSched`). -/
@@ -499,7 +497,8 @@ def checkJaxScanSupport (nodeIndex : Nat) (checked : CheckedScanPlan)
       match e with
       | .assign a => checkJaxAssignSupportCtx block.tensorSigs nodeIndex a true true profile
       | .pointwise _ | .axiswise _ => pure ()
-      | .scatter _ => throw (.scanScratchScatter nodeIndex)
+      -- a scratch scatter: the top-level scatter gate under the block's table, contextful.
+      | .scatter s => checkJaxScatterSupport block.tensorSigs nodeIndex s profile (allowContext := true)
 
 /-- `Bool` view of the support gate, for the `Bool`-valued validators below. -/
 private def jaxSupportOk (sigs : Array TensorSignature) (checked : CheckedAssignPlan) : Bool :=
