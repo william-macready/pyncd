@@ -2913,3 +2913,38 @@ max-plus-over-real witness and JAX unary-refusal pin (0.25 each), all dispatch
 estimates, not measured. `gcLinHist` stays unchanged deliberately. Full parked
 ownership, accounting deviation and review dispositions are in the slice record.
 
+
+
+## 33. 1-D U-Net: pooling, upsampling and skip connections (2026-12-08)
+
+Probe first (2026-12-07, scratch, nothing committed), then fixtures only (Direct path): `EvalPlanNonlinSmoke.lean` (two programs, data, registrations in both precisions) and `evalplan_nonlin_smoke.py`
+(`np_unet`, `unet_pins`, `lax_conv_1d`, `unet_hand`, `unet_grad_pins`, `UNET_KINDS`; `unet1d_*` added to `TRANSFORMER_FIXTURES` and to the `EAGER` retention test of `run_fixture`, as the conv fixtures are). No emitter, runtime, grammar,
+checker or manifest change. Differential: **93 binary64 / 84 binary32** (was 91 / 82), both exit 0.
+
+**Probe findings (what already worked, no change needed).** A two-level feed-forward 1-D U-Net prepares, renders and runs on every Lean path and on JAX (eager and jit) with Lean == JAX bit for bit and numpy within 9e-16:
+causal convolutions, relu, SUM pooling (`Hf[] · E1[2 * p + k, d]`), MAX pooling (`maxreduce(E1[2 * p + k, d])`, window axis `k`; a true max, NOT zero-seeded: on negative values it differs from a zero-seeded max by 1.5),
+nearest-neighbour upsampling (two scatters `Up[2 * p]`, `Up[2 * p + 1]`), transposed-convolution upsampling (the bijective multi-axis scatter `Up[2 * p + k, d] := Wt[d, k, f] · E2[p, f]`), a sum skip, and a channel CONCATENATION
+either as two scatters into one tensor (`Cat[o, 1 * d]`, `Cat[o, 1 * d + 5]`, `axis z = 10`) or as split weights (concat-then-convolution == a sum of two convolutions). Traps met: a binary32 program whose multi-writer tensors
+(`Up`, `Cat`) are undeclared is refused (`multiWriterNeedsDeclaredShape`), so `unetCatProg32` declares `tensor Up(o, d), Cat(o, z)`; remapping a transposed-convolution write to `Up[2 * k + p, d]` is refused (`axis size conflict`).
+Scan wrap (NOT built, 4-step scan probe, Lean side only): a stencil read of the scan state, a stencil read of a step-local intermediate and a strided pool read of the STATE all compile and render; a strided read of a step-local
+INTERMEDIATE (`CompileError.readsPerStepIntermediate`), a step-local nearest-neighbour scatter (`ScanCompileError.scatterScratchNotAdmitted`), two writers into the state (`duplicateStateResult`) and a transposed-convolution
+write (`CapabilityError.multiAxisScatterLhs`) are all refused BEFORE JAX is reached. A denoiser scan around a U-Net body therefore needs roughly four Lean-side admissions, not only scatter rendering.
+
+**Programs.** `unet1d_add`: encoder causal conv + bias + relu, MAX pool, bottleneck conv (pad 3) + bias + relu, TRANSPOSED-convolution upsample, SUM skip, decoder conv + bias + relu, 1x1 output conv + bias. `unet1d_cat`: MEAN pool by
+the scalar input `Hf = 1 / 2`, NEAREST-neighbour upsample of a 1x1 convolution `Q`, CONCATENATED skip. Extents o = 16, p = 8, k = 2, c = 4 (input and output channels), i = 3, j = 4, l = 3, d = 5, f = 6, g = 7, z = 10; no two axes of one tensor
+share an extent (`i` and `l` are equal but belong to separate tensors). Plan shapes: 9 assign + 1 scatter + 3 relu, and 11 assign + 4 scatter + 3 relu; every intermediate exported.
+
+**Pins.** Every export == the explicit-loop numpy model on Lean, eager and jit (binary64 worst 4.4e-16 / 8.9e-16, headroom 2252x / 1126x); wrong-model gaps 0.58 to 5.4 (no skip, no bias, no encoder relu, first-row pool, mean vs max pool,
+reversed transposed taps, odd-row-only and shifted upsample, swapped concatenation); both pool phases win somewhere (11 and 15 of the pairs); `P` equals the pairwise max bitwise; `Cat` is `E1` beside `Up` bitwise and the
+nearest-neighbour rows equal `Q` bitwise; `Hf == 1 / k`; LOCALITY on the eager runtime for all 16 positions (the rows each export moves under a perturbation of `X[t]` match the numpy model, and `Out` is NOT causal: pooling pairs a
+row with its successor, offsets -1..10 and -1..11); gradients over every float input (`Hf` and every bias included) against a pure-JAX `lax.conv_general_dilated` model (binary64 headroom 300x / 452x) and central differences of the numpy
+model (817x to 912x). **Binary32 headroom is thin for `unet1d_cat32`: worst 8.07e-7 at `Y3` against MODEL_TOL 1e-6 (1.2x; `unet1d_add32` 2.4x); no tolerance was loosened and no seed was tuned (parked, ~0.3 dispatch).**
+
+**Hand mutants** (f64 program text, one edit each, the unet fixtures regenerated and run through the unet pins only; the full differential ran green on the committed state BEFORE the mutants; afterwards the Lean file was restored byte for byte, `git status` clean): A pool window stride 1 (killed, `lean E2`),
+B skip path dropped (`Up + Up`, killed, `E3`), C bottleneck padding 3 -> 2 (killed, `E2`), D decoder padding 2 -> 3 (killed, `E3`), E transposed write `Up[2 * k + p, d]` (REFUSED by the shape solver, not a kill), F concatenation order
+swapped (killed, `Cat`), G nearest-neighbour odd row written to the even row (killed, `Cat`), H encoder bias applied twice (killed, `E1`), I data `Hf = 1` (killed by the `Hf == 1 / k` structure pin; the value pins stay green because the
+numpy model reads `Hf`), J the binary32 sibling's concatenation swapped (killed, `Cat` on `unet1d_cat32`), K min pool instead of max pool (killed, `E2`). 10 effective kills, 1 refusal, 0 survivors. Nearly every kill is the numpy value pin: the
+structural pins (pool phases, placement, locality) were not individually mutation-tested.
+
+**Parked** (dispatch estimates): U-Net inside a scan (denoiser; the four Lean-side admissions above, ~3 dispatches, its own slice); 2-D U-Net (gated on F3-b stage 2); concat as split weights as its own fixture (~0.3);
+binary32 seed tuning for `unet1d_cat32` (~0.3); gradient runtime mutants (~0.5); mutation-testing the structural pins individually (~0.5).
