@@ -2946,5 +2946,36 @@ swapped (killed, `Cat`), G nearest-neighbour odd row written to the even row (ki
 numpy model reads `Hf`), J the binary32 sibling's concatenation swapped (killed, `Cat` on `unet1d_cat32`), K min pool instead of max pool (killed, `E2`). 10 effective kills, 1 refusal, 0 survivors. Nearly every kill is the numpy value pin: the
 structural pins (pool phases, placement, locality) were not individually mutation-tested.
 
-**Parked** (dispatch estimates): U-Net inside a scan (denoiser; the four Lean-side admissions above, ~3 dispatches, its own slice); 2-D U-Net (gated on F3-b stage 2); concat as split weights as its own fixture (~0.3);
+**Parked** (dispatch estimates): U-Net inside a scan (denoiser; the four Lean-side admissions above, ~3 dispatches, its own slice); 2-D U-Net (LANDED, section 34; the "gated on F3-b stage 2" label here was wrong for the feed-forward case); concat as split weights as its own fixture (~0.3);
 binary32 seed tuning for `unet1d_cat32` (~0.3); gradient runtime mutants (~0.5); mutation-testing the structural pins individually (~0.5).
+
+## 34. 2-D U-Net: the same programs on an image (2026-12-08)
+
+Probe first (scratch, nothing committed): both programs prepared, rendered and ran on every Lean path and on JAX with no code change, so this is a fixtures-only slice (Direct path): `EvalPlanNonlinSmoke.lean` (four programs, data, registrations in both
+precisions) and `evalplan_nonlin_smoke.py` (`np_conv2d`, `np_unet2d`, `unet2d_pins`, `lax_conv_2d`, `unet2d_hand`, `unet2d_grad_pins`, `UNET2D_KINDS`, `MODEL_TOL_FIXTURE` / `model_tol`; `unet2d_*` added to `TRANSFORMER_FIXTURES` and to the `EAGER` retention test of
+`run_fixture`). No emitter, runtime, grammar, checker or manifest change. Differential: **95 binary64 / 86 binary32** (was 93 / 84).
+
+**Correction.** Section 33 and the memory notes parked the 2-D U-Net as "gated on F3-b stage 2". That is wrong for the feed-forward case: stage 2 is multi-axis scatter rows inside a SCAN (`jax_grid_scan_scope.md`), and the 1-D transposed convolution
+`Up[2 * p + k, d]` was already a top-level multi-axis scatter. `Up[2 * p + k, 2 * r + m, d]` is the same mechanism with one more axis pair. Axes of one tensor may share an extent (taps 3 x 3, windows 2 x 2): the 1-D "pairwise distinct" rule was a precaution, not a limit.
+
+**Programs.** `unet2d_add`: encoder 3 x 3 causal conv + bias + relu, 2 x 2 MAX pool (`maxreduce(E1[2 * p + k, 2 * r + m, d])`), bottleneck 3 x 3 conv + bias + relu, TRANSPOSED-convolution upsample, SUM skip, decoder conv + bias + relu, 1x1 output conv + bias.
+`unet2d_cat`: 2 x 2 MEAN pool by the scalar input `Hf = 1 / 4`, NEAREST-neighbour upsample of a 1x1 convolution `Q` (FOUR scatters `Up[2 * p + a, 2 * r + b]`), CONCATENATED skip. Extents o = 8, s = 12, p = 4, r = 6, k = m = 2, c = 4, d = 5, f = 6, g = 7,
+z = 10, every convolution 3 x 3. Plan shapes: 9 assign + 1 scatter + 3 relu, and 11 assign + 6 scatter + 3 relu. As in 1-D, the binary32 `cat` program declares `tensor Up(o, s, d), Cat(o, s, z)`.
+
+**Pins.** Every export == the explicit-loop numpy model (`np_conv2d`, from the English definition) on Lean, eager and jit; binary64 worst 3.6e-15 / 4.3e-15 (headroom 282x / 232x). Wrong-model gaps 1.2 to 32.5: no skip, no bias, no encoder relu, top-left-cell pool, TRANSPOSED encoder
+kernel (10.4 / 22.5), mean vs max pool, exchanged transposed-convolution window axes (8.7), the upsample at one cell of each block only or missing the odd columns (16.7 / 16.4), swapped concatenation (32.5). All four cells of a pool window win somewhere (56, 72, 72, 55 windows);
+`P` equals the 2 x 2 max bitwise; `Cat` is `E1` beside `Up` bitwise and all four block cells of `Up` equal `Q` bitwise; `Hf == 1 / 4`. LOCALITY for all 96 pixels, run on the jit runtime compiled once (96 eager perturbation runs per fixture cost minutes): the pixels each export
+moves under a perturbation of `X[t, u]` match the numpy model, and `Out` is NOT causal (X[t, u] reaches a pixel above or left of it for 72 of 96 positions; row offsets -1..7, column offsets -1..9). Gradients over every float input against a pure-JAX `lax.conv_general_dilated` model
+(binary64 headroom 68x / 54x) and central differences of the numpy model (46x / 19x); binary32 9.5x / 9.7x and 5.6x / 51x.
+
+**Tolerance decision (surfaced, not hidden).** The shared binary32 `MODEL_TOL` of 1e-6 FAILED on the first run: the 3 x 3 convolutions sum 36 to 90 products with Lean's sequential binary32 accumulation, and the worst scaled difference against the float64 numpy model is 2.2e-6
+(`unet2d_add32`, at `Y3`) and 2.8e-6 (`unet2d_cat32`, at `Y3`); even the encoder convolution alone (36 terms) reaches 9.9e-7. The cause is accumulation, not a defect (JAX == Lean within the shared eager/jit tolerance, gradients pass). Instead of loosening the shared gate, `MODEL_TOL_FIXTURE`
+sets 1e-5 for the two `unet2d_*32` fixtures only, via `model_tol`, which only `check_np` and `print_conv_stats` consult (headroom 4.5x / 3.5x). Every wrong model differs by more than 1e-2, so the pin stays at least 1000x tighter than any bug it must catch. Binary64 keeps 1e-12.
+
+**Hand mutants** (program text, one edit each, only the 2-D fixtures regenerated and run through the 2-D pins by a scratch runner; the full differential ran green on the committed state AFTER the mutants; a no-edit control passed): A pool row stride 1 (killed, `E2`), B skip dropped (killed, `E3`),
+C bottleneck row padding 2 -> 1 (killed, `E2`), D decoder column padding 2 -> 1 (killed, `E3`), E transposed-convolution window axes exchanged `Up[2 * p + m, 2 * r + k]` (killed, `E3`; NOT refused, unlike the 1-D `Up[2 * k + p]` remap), F concatenation order swapped (killed, `Cat`),
+G one nearest-neighbour block cell written to a neighbouring cell (killed, `Cat`), H encoder bias applied twice (killed, `E1`), I data `Hf = 1` (killed by the `Hf == 1 / 4` structure pin), J the binary32 sibling's concatenation swapped (killed, `Cat` on `unet2d_cat32`), K min pool instead of max (killed, `E2`),
+L / M / P encoder, decoder and bottleneck kernel taps transposed `W[.., a, i, ..]` (killed, `E1` / `E3` / `E2`). 14 kills, 0 refusals, 0 survivors. As in 1-D, nearly every kill is the numpy value pin; the structural pins (pool-window wins, placement, locality) were not individually mutation-tested.
+
+**Parked** (dispatch estimates): U-Net inside a scan, 1-D or 2-D (denoiser; the four Lean-side admissions of section 33, ~3 dispatches, its own slice; a 2-D transposed convolution in a scan genuinely needs F3-b stage 2); a stride-2 convolution in place of the pool (~0.3); non-square pools or overlapping
+windows (~0.3); mutation-testing the structural pins individually (~0.5, carried from section 33); gradient runtime mutants (~0.5, carried).
