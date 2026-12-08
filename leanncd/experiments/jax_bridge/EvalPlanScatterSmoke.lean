@@ -180,15 +180,61 @@ def tropCases : List (String × TLProgram × Ins × Nat) :=
     ("zeroCollide", zeroCollideProg,
       [("X", [3, 3], [-0.0, 0.0, -0.0, -0.0, 0.0, -0.0, 0.0, -0.0, -0.0])], 1) ]
 
+/-! ## Boolean-DESTINATION scatter: Boolean sources into a `predicate`, both precisions
+
+The programs of `BoolDestScatterTest` that the JAX bridge can render (Boolean sources only: a real source
+into a Boolean destination needs a `realToBool` read, which has no JAX form). A schedule whose tensors are
+all `predicate`s is binary64, so each carries one unrelated statement `Z[m] := W[m]` that the binary32
+corpus needs to be binary32. Names carry the `boolDest_` stem the verifier keys its algebra check on. -/
+
+-- Collision over the contracted `j`: cell 0 gets true twice, cell 2 false twice, cell 4 one true; odd cells
+-- are never written. A real sum would give 2 in cell 0.
+def boolDestCollideProg : TLProgram := tlprog!{
+  predicate E(i, j)
+  predicate Out(i)
+  Out[2*i] := E[i, j]
+  Z[m] := W[m] }
+-- The diagonal write: the off-diagonal cells are never written.
+def boolDestDiagProg : TLProgram := tlprog!{
+  predicate E(i)
+  predicate Out(i, j)
+  Out[i, i] := E[i]
+  Z[m] := W[m] }
+-- AND inside a term, OR across the collision.
+def boolDestAndOrProg : TLProgram := tlprog!{
+  predicate E(i, j)
+  predicate X(j)
+  predicate Out(i)
+  Out[2*i] := E[i, j] · X[j]
+  Z[m] := W[m] }
+-- OR across two terms.
+def boolDestTwoTermsProg : TLProgram := tlprog!{
+  predicate E(i)
+  predicate F(i)
+  predicate Out(i)
+  Out[2*i] := E[i] + F[i]
+  Z[m] := W[m] }
+
+def boolDestCases : List (String × TLProgram × Ins × Nat) :=
+  let w : String × List Nat × List Float := ("W", [2], [1, 2])
+  [ ("collide", boolDestCollideProg, [("E", [3, 2], [1, 1, 0, 0, 0, 1]), w], 1),
+    ("diag", boolDestDiagProg, [("E", [2], [1, 1]), w], 1),
+    ("andOr", boolDestAndOrProg, [("E", [3, 2], [1, 1, 0, 1, 1, 0]), ("X", [2], [1, 0]), w], 1),
+    ("twoTerms", boolDestTwoTermsProg, [("E", [3], [1, 0, 0]), ("F", [3], [0, 0, 1]), w], 1) ]
+
 /-- The corpus tail shared by both precisions: every case in every direction, then the real-destination
-    Boolean-source fixture. `emit` is `fixture64`/`fixture32` applied to the case's own inputs. -/
+    Boolean-source fixture, then the Boolean-destination cases. `emit` is `fixture64`/`fixture32` applied
+    to the case's own inputs. -/
 def tropCorpus (emit : String → TLProgram → Ins → Nat → IO String) : IO (Array String) := do
   let mut out : Array String := #[]
   for d in TropicalDir.all do
     for (kind, prog, ins, minScatters) in tropCases do
       out := out.push (← emit s!"trop_{kind}_{dirTag d}" (withDir d prog) ins minScatters)
-  out.push <$> emit "realBoolSrc" realBoolSrcProg
-    [("edge", [3, 2], [1, 1, 0, 1, 0, 0]), ("X", [2], [1.5, -3.0])] 1
+  out := out.push (← emit "realBoolSrc" realBoolSrcProg
+    [("edge", [3, 2], [1, 1, 0, 1, 0, 0]), ("X", [2], [1.5, -3.0])] 1)
+  for (kind, prog, ins, minScatters) in boolDestCases do
+    out := out.push (← emit s!"boolDest_{kind}" prog ins minScatters)
+  return out
 
 /-- The program in binary64: a plain `tensor` declaration (binary32 by default) is re-spelled `tensor f64`,
     then every undeclared name is declared `f64`. -/

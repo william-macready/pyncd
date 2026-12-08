@@ -115,9 +115,15 @@ def run_fixture(f: dict) -> None:
         raise AssertionError(f"{f['name']}: plan nodes {kinds} vs n_scatter {f['n_scatter']}")
     # The `trop_*_{max,min}` fixtures share one program per case (`withDir` re-points the direction), so
     # the bit comparison alone cannot tell a min fixture that silently stayed max-plus: pin the direction.
+    # A `boolDest_*` fixture also carries one unrelated real assignment (`Z[m] := W[m]`, which makes the
+    # schedule binary32), so its algebra is pinned on the scatter nodes only: they must be Boolean, or a
+    # fixture that silently stayed real-sum would agree with Lean's bits on a collision-free input.
     stem = f["name"].removesuffix("32")
     want = ("max_plus" if stem.endswith("_max") else "min_plus") if stem.startswith("trop_") else "real"
-    got = [n.get("algebra", "real") for n in plan["nodes"]]
+    boolean_dest = stem.startswith("boolDest_")
+    want = "boolean" if boolean_dest else want
+    nodes = [n for n in plan["nodes"] if n.get("kind") == "scatter"] if boolean_dest else plan["nodes"]
+    got = [n.get("algebra", "real") for n in nodes]
     if got != [want] * len(got):
         raise AssertionError(f"{f['name']}: node algebras {got}, expected every node {want}")
     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
@@ -196,17 +202,10 @@ def run_fast(mod, by: dict) -> None:
             assert "fast" in str(e) and "real-only" in str(e), e
         else:
             raise AssertionError(f"{f['name']}: fast mode ran a tropical scatter")
-    # A Boolean scatter destination is refused too (Lean admits it, the gate refuses it; the plan is hand-built here
-    # only to reach the runtime past the gate).
-    bad = {**trop[0]["plan"], "nodes": [{**n, "algebra": "boolean", "semantics": "ordered_boolean_v1"}
-                                        for n in trop[0]["plan"]["nodes"]]}
-    try:
-        rt.run_named(bad, {n: reconstruct(e) for n, e in trop[0]["inputs"].items()}, JDT)
-    except ValueError as e:
-        assert "not boolean" in str(e), e
-    else:
-        raise AssertionError("a boolean scatter destination was accepted")
-    print(f"fast mode: {len(trop)} tropical fixtures refused (real-only); boolean scatter destination refused")
+    # Boolean-destination fixtures are among them (`tropical` means any non-real node): fast mode must not sum them.
+    boolean = [f for f in trop if f["name"].startswith("boolDest_")]
+    assert len(boolean) == 4, [f["name"] for f in boolean]
+    print(f"fast mode: {len(trop)} non-real fixtures ({len(boolean)} Boolean-destination) refused (real-only)")
 
 
 def main() -> None:
@@ -217,6 +216,13 @@ def main() -> None:
     for f in mod.FIXTURES:
         run_fixture(f)
     print(f"{len(mod.FIXTURES)} {_DT} scatter fixtures bit-identical to Lean (eager + jit)")
+
+    # Boolean destination: collisions OR (cell 0 of `boolDest_collide` receives two trues and must read 1, not
+    # the real sum 2), and every unwritten cell is 0. The Lean bits are the authority above; this pins the values.
+    key = "boolDest_collide" + ("" if _DT == "float64" else "32")
+    out = np.array(by[key]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
+    assert out.tolist() == [1, 0, 0, 0, 1, 0], f"{key}: {out.tolist()}"
+    print(f"boolean destination pinned: {key} collision ORs to 1 and unwritten cells are 0")
 
     # Collision ORDER: one cell receives [big, 1, 1] in row-major order; the forward left fold stays
     # at `big`, the reversed fold (1 + 1 first) lands above it. Lean's bits are the forward one.

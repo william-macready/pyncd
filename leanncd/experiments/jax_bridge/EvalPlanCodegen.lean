@@ -661,8 +661,8 @@ private def renderAffineFields (nodeIndex : Nat) (a : AssignPlan) : Except JaxCo
 /-- The scatter counterpart of `requireJaxSupport` (`checkJaxScatterSupport` in `Executable.lean`):
     the scatter checker is re-run under `sigs`, then the one JAX support policy grades the compute
     half. Located at `nodeIndex`. Passes `.booleanReach` (the assignment renderer's profile): real,
-    max-plus and min-plus destinations, Boolean sources under tropical or real statements; a Boolean
-    DESTINATION scatter stays refused by `checkJaxScatterSupport` itself. -/
+    max-plus, min-plus and Boolean destinations, Boolean sources under tropical or real statements; a
+    real source into a Boolean DESTINATION is refused as `sourceDType`. -/
 def requireJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedScatterPlan) : Except JaxCodegenError Unit :=
   match checkJaxScatterSupport sigs nodeIndex checked .booleanReach with
@@ -1076,7 +1076,7 @@ def buildAssignFixture (name : String) (sigs : Array TensorSignature) (a : Assig
     `affineReference` returns static plan DATA for the `f64`/`f32` real sum-product, tropical and
     (`.booleanReach`) Boolean-reachability fragment described at the top of this file (plain/unary
     reads, Boolean-source reads, Boolean-destination assignments with Iverson include tables,
-    scatters (real, max-plus and min-plus compute halves, never a Boolean destination),
+    scatters (real, max-plus, min-plus and Boolean-destination compute halves),
     pointwise/axiswise steps and single-axis scans, no outer contextual
     assignment); every unsupported category fails loud with its located `JaxCodegenError`. -/
 def generateNamed (mode : LoweringMode) (plan : PreparedPlan) :

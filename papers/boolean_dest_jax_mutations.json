@@ -1,0 +1,15 @@
+[
+  {
+    "label": "BJ1 (the closing destination-dtype check is back: a Boolean destination is refused under every profile)",
+    "task": "B2",
+    "file": "LeanNCD/Eval/Plan/Executable.lean",
+    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile\n",
+    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile\n  match sigs[checked.plan.compute.destinationSlot]? with\n  | some destSig =>\n      unless destSig.dtype == (jaxRealCarrier checked.storageKind).1 do\n        throw (.destinationDType nodeIndex checked.plan.compute.destinationSlot destSig.dtype)\n  | none => pure ()\n",
+    "targets": [
+      "Eval.Plan.ExecutableTest"
+    ],
+    "expect": [
+      "ExecutableTest.lean:2293:0: Expression"
+    ]
+  }
+]

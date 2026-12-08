@@ -1,6 +1,6 @@
 # Boolean-destination scatter, Slice B1: the Lean compile path
 
-Status: landed on the `worktree-boolean-dest-b1` branch. B2 (JAX) is not started.
+Status: landed (local main 2cac4d99). B2 (JAX) is `papers/boolean_dest_jax_record.md`.
 
 ## Goal and result
 
@@ -51,14 +51,15 @@ binary32 plan (`storageKindMismatch`); the f32 fixtures carry one unrelated `f32
 ## State of the JAX side (unchanged by B1)
 
 A compiled Boolean-destination scatter now reaches `checkJaxScatterSupport`, where the closing destination-dtype check refuses
-it as `destinationDType` under every profile; the Python runtime still refuses a Boolean-algebra scatter. Both come off in B2.
+it as `destinationDType` under every profile; the Python runtime still refuses a Boolean-algebra scatter. Both came off in B2
+(`papers/boolean_dest_jax_record.md`).
 
 ## Parked (Rule 14; B2 does not need them)
 
 1. A Boolean destination written through a unary function or a division holds that value, not a clamped truth value
    (`exp(-1)` stays `0.3679`), identically in the reference and both plans. Pinned, not endorsed; whether a predicate
    should clamp is a semantics question, not a B1 one.
-2. Unverified shapes: a predicate scatter inside a scan body with a collision or a strided slot (only the constant-slot
-   `scanConstPred` is run), and multi-writer collection into one predicate destination (the reference refuses
-   `multiWriterScatter` on the probe program, so there is nothing to compare yet).
+2. Unverified shapes: multi-writer collection into one predicate destination (the reference refuses
+   `multiWriterScatter` on the probe program, so there is nothing to compare yet). A predicate scatter inside a scan body
+   (strided and pinned-constant, with collisions) was verified afterwards, in B2's review: `ScatterSurfaceTest`.
 3. No numeric constant factor exists in the DSL, so a constant in a Boolean-destination scatter cannot be written.
