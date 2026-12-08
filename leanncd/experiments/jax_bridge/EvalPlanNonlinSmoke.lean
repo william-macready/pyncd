@@ -1935,6 +1935,127 @@ def vitProg32 : TLProgram := tlprog!{
   H[q, m, l +1]    := R1[q, m] + Y[q, m]
 }
 
+/-! ### 1-D U-Net (two levels): pooling, upsampling and skip connections
+
+The conv fixtures above have no resolution change on the way back up. Here an encoder level (causal convolution, relu), a
+pool to half the length, a bottleneck convolution, an upsample back to full length, a skip connection from the encoder and a
+decoder convolution with a 1x1 output convolution. Two programs cover the variants:
+* `unet1d_add`: MAX pool (`maxreduce(E1[2 * p + k, d])`, window axis `k`), TRANSPOSED-convolution upsample (the bijective
+  multi-axis scatter `Up[2 * p + k, d]`), the skip as a SUM.
+* `unet1d_cat`: MEAN pool (the scalar input `Hf = 1 / 2` times a window sum), NEAREST-neighbour upsample (a 1x1 convolution `Q`,
+  then two scatters `Up[2 * p]`, `Up[2 * p + 1]` into one tensor), the skip as a CONCATENATION along channels (two scatters
+  `Cat[o, 1 * d]`, `Cat[o, 1 * d + 5]` into one tensor) read by the decoder convolution.
+Every convolution is causal (a negative index bias: left zero padding, extent preserved). Extents: o = 16, p = 8, k = 2,
+c = 4 (input AND output channels), i = 3 (encoder taps), j = 4 (bottleneck taps), d = 5, f = 6, g = 7, l = 3 (decoder taps,
+a separate axis of a separate tensor from `i`), z = 10 (concatenated channels). No two axes of one tensor share an extent. -/
+
+def unetX : Array Float := gqaGen 1.0 64        -- [u = 16, c = 4]
+def unetW1 : Array Float := gqaGen 2.0 60       -- [d = 5, i = 3, c = 4]
+def unetB1 : Array Float := convBias 1.0 5
+def unetW2 : Array Float := gqaGen 3.0 120      -- [f = 6, j = 4, d = 5]
+def unetB2 : Array Float := convBias 2.0 6
+def unetWt : Array Float := gqaGen 4.0 60       -- [d = 5, k = 2, f = 6]
+def unetW3 : Array Float := gqaGen 5.0 105      -- [g = 7, l = 3, d = 5]
+def unetB3 : Array Float := convBias 3.0 7
+def unetWo : Array Float := gqaGen 6.0 28       -- [c = 4, g = 7]
+def unetBo : Array Float := convBias 4.0 4
+def unetWn : Array Float := gqaGen 7.0 30       -- [d = 5, f = 6]
+def unetBn : Array Float := convBias 5.0 5
+def unetWz : Array Float := gqaGen 8.0 210      -- [g = 7, l = 3, z = 10]
+/-- `Hf[]` = 1 / k for the pool window k = 2. -/
+def unetHf : Array Float := #[0.5]
+def unetAddEnv64 : HashMap String DenseTensor :=
+  env64 [("X", t64 [16, 4] unetX), ("W1", t64 [5, 3, 4] unetW1), ("B1", t64 [5] unetB1),
+         ("W2", t64 [6, 4, 5] unetW2), ("B2", t64 [6] unetB2), ("Wt", t64 [5, 2, 6] unetWt),
+         ("W3", t64 [7, 3, 5] unetW3), ("B3", t64 [7] unetB3), ("Wo", t64 [4, 7] unetWo), ("Bo", t64 [4] unetBo)]
+def unetAddEnv32 : NamedDenseEnv32 :=
+  env32 [("X", t32 [16, 4] unetX), ("W1", t32 [5, 3, 4] unetW1), ("B1", t32 [5] unetB1),
+         ("W2", t32 [6, 4, 5] unetW2), ("B2", t32 [6] unetB2), ("Wt", t32 [5, 2, 6] unetWt),
+         ("W3", t32 [7, 3, 5] unetW3), ("B3", t32 [7] unetB3), ("Wo", t32 [4, 7] unetWo), ("Bo", t32 [4] unetBo)]
+def unetCatEnv64 : HashMap String DenseTensor :=
+  env64 [("X", t64 [16, 4] unetX), ("W1", t64 [5, 3, 4] unetW1), ("B1", t64 [5] unetB1), ("Hf", t64 [] unetHf),
+         ("W2", t64 [6, 4, 5] unetW2), ("B2", t64 [6] unetB2), ("Wn", t64 [5, 6] unetWn), ("Bn", t64 [5] unetBn),
+         ("W3", t64 [7, 3, 10] unetWz), ("B3", t64 [7] unetB3), ("Wo", t64 [4, 7] unetWo), ("Bo", t64 [4] unetBo)]
+def unetCatEnv32 : NamedDenseEnv32 :=
+  env32 [("X", t32 [16, 4] unetX), ("W1", t32 [5, 3, 4] unetW1), ("B1", t32 [5] unetB1), ("Hf", t32 [] unetHf),
+         ("W2", t32 [6, 4, 5] unetW2), ("B2", t32 [6] unetB2), ("Wn", t32 [5, 6] unetWn), ("Bn", t32 [5] unetBn),
+         ("W3", t32 [7, 3, 10] unetWz), ("B3", t32 [7] unetB3), ("Wo", t32 [4, 7] unetWo), ("Bo", t32 [4] unetBo)]
+
+def unetAddProg : TLProgram := tlprog!{
+  axis o : ℕ = 16
+  axis p : ℕ = 8
+  axis k : ℕ = 2
+  tensor f64 X(u, c), W1(d, i, c), B1(d), W2(f, j, d), B2(f), Wt(d, k, f), W3(g, l, d), B3(g), Wo(c, g), Bo(c)
+  tensor f64 Y1(o, d), E1(o, d), P(p, d), Y2(p, f), E2(p, f), Up(o, d), Sk(o, d), Y3(o, g), E3(o, g), Out(o, c)
+  Y1[o, d]  := W1[d, i, c] · X[o + i - 2, c] + B1[d]
+  E1[o, d]  := relu(Y1[o, d])
+  P[p, d]   := maxreduce(E1[2 * p + k, d])
+  Y2[p, f]  := W2[f, j, d] · P[p + j - 3, d] + B2[f]
+  E2[p, f]  := relu(Y2[p, f])
+  Up[2 * p + k, d] := Wt[d, k, f] · E2[p, f]
+  Sk[o, d]  := E1[o, d] + Up[o, d]
+  Y3[o, g]  := W3[g, l, d] · Sk[o + l - 2, d] + B3[g]
+  E3[o, g]  := relu(Y3[o, g])
+  Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
+}
+def unetAddProg32 : TLProgram := tlprog!{
+  axis o : ℕ = 16
+  axis p : ℕ = 8
+  axis k : ℕ = 2
+  Y1[o, d]  := W1[d, i, c] · X[o + i - 2, c] + B1[d]
+  E1[o, d]  := relu(Y1[o, d])
+  P[p, d]   := maxreduce(E1[2 * p + k, d])
+  Y2[p, f]  := W2[f, j, d] · P[p + j - 3, d] + B2[f]
+  E2[p, f]  := relu(Y2[p, f])
+  Up[2 * p + k, d] := Wt[d, k, f] · E2[p, f]
+  Sk[o, d]  := E1[o, d] + Up[o, d]
+  Y3[o, g]  := W3[g, l, d] · Sk[o + l - 2, d] + B3[g]
+  E3[o, g]  := relu(Y3[o, g])
+  Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
+}
+
+def unetCatProg : TLProgram := tlprog!{
+  axis o : ℕ = 16
+  axis p : ℕ = 8
+  axis k : ℕ = 2
+  axis z : ℕ = 10
+  tensor f64 X(u, c), W1(d, i, c), B1(d), Hf(), W2(f, j, d), B2(f), Wn(d, f), Bn(d), W3(g, l, z), B3(g), Wo(c, g), Bo(c)
+  tensor f64 Y1(o, d), E1(o, d), P(p, d), Y2(p, f), E2(p, f), Q(p, d), Up(o, d), Cat(o, z), Y3(o, g), E3(o, g), Out(o, c)
+  Y1[o, d]  := W1[d, i, c] · X[o + i - 2, c] + B1[d]
+  E1[o, d]  := relu(Y1[o, d])
+  P[p, d]   := Hf[] · E1[2 * p + k, d]
+  Y2[p, f]  := W2[f, j, d] · P[p + j - 3, d] + B2[f]
+  E2[p, f]  := relu(Y2[p, f])
+  Q[p, d]   := Wn[d, f] · E2[p, f] + Bn[d]
+  Up[2 * p, d]     := Q[p, d]
+  Up[2 * p + 1, d] := Q[p, d]
+  Cat[o, 1 * d]     := E1[o, d]
+  Cat[o, 1 * d + 5] := Up[o, d]
+  Y3[o, g]  := W3[g, l, z] · Cat[o + l - 2, z] + B3[g]
+  E3[o, g]  := relu(Y3[o, g])
+  Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
+}
+def unetCatProg32 : TLProgram := tlprog!{
+  axis o : ℕ = 16
+  axis p : ℕ = 8
+  axis k : ℕ = 2
+  axis z : ℕ = 10
+  tensor Up(o, d), Cat(o, z)
+  Y1[o, d]  := W1[d, i, c] · X[o + i - 2, c] + B1[d]
+  E1[o, d]  := relu(Y1[o, d])
+  P[p, d]   := Hf[] · E1[2 * p + k, d]
+  Y2[p, f]  := W2[f, j, d] · P[p + j - 3, d] + B2[f]
+  E2[p, f]  := relu(Y2[p, f])
+  Q[p, d]   := Wn[d, f] · E2[p, f] + Bn[d]
+  Up[2 * p, d]     := Q[p, d]
+  Up[2 * p + 1, d] := Q[p, d]
+  Cat[o, 1 * d]     := E1[o, d]
+  Cat[o, 1 * d + 5] := Up[o, d]
+  Y3[o, g]  := W3[g, l, z] · Cat[o + l - 2, z] + B3[g]
+  E3[o, g]  := relu(Y3[o, g])
+  Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
+}
+
 /-! ### Recurrent networks over a TIME axis: a GRU, an LSTM and a bidirectional RNN
 
 Every earlier transformer scan fixture scans over the LAYER axis (weights stacked over the scan axis, one
@@ -3635,6 +3756,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "conv1d_cnn" cnnProg cnnEnv64 2 1 (some (7, 2, 1)),
     ← fixture64 "conv1d_causal" tcnProg tcnEnv64 2 0 (some (6, 2, 0)),
     ← fixture64 "vit_patch" vitProg vitEnv64 1 1 (some (20, 1, 1)) true (scans := 1),
+    ← fixture64 "unet1d_add" unetAddProg unetAddEnv64 3 0,
+    ← fixture64 "unet1d_cat" unetCatProg unetCatEnv64 3 0,
     ← fixture64 "rnn_gru" rnnGruProg rnnGruEnv64 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture64 "rnn_lstm" rnnLstmProg rnnLstmEnv64 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture64 "rnn_bi" rnnBiProg rnnBiEnv64 2 1 (some (10, 2, 1)) true (scans := 1),
@@ -3756,6 +3879,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "conv1d_cnn32" cnnProg32 cnnEnv32 2 1 (some (7, 2, 1)),
     ← fixture32 "conv1d_causal32" tcnProg32 tcnEnv32 2 0 (some (6, 2, 0)),
     ← fixture32 "vit_patch32" vitProg32 vitEnv32 1 1 (some (20, 1, 1)) true (scans := 1),
+    ← fixture32 "unet1d_add32" unetAddProg32 unetAddEnv32 3 0,
+    ← fixture32 "unet1d_cat32" unetCatProg32 unetCatEnv32 3 0,
     ← fixture32 "rnn_gru32" rnnGruProg32 rnnGruEnv32 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture32 "rnn_lstm32" rnnLstmProg32 rnnLstmEnv32 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture32 "rnn_bi32" rnnBiProg32 rnnBiEnv32 2 1 (some (10, 2, 1)) true (scans := 1),
