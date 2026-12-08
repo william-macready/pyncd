@@ -397,10 +397,15 @@ def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Has
         | some n => pure n
         | none   => throw (.shape (.unsizedAxis a.uid (.scanIteration a.name))))
       let stateNames := (base.map Stmt.lhsName).eraseDups
+      -- A scatter into step-local SCRATCH is admitted in the real (sum) sort only, as on the
+      -- checked path (`ScanCompileError.scatterScratchNotAdmitted`); a tropical or predicate one
+      -- is refused.
       for s in recur do
         if !(stateNames.contains s.lhsName) then
           match s with
-          | .scatter _ _ _ => throw (.invalidScanNode .onlyAssignInSlice)
+          | .scatter nm _ _ =>
+              unless scanStateAlgebra denv (base ++ recur) nm == .real do
+                throw (.invalidScanNode .onlyAssignInSlice)
           | _ => pure ()
       checkScanStructure scanName axes sizes stateNames base recur
       -- The state's own sort: its `unit0` allocates a cell, its `combine` is the ⊕ a write folds in.
@@ -442,8 +447,16 @@ def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Has
               ((work[nm]?).getD (DenseTensor.zeros [])) seed s slice
             work := work.insert nm updated
             stepEnv := stepEnv.insert nm updated
-          else
-            stepEnv := stepEnv.insert nm slice
+          else match s with
+            | .scatter _ slots _ =>
+                -- Scratch scatter: placed by the scan-local placement `writeScanStmtSlice` (⊕ fold,
+                -- out-of-range error) onto a FRESH `0_K` tensor every step, so nothing carries
+                -- across steps; its extent is the shared slot extent rule (`scanStateShape`).
+                let c := stateCombine nm
+                let shape ← scanStateShape sizes slots
+                let fresh : DenseTensor := ⟨shape, Array.replicate (DenseTensor.sizeOf shape) c.unit0⟩
+                stepEnv := stepEnv.insert nm (← writeScanStmtSlice c nm fresh seed s slice)
+            | _ => stepEnv := stepEnv.insert nm slice
       -- 4. return the scanned state tensors
       return stateNames.filterMap (fun nm => (work[nm]?).map (fun t => (nm, t)))
 
