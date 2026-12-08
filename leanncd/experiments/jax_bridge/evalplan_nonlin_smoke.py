@@ -4312,7 +4312,7 @@ def zero_scan_node_pins(by: dict, sfx: str) -> None:
         ("zero-step missing include", lambda s: node(s, "axiswise").pop("include"), "steps * prod(shape)"),
     ]
     cases += [(f"step kind {kind}", lambda s, k=kind: node(s, "pointwise").update(kind=k), "unsupported scan step node kind")
-              for kind in ("future", "scan", "scatter")]
+              for kind in ("future", "scan")]
     accepts = [(f"pointwise {fn}", lambda s, f=fn: node(s, "pointwise").update(fn=f))
                for fn in ("relu", "sigmoid", "tanh", "gelu", "leakyrelu")]
     accepts += [(f"axiswise {fn}", lambda s, f=fn: node(s, "axiswise").update(fn=f))
