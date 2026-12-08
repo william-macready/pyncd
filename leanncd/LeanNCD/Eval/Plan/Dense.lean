@@ -387,15 +387,20 @@ from source syntax; that is Task 5.
     algebras (binary32 rides this same worker over `float32Ops`), `max`/`false` for a Boolean one,
     `max`/`min` from `∓∞` for a tropical one. The empty fibre is therefore `reduceId` and a
     collision is a sum; `ScatterPlan` carries no fill or collision-policy field, so `reduceId` and
-    `reduceOp` come from `compute.algebra` alone. -/
-private def runDenseScatterWith {α : Type} (ops : ScalarKernelOps α) (s : ScatterPlan)
-    (store : Array (DenseTensorOf α)) : Except PositionalInputError (DenseTensorOf α) := do
+    `reduceOp` come from `compute.algebra` alone.
+
+    `ctx` is the enclosing context coordinate: `[]` for a top-level scatter (`runDenseScatter`), the
+    scan step coordinate for an in-block scratch scatter (`runDenseBlock`). The placement map's
+    domain is the SOURCE iteration coordinate only; `ctx` binds the compute half's context positions
+    and is never placed. The destination is rebuilt from `reduceId` on every call. -/
+private def runDenseScatterAtWith {α : Type} (ops : ScalarKernelOps α) (s : ScatterPlan)
+    (ctx : List Int) (store : Array (DenseTensorOf α)) :
+    Except PositionalInputError (DenseTensorOf α) := do
   let a := s.compute
-  -- A scatter is admitted only as a top-level step, so its compute half runs at the empty context —
-  -- the same coordinate `runDenseAssign` supplies. Validated rather than assumed: `checkScatter`
-  -- deliberately does not check `compute.contextShape` (`checkPlan`'s `contextCheck` owns that), so
-  -- a non-empty one must fail loud here instead of silently binding no context position.
-  validateContext a []
+  -- Validated rather than assumed: `checkScatter` deliberately does not check
+  -- `compute.contextShape` (the caller's `contextCheck` owns that), so a mismatch must fail loud
+  -- here instead of silently binding no context position.
+  validateContext a ctx
   validateStore a store
   let destShape := s.destShape.toList
   -- The placement map's fields already ARE `AffineMap`'s, row per destination dimension and width per
@@ -405,7 +410,7 @@ private def runDenseScatterWith {α : Type} (ops : ScalarKernelOps α) (s : Scat
   let reduceOp ← ops.binOp a.algebra.reduceOp
   let mut data : Array α := Array.replicate (destShape.foldl (· * ·) 1) reduceId
   for sc in allCoords a.outputShape.toList do
-    let val ← denseValueAtWith ops a [] store sc
+    let val ← denseValueAtWith ops a ctx store sc
     let dc := applyAffine placement sc
     unless inBoundsPerDim destShape dc do
       throw (.scatterPlacementOutOfRange dc sc)
@@ -415,21 +420,33 @@ private def runDenseScatterWith {α : Type} (ops : ScalarKernelOps α) (s : Scat
 
 /-- Execute one checked BINARY64 scatter. **The storage-kind guard is first**, before the context
     and store checks: binary32 evidence executed here would answer a binary32 question in binary64
-    with no diagnostic anywhere. -/
-def runDenseScatter (c : CheckedScatterPlan) (store : Array DenseTensor) :
+    with no diagnostic anywhere. `ctx` is the enclosing context coordinate (see
+    `runDenseScatterAtWith`). -/
+def runDenseScatterAt (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor) :
     Except PositionalInputError DenseTensor := do
   unless c.storageKind == .float64 do
     throw (.storageKindMismatch .float64 c.storageKind)
-  runDenseScatterWith floatOps c.plan store
+  runDenseScatterAtWith floatOps c.plan ctx store
+
+/-- A top-level BINARY64 scatter: `runDenseScatterAt` at the empty context, the coordinate
+    `runDenseAssign` supplies. -/
+def runDenseScatter (c : CheckedScatterPlan) (store : Array DenseTensor) :
+    Except PositionalInputError DenseTensor :=
+  runDenseScatterAt c [] store
 
 /-- Execute one checked BINARY32 scatter, natively: `reduceId` decoded by `float32Ops`, every compute
     value from the shared traversal over `float32Ops`, nothing widened. **The storage-kind guard is
-    first**, the mirror of `runDenseScatter`'s. -/
-def runDenseScatter32 (c : CheckedScatterPlan) (store : Array DenseTensor32) :
+    first**, the mirror of `runDenseScatterAt`'s. -/
+def runDenseScatterAt32 (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor32) :
     Except PositionalInputError DenseTensor32 := do
   unless c.storageKind == .float32 do
     throw (.storageKindMismatch .float32 c.storageKind)
-  runDenseScatterWith float32Ops c.plan store
+  runDenseScatterAtWith float32Ops c.plan ctx store
+
+/-- A top-level BINARY32 scatter: `runDenseScatterAt32` at the empty context. -/
+def runDenseScatter32 (c : CheckedScatterPlan) (store : Array DenseTensor32) :
+    Except PositionalInputError DenseTensor32 :=
+  runDenseScatterAt32 c [] store
 
 -- `runDensePlan` used to live here (C3), but now that a checked outer graph can contain a `.scan`
 -- node (whose worker is `runDenseScan`, `Scan.lean`), it relocated to `EvalPlan.lean` — the only
