@@ -2144,7 +2144,7 @@ def fixture18Check : Except String Unit :=
     | none => .error "T4.18: step 0 is not a scan"
     | some raw =>
         let preacts := raw.stepBlock.steps.filterMap (fun st => match st with
-          | .pointwise q => some q.sourceSlot | .axiswise a => some a.sourceSlot | .assign _ => none)
+          | .pointwise q => some q.sourceSlot | .axiswise a => some a.sourceSlot | .assign _ | .scatter _ => none)
         match preacts[0]?, raw.stepWrites[0]? with
         | some preSlot, some w0 =>
             let bad := { raw with
@@ -2249,7 +2249,7 @@ def s6Schedule (name := "S") (base recur : List Stmt) : ScheduledProgram :=
  , env := {}, extNames := {"X3", "X6", "Y3", "Z32"}, explicitSizes := {} }
 
 def s6AllAssign (steps : Array BlockStep) : Bool :=
- steps.all (fun s => match s with | .assign _ => true | .pointwise _ | .axiswise _ => false)
+ steps.all (fun s => match s with | .assign _ => true | .pointwise _ | .axiswise _ | .scatter _ => false)
 
 def s6Accept (label : String) (sched : ScheduledProgram) (scanIndex : Nat)
    (stateSig : TensorSignature) (baseShapes stepShapes : Array (Array Nat))
@@ -2465,9 +2465,17 @@ def s6ContextAffine : Stmt :=
 
 def s6ScratchScatter : Stmt :=
   .scatter "T" [.affine (.scale 2 s6j)] (s6rhs "X3" [.axis s6j])
+-- A real (sum) scatter into step-local scratch is admitted (`BlockStep.scatter`) ...
+#guard (prepareEvalPlan (s6Schedule "bad"
+    [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
+    [s6ScratchScatter, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])])
+    (InputSignature.ofDenseInputs s6Inputs)).isOk
+-- ... a tropical one is refused.
+def s6ScratchScatterMax : Stmt :=
+  .scatter "T" [.affine (.scale 2 s6j)] { s6rhs "X3" [.axis s6j] with agg := .max }
 #guard s6Cause
     [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
-    [s6ScratchScatter, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])] ==
+    [s6ScratchScatterMax, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])] ==
   some (.scan (.scatterScratchNotAdmitted "bad" "T" 0))
 
 def s6ExtentMismatchBase :=

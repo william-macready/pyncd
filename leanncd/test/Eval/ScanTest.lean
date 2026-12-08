@@ -122,9 +122,9 @@ run_cmd do
       throwError s!"4c mutation check: Combine.real should give 2.0 on this rhs, got {repr R.data} \
 (if this fails, the test above may be passing for the wrong reason)"
 
--- A scatter-shaped per-step scratch is outside S-B: only persistent state writes may place an
--- affine dense source slice. Reject it before evaluating the scratch RHS, even when the extent-one
--- scan has no dynamic recurrence iterations.
+-- A real (sum) scatter into per-step scratch is admitted (scan scratch scatter): it is placed onto a
+-- fresh `0_K` tensor every step. A tropical one is still refused before evaluating the scratch RHS,
+-- even when the extent-one scan has no dynamic recurrence iterations.
 run_cmd do
   let i := ax "i" 1; let l := ax "l" 9
   let Z := tensorOf [] [0]; let X := tensorOf [2] [1, 2]
@@ -138,9 +138,14 @@ run_cmd do
   let recur : Stmt := .assign "S" [.iterNext l]
     { body := { terms := [{ factors := [.read "S" [.axis l]] }] }, nonlin := .identity }
   match evalScanF64 [] env sizes (.scan "S" [l] [base] [scratch, recur] false) with
+  | .ok _ => pure ()
+  | .error e => throwError s!"scan-scatter scratch: expected admission, got {e}"
+  let scratchMax : Stmt := .scatter "Tmp" [.affine (.scale 2 i)]
+    { body := { terms := [{ factors := [.read "X" [.axis i]] }] }, nonlin := .identity, agg := .max }
+  match evalScanF64 [] env sizes (.scan "S" [l] [base] [scratchMax, recur] false) with
   | .error (.invalidScanNode .onlyAssignInSlice) => pure ()
-  | .error e => throwError s!"scan-scatter scratch: wrong error: {e}"
-  | .ok _ => throwError "scan-scatter scratch: expected rejection"
+  | .error e => throwError s!"tropical scan-scatter scratch: wrong error: {e}"
+  | .ok _ => throwError "tropical scan-scatter scratch: expected rejection"
 
 -- (a) External read at the CURRENT coordinate: S[l+1] := S[l] + X[l], X plain, indexed by the
 -- loop axis itself (distinct from RC4's rejected look-AHEAD X[l+1] case). Verified: S=[1,11,31].
