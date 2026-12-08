@@ -661,8 +661,8 @@ private def renderAffineFields (nodeIndex : Nat) (a : AssignPlan) : Except JaxCo
 /-- The scatter counterpart of `requireJaxSupport` (`checkJaxScatterSupport` in `Executable.lean`):
     the scatter checker is re-run under `sigs`, then the one JAX support policy grades the compute
     half. Located at `nodeIndex`. Passes `.booleanReach` (the assignment renderer's profile): real,
-    max-plus and min-plus destinations, Boolean sources under tropical or real statements; a Boolean
-    DESTINATION scatter stays refused by `checkJaxScatterSupport` itself. -/
+    max-plus, min-plus and Boolean destinations, Boolean sources under tropical or real statements; a
+    real source into a Boolean DESTINATION is refused as `sourceDType`. -/
 def requireJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedScatterPlan) : Except JaxCodegenError Unit :=
   match checkJaxScatterSupport sigs nodeIndex checked .booleanReach with

@@ -337,11 +337,11 @@ min), the exact left fold of `runDenseScatter`/`runDenseScatter32`, so colliding
 to Lean. An out-of-range placement is unreachable for a checked plan (`scatterRangeViolation`); the codegen
 still refuses it (`scatterPlacementOutOfRange`) rather than emit the index.
 
-Admitted: real, max-plus and min-plus scatter with plain or Boolean-source reads (a Boolean source reads
+Admitted: real, max-plus, min-plus and Boolean-destination scatter with plain or Boolean-source reads (a Boolean source reads
 true/false as `0.0`/`-inf` under max-plus, `0.0`/`+inf` under min-plus, and `1`/`0` under a real
 destination). `checkJaxScatterSupport` takes a `JaxRenderProfile` (default `.realOnly`) and forwards it to
-`jaxAssignSupported`; `requireJaxScatterSupport` in `EvalPlanCodegen.lean` passes `.booleanReach`, and a
-closing check then refuses any non-real destination under every profile. Max-plus and min-plus share every
+`jaxAssignSupported`; `requireJaxScatterSupport` in `EvalPlanCodegen.lean` passes `.booleanReach` (so a Boolean
+destination reading Boolean sources renders; see below). Max-plus and min-plus share every
 line of the runtime: `_run_scatter_node` uses `_algebra`'s `reduce_op`/`reduce_id`, the one pair the compute
 half already uses, with no per-direction branch, and the Lean fixtures come from one `TropicalDir.all` loop
 (`tropCases`, `withDir`, `tropCorpus` in `EvalPlanScatterSmoke.lean`). A Boolean DESTINATION scatter is admitted

@@ -355,4 +355,41 @@ def r2Surf : TLProgram := tlprog!{
   #[0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 10, 100, 0, 0, 0, 1, 10, 100, 0, 0, 0, 0, 0, 0]
   #[0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 10, 100, 0, 0, 0, 1, 10, 100, 0, 0, 0, 0, 0, 0]
 
+-- Boolean-destination scatter INSIDE a scan body (B2 review; `scanConstPred` above is the constant-slot case).
+-- Both shapes collide over `k` (`W` is 3 x 2, `k` is in no slot), so each cell ORs its writes. The reference,
+-- the binary64 plan and the binary32 plan agree cell for cell: the strided base/step `G[2*j, ..]` (shape
+-- [6, 3], only the even rows are ever written) and a free base with a pinned-constant step `G[=2, l +1]`
+-- (row 2 true from step 1, rows 0 and 1 keep their base value). A strided base against a free step is the
+-- same typed refusal as for a real state (`state G dimension 0 is 6 wide in its first placement but 3 wide
+-- in a later one`), by the reference and by both plans.
+def predScanStrided : TLProgram := tlprog!{
+  iter l = 3
+  predicate G(j, l)
+  tensor f32 X(j), W(j, k)
+  G[2*j, 0] := X[j]
+  G[2*j, l +1] := G[j, l] · W[j, k]
+}
+#guard compErr predScanStrided == none
+#guard agreeOf "G" predScanStrided [6, 3] #[1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]
+  #[1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]
+def predScanConstStep : TLProgram := tlprog!{
+  iter l = 3
+  predicate G(j, l)
+  tensor f32 X(j), W(j, k)
+  G[j, 0] := X[j]
+  G[=2, l +1] := G[j, l] · W[j, k]
+}
+#guard compErr predScanConstStep == none
+#guard agreeOf "G" predScanConstStep [3, 3] #[1, 0, 0, 1, 0, 0, 1, 1, 1] #[1, 0, 0, 1, 0, 0, 1, 1, 1]
+def predScanStridedBase : TLProgram := tlprog!{
+  iter l = 3
+  predicate G(j, l)
+  tensor f32 X(j), W(j, k)
+  G[2*j, 0] := X[j]
+  G[j, l +1] := G[j, l] · W[j, k]
+}
+#guard (refErr predScanStridedBase).isSome
+#guard (planErr64 predScanStridedBase).any (·.isSome)
+#guard (planErr32 predScanStridedBase).any (·.isSome)
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

@@ -47,5 +47,11 @@ and BP1 are their B2 counterparts, pointing the other way.
    because it mirrors Lean, but no JAX fixture pins one.
 3. The stale `renderScatterNode` docstring in `EvalPlanCodegen.lean` (zero seed / addition): fixing it shifts the line locators
    of manifests that pin that file (tropical L1/L2 and others), so it needs a targeted rebuild and manifest reruns.
-4. Boolean-destination scatter inside a scan body and multi-writer collection are still unverified in the checked path (B1
-   item 2), so they are not fixtured here either.
+4. Multi-writer collection into one predicate destination is still unverified (the reference refuses `multiWriterScatter`).
+   Boolean-destination scatter INSIDE a scan body is now verified (strided and pinned-constant shapes, with collisions) and
+   pinned in `ScatterSurfaceTest`; JAX scan bodies do not render scatters, so there is no JAX fixture for it.
+5. Only `boolDest_collide` kills a mutant that makes an emitted Boolean scatter silently real-sum (the other three fixtures are
+   collision-free, so their bits match either way); the driver's scatter-node algebra pin is the second guard.
+6. The pinned `exp`/`division` cells in `BoolDestScatterTest` hold non-0/1 values although `Eval/Scatter.lean` and
+   `Eval/Eval.lean` state that a predicate destination stays {0,1}: the three backends agree, the documented invariant is
+   what they all violate. A semantics question for the owner, not a B2 one.
