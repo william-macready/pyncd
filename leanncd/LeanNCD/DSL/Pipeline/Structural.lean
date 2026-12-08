@@ -975,7 +975,12 @@ def checkStmtAxisKinds (s : Stmt) : Except CompileError Unit := do
     predicate-output invariant rather than two independently drifting copies.
 
     Order is nonlinearity BEFORE aggregation, matching `checkDtypes`'s original arm: a statement
-    violating both reports `predicateNonlin`. `.recurMorphism` carries no predicate obligation here
+    violating both reports `predicateNonlin`. After both, a unary-function factor (`exp/log/sin/cos/
+    sqrt`, or the `recip` that `/` sugars to) is `predicateNonBoolean`: a predicate holds 0/1 and
+    `Combine.bool`'s OR cannot make such a value one (`exp(-1)` would be stored as `0.3679`, `E / D`
+    as `0.5`), so the program is refused rather than silently diverging from the declared sort; the
+    rule is syntactic, so it also refuses the cases (`sqrt` of a 0/1 source) that happen to stay
+    Boolean. `.recurMorphism` carries no predicate obligation here
     (`checkDtypes` rejects it outright for an unrelated reason — see its own arm). -/
 def checkPredicateOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :=
   match s with
@@ -984,7 +989,16 @@ def checkPredicateOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :
       | some (.predicate _ _) =>
           if !(rhs.nonlin == .identity) then throw (CompileError.predicateNonlin nm)
           else if !(rhs.agg == .sum) then throw (CompileError.predicateAgg nm)
-          else pure ()
+          else
+            for t in rhs.body.terms do
+              for f in t.factors do
+                match f with
+                | .unaryFn op src _ =>
+                    let shown := match op with
+                      | .log => s!"log({src})" | .exp => s!"exp({src})" | .sin => s!"sin({src})"
+                      | .cos => s!"cos({src})" | .sqrt => s!"sqrt({src})" | .recip => s!"/ {src}"
+                    throw (CompileError.predicateNonBoolean nm shown)
+                | _ => pure ()
       | _ => pure ()
   | .recurMorphism _ _ _ => pure ()
 
