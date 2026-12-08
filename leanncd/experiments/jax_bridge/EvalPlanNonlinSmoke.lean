@@ -64,6 +64,12 @@ def countKinds (p : PreparedPlan) : Nat × Nat × Nat :=
     | .assign _ => (a + 1, pw, aw) | .pointwise _ => (a, pw + 1, aw)
     | .axiswise _ => (a, pw, aw + 1) | _ => (a, pw, aw)) (0, 0, 0)
 
+/-- Number of `.scatter` steps inside the step blocks of the plan's scans (a scratch scatter in a scan step). -/
+def countScanScatters (p : PreparedPlan) : Nat :=
+  p.plan.raw.steps.foldl (fun n st => match st with
+    | .scan sc => sc.stepBlock.steps.foldl (fun n s => match s with | .scatter _ => n + 1 | _ => n) n
+    | _ => n) 0
+
 /-- Number of inline unary reads in the prepared plan's assignment steps. -/
 def countUnary (p : PreparedPlan) : Nat :=
   (flatSteps p).foldl (fun n st => match st with
@@ -76,18 +82,21 @@ def countUnary (p : PreparedPlan) : Nat :=
     the total step count and the `(assign, pointwise, axiswise)` counts exactly, so a silent change
     to how a program compiles is loud. For a scan fixture those counts are over the steps INSIDE the
     scan's base and step blocks (`flatSteps`), and `scans` pins the number of scan steps (default 0:
-    a fixture that unexpectedly compiles to a scan fails). -/
+    a fixture that unexpectedly compiles to a scan fails). `scanScatters` pins the number of scatter
+    steps inside scan step blocks (default 0); `exact` counts them on top of its three kinds. -/
 def checkAndRender (name : String) (p : PreparedPlan) (minPw minAw : Nat)
-    (exact : Option (Nat × Nat × Nat) := none) (unaryOk : Bool := false) (scans : Nat := 0) :
-    IO String := do
+    (exact : Option (Nat × Nat × Nat) := none) (unaryOk : Bool := false) (scans : Nat := 0)
+    (scanScatters : Nat := 0) : IO String := do
   unless countScans p == scans do
     throw (IO.userError s!"{name}: expected {scans} scan step(s), prepared plan has {countScans p}")
+  unless countScanScatters p == scanScatters do
+    throw (IO.userError s!"{name}: expected {scanScatters} scatter step(s) in scan step blocks, prepared plan has {countScanScatters p}")
   let (pw, aw) := countSteps p
   unless pw ≥ minPw && aw ≥ minAw do
     throw (IO.userError s!"{name}: expected >= {minPw} pointwise and >= {minAw} axiswise steps, prepared plan has {pw} and {aw}")
   if let some (ea, epw, eaw) := exact then
     let (a, pw', aw') := countKinds p
-    unless (a, pw', aw') == (ea, epw, eaw) && (flatSteps p).size == ea + epw + eaw do
+    unless (a, pw', aw') == (ea, epw, eaw) && (flatSteps p).size == ea + epw + eaw + scanScatters do
       throw (IO.userError s!"{name}: expected {ea} assign / {epw} pointwise / {eaw} axiswise ({ea + epw + eaw} steps), prepared plan has {a} / {pw'} / {aw'} ({(flatSteps p).size} steps)")
   match generateNamed .einsumOnly p with
   | .error (.unsupportedStep _) | .error (.unsupportedStorageKind _) => pure ()
@@ -122,9 +131,9 @@ def header (name : String) (p : PreparedPlan) (planData : String) : String :=
     the scan survey's `surveyFixture64`). -/
 def fixtureOfSched64 (name : String) (sched : ScheduledProgram) (inputs : HashMap String DenseTensor)
     (minPw : Nat) (minAw : Nat) (exact : Option (Nat × Nat × Nat))
-    (unaryOk : Bool) (scans : Nat) : IO String := do
+    (unaryOk : Bool) (scans : Nat) (scanScatters : Nat := 0) : IO String := do
   let p ← prepared name sched (InputSignature.ofDenseInputs inputs)
-  let planData ← checkAndRender name p minPw minAw exact unaryOk scans
+  let planData ← checkAndRender name p minPw minAw exact unaryOk scans scanScatters
   let report ← match runPreparedDense p inputs with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"{name} Dense run failed: {repr e.cause}")
@@ -146,20 +155,20 @@ def fixtureOfSched64 (name : String) (sched : ScheduledProgram) (inputs : HashMa
 /-- One binary64 named fixture. -/
 def fixture64 (name : String) (prog : TLProgram) (inputs : HashMap String DenseTensor)
     (minPw : Nat := 0) (minAw : Nat := 0) (exact : Option (Nat × Nat × Nat) := none)
-    (unaryOk : Bool := false) (scans : Nat := 0) : IO String := do
-  fixtureOfSched64 name (← scheduled name prog) inputs minPw minAw exact unaryOk scans
+    (unaryOk : Bool := false) (scans : Nat := 0) (scanScatters : Nat := 0) : IO String := do
+  fixtureOfSched64 name (← scheduled name prog) inputs minPw minAw exact unaryOk scans scanScatters
 
 /-- The binary32 sibling, over `runPreparedDense32`; also pins that the plan is binary32. -/
 def fixture32 (name : String) (prog : TLProgram) (inputs : NamedDenseEnv32)
     (minPw : Nat := 0) (minAw : Nat := 0) (exact : Option (Nat × Nat × Nat) := none)
-    (unaryOk : Bool := false) (scans : Nat := 0) : IO String := do
+    (unaryOk : Bool := false) (scans : Nat := 0) (scanScatters : Nat := 0) : IO String := do
   let sched ← scheduled name prog
   let sig ← match InputSignature.ofDenseInputs32ForDecls sched.decls inputs with
     | .ok s => pure s
     | .error e => throw (IO.userError s!"{name} binary32 signature failed: {repr e}")
   let p ← prepared name sched sig
   unless p.plan.storageKind == .float32 do throw (IO.userError s!"{name} is not a binary32 plan")
-  let planData ← checkAndRender name p minPw minAw exact unaryOk scans
+  let planData ← checkAndRender name p minPw minAw exact unaryOk scans scanScatters
   let report ← match runPreparedDense32 p inputs with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"{name} binary32 Dense run failed: {repr e.cause}")
@@ -2057,6 +2066,152 @@ def unetCatProg32 : TLProgram := tlprog!{
   Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
 }
 
+/-! ### 1-D U-Net inside a scan, and a colliding scratch scatter in a scan step
+
+`unet1d_add_scan` / `unet1d_cat_scan`: a 3-step scan (`iter t = 3`) whose state `Z(o, c, t)` starts at `X` and whose step is one full pass
+of `unet1d_add` / `unet1d_cat` above (same weights and extents) with the residual state write `Z[o, c, t + 1] := Z[o, c, t] + Out[o, c]`.
+The upsample is a SINGLE-WRITER scatter into step-local scratch `Up` (the scan-step scratch-scatter admission): the transposed
+convolution `Up[2 * p + k, d]` (add) and the nearest-neighbour `Up[2 * p + k, d] := Ones[k] · Q[p, d]` (cat, `Ones` all ones). The cat
+variant writes the concatenation skip as SPLIT WEIGHTS: `W3a` / `W3b` are the `z < 5` / `z ≥ 5` halves of `unetWz` (`unet1d_cat`'s `W3`),
+so one step equals `unet1d_cat`'s model exactly. `scan_scratch_collide`: the overlapping stride-1 placement `Up[p + j, d]` (p = 4, j = 3:
+rows 1 to 4 are written two or three times), so the ⊕ (real sum) collision rule of a scratch scatter is pinned; extents o = 6, c = 2,
+f = 4, d = 5. -/
+
+/-- The `[g = 7, l = 3, d = 5]` half of `unetWz` (`[g, l, z = 10]`) at channel offset `off` (0: the `E1` half, 5: the `Up` half). -/
+def unetWzHalf (off : Nat) : Array Float :=
+  (Array.range 105).map fun n => unetWz[(n / 5) * 10 + off + n % 5]!
+def unetOnes : Array Float := #[1.0, 1.0]
+def collideX0 : Array Float := gqaGen 9.0 12    -- [o = 6, c = 2]
+def collideWe : Array Float := gqaGen 10.0 8    -- [f = 4, c = 2]
+def collideWc : Array Float := gqaGen 11.0 60   -- [d = 5, j = 3, f = 4]
+def collideWy : Array Float := gqaGen 12.0 10   -- [c = 2, d = 5]
+def unetCatScanEnv64 : HashMap String DenseTensor :=
+  env64 [("X", t64 [16, 4] unetX), ("W1", t64 [5, 3, 4] unetW1), ("B1", t64 [5] unetB1), ("Hf", t64 [] unetHf),
+         ("W2", t64 [6, 4, 5] unetW2), ("B2", t64 [6] unetB2), ("Wn", t64 [5, 6] unetWn), ("Bn", t64 [5] unetBn), ("Ones", t64 [2] unetOnes),
+         ("W3a", t64 [7, 3, 5] (unetWzHalf 0)), ("W3b", t64 [7, 3, 5] (unetWzHalf 5)), ("B3", t64 [7] unetB3), ("Wo", t64 [4, 7] unetWo),
+         ("Bo", t64 [4] unetBo)]
+def unetCatScanEnv32 : NamedDenseEnv32 :=
+  env32 [("X", t32 [16, 4] unetX), ("W1", t32 [5, 3, 4] unetW1), ("B1", t32 [5] unetB1), ("Hf", t32 [] unetHf),
+         ("W2", t32 [6, 4, 5] unetW2), ("B2", t32 [6] unetB2), ("Wn", t32 [5, 6] unetWn), ("Bn", t32 [5] unetBn), ("Ones", t32 [2] unetOnes),
+         ("W3a", t32 [7, 3, 5] (unetWzHalf 0)), ("W3b", t32 [7, 3, 5] (unetWzHalf 5)), ("B3", t32 [7] unetB3), ("Wo", t32 [4, 7] unetWo),
+         ("Bo", t32 [4] unetBo)]
+def collideEnv64 : HashMap String DenseTensor :=
+  env64 [("X0", t64 [6, 2] collideX0), ("We", t64 [4, 2] collideWe), ("Wc", t64 [5, 3, 4] collideWc), ("Wy", t64 [2, 5] collideWy)]
+def collideEnv32 : NamedDenseEnv32 :=
+  env32 [("X0", t32 [6, 2] collideX0), ("We", t32 [4, 2] collideWe), ("Wc", t32 [5, 3, 4] collideWc), ("Wy", t32 [2, 5] collideWy)]
+
+def unetAddScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 16
+  axis p : ℕ = 8
+  axis k : ℕ = 2
+  tensor f64 X(o, c), W1(d, i, c), B1(d), W2(f, j, d), B2(f), Wt(d, k, f), W3(g, l, d), B3(g), Wo(c, g), Bo(c)
+  tensor f64 Z(o, c, t), Y1(o, d), E1(o, d), P(p, d), Y2(p, f), E2(p, f), Up(o, d), Sk(o, d), Y3(o, g), E3(o, g), Out(o, c)
+  Z[o, c, 0] := X[o, c]
+  Y1[o, d]  := W1[d, i, c] · Z[o + i - 2, c, t] + B1[d]
+  E1[o, d]  := relu(Y1[o, d])
+  P[p, d]   := maxreduce(E1[2 * p + k, d])
+  Y2[p, f]  := W2[f, j, d] · P[p + j - 3, d] + B2[f]
+  E2[p, f]  := relu(Y2[p, f])
+  Up[2 * p + k, d] := Wt[d, k, f] · E2[p, f]
+  Sk[o, d]  := E1[o, d] + Up[o, d]
+  Y3[o, g]  := W3[g, l, d] · Sk[o + l - 2, d] + B3[g]
+  E3[o, g]  := relu(Y3[o, g])
+  Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
+  Z[o, c, t +1] := Z[o, c, t] + Out[o, c]
+}
+
+def unetAddScanProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 16
+  axis p : ℕ = 8
+  axis k : ℕ = 2
+  tensor X(o, c), W1(d, i, c), B1(d), W2(f, j, d), B2(f), Wt(d, k, f), W3(g, l, d), B3(g), Wo(c, g), Bo(c)
+  tensor Z(o, c, t), Y1(o, d), E1(o, d), P(p, d), Y2(p, f), E2(p, f), Up(o, d), Sk(o, d), Y3(o, g), E3(o, g), Out(o, c)
+  Z[o, c, 0] := X[o, c]
+  Y1[o, d]  := W1[d, i, c] · Z[o + i - 2, c, t] + B1[d]
+  E1[o, d]  := relu(Y1[o, d])
+  P[p, d]   := maxreduce(E1[2 * p + k, d])
+  Y2[p, f]  := W2[f, j, d] · P[p + j - 3, d] + B2[f]
+  E2[p, f]  := relu(Y2[p, f])
+  Up[2 * p + k, d] := Wt[d, k, f] · E2[p, f]
+  Sk[o, d]  := E1[o, d] + Up[o, d]
+  Y3[o, g]  := W3[g, l, d] · Sk[o + l - 2, d] + B3[g]
+  E3[o, g]  := relu(Y3[o, g])
+  Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
+  Z[o, c, t +1] := Z[o, c, t] + Out[o, c]
+}
+
+def unetCatScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 16
+  axis p : ℕ = 8
+  axis k : ℕ = 2
+  tensor f64 X(o, c), W1(d, i, c), B1(d), Hf(), W2(f, j, d), B2(f), Wn(d, f), Bn(d), Ones(k), W3a(g, l, d), W3b(g, l, d), B3(g), Wo(c, g), Bo(c)
+  tensor f64 Z(o, c, t), Y1(o, d), E1(o, d), P(p, d), Y2(p, f), E2(p, f), Q(p, d), Up(o, d), Y3(o, g), E3(o, g), Out(o, c)
+  Z[o, c, 0] := X[o, c]
+  Y1[o, d]  := W1[d, i, c] · Z[o + i - 2, c, t] + B1[d]
+  E1[o, d]  := relu(Y1[o, d])
+  P[p, d]   := Hf[] · E1[2 * p + k, d]
+  Y2[p, f]  := W2[f, j, d] · P[p + j - 3, d] + B2[f]
+  E2[p, f]  := relu(Y2[p, f])
+  Q[p, d]   := Wn[d, f] · E2[p, f] + Bn[d]
+  Up[2 * p + k, d] := Ones[k] · Q[p, d]
+  Y3[o, g]  := W3a[g, l, d] · E1[o + l - 2, d] + W3b[g, l, d] · Up[o + l - 2, d] + B3[g]
+  E3[o, g]  := relu(Y3[o, g])
+  Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
+  Z[o, c, t +1] := Z[o, c, t] + Out[o, c]
+}
+
+def unetCatScanProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 16
+  axis p : ℕ = 8
+  axis k : ℕ = 2
+  tensor X(o, c), W1(d, i, c), B1(d), Hf(), W2(f, j, d), B2(f), Wn(d, f), Bn(d), Ones(k), W3a(g, l, d), W3b(g, l, d), B3(g), Wo(c, g), Bo(c)
+  tensor Z(o, c, t), Y1(o, d), E1(o, d), P(p, d), Y2(p, f), E2(p, f), Q(p, d), Up(o, d), Y3(o, g), E3(o, g), Out(o, c)
+  Z[o, c, 0] := X[o, c]
+  Y1[o, d]  := W1[d, i, c] · Z[o + i - 2, c, t] + B1[d]
+  E1[o, d]  := relu(Y1[o, d])
+  P[p, d]   := Hf[] · E1[2 * p + k, d]
+  Y2[p, f]  := W2[f, j, d] · P[p + j - 3, d] + B2[f]
+  E2[p, f]  := relu(Y2[p, f])
+  Q[p, d]   := Wn[d, f] · E2[p, f] + Bn[d]
+  Up[2 * p + k, d] := Ones[k] · Q[p, d]
+  Y3[o, g]  := W3a[g, l, d] · E1[o + l - 2, d] + W3b[g, l, d] · Up[o + l - 2, d] + B3[g]
+  E3[o, g]  := relu(Y3[o, g])
+  Out[o, c] := Wo[c, g] · E3[o, g] + Bo[c]
+  Z[o, c, t +1] := Z[o, c, t] + Out[o, c]
+}
+
+def collideScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis p : ℕ = 4
+  axis j : ℕ = 3
+  tensor f64 X0(o, c), We(f, c), Wc(d, j, f), Wy(c, d)
+  tensor f64 Z(o, c, t), E(p, f), R(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E[p, f]  := We[f, c] · Z[p, c, t]
+  R[p, f]  := relu(E[p, f])
+  Up[p + j, d] := Wc[d, j, f] · R[p, f]
+  Y3[o, c] := Wy[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+
+def collideScanProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis p : ℕ = 4
+  axis j : ℕ = 3
+  tensor X0(o, c), We(f, c), Wc(d, j, f), Wy(c, d)
+  tensor Z(o, c, t), E(p, f), R(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E[p, f]  := We[f, c] · Z[p, c, t]
+  R[p, f]  := relu(E[p, f])
+  Up[p + j, d] := Wc[d, j, f] · R[p, f]
+  Y3[o, c] := Wy[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+
 /-! ### 2-D U-Net (two levels): the 1-D U-Net with every spatial axis doubled
 
 The same two programs on an image `X[u, v, c]` (rows `u` = 8, columns `v` = 12, channels `c` = 4): 3 x 3 causal convolutions
@@ -3898,6 +4053,9 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "unet1d_cat" unetCatProg unetCatEnv64 3 0,
     ← fixture64 "unet2d_add" unet2dAddProg unet2dAddEnv64 3 0,
     ← fixture64 "unet2d_cat" unet2dCatProg unet2dCatEnv64 3 0,
+    ← fixture64 "unet1d_add_scan" unetAddScanProg unetAddEnv64 3 0 (scans := 1) (scanScatters := 1),
+    ← fixture64 "unet1d_cat_scan" unetCatScanProg unetCatScanEnv64 3 0 (scans := 1) (scanScatters := 1),
+    ← fixture64 "scan_scratch_collide" collideScanProg collideEnv64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "rnn_gru" rnnGruProg rnnGruEnv64 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture64 "rnn_lstm" rnnLstmProg rnnLstmEnv64 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture64 "rnn_bi" rnnBiProg rnnBiEnv64 2 1 (some (10, 2, 1)) true (scans := 1),
@@ -4023,6 +4181,9 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "unet1d_cat32" unetCatProg32 unetCatEnv32 3 0,
     ← fixture32 "unet2d_add32" unet2dAddProg32 unet2dAddEnv32 3 0,
     ← fixture32 "unet2d_cat32" unet2dCatProg32 unet2dCatEnv32 3 0,
+    ← fixture32 "unet1d_add_scan32" unetAddScanProg32 unetAddEnv32 3 0 (scans := 1) (scanScatters := 1),
+    ← fixture32 "unet1d_cat_scan32" unetCatScanProg32 unetCatScanEnv32 3 0 (scans := 1) (scanScatters := 1),
+    ← fixture32 "scan_scratch_collide32" collideScanProg32 collideEnv32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "rnn_gru32" rnnGruProg32 rnnGruEnv32 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture32 "rnn_lstm32" rnnLstmProg32 rnnLstmEnv32 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture32 "rnn_bi32" rnnBiProg32 rnnBiEnv32 2 1 (some (10, 2, 1)) true (scans := 1),
