@@ -192,6 +192,7 @@ def codegenErrorOfSupport : JaxSupportError → JaxCodegenError
   | .invalidSignatureContext n cause => .invalidSignatureContext n cause
   | .scanNonRealState n si           => .unsupportedScanState n si
   | .scanMultiAxis n                 => .unsupportedScanAxes n
+  | .scanScratchScatter n            => .unsupportedStep n
 
 /-- The one shared support gate every semantic entry point in this module runs first: the supplied
     complete table is the assignment's authority (`checkAssign` is re-run under it), then the JAX
@@ -845,6 +846,8 @@ def renderScanBlockNodes (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
         nodes := nodes.push ("{" ++ (← renderAffineFields nodeIndex a.plan) ++ ctxStr ++ "}")
     | .pointwise p => nodes := nodes.push (renderPointwiseNode p)
     | .axiswise a => nodes := nodes.push (← renderAxiswiseNode nodeIndex a stepCtxs)
+    -- unreachable behind `checkJaxScanSupport` (`scanScratchScatter`) until the runtime emits it.
+    | .scatter _ => throw (.unsupportedStep nodeIndex)
   return nodes
 
 private def renderScanBlock (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))

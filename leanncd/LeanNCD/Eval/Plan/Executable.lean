@@ -226,6 +226,9 @@ inductive JaxSupportError
   -- A scan over more (or fewer) than one history axis: the scan runtime steps ONE axis. Located at
   -- the scan's outer step index.
   | scanMultiAxis          (nodeIndex : Nat)
+  -- A scan block containing a scratch scatter (`BlockStep.scatter`): the Lean checked path runs it,
+  -- the scan runtime does not emit it yet. Located at the scan's outer step index.
+  | scanScratchScatter     (nodeIndex : Nat)
   deriving DecidableEq, BEq, Repr
 
 /-- The one real dtype and the one real sum-product algebra this backend renders for a plan of
@@ -496,6 +499,7 @@ def checkJaxScanSupport (nodeIndex : Nat) (checked : CheckedScanPlan)
       match e with
       | .assign a => checkJaxAssignSupportCtx block.tensorSigs nodeIndex a true true profile
       | .pointwise _ | .axiswise _ => pure ()
+      | .scatter _ => throw (.scanScratchScatter nodeIndex)
 
 /-- `Bool` view of the support gate, for the `Bool`-valued validators below. -/
 private def jaxSupportOk (sigs : Array TensorSignature) (checked : CheckedAssignPlan) : Bool :=
