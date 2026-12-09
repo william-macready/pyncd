@@ -122,7 +122,8 @@ MODEL_TOL = {"float64": 1e-12, "float32": 1e-6}
 # sequential binary32 accumulation: MEASURED worst scaled difference vs the float64 numpy model 2.2e-6 (`unet2d_add32`, at `Y3`) and 2.8e-6
 # (`unet2d_cat32`, at `Y3`); even the first convolution alone (36 terms) reaches 9.9e-7. 1e-5 keeps a 3.5x margin; every wrong model the
 # 2-D pins use differs by more than 1e-2, so the pin stays 1000x tighter than any bug it must catch. Binary64 keeps `MODEL_TOL`.
-MODEL_TOL_FIXTURE = {"unet2d_add32": 1e-5, "unet2d_cat32": 1e-5}
+# The 1-D U-Net SCAN fixtures run two applied steps with a residual state: MEASURED worst scaled difference vs the numpy model 9.3e-7 (`unet1d_add_scan32`, headroom 1.1x) and 5.4e-7 (`unet1d_cat_scan32`, 1.9x; max abs 1.1e-6), the rounding of step 1 feeding step 2. 1e-5 gives 10x / 19x; every wrong model their pins use differs by more than 0.5 (smallest: the odd-phase upsample 0.97, the collision last-writer-wins 0.55).
+MODEL_TOL_FIXTURE = {"unet2d_add32": 1e-5, "unet2d_cat32": 1e-5, "unet1d_add_scan32": 1e-5, "unet1d_cat_scan32": 1e-5}
 
 
 def model_tol(fixture: str) -> float:
