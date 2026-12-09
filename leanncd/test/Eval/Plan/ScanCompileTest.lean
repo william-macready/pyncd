@@ -3040,4 +3040,125 @@ def seededSrcCheck : Except String Unit :=
           | e => .error s!"seededSrc: wrong reference refusal: {e}"
 run_cmd match seededSrcCheck with | .ok _ => pure () | .error m => throwError m
 
+/-! ## Scan scratch scatter: reference == checked Dense, bitwise
+
+A single-writer real (sum) scatter into step-local scratch is admitted on BOTH paths: the checked plan
+(`BlockStep.scatter`, placed by the top-level `ScatterPlan` worker) and the reference
+(`Eval/Scan.lean`: source basis `scanScatterSourceAxes`, ⊕ fold via `writeScanStmtSlice` onto a fresh
+`0_K` tensor every step). The Python differential compares only the checked path with JAX, so these
+pins are what tie the REFERENCE to it. Three shapes: `ssTconv` (transposed conv `Up[2p+k, d]` with a
+summed RHS-only axis `f`), `ssNn` (nearest-neighbour multi-axis row, `k` on both sides), `ssCollide`
+(`Up[p+j, d]`, overlapping rows: cells receive 1..3 distinct contributions, so overwrite instead of
+⊕ changes the value). Each is run for 2 steps, so the scratch feeds the state. `ssTwoWriters` must
+still be refused by both paths with `duplicateScratchProducer`. -/
+
+def ssGen (seed : Float) (n : Nat) : Array Float :=
+  (Array.range n).map fun i => Float.sin (seed + 0.7 * i.toFloat) * 0.5
+def ssEnv (xs : List (String × List Nat)) : HashMap String DenseTensor :=
+  HashMap.ofList (xs.zipIdx.map fun ((n, s), i) =>
+    (n, ⟨s, ssGen (i.toFloat + 1.0) (s.foldl (· * ·) 1)⟩))
+def ssSched (prog : TLProgram) : Except String ScheduledProgram :=
+  match prog.compileToScheduled.run 0 with
+  | .error _ _ => .error "source program no longer compiles"
+  | .ok s _ => .ok s
+
+/-- `prog` is ACCEPTED by `prepareEvalPlan`, runs on the checked Dense path, is accepted by the
+    reference, and the two `Z` histories are bit-identical (same shape, same `Float.toBits`). -/
+def ssRefEqDense (name : String) (prog : TLProgram) (env : HashMap String DenseTensor) :
+    Except String Unit := do
+  let sched ← ssSched prog
+  let p ← match prepareEvalPlan sched (InputSignature.ofDenseInputs env) with
+    | .error f => throw s!"{name}: expected acceptance, got {render f.cause}"
+    | .ok p => pure p
+  let d ← match runPreparedDense p env with
+    | .error f => throw s!"{name}: checked run failed: {repr f.cause}"
+    | .ok r => match r.env["Z"]? with
+      | some t => pure t | none => throw s!"{name}: checked path produced no Z"
+  let r ← match evalScheduled sched env with
+    | .error f => throw s!"{name}: reference refused: {f.error}"
+    | .ok r => match r.env["Z"]? with
+      | some t => pure t | none => throw s!"{name}: reference produced no Z"
+  unless d.shape == r.shape && d.data.map Float.toBits == r.data.map Float.toBits do
+    throw s!"{name}: reference != checked Dense\n ref   {repr r.data}\n dense {repr d.data}"
+
+def ssTconv : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  tensor f64 X0(o, c), W1(d, c), Wt(d, k, f), Wo(c, d)
+  tensor f64 Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p + k, d] := Wt[d, k, f] · E2[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssTconvEnv := ssEnv [("X0", [8, 2]), ("W1", [3, 2]), ("Wt", [3, 2, 3]), ("Wo", [2, 3])]
+
+def ssNn : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  tensor f64 X0(o, c), Wn(d, c), Gk(k), Wo(c, d)
+  tensor f64 Z(o, c, t), Q(p, d), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  Q[p, d] := Wn[d, c] · Z[2 * p, c, t]
+  Up[2 * p + k, d] := Gk[k] · Q[p, d]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssNnEnv := ssEnv [("X0", [8, 2]), ("Wn", [3, 2]), ("Gk", [2]), ("Wo", [2, 3])]
+
+def ssCollide : TLProgram := tlprog!{
+  iter t = 3
+  axis p : ℕ = 4
+  axis j : ℕ = 3
+  tensor f64 X0(o, c), We(f, c), W(d, j, f), Wo(c, d)
+  tensor f64 Z(o, c, t), E(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E[p, f] := We[f, c] · Z[p, c, t]
+  Up[p + j, d] := W[d, j, f] · E[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssCollideEnv := ssEnv [("X0", [6, 2]), ("We", [2, 2]), ("W", [2, 3, 2]), ("Wo", [2, 2])]
+
+run_cmd match ssRefEqDense "ssTconv" ssTconv ssTconvEnv with
+  | .ok _ => pure () | .error m => throwError m
+run_cmd match ssRefEqDense "ssNn" ssNn ssNnEnv with
+  | .ok _ => pure () | .error m => throwError m
+run_cmd match ssRefEqDense "ssCollide" ssCollide ssCollideEnv with
+  | .ok _ => pure () | .error m => throwError m
+
+def ssTwoWriters : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, c), Wn(d, c), Wo(c, d)
+  tensor f64 Z(o, c, t), Q(p, d), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  Q[p, d] := Wn[d, c] · Z[2 * p, c, t]
+  Up[2 * p, d] := Q[p, d]
+  Up[2 * p + 1, d] := Q[p, d]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssTwoWritersEnv := ssEnv [("X0", [8, 2]), ("Wn", [3, 2]), ("Wo", [2, 3])]
+
+/-- Two scatter writers of one scratch: refused by the plan AND the reference, by exact constructor
+    (recurrence statements 1 and 2 both produce `Up`). -/
+def ssTwoWritersCheck : Except String Unit := do
+  let sched ← ssSched ssTwoWriters
+  let cause := causeOf (prepareEvalPlan sched (InputSignature.ofDenseInputs ssTwoWritersEnv))
+  unless cause == some (.scan (.duplicateScratchProducer "Q" "Up" 1 2)) do
+    throw s!"ssTwoWriters: plan cause {(cause.map render)}, expected duplicateScratchProducer Q Up 1 2"
+  match evalScheduled sched ssTwoWritersEnv with
+  | .ok _ => throw "ssTwoWriters: the reference ACCEPTED two scratch scatter writers"
+  | .error f => match f.error with
+    | .duplicateScratchProducer "Q" "Up" 1 2 => pure ()
+    | e => throw s!"ssTwoWriters: wrong reference refusal: {e}"
+run_cmd match ssTwoWritersCheck with | .ok _ => pure () | .error m => throwError m
+
 end LeanNCD.Eval.Plan.ScanCompileTest
