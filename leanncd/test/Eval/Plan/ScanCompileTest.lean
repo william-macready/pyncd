@@ -3132,6 +3132,43 @@ run_cmd match ssRefEqDense "ssNn" ssNn ssNnEnv with
 run_cmd match ssRefEqDense "ssCollide" ssCollide ssCollideEnv with
   | .ok _ => pure () | .error m => throwError m
 
+/-! A repeated axis in one scratch slot (`Up[2 * p, p]`, `Up[p + j, p + j]`) is a diagonal placement,
+admitted on BOTH paths for scratch scatters (state rows keep `duplicateAxisInLhs`). `ssDiag` writes the
+cells `(2p, p)`; `ssDiagCollide` writes `(p + j, p + j)`, so a cell on the diagonal receives 1..3
+contributions and overwrite instead of the ⊕ fold changes the value. -/
+def ssDiag : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, c), W1(f, c), V(f), Wo(c, d)
+  tensor f64 Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p, p] := V[f] · E2[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssDiagEnv := ssEnv [("X0", [8, 2]), ("W1", [3, 2]), ("V", [3]), ("Wo", [2, 4])]
+
+def ssDiagCollide : TLProgram := tlprog!{
+  iter t = 3
+  axis p : ℕ = 4
+  axis j : ℕ = 3
+  tensor f64 X0(o, c), We(f, c), W(j, f), Wo(c, d)
+  tensor f64 Z(o, c, t), E(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E[p, f] := We[f, c] · Z[p, c, t]
+  Up[p + j, p + j] := W[j, f] · E[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssDiagCollideEnv := ssEnv [("X0", [6, 2]), ("We", [2, 2]), ("W", [3, 2]), ("Wo", [2, 6])]
+
+run_cmd match ssRefEqDense "ssDiag" ssDiag ssDiagEnv with
+  | .ok _ => pure () | .error m => throwError m
+run_cmd match ssRefEqDense "ssDiagCollide" ssDiagCollide ssDiagCollideEnv with
+  | .ok _ => pure () | .error m => throwError m
+
 def ssTwoWriters : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 8
