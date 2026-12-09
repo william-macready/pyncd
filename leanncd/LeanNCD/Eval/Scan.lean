@@ -264,8 +264,9 @@ private def checkBaseReads (scanName : String) (stateNames : List String)
     range-checked STATICALLY (`scatterWriteOutOfRange`, the first out-of-range source coordinate
     in row-major order, iteration axes at 0), as the checked backend's `scatterRangeOrFail` does at
     prepare time: the step-loop write check alone never runs when the scan takes no step (history
-    extent 1). A repeated axis (`T[2*j, j]`, checked `duplicateAxisInLhs`) is NOT refused here: no
-    reference constructor fits it (parked). -/
+    extent 1). A repeated axis (`T[2*j, j]`) is a diagonal placement and is admitted here AND by the
+    checked plan (`compileScan` Phase 1 skips `duplicateAxisInLhs` for a scratch scatter); a STATE
+    row still refuses it. -/
 private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes : HashMap UID Nat)
     (stateNames : List String) (recur : List Stmt) : Except EvalError Unit := do
   for (s, ri) in recur.zipIdx do
