@@ -170,7 +170,7 @@
     "expect": [
       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
       "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
-      "EvalPlanCodegen.lean:2971:0: Expression"
+      "EvalPlanCodegen.lean:2984:0: Expression"
     ]
   },
   {
@@ -185,7 +185,7 @@
     "expect": [
       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
       "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
-      "EvalPlanCodegen.lean:2971:0: Expression"
+      "EvalPlanCodegen.lean:2984:0: Expression"
     ]
   },
   {
@@ -241,7 +241,7 @@
       "ExecutableTest.lean:1739:0: Expression",
       "ExecutableTest.lean:1747:0: Expression",
       "ExecutableTest.lean:1773:0: Expression",
-      "EvalPlanCodegen.lean:3067:0: Expression"
+      "EvalPlanCodegen.lean:3080:0: Expression"
     ]
   },
   {

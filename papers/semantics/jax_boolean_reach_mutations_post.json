@@ -48,8 +48,8 @@
    "JaxExperiment"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegen.lean:2782:0: Expression",
-   "experiments/jax_bridge/EvalPlanCodegen.lean:2793:0: Expression"
+   "experiments/jax_bridge/EvalPlanCodegen.lean:2795:0: Expression",
+   "experiments/jax_bridge/EvalPlanCodegen.lean:2806:0: Expression"
   ]
  },
  {
@@ -75,7 +75,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegen.lean:2808:0: Expression"
+   "experiments/jax_bridge/EvalPlanCodegen.lean:2821:0: Expression"
   ]
  },
  {
@@ -88,7 +88,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegen.lean:2971:0: Expression"
+   "experiments/jax_bridge/EvalPlanCodegen.lean:2984:0: Expression"
   ]
  },
  {
@@ -101,7 +101,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegen.lean:2734:0: Expression"
+   "experiments/jax_bridge/EvalPlanCodegen.lean:2747:0: Expression"
   ]
  },
  {
