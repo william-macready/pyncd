@@ -64,7 +64,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "unet1d_add", "unet1d_add32", "unet1d_cat", "unet1d_cat32",
                         "unet2d_add", "unet2d_add32", "unet2d_cat", "unet2d_cat32",
                         "unet1d_add_scan", "unet1d_add_scan32", "unet1d_cat_scan", "unet1d_cat_scan32",
-                        "scan_scratch_collide", "scan_scratch_collide32",
+                        "scan_scratch_collide", "scan_scratch_collide32", "scan_scratch_diag", "scan_scratch_diag32",
                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
@@ -4391,6 +4391,70 @@ def scan_collide_pins(by: dict, sfx: str) -> None:
           + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
 
 
+def np_scan_diag(inp: dict, steps: int = 2, fold: str = "sum") -> dict:
+    """Numpy loop model of `scan_scratch_diag`: `scan_scratch_collide` with the repeated-axis row `Up[p + j, p + j]` (only the diagonal cells
+    `(s, s)` are written; `Wc` is `[j, f]`). `fold` builds the WRONG models of the non-vacuity pin as in `np_scan_collide`, plus "rows-only":
+    the column slot is read as a fresh free axis, so each write spreads over the whole row."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    n_p, n_j = 4, f["Wc"].shape[0]
+    rows = (np.arange(n_p)[:, None] + np.arange(n_j)[None, :]).reshape(-1)
+    zs = [f["X0"]]
+    for _ in range(steps):
+        e = zs[-1][:n_p] @ f["We"].T
+        r = np.maximum(e, 0.0)
+        vals = np.einsum("jf,pf->pj", f["Wc"], r).reshape(-1)
+        up = np.zeros((zs[-1].shape[0], f["Wy"].shape[1]))
+        if fold == "sum":
+            np.add.at(up, (rows, rows), vals)
+        elif fold == "last":
+            up[rows, rows] = vals
+        elif fold == "first":
+            up[rows[::-1], rows[::-1]] = vals[::-1]
+        elif fold == "once":
+            keep = np.bincount(rows)[rows] == 1
+            up[rows[keep], rows[keep]] = vals[keep]
+        elif fold == "rows-only":
+            np.add.at(up, rows, vals[:, None] * np.ones((1, up.shape[1])))
+        else:
+            raise ValueError(fold)
+        y3 = up @ f["Wy"].T
+        zs.append(zs[-1] + y3)
+    return {"E": e, "R": r, "Up": up, "Y3": y3, "Z": np.stack(zs, axis=-1)}
+
+
+def scan_diag_pins(by: dict, sfx: str) -> None:
+    """Pins of `scan_scratch_diag`: a scratch scatter whose row repeats an axis (`Up[p + j, p + j]`). The EMITTED placement table writes only
+    diagonal cells and collides (rows 1 to 4 hit 2-3 times); every export on Lean, eager and jit equals the `np.add.at` diagonal model; the wrong
+    models (last / first writer, written-once, whole-row spread) are rejected."""
+    name = "scan_scratch_diag" + sfx
+    fx = by[name]
+    fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    kinds = scan_step_kinds(fx)
+    assert kinds.count("scatter") == 1, (name, kinds)
+    scan = next(n for n in fx["plan"]["nodes"] if n.get("kind") == "scan")
+    node = next(n for n in scan["step"]["nodes"] if n.get("kind") == "scatter")
+    n_rows, n_cols = node["dest_shape"]
+    flat = np.asarray(node["dest_flat_index"])
+    assert n_rows == n_cols == 6 and bool(np.all(flat // n_cols == flat % n_cols)), (name, node["dest_shape"], flat.tolist())
+    hits = np.bincount(flat // n_cols, minlength=n_rows)
+    assert int(np.sum(hits > 1)) == 4 and int(hits.max()) == 3, (name, hits)
+    want = np_scan_diag(fin)
+    wrongs = {w: np_scan_diag(fin, fold=w) for w in ("last", "first", "once", "rows-only")}
+    views = conv_views(by, name)
+    exports = sorted(views["lean"])
+    assert "Z" in exports and set(exports) <= set(want), (name, exports)
+    for who, outs in views.items():
+        assert sorted(outs) == exports, (name, who, sorted(outs))
+        for n in exports:
+            check_np(name, who, n, outs[n], want[n])
+    gaps = {what: max(float(np.max(np.abs(want[n] - m[n]))) for n in exports) for what, m in wrongs.items()}
+    for what, g in gaps.items():
+        assert g > 1e-2, (name, "the diagonal sum is indistinguishable from", what, g)
+    print_conv_stats(name)
+    print(f"  {name} step kinds {kinds}; exports {exports}; writes per scratch row {hits.tolist()}; wrong-model gaps: "
+          + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
+
+
 def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     """A MALFORMED scratch-scatter node in a scan step block is rejected by the Python runtime (eager and jit) with its own message: an
     out-of-range (== size) or negative destination index, a placement table shorter than the source, a `context_pos` other than `[0]`. Parked: a MISSING
@@ -6427,6 +6491,7 @@ def main() -> None:
     # `scan_scatter_node_pins`.
     unet_scan_pins(by, sfx)
     scan_collide_pins(by, sfx)
+    scan_diag_pins(by, sfx)
     scan_scatter_node_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see

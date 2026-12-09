@@ -993,9 +993,13 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
             if (ctxIndexOf u).isSome then
               throw (scanErr warnings (.contextAxisAsAffineOutput scanName nm false ri u))
       | _ => pure ()
-    match firstDuplicateUID (scanPlacementUids slots) with
-    | some u => throw (scanErr warnings (.duplicateAxisInLhs scanName nm false ri u))
-    | none => pure ()
+    -- A repeated axis (`Up[2*j, j]`) is a diagonal placement, admitted for a SCRATCH scatter only:
+    -- the top-level `ScatterPlan` placement handles it (`scatterPlacementOrFail`) and a scatter's
+    -- ⊕ fold defines its collisions. A state row or a non-scatter statement still refuses it.
+    unless isScatter && !stateNames.contains nm do
+      match firstDuplicateUID (scanPlacementUids slots) with
+      | some u => throw (scanErr warnings (.duplicateAxisInLhs scanName nm false ri u))
+      | none => pure ()
     let advancing : List UID :=
       slots.filterMap (fun sl => match sl with | .iterNext a => some a.uid | _ => none)
     if stateNames.contains nm then
