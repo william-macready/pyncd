@@ -835,7 +835,11 @@ def buildScanWriteIndex (nodeIndex stateIndex : Nat) (stateShape outShape : List
     (the runtime reads a stacked table as step-major, which holds only for that layout).
     Pointwise/axiswise steps render as at the outer level, except that a STEP block (`stepCtxs = some
     ctxs`, the scan's step contexts in step order; `none` for the base block) hands `ctxs` to an
-    axiswise step, so a step-aware mask renders its stacked include table (`renderAxiswiseNode`). -/
+    axiswise step, so a step-aware mask renders its stacked include table (`renderAxiswiseNode`).
+    A scratch scatter renders as the outer scatter record (`renderScatterRecord`: compute half plus
+    its static `dest_flat_index` placement table); in a STEP block its compute half also carries
+    `"context_pos": [0]` (the same `ctxField` check as a step assignment). The scatter case is
+    admitted only after `checkJaxScanSupport`. -/
 def renderScanBlockNodes (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
     (ev : CheckedPlanBlock) : Except JaxCodegenError (Array String) := do
   -- a STEP block's assignment or scatter compute half: every term at context position `0`.
