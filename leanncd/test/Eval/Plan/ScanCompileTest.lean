@@ -3161,4 +3161,83 @@ def ssTwoWritersCheck : Except String Unit := do
     | e => throw s!"ssTwoWriters: wrong reference refusal: {e}"
 run_cmd match ssTwoWritersCheck with | .ok _ => pure () | .error m => throwError m
 
+/-! Review-A follow-ups. Cells no write covers hold the identity: `Up[2*p, d]` covers only the even
+rows of `Up` (o = 8), so after one step the odd rows of `Z` are EXACTLY the previous odd rows (the
+fresh scratch's `0` added), while every even row moved. -/
+def ssUncovered : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, d), Q(p, d)
+  tensor f64 Z(o, d, t), Up(o, d)
+  Z[o, d, 0] := X0[o, d]
+  Up[2 * p, d] := Q[p, d]
+  Z[o, d, t +1] := Z[o, d, t] + Up[o, d]
+}
+def ssUncoveredEnv := ssEnv [("X0", [8, 3]), ("Q", [4, 3])]
+def ssUncoveredCheck : Except String Unit := do
+  ssRefEqDense "ssUncovered" ssUncovered ssUncoveredEnv
+  let sched ← ssSched ssUncovered
+  let z ← match evalScheduled sched ssUncoveredEnv with
+    | .ok r => match r.env["Z"]? with | some t => pure t | none => throw "ssUncovered: no Z"
+    | .error f => throw s!"ssUncovered: reference refused: {f.error}"
+  let at3 (o d t : Nat) := z.get! [o, d, t]
+  for o in List.range 8 do
+    for d in List.range 3 do
+      let same := (at3 o d 1).toBits == (at3 o d 0).toBits
+      if o % 2 == 1 && !same then throw s!"ssUncovered: uncovered row {o} changed"
+      if o % 2 == 0 && same then throw s!"ssUncovered: covered row {o} did not change"
+run_cmd match ssUncoveredCheck with | .ok _ => pure () | .error m => throwError m
+
+/-- One scan `bad` over `s6l` (`n` entries) whose step holds the hand-built scratch statement. -/
+def ssSchedOf (decls : List Decl) (stmts : List ScanStmt) : ScheduledProgram :=
+  explicitF64Sched
+    { decls, stmts, env := {}, extNames := {"X3", "X6", "Y3", "Z32"}, explicitSizes := {} }
+def ssScratchSched (scratch : Stmt) (n : Nat := 3) : ScheduledProgram :=
+  ssSchedOf (.iter s6l n :: s6Decls.drop 1)
+    [.scan "bad" [s6l] [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
+      [scratch, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])] false]
+def ssRefRefuses (sched : ScheduledProgram) (ok : EvalError → Bool) : Bool :=
+  match evalScheduled sched s6Inputs with | .ok _ => false | .error f => ok f.error
+def ssPlanCause (sched : ScheduledProgram) : Option PlanCompileCause :=
+  causeOf (prepareEvalPlan sched (InputSignature.ofDenseInputs s6Inputs))
+
+-- Scratch-slot discipline: each row the checked plan refuses, the reference now refuses too
+-- (`checkScratchScatters`). Constant slot:
+def ssConstSlot := ssScratchSched (.scatter "T" [.affine (.const 3), .free s6j] (s6rhs "X3" [.axis s6j]))
+#guard ssPlanCause ssConstSlot == some (.capability (.scatterOrAffineLhs "T: constant affine LHS slot"))
+#guard ssRefRefuses ssConstSlot (fun | .scanWriteRowNotAdmitted "bad" "T" false 0 0 => true | _ => false)
+-- `.iterAt` / `.iterNext` slot on the scan axis:
+def ssIterAtSlot := ssScratchSched (.scatter "T" [.affine (.scale 2 s6j), .iterAt s6l 0] (s6rhs "X3" [.axis s6j]))
+#guard ssPlanCause ssIterAtSlot == some (.scan (.iterAtInStepBlock "bad" "T" 0 s6l.uid))
+#guard ssRefRefuses ssIterAtSlot (fun | .scanSeededAxisAsOutput "bad" "T" false 0 u => u == s6l.uid | _ => false)
+def ssIterNextSlot := ssScratchSched (.scatter "T" [.affine (.scale 2 s6j), .iterNext s6l] (s6rhs "X3" [.axis s6j]))
+#guard ssPlanCause ssIterNextSlot == some (.scan (.orphanAdvancingResult "bad" "T" 0))
+#guard ssRefRefuses ssIterNextSlot (fun | .scanSeededAxisAsOutput "bad" "T" false 0 u => u == s6l.uid | _ => false)
+-- Out-of-range image with a history extent of 1 (no step runs): refused statically on both paths.
+def ssRangeNoStep := ssScratchSched (.scatter "T" [.affine (.affine (-1) [(1, s6j)])] (s6rhs "X3" [.axis s6j])) 1
+#guard ssPlanCause ssRangeNoStep == some (.shape (.scatterImageOutOfRange "T" 0 (-1) 1 2))
+#guard ssRefRefuses ssRangeNoStep (fun | .scatterWriteOutOfRange "T" [-1] [0] => true | _ => false)
+-- A `.freeNorm` marker on an identity scratch scatter: refused by the plan (`resolveNonlinAxis`) as by
+-- the reference (`checkNormMarkers`).
+def ssFreeNormSlot := ssScratchSched
+  (.scatter "T" [.affine (.scale 2 s6j), .freeNorm s6q] (s6rhs "Z32" [.axis s6j, .axis s6q]))
+#guard ssPlanCause ssFreeNormSlot == some (.nonlin (.unmarkedReductionAxis "T" 1))
+#guard ssRefRefuses ssFreeNormSlot (fun _ => true)
+
+/-- A scratch scatter's compute reads an EARLIER scan's published state `G` at an out-of-range literal
+    pin (`G[j, 7]`, history extent 3): the checked plan's block pin check covers the scatter's compute
+    half (`checkScanBlockStatePins`), as the reference's `checkPlainStateReads` does. -/
+def ssPinR : AxisSpec := ⟨"ssPinR", 6090, .nat⟩
+def ssPinSched (pin : Int) : ScheduledProgram :=
+  ssSchedOf (.iter ssPinR 3 :: s6Decls)
+    [.scan "A" [s6l] [.assign "G" [.free s6j, .iterAt s6l 0] (s6rhs "X3" [.axis s6j])]
+        [.assign "G" [.free s6j, .iterNext s6l] (s6rhs "G" [.axis s6j, .axis s6l])] false,
+      .scan "B" [ssPinR] [.assign "S" [.iterAt ssPinR 0] (s6rhs "X3" [.const 0])]
+        [.scatter "T" [.affine (.scale 2 s6j)] (s6rhs "G" [.axis s6j, .const pin]),
+         .assign "S" [.iterNext ssPinR] (s6rhs "S" [.axis ssPinR])] false]
+#guard ssPlanCause (ssPinSched 7) == some (.scan (.plainStatePinOutOfRange "G" 1 0 0 1 7 3))
+#guard ssRefRefuses (ssPinSched 7) (fun _ => true)
+#guard ssPlanCause (ssPinSched 1) == none && !ssRefRefuses (ssPinSched 1) (fun _ => true)
+
 end LeanNCD.Eval.Plan.ScanCompileTest
