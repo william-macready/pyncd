@@ -2101,6 +2101,14 @@ def diagEnv64 : HashMap String DenseTensor :=
   env64 [("X0", t64 [6, 2] collideX0), ("We", t64 [4, 2] collideWe), ("Wc", t64 [3, 4] diagWc), ("Wy", t64 [2, 6] diagWy)]
 def diagEnv32 : NamedDenseEnv32 :=
   env32 [("X0", t32 [6, 2] collideX0), ("We", t32 [4, 2] collideWe), ("Wc", t32 [3, 4] diagWc), ("Wy", t32 [2, 6] diagWy)]
+def strideX0 : Array Float := gqaGen 15.0 16     -- [o = 8, c = 2]
+def strideW1 : Array Float := gqaGen 16.0 6      -- [f = 3, c = 2]
+def strideV : Array Float := gqaGen 17.0 3       -- [f = 3]
+def strideWo : Array Float := gqaGen 18.0 8      -- [c = 2, d = 4]
+def strideEnv64 : HashMap String DenseTensor :=
+  env64 [("X0", t64 [8, 2] strideX0), ("W1", t64 [3, 2] strideW1), ("V", t64 [3] strideV), ("Wo", t64 [2, 4] strideWo)]
+def strideEnv32 : NamedDenseEnv32 :=
+  env32 [("X0", t32 [8, 2] strideX0), ("W1", t32 [3, 2] strideW1), ("V", t32 [3] strideV), ("Wo", t32 [2, 4] strideWo)]
 def collideEnv64 : HashMap String DenseTensor :=
   env64 [("X0", t64 [6, 2] collideX0), ("We", t64 [4, 2] collideWe), ("Wc", t64 [5, 3, 4] collideWc), ("Wy", t64 [2, 5] collideWy)]
 def collideEnv32 : NamedDenseEnv32 :=
@@ -2231,6 +2239,34 @@ def diagScanProg32 : TLProgram := tlprog!{
   R[p, f]  := relu(E[p, f])
   Up[p + j, p + j] := Wc[j, f] · R[p, f]
   Y3[o, c] := Wy[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+
+/-- `scan_scratch_stride`: a repeated axis with DIFFERENT coefficients per slot, `Up[2 * p, p]` (the cells `(2p, p)`: injective, so no
+    collisions; every other cell stays at the identity). The companion of `scan_scratch_diag` (equal coefficients, colliding). -/
+def strideScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, c), W1(f, c), V(f), Wo(c, d)
+  tensor f64 Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p, p] := V[f] · E2[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+
+def strideScanProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor X0(o, c), W1(f, c), V(f), Wo(c, d)
+  tensor Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p, p] := V[f] · E2[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
   Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
 }
 
@@ -4209,6 +4245,7 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "unet2d_cat_scan" unet2dCatScanProg unet2dCatScanEnv64 3 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "scan_scratch_collide" collideScanProg collideEnv64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "scan_scratch_diag" diagScanProg diagEnv64 1 0 (scans := 1) (scanScatters := 1),
+    ← fixture64 "scan_scratch_stride" strideScanProg strideEnv64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "rnn_gru" rnnGruProg rnnGruEnv64 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture64 "rnn_lstm" rnnLstmProg rnnLstmEnv64 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture64 "rnn_bi" rnnBiProg rnnBiEnv64 2 1 (some (10, 2, 1)) true (scans := 1),
@@ -4340,6 +4377,7 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "unet2d_cat_scan32" unet2dCatScanProg32 unet2dCatScanEnv32 3 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "scan_scratch_collide32" collideScanProg32 collideEnv32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "scan_scratch_diag32" diagScanProg32 diagEnv32 1 0 (scans := 1) (scanScatters := 1),
+    ← fixture32 "scan_scratch_stride32" strideScanProg32 strideEnv32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "rnn_gru32" rnnGruProg32 rnnGruEnv32 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture32 "rnn_lstm32" rnnLstmProg32 rnnLstmEnv32 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture32 "rnn_bi32" rnnBiProg32 rnnBiEnv32 2 1 (some (10, 2, 1)) true (scans := 1),
