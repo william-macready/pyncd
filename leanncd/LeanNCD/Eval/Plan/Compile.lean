@@ -438,7 +438,9 @@ private def checkScanBlockStatePins (warnings : List EvalWarning)
       (caps.find? (·.inputSlot == s)).bind (fun c =>
         match c.source with | .external g => some g | .state _ => none)
     for step in blk.steps do
-      if let some a := step.assign? then
+      -- A scratch scatter's reads live in its `compute` half (`BlockStep.assign?` is `none` for it).
+      let a? := match step with | .scatter s => some s.compute | _ => step.assign?
+      if let some a := a? then
         checkPlainStatePins warnings stateSlotInfo stmtIdx a outer
 
 /-- External names in first-seen-read order, DERIVED from `sched.stmts` (reads minus produced) by
@@ -1264,10 +1266,16 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     if isScatter && !stateNames.contains nm then
       -- A scatter into step-local SCRATCH: the top-level `ScatterPlan` lowering
       -- (`residualizeAssignment` + `scatterPlacementOrFail` + `scatterRangeOrFail`), with the
-      -- scan context passed through. The source basis is the REFERENCE scan's own
-      -- (`scanScatterSourceAxes`, LHS source axes minus the context; RHS-only axes contract in the
-      -- compute half), so both sides evaluate the same equation. Its `Nonlin` is `.identity`
-      -- (`checkNonlinScatter`), so the destination slot is the result slot.
+      -- scan context passed through. The source basis `srcUids` is `scanScatterSourceAxes slots`
+      -- (LHS source axes only, no RHS axes) minus the scan context: the same list the reference's
+      -- `evalStmtSliceSeeded` `.scatter` arm passes as `.free` slots to `evalAssignDtypedSeeded`
+      -- (minus its step seed, the iteration axes). An RHS-only axis is in neither list, so each
+      -- path contracts it per term in its compute (`residualizeAssignment` here, the reference's
+      -- `evalAssignDtypedSeeded` there) before placement. Its `Nonlin` is `.identity`
+      -- (`checkNonlinScatter`), so the destination slot is the result slot; the slot markers are
+      -- still checked against it (`resolveNonlinAxis`, as the top-level scatter does), so a
+      -- `.freeNorm` slot is refused as the reference's `checkNormMarkers` refuses it.
+      let _ ← liftNonlin warnings (resolveNonlinAxis nm rhs.nonlin slots)
       let srcUids : List UID := ((scanScatterSourceAxes slots).map (·.uid)).filter
         (fun u => !ctxUids.contains u)
       let srcShape ←
