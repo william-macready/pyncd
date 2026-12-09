@@ -2385,6 +2385,120 @@ def unet2dCatProg32 : TLProgram := tlprog!{
   Out[o, s, c] := Wo[c, g] · E3[o, s, g] + Bo[c]
 }
 
+/-! ### 2-D U-Net INSIDE A SCAN: `unet2d_add` / `unet2d_cat` as the step of a residual scan over an image state `Z[o, s, c, t]`.
+The same step as `unet1d_add_scan` / `unet1d_cat_scan` with every spatial axis doubled (3 x 3 convolutions, 2 x 2 pools): the upsample is a
+SINGLE-WRITER multi-axis scatter into step-local scratch, `Up[2 * p + k, 2 * r + m, d]` (transposed conv `Wt[d, k, m, f]`; nearest
+neighbour `Ones[k, m]`), and the cat variant writes the concatenation skip as split weights `W3a` / `W3b` (the `z < 5` / `z >= 5` halves of
+`unet2d_cat`'s `W3`). Weights, extents and `X` are those of the feed-forward 2-D fixtures. -/
+/-- The `[g = 7, l = 3, e = 3, d = 5]` half of `u2Wz` (`[g, l, e, z = 10]`) at channel offset `off`. -/
+def u2WzHalf (off : Nat) : Array Float :=
+  (Array.range 315).map fun n => u2Wz[(n / 5) * 10 + off + n % 5]!
+def u2Ones : Array Float := #[1.0, 1.0, 1.0, 1.0]
+def unet2dCatScanEnv64 : HashMap String DenseTensor :=
+  env64 [("X", t64 [8, 12, 4] u2X), ("W1", t64 [5, 3, 3, 4] u2W1), ("B1", t64 [5] u2B1), ("Hf", t64 [] u2Hf),
+         ("W2", t64 [6, 3, 3, 5] u2W2), ("B2", t64 [6] u2B2), ("Wn", t64 [5, 6] u2Wn), ("Bn", t64 [5] u2Bn), ("Ones", t64 [2, 2] u2Ones),
+         ("W3a", t64 [7, 3, 3, 5] (u2WzHalf 0)), ("W3b", t64 [7, 3, 3, 5] (u2WzHalf 5)), ("B3", t64 [7] u2B3), ("Wo", t64 [4, 7] u2Wo), ("Bo", t64 [4] u2Bo)]
+def unet2dCatScanEnv32 : NamedDenseEnv32 :=
+  env32 [("X", t32 [8, 12, 4] u2X), ("W1", t32 [5, 3, 3, 4] u2W1), ("B1", t32 [5] u2B1), ("Hf", t32 [] u2Hf),
+         ("W2", t32 [6, 3, 3, 5] u2W2), ("B2", t32 [6] u2B2), ("Wn", t32 [5, 6] u2Wn), ("Bn", t32 [5] u2Bn), ("Ones", t32 [2, 2] u2Ones),
+         ("W3a", t32 [7, 3, 3, 5] (u2WzHalf 0)), ("W3b", t32 [7, 3, 3, 5] (u2WzHalf 5)), ("B3", t32 [7] u2B3), ("Wo", t32 [4, 7] u2Wo), ("Bo", t32 [4] u2Bo)]
+
+def unet2dAddScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis s : ℕ = 12
+  axis p : ℕ = 4
+  axis r : ℕ = 6
+  axis k : ℕ = 2
+  axis m : ℕ = 2
+  tensor f64 X(o, s, c), W1(d, i, a, c), B1(d), W2(f, j, b, d), B2(f), Wt(d, k, m, f), W3(g, l, e, d), B3(g), Wo(c, g), Bo(c)
+  tensor f64 Z(o, s, c, t), Y1(o, s, d), E1(o, s, d), P(p, r, d), Y2(p, r, f), E2(p, r, f), Up(o, s, d), Sk(o, s, d), Y3(o, s, g), E3(o, s, g), Out(o, s, c)
+  Z[o, s, c, 0] := X[o, s, c]
+  Y1[o, s, d]  := W1[d, i, a, c] · Z[o + i - 2, s + a - 2, c, t] + B1[d]
+  E1[o, s, d]  := relu(Y1[o, s, d])
+  P[p, r, d]   := maxreduce(E1[2 * p + k, 2 * r + m, d])
+  Y2[p, r, f]  := W2[f, j, b, d] · P[p + j - 2, r + b - 2, d] + B2[f]
+  E2[p, r, f]  := relu(Y2[p, r, f])
+  Up[2 * p + k, 2 * r + m, d] := Wt[d, k, m, f] · E2[p, r, f]
+  Sk[o, s, d]  := E1[o, s, d] + Up[o, s, d]
+  Y3[o, s, g]  := W3[g, l, e, d] · Sk[o + l - 2, s + e - 2, d] + B3[g]
+  E3[o, s, g]  := relu(Y3[o, s, g])
+  Out[o, s, c] := Wo[c, g] · E3[o, s, g] + Bo[c]
+  Z[o, s, c, t +1] := Z[o, s, c, t] + Out[o, s, c]
+}
+
+def unet2dAddScanProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis s : ℕ = 12
+  axis p : ℕ = 4
+  axis r : ℕ = 6
+  axis k : ℕ = 2
+  axis m : ℕ = 2
+  tensor X(o, s, c), W1(d, i, a, c), B1(d), W2(f, j, b, d), B2(f), Wt(d, k, m, f), W3(g, l, e, d), B3(g), Wo(c, g), Bo(c)
+  tensor Z(o, s, c, t), Y1(o, s, d), E1(o, s, d), P(p, r, d), Y2(p, r, f), E2(p, r, f), Up(o, s, d), Sk(o, s, d), Y3(o, s, g), E3(o, s, g), Out(o, s, c)
+  Z[o, s, c, 0] := X[o, s, c]
+  Y1[o, s, d]  := W1[d, i, a, c] · Z[o + i - 2, s + a - 2, c, t] + B1[d]
+  E1[o, s, d]  := relu(Y1[o, s, d])
+  P[p, r, d]   := maxreduce(E1[2 * p + k, 2 * r + m, d])
+  Y2[p, r, f]  := W2[f, j, b, d] · P[p + j - 2, r + b - 2, d] + B2[f]
+  E2[p, r, f]  := relu(Y2[p, r, f])
+  Up[2 * p + k, 2 * r + m, d] := Wt[d, k, m, f] · E2[p, r, f]
+  Sk[o, s, d]  := E1[o, s, d] + Up[o, s, d]
+  Y3[o, s, g]  := W3[g, l, e, d] · Sk[o + l - 2, s + e - 2, d] + B3[g]
+  E3[o, s, g]  := relu(Y3[o, s, g])
+  Out[o, s, c] := Wo[c, g] · E3[o, s, g] + Bo[c]
+  Z[o, s, c, t +1] := Z[o, s, c, t] + Out[o, s, c]
+}
+
+def unet2dCatScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis s : ℕ = 12
+  axis p : ℕ = 4
+  axis r : ℕ = 6
+  axis k : ℕ = 2
+  axis m : ℕ = 2
+  tensor f64 X(o, s, c), W1(d, i, a, c), B1(d), Hf(), W2(f, j, b, d), B2(f), Wn(d, f), Bn(d), Ones(k, m), W3a(g, l, e, d), W3b(g, l, e, d), B3(g), Wo(c, g), Bo(c)
+  tensor f64 Z(o, s, c, t), Y1(o, s, d), E1(o, s, d), P(p, r, d), Y2(p, r, f), E2(p, r, f), Q(p, r, d), Up(o, s, d), Y3(o, s, g), E3(o, s, g), Out(o, s, c)
+  Z[o, s, c, 0] := X[o, s, c]
+  Y1[o, s, d]  := W1[d, i, a, c] · Z[o + i - 2, s + a - 2, c, t] + B1[d]
+  E1[o, s, d]  := relu(Y1[o, s, d])
+  P[p, r, d]   := Hf[] · E1[2 * p + k, 2 * r + m, d]
+  Y2[p, r, f]  := W2[f, j, b, d] · P[p + j - 2, r + b - 2, d] + B2[f]
+  E2[p, r, f]  := relu(Y2[p, r, f])
+  Q[p, r, d]   := Wn[d, f] · E2[p, r, f] + Bn[d]
+  Up[2 * p + k, 2 * r + m, d] := Ones[k, m] · Q[p, r, d]
+  Y3[o, s, g]  := W3a[g, l, e, d] · E1[o + l - 2, s + e - 2, d] + W3b[g, l, e, d] · Up[o + l - 2, s + e - 2, d] + B3[g]
+  E3[o, s, g]  := relu(Y3[o, s, g])
+  Out[o, s, c] := Wo[c, g] · E3[o, s, g] + Bo[c]
+  Z[o, s, c, t +1] := Z[o, s, c, t] + Out[o, s, c]
+}
+
+def unet2dCatScanProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis s : ℕ = 12
+  axis p : ℕ = 4
+  axis r : ℕ = 6
+  axis k : ℕ = 2
+  axis m : ℕ = 2
+  tensor X(o, s, c), W1(d, i, a, c), B1(d), Hf(), W2(f, j, b, d), B2(f), Wn(d, f), Bn(d), Ones(k, m), W3a(g, l, e, d), W3b(g, l, e, d), B3(g), Wo(c, g), Bo(c)
+  tensor Z(o, s, c, t), Y1(o, s, d), E1(o, s, d), P(p, r, d), Y2(p, r, f), E2(p, r, f), Q(p, r, d), Up(o, s, d), Y3(o, s, g), E3(o, s, g), Out(o, s, c)
+  Z[o, s, c, 0] := X[o, s, c]
+  Y1[o, s, d]  := W1[d, i, a, c] · Z[o + i - 2, s + a - 2, c, t] + B1[d]
+  E1[o, s, d]  := relu(Y1[o, s, d])
+  P[p, r, d]   := Hf[] · E1[2 * p + k, 2 * r + m, d]
+  Y2[p, r, f]  := W2[f, j, b, d] · P[p + j - 2, r + b - 2, d] + B2[f]
+  E2[p, r, f]  := relu(Y2[p, r, f])
+  Q[p, r, d]   := Wn[d, f] · E2[p, r, f] + Bn[d]
+  Up[2 * p + k, 2 * r + m, d] := Ones[k, m] · Q[p, r, d]
+  Y3[o, s, g]  := W3a[g, l, e, d] · E1[o + l - 2, s + e - 2, d] + W3b[g, l, e, d] · Up[o + l - 2, s + e - 2, d] + B3[g]
+  E3[o, s, g]  := relu(Y3[o, s, g])
+  Out[o, s, c] := Wo[c, g] · E3[o, s, g] + Bo[c]
+  Z[o, s, c, t +1] := Z[o, s, c, t] + Out[o, s, c]
+}
+
 /-! ### Recurrent networks over a TIME axis: a GRU, an LSTM and a bidirectional RNN
 
 Every earlier transformer scan fixture scans over the LAYER axis (weights stacked over the scan axis, one
@@ -4091,6 +4205,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "unet2d_cat" unet2dCatProg unet2dCatEnv64 3 0,
     ← fixture64 "unet1d_add_scan" unetAddScanProg unetAddEnv64 3 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "unet1d_cat_scan" unetCatScanProg unetCatScanEnv64 3 0 (scans := 1) (scanScatters := 1),
+    ← fixture64 "unet2d_add_scan" unet2dAddScanProg unet2dAddEnv64 3 0 (scans := 1) (scanScatters := 1),
+    ← fixture64 "unet2d_cat_scan" unet2dCatScanProg unet2dCatScanEnv64 3 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "scan_scratch_collide" collideScanProg collideEnv64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "scan_scratch_diag" diagScanProg diagEnv64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "rnn_gru" rnnGruProg rnnGruEnv64 3 1 (some (13, 3, 1)) true (scans := 1),
@@ -4220,6 +4336,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "unet2d_cat32" unet2dCatProg32 unet2dCatEnv32 3 0,
     ← fixture32 "unet1d_add_scan32" unetAddScanProg32 unetAddEnv32 3 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "unet1d_cat_scan32" unetCatScanProg32 unetCatScanEnv32 3 0 (scans := 1) (scanScatters := 1),
+    ← fixture32 "unet2d_add_scan32" unet2dAddScanProg32 unet2dAddEnv32 3 0 (scans := 1) (scanScatters := 1),
+    ← fixture32 "unet2d_cat_scan32" unet2dCatScanProg32 unet2dCatScanEnv32 3 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "scan_scratch_collide32" collideScanProg32 collideEnv32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "scan_scratch_diag32" diagScanProg32 diagEnv32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "rnn_gru32" rnnGruProg32 rnnGruEnv32 3 1 (some (13, 3, 1)) true (scans := 1),
