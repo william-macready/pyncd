@@ -31,8 +31,8 @@
     "label": "L4 (checkJaxScatterSupport ignores its profile: the compute half is always graded under .realOnly)",
     "task": "TS",
     "file": "LeanNCD/Eval/Plan/Executable.lean",
-    "old": "checked.plan.compute false false profile\n",
-    "new": "checked.plan.compute false false .realOnly\n",
+    "old": "checked.plan.compute false allowContext profile\n",
+    "new": "checked.plan.compute false allowContext .realOnly\n",
     "targets": [
       "Eval.Plan.ExecutableTest",
       "JaxExperiment"

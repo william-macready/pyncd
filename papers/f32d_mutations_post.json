@@ -3,8 +3,8 @@
     "label": "P1-1 (runDenseScatter storage-kind guard deleted)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Dense.lean",
-    "old": "def runDenseScatter (c : CheckedScatterPlan) (store : Array DenseTensor) :\n    Except PositionalInputError DenseTensor := do\n  unless c.storageKind == .float64 do\n    throw (.storageKindMismatch .float64 c.storageKind)\n",
-    "new": "def runDenseScatter (c : CheckedScatterPlan) (store : Array DenseTensor) :\n    Except PositionalInputError DenseTensor := do\n",
+    "old": "def runDenseScatterAt (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor) :\n    Except PositionalInputError DenseTensor := do\n  unless c.storageKind == .float64 do\n    throw (.storageKindMismatch .float64 c.storageKind)\n",
+    "new": "def runDenseScatterAt (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor) :\n    Except PositionalInputError DenseTensor := do\n",
     "targets": ["Eval.Plan.ScatterDense32Test"],
     "expect": ["ctxChecked32 ==", "some (some (PositionalInputError.storageKindMismatch StorageKind.float64 StorageKind.float32))"]
   },
@@ -12,8 +12,8 @@
     "label": "P1-2 (runDenseScatter32 storage-kind guard deleted)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Dense.lean",
-    "old": "def runDenseScatter32 (c : CheckedScatterPlan) (store : Array DenseTensor32) :\n    Except PositionalInputError DenseTensor32 := do\n  unless c.storageKind == .float32 do\n    throw (.storageKindMismatch .float32 c.storageKind)\n",
-    "new": "def runDenseScatter32 (c : CheckedScatterPlan) (store : Array DenseTensor32) :\n    Except PositionalInputError DenseTensor32 := do\n",
+    "old": "def runDenseScatterAt32 (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor32) :\n    Except PositionalInputError DenseTensor32 := do\n  unless c.storageKind == .float32 do\n    throw (.storageKindMismatch .float32 c.storageKind)\n",
+    "new": "def runDenseScatterAt32 (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor32) :\n    Except PositionalInputError DenseTensor32 := do\n",
     "targets": ["Eval.Plan.ScatterDense32Test"],
     "expect": ["ctxChecked64 ==", "some (some (PositionalInputError.storageKindMismatch StorageKind.float32 StorageKind.float64))"]
   },

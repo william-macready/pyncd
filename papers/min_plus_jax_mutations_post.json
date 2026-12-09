@@ -229,8 +229,8 @@
     "label": "G-d (scatter compute half is graded under the tropical-admitting profile)",
     "task": "MP",
     "file": "LeanNCD/Eval/Plan/Executable.lean",
-    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile\n",
-    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false .maxPlus\n",
+    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext profile\n",
+    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext .maxPlus\n",
     "targets": [
       "Eval.Plan.ExecutableTest",
       "JaxExperiment"
