@@ -31,6 +31,8 @@ inductive CheckedBlockStepEvidence
   | assign (c : CheckedAssignPlan)
   | pointwise (c : CheckedPointwisePlan)
   | axiswise (c : CheckedAxiswisePlan)
+  /-- A scratch scatter, checked by the top-level `checkScatter`/`checkScatterF32` unchanged. -/
+  | scatter (c : CheckedScatterPlan)
   deriving Repr
 
 /-- A raw `RawPlanBlock` violates a local-graph invariant. `wiring` reuses `PlanError` verbatim for
@@ -245,6 +247,14 @@ private def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBloc
                   | none => throw (.wiring (.nodeError ni (.slotOutOfRange f.sourceSlot n)))
                   | some true => pure ()
                   | some false => throw (.wiring (.invalidForwardRead ni ti fi f.sourceSlot))
+          | .scatter s => do
+              for h2 : ti in [0 : s.compute.terms.size] do
+                let t := s.compute.terms[ti]
+                for (fi, f) in t.readFactorsIndexed do
+                  match available[f.sourceSlot]? with
+                  | none => throw (.wiring (.nodeError ni (.slotOutOfRange f.sourceSlot n)))
+                  | some true => pure ()
+                  | some false => throw (.wiring (.invalidForwardRead ni ti fi f.sourceSlot))
           | .pointwise p => do
               match available[p.sourceSlot]? with
               | none => throw (.wiring (.nodeError ni (.slotOutOfRange p.sourceSlot n)))
@@ -266,6 +276,12 @@ private def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBloc
                      | .float32 => checkAssignF32 block.tensorSigs a) with
               | .error e => throw (.wiring (.nodeError ni e))
               | .ok c => pure (.assign c)
+          | .scatter s =>
+              match (match kind with
+                     | .float64 => checkScatter block.tensorSigs s
+                     | .float32 => checkScatterF32 block.tensorSigs s) with
+              | .error e => throw (.wiring (.nodeError ni e))
+              | .ok c => pure (.scatter c)
           | .pointwise p =>
               match (match kind with
                      | .float64 => checkPointwise block.tensorSigs p
@@ -281,7 +297,9 @@ private def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBloc
     match step with
     | .assign a => precedingAssignmentDestinations :=
         precedingAssignmentDestinations.push a.destinationSlot
-    | .pointwise _ | .axiswise _ => pure ()
+    -- A scratch scatter's destination is deliberately NOT a nonlinear source (conservative: the
+    -- compiler never emits a nonlinearity over one; a scatter's own `Nonlin` is `.identity`).
+    | .pointwise _ | .axiswise _ | .scatter _ => pure ()
   let checkedNodes ← checkStepGraph n block.inputs BlockError.wiring nodes
   return CheckedPlanBlock.mk block checkedNodes kind
 
@@ -305,6 +323,8 @@ private def runDenseBlockWith {α : Type}
     (pointwise : CheckedPointwisePlan → Array (DenseTensorOf α) →
       Except PositionalInputError (DenseTensorOf α))
     (axiswise : CheckedAxiswisePlan → List Int → Array (DenseTensorOf α) →
+      Except PositionalInputError (DenseTensorOf α))
+    (scatterAt : CheckedScatterPlan → List Int → Array (DenseTensorOf α) →
       Except PositionalInputError (DenseTensorOf α))
     (c : CheckedPlanBlock) (ctx : List Int) (inputs : Array (DenseTensorOf α)) :
     Except PositionalInputError (Array (DenseTensorOf α)) := do
@@ -331,13 +351,18 @@ private def runDenseBlockWith {α : Type}
         store := store.set! p.raw.destinationSlot (← pointwise p store)
     | .axiswise a =>
         store := store.set! a.raw.destinationSlot (← axiswise a ctx store)
+    | .scatter s =>
+        -- the top-level scatter worker at this step's context; it rebuilds the destination from
+        -- the identity on every call, so nothing carries across steps.
+        store := store.set! s.plan.compute.destinationSlot (← scatterAt s ctx store)
   return store
 
 def runDenseBlock (c : CheckedPlanBlock) (ctx : List Int) (inputs : Array DenseTensor) :
     Except PositionalInputError (Array DenseTensor) := do
   unless c.storageKind == .float64 do
     throw (.storageKindMismatch .float64 c.storageKind)
-  runDenseBlockWith runDenseAssignAt runDensePointwise runDenseAxiswiseAt c ctx inputs
+  runDenseBlockWith runDenseAssignAt runDensePointwise runDenseAxiswiseAt runDenseScatterAt c ctx
+    inputs
 
 /-- Execute one checked BINARY32 block: the same wiring as `runDenseBlock`, dispatching to the
     native binary32 workers. Storage-kind guard first. -/
@@ -345,6 +370,7 @@ def runDenseBlock32 (c : CheckedPlanBlock) (ctx : List Int) (inputs : Array Dens
     Except PositionalInputError (Array DenseTensor32) := do
   unless c.storageKind == .float32 do
     throw (.storageKindMismatch .float32 c.storageKind)
-  runDenseBlockWith runDenseAssignAt32 runDensePointwise32 runDenseAxiswiseAt32 c ctx inputs
+  runDenseBlockWith runDenseAssignAt32 runDensePointwise32 runDenseAxiswiseAt32 runDenseScatterAt32 c
+    ctx inputs
 
 end LeanNCD.Eval.Plan

@@ -77,13 +77,16 @@ structure StateWriteMap where
     `assign → pointwise/axiswise` chain a nonlinear statement lowers to
     (`papers/nonlinearity_split_pair_direct_lowering.md` §3.5). Deliberately a separate sum from
     `PlanStep` below rather than a reuse of it: a block step has no `.scan` case (scans do not
-    nest), and its nonlinear cases carry no `contextShape` of their own. It likewise has no
-    `.scatter` case: admitted scan scatters lower their dense computation to `.assign`, while affine
-    placement is represented separately by the scan's `StateWriteMap`. -/
+    nest), and its nonlinear cases carry no `contextShape` of their own. A scatter into a STATE
+    lowers its dense computation to `.assign`, its affine placement living in the scan's
+    `StateWriteMap`; a scatter into step-local SCRATCH is `.scatter`, the same `ScatterPlan` a
+    top-level scatter carries, whose `compute` shares the block's context and whose destination is
+    rebuilt from the identity every step. -/
 inductive BlockStep
   | assign (a : AssignPlan)
   | pointwise (p : RawPointwisePlan)
   | axiswise (a : RawAxiswisePlan)
+  | scatter (s : ScatterPlan)
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- Every slot this step reads: `.assign` flattens its per-term factor reads, the two nonlinear
@@ -97,6 +100,7 @@ def BlockStep.sourceSlots : BlockStep → Array TensorSlot
   | .assign a => a.terms.flatMap TermPlan.readSourceSlots
   | .pointwise p => #[p.sourceSlot]
   | .axiswise a => #[a.sourceSlot]
+  | .scatter s => s.compute.terms.flatMap TermPlan.readSourceSlots
 
 /-- Every slot this step writes. All three kinds write exactly one, but the array shape is what
     `WiringNode.destinationSlots` takes, so `checkStepGraph` consumes every step kind uniformly. -/
@@ -104,13 +108,15 @@ def BlockStep.destinationSlots : BlockStep → Array TensorSlot
   | .assign a => #[a.destinationSlot]
   | .pointwise p => #[p.destinationSlot]
   | .axiswise a => #[a.destinationSlot]
+  | .scatter s => #[s.compute.destinationSlot]
 
-/-- This step's own declared context shape, if it has one. Only `.assign` carries a
-    `contextShape`; the two nonlinearity operations are context-free, so `checkPlanBlock`'s
-    block-context obligation is vacuous for them rather than silently comparing against a
-    default. -/
+/-- This step's own declared context shape, if it has one. `.assign` and `.scatter` (through its
+    `compute` half) carry a `contextShape`; the two nonlinearity operations are context-free, so
+    `checkPlanBlock`'s block-context obligation is vacuous for them rather than silently comparing
+    against a default. -/
 def BlockStep.contextShape? : BlockStep → Option (Array Nat)
   | .assign a => some a.contextShape
+  | .scatter s => some s.compute.contextShape
   | .pointwise _ | .axiswise _ => none
 
 /-- Project the underlying `AssignPlan` of an `.assign` step, for a caller that cares only about
@@ -121,7 +127,7 @@ def BlockStep.contextShape? : BlockStep → Option (Array Nat)
     a direct `match` expresses without an intermediate `Option`. -/
 def BlockStep.assign? : BlockStep → Option AssignPlan
   | .assign a => some a
-  | .pointwise _ | .axiswise _ => none
+  | .pointwise _ | .axiswise _ | .scatter _ => none
 
 /-- A local, acyclic, context-parameterized dataflow graph — the base block or the step block of a
     scan (proposal §6.2). Relocated from `Block.lean` (F2): this type only ever needed the raw

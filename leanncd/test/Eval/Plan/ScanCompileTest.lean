@@ -2144,7 +2144,7 @@ def fixture18Check : Except String Unit :=
     | none => .error "T4.18: step 0 is not a scan"
     | some raw =>
         let preacts := raw.stepBlock.steps.filterMap (fun st => match st with
-          | .pointwise q => some q.sourceSlot | .axiswise a => some a.sourceSlot | .assign _ => none)
+          | .pointwise q => some q.sourceSlot | .axiswise a => some a.sourceSlot | .assign _ | .scatter _ => none)
         match preacts[0]?, raw.stepWrites[0]? with
         | some preSlot, some w0 =>
             let bad := { raw with
@@ -2249,7 +2249,7 @@ def s6Schedule (name := "S") (base recur : List Stmt) : ScheduledProgram :=
  , env := {}, extNames := {"X3", "X6", "Y3", "Z32"}, explicitSizes := {} }
 
 def s6AllAssign (steps : Array BlockStep) : Bool :=
- steps.all (fun s => match s with | .assign _ => true | .pointwise _ | .axiswise _ => false)
+ steps.all (fun s => match s with | .assign _ => true | .pointwise _ | .axiswise _ | .scatter _ => false)
 
 def s6Accept (label : String) (sched : ScheduledProgram) (scanIndex : Nat)
    (stateSig : TensorSignature) (baseShapes stepShapes : Array (Array Nat))
@@ -2465,9 +2465,17 @@ def s6ContextAffine : Stmt :=
 
 def s6ScratchScatter : Stmt :=
   .scatter "T" [.affine (.scale 2 s6j)] (s6rhs "X3" [.axis s6j])
+-- A real (sum) scatter into step-local scratch is admitted (`BlockStep.scatter`) ...
+#guard (prepareEvalPlan (s6Schedule "bad"
+    [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
+    [s6ScratchScatter, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])])
+    (InputSignature.ofDenseInputs s6Inputs)).isOk
+-- ... a tropical one is refused.
+def s6ScratchScatterMax : Stmt :=
+  .scatter "T" [.affine (.scale 2 s6j)] { s6rhs "X3" [.axis s6j] with agg := .max }
 #guard s6Cause
     [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
-    [s6ScratchScatter, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])] ==
+    [s6ScratchScatterMax, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])] ==
   some (.scan (.scatterScratchNotAdmitted "bad" "T" 0))
 
 def s6ExtentMismatchBase :=
@@ -3031,5 +3039,205 @@ def seededSrcCheck : Except String Unit :=
               if v == u then .ok () else .error s!"seededSrc: refusal names uid {v}, expected {u}"
           | e => .error s!"seededSrc: wrong reference refusal: {e}"
 run_cmd match seededSrcCheck with | .ok _ => pure () | .error m => throwError m
+
+/-! ## Scan scratch scatter: reference == checked Dense, bitwise
+
+A single-writer real (sum) scatter into step-local scratch is admitted on BOTH paths: the checked plan
+(`BlockStep.scatter`, placed by the top-level `ScatterPlan` worker) and the reference
+(`Eval/Scan.lean`: source basis `scanScatterSourceAxes`, ⊕ fold via `writeScanStmtSlice` onto a fresh
+`0_K` tensor every step). The Python differential compares only the checked path with JAX, so these
+pins are what tie the REFERENCE to it. Three shapes: `ssTconv` (transposed conv `Up[2p+k, d]` with a
+summed RHS-only axis `f`), `ssNn` (nearest-neighbour multi-axis row, `k` on both sides), `ssCollide`
+(`Up[p+j, d]`, overlapping rows: cells receive 1..3 distinct contributions, so overwrite instead of
+⊕ changes the value). Each is run for 2 steps, so the scratch feeds the state. `ssTwoWriters` must
+still be refused by both paths with `duplicateScratchProducer`. -/
+
+def ssGen (seed : Float) (n : Nat) : Array Float :=
+  (Array.range n).map fun i => Float.sin (seed + 0.7 * i.toFloat) * 0.5
+def ssEnv (xs : List (String × List Nat)) : HashMap String DenseTensor :=
+  HashMap.ofList (xs.zipIdx.map fun ((n, s), i) =>
+    (n, ⟨s, ssGen (i.toFloat + 1.0) (s.foldl (· * ·) 1)⟩))
+def ssSched (prog : TLProgram) : Except String ScheduledProgram :=
+  match prog.compileToScheduled.run 0 with
+  | .error _ _ => .error "source program no longer compiles"
+  | .ok s _ => .ok s
+
+/-- `prog` is ACCEPTED by `prepareEvalPlan`, runs on the checked Dense path, is accepted by the
+    reference, and the two `Z` histories are bit-identical (same shape, same `Float.toBits`). -/
+def ssRefEqDense (name : String) (prog : TLProgram) (env : HashMap String DenseTensor) :
+    Except String Unit := do
+  let sched ← ssSched prog
+  let p ← match prepareEvalPlan sched (InputSignature.ofDenseInputs env) with
+    | .error f => throw s!"{name}: expected acceptance, got {render f.cause}"
+    | .ok p => pure p
+  let d ← match runPreparedDense p env with
+    | .error f => throw s!"{name}: checked run failed: {repr f.cause}"
+    | .ok r => match r.env["Z"]? with
+      | some t => pure t | none => throw s!"{name}: checked path produced no Z"
+  let r ← match evalScheduled sched env with
+    | .error f => throw s!"{name}: reference refused: {f.error}"
+    | .ok r => match r.env["Z"]? with
+      | some t => pure t | none => throw s!"{name}: reference produced no Z"
+  unless d.shape == r.shape && d.data.map Float.toBits == r.data.map Float.toBits do
+    throw s!"{name}: reference != checked Dense\n ref   {repr r.data}\n dense {repr d.data}"
+
+def ssTconv : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  tensor f64 X0(o, c), W1(d, c), Wt(d, k, f), Wo(c, d)
+  tensor f64 Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p + k, d] := Wt[d, k, f] · E2[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssTconvEnv := ssEnv [("X0", [8, 2]), ("W1", [3, 2]), ("Wt", [3, 2, 3]), ("Wo", [2, 3])]
+
+def ssNn : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  tensor f64 X0(o, c), Wn(d, c), Gk(k), Wo(c, d)
+  tensor f64 Z(o, c, t), Q(p, d), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  Q[p, d] := Wn[d, c] · Z[2 * p, c, t]
+  Up[2 * p + k, d] := Gk[k] · Q[p, d]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssNnEnv := ssEnv [("X0", [8, 2]), ("Wn", [3, 2]), ("Gk", [2]), ("Wo", [2, 3])]
+
+def ssCollide : TLProgram := tlprog!{
+  iter t = 3
+  axis p : ℕ = 4
+  axis j : ℕ = 3
+  tensor f64 X0(o, c), We(f, c), W(d, j, f), Wo(c, d)
+  tensor f64 Z(o, c, t), E(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E[p, f] := We[f, c] · Z[p, c, t]
+  Up[p + j, d] := W[d, j, f] · E[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssCollideEnv := ssEnv [("X0", [6, 2]), ("We", [2, 2]), ("W", [2, 3, 2]), ("Wo", [2, 2])]
+
+run_cmd match ssRefEqDense "ssTconv" ssTconv ssTconvEnv with
+  | .ok _ => pure () | .error m => throwError m
+run_cmd match ssRefEqDense "ssNn" ssNn ssNnEnv with
+  | .ok _ => pure () | .error m => throwError m
+run_cmd match ssRefEqDense "ssCollide" ssCollide ssCollideEnv with
+  | .ok _ => pure () | .error m => throwError m
+
+def ssTwoWriters : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, c), Wn(d, c), Wo(c, d)
+  tensor f64 Z(o, c, t), Q(p, d), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  Q[p, d] := Wn[d, c] · Z[2 * p, c, t]
+  Up[2 * p, d] := Q[p, d]
+  Up[2 * p + 1, d] := Q[p, d]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def ssTwoWritersEnv := ssEnv [("X0", [8, 2]), ("Wn", [3, 2]), ("Wo", [2, 3])]
+
+/-- Two scatter writers of one scratch: refused by the plan AND the reference, by exact constructor
+    (recurrence statements 1 and 2 both produce `Up`). -/
+def ssTwoWritersCheck : Except String Unit := do
+  let sched ← ssSched ssTwoWriters
+  let cause := causeOf (prepareEvalPlan sched (InputSignature.ofDenseInputs ssTwoWritersEnv))
+  unless cause == some (.scan (.duplicateScratchProducer "Q" "Up" 1 2)) do
+    throw s!"ssTwoWriters: plan cause {(cause.map render)}, expected duplicateScratchProducer Q Up 1 2"
+  match evalScheduled sched ssTwoWritersEnv with
+  | .ok _ => throw "ssTwoWriters: the reference ACCEPTED two scratch scatter writers"
+  | .error f => match f.error with
+    | .duplicateScratchProducer "Q" "Up" 1 2 => pure ()
+    | e => throw s!"ssTwoWriters: wrong reference refusal: {e}"
+run_cmd match ssTwoWritersCheck with | .ok _ => pure () | .error m => throwError m
+
+/-! Review-A follow-ups. Cells no write covers hold the identity: `Up[2*p, d]` covers only the even
+rows of `Up` (o = 8), so after one step the odd rows of `Z` are EXACTLY the previous odd rows (the
+fresh scratch's `0` added), while every even row moved. -/
+def ssUncovered : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, d), Q(p, d)
+  tensor f64 Z(o, d, t), Up(o, d)
+  Z[o, d, 0] := X0[o, d]
+  Up[2 * p, d] := Q[p, d]
+  Z[o, d, t +1] := Z[o, d, t] + Up[o, d]
+}
+def ssUncoveredEnv := ssEnv [("X0", [8, 3]), ("Q", [4, 3])]
+def ssUncoveredCheck : Except String Unit := do
+  ssRefEqDense "ssUncovered" ssUncovered ssUncoveredEnv
+  let sched ← ssSched ssUncovered
+  let z ← match evalScheduled sched ssUncoveredEnv with
+    | .ok r => match r.env["Z"]? with | some t => pure t | none => throw "ssUncovered: no Z"
+    | .error f => throw s!"ssUncovered: reference refused: {f.error}"
+  let at3 (o d t : Nat) := z.get! [o, d, t]
+  for o in List.range 8 do
+    for d in List.range 3 do
+      let same := (at3 o d 1).toBits == (at3 o d 0).toBits
+      if o % 2 == 1 && !same then throw s!"ssUncovered: uncovered row {o} changed"
+      if o % 2 == 0 && same then throw s!"ssUncovered: covered row {o} did not change"
+run_cmd match ssUncoveredCheck with | .ok _ => pure () | .error m => throwError m
+
+/-- One scan `bad` over `s6l` (`n` entries) whose step holds the hand-built scratch statement. -/
+def ssSchedOf (decls : List Decl) (stmts : List ScanStmt) : ScheduledProgram :=
+  explicitF64Sched
+    { decls, stmts, env := {}, extNames := {"X3", "X6", "Y3", "Z32"}, explicitSizes := {} }
+def ssScratchSched (scratch : Stmt) (n : Nat := 3) : ScheduledProgram :=
+  ssSchedOf (.iter s6l n :: s6Decls.drop 1)
+    [.scan "bad" [s6l] [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
+      [scratch, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])] false]
+def ssRefRefuses (sched : ScheduledProgram) (ok : EvalError → Bool) : Bool :=
+  match evalScheduled sched s6Inputs with | .ok _ => false | .error f => ok f.error
+def ssPlanCause (sched : ScheduledProgram) : Option PlanCompileCause :=
+  causeOf (prepareEvalPlan sched (InputSignature.ofDenseInputs s6Inputs))
+
+-- Scratch-slot discipline: each row the checked plan refuses, the reference now refuses too
+-- (`checkScratchScatters`). Constant slot:
+def ssConstSlot := ssScratchSched (.scatter "T" [.affine (.const 3), .free s6j] (s6rhs "X3" [.axis s6j]))
+#guard ssPlanCause ssConstSlot == some (.capability (.scatterOrAffineLhs "T: constant affine LHS slot"))
+#guard ssRefRefuses ssConstSlot (fun | .scanWriteRowNotAdmitted "bad" "T" false 0 0 => true | _ => false)
+-- `.iterAt` / `.iterNext` slot on the scan axis:
+def ssIterAtSlot := ssScratchSched (.scatter "T" [.affine (.scale 2 s6j), .iterAt s6l 0] (s6rhs "X3" [.axis s6j]))
+#guard ssPlanCause ssIterAtSlot == some (.scan (.iterAtInStepBlock "bad" "T" 0 s6l.uid))
+#guard ssRefRefuses ssIterAtSlot (fun | .scanSeededAxisAsOutput "bad" "T" false 0 u => u == s6l.uid | _ => false)
+def ssIterNextSlot := ssScratchSched (.scatter "T" [.affine (.scale 2 s6j), .iterNext s6l] (s6rhs "X3" [.axis s6j]))
+#guard ssPlanCause ssIterNextSlot == some (.scan (.orphanAdvancingResult "bad" "T" 0))
+#guard ssRefRefuses ssIterNextSlot (fun | .scanSeededAxisAsOutput "bad" "T" false 0 u => u == s6l.uid | _ => false)
+-- Out-of-range image with a history extent of 1 (no step runs): refused statically on both paths.
+def ssRangeNoStep := ssScratchSched (.scatter "T" [.affine (.affine (-1) [(1, s6j)])] (s6rhs "X3" [.axis s6j])) 1
+#guard ssPlanCause ssRangeNoStep == some (.shape (.scatterImageOutOfRange "T" 0 (-1) 1 2))
+#guard ssRefRefuses ssRangeNoStep (fun | .scatterWriteOutOfRange "T" [-1] [0] => true | _ => false)
+-- A `.freeNorm` marker on an identity scratch scatter: refused by the plan (`resolveNonlinAxis`) as by
+-- the reference (`checkNormMarkers`).
+def ssFreeNormSlot := ssScratchSched
+  (.scatter "T" [.affine (.scale 2 s6j), .freeNorm s6q] (s6rhs "Z32" [.axis s6j, .axis s6q]))
+#guard ssPlanCause ssFreeNormSlot == some (.nonlin (.unmarkedReductionAxis "T" 1))
+#guard ssRefRefuses ssFreeNormSlot (fun _ => true)
+
+/-- A scratch scatter's compute reads an EARLIER scan's published state `G` at an out-of-range literal
+    pin (`G[j, 7]`, history extent 3): the checked plan's block pin check covers the scatter's compute
+    half (`checkScanBlockStatePins`), as the reference's `checkPlainStateReads` does. -/
+def ssPinR : AxisSpec := ⟨"ssPinR", 6090, .nat⟩
+def ssPinSched (pin : Int) : ScheduledProgram :=
+  ssSchedOf (.iter ssPinR 3 :: s6Decls)
+    [.scan "A" [s6l] [.assign "G" [.free s6j, .iterAt s6l 0] (s6rhs "X3" [.axis s6j])]
+        [.assign "G" [.free s6j, .iterNext s6l] (s6rhs "G" [.axis s6j, .axis s6l])] false,
+      .scan "B" [ssPinR] [.assign "S" [.iterAt ssPinR 0] (s6rhs "X3" [.const 0])]
+        [.scatter "T" [.affine (.scale 2 s6j)] (s6rhs "G" [.axis s6j, .const pin]),
+         .assign "S" [.iterNext ssPinR] (s6rhs "S" [.axis ssPinR])] false]
+#guard ssPlanCause (ssPinSched 7) == some (.scan (.plainStatePinOutOfRange "G" 1 0 0 1 7 3))
+#guard ssRefRefuses (ssPinSched 7) (fun _ => true)
+#guard ssPlanCause (ssPinSched 1) == none && !ssRefRefuses (ssPinSched 1) (fun _ => true)
 
 end LeanNCD.Eval.Plan.ScanCompileTest

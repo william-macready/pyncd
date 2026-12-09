@@ -101,7 +101,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2630:0: Expression"
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2643:0: Expression"
   ]
  },
  {
@@ -127,7 +127,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2673:0: Expression"
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2686:0: Expression"
   ]
  },
  {
@@ -140,7 +140,7 @@
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2684:0: Expression"
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2697:0: Expression"
   ]
  }
 ]

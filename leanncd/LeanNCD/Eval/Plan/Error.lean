@@ -351,6 +351,8 @@ inductive ScanCompileError
   | duplicateAxisInLhs       (scan name : String) (isBase : Bool) (stmtIndex : Nat) (uid : UID)
   | scanWriteRowNotAdmitted  (scan name : String) (isBase : Bool) (stmtIndex dim : Nat)
                               (coeffs : Array Int) (bias : Int)
+  -- a scatter into step-local scratch outside the real (sum) sort (tropical `agg` or a predicate
+  -- destination); a real scratch scatter lowers to `BlockStep.scatter`.
   | scatterScratchNotAdmitted (scan name : String) (stmtIndex : Nat)
   | contextAxisAsAffineOutput (scan name : String) (isBase : Bool) (stmtIndex : Nat) (uid : UID)
   | inconsistentStateRank    (scan state : String) (isBase : Bool)

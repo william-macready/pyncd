@@ -354,20 +354,32 @@ def _run_node(
     return jax.lax.fori_loop(0, len(terms), term_body, zero)
 
 
+def _run_compute(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:
+    """An assignment, or a scatter's compute half. With `context_pos` (a scan STEP block node) its
+    tables are stacked step-major with the step axis at position 0, and row r is taken by `slicer`."""
+    if "context_pos" in node:
+        if slicer is None or list(node["context_pos"]) != [0]:
+            raise ValueError(f"step assignment needs a step slicer and context_pos [0], got {node.get('context_pos')!r}")
+        return _run_node(node, store, dtype, slicer, 1)
+    return _run_node(node, store, dtype)
+
+
 def _run_scatter_node(
-    node: dict[str, Any], store: list[jax.Array], dtype: Any, scatter_mode: str = "ordered"
+    node: dict[str, Any], store: list[jax.Array], dtype: Any, scatter_mode: str = "ordered", slicer: Any = None
 ) -> jax.Array:
     """One scatter node: source-shaped compute half, then the ordered (default) or fast placement fold.
 
     The collision op and the unwritten-cell seed are the node algebra's `reduce_op`/`reduce_id` (the same
     pair `_run_node` folds with): real sums from 0, max-plus / min-plus fold from -inf / +inf, a Boolean
     destination ORs (`_ordered_max`) from 0, so a collision of two true writes stays 1. Fast mode is
-    real-only (`.at[].add`): a tropical or Boolean scatter raises under it."""
+    real-only (`.at[].add`): a tropical or Boolean scatter raises under it. In a scan step block (a
+    scratch scatter, `context_pos` present) the compute half reads row r through `slicer`; the placement
+    table is context-free and the destination is rebuilt from `reduce_id` on every step."""
     algebra = node.get("algebra", "real")
     if scatter_mode == "fast" and algebra != "real":
         raise ValueError(f"scatter_mode='fast' is real-only; {algebra} scatter needs scatter_mode='ordered'")
     _, _, reduce_op, reduce_id, _ = _algebra(node, dtype)
-    source = jnp.reshape(_run_node(node, store, dtype), (-1,))
+    source = jnp.reshape(_run_compute(node, store, dtype, slicer), (-1,))
     dest_shape = tuple(node["dest_shape"])
     idx = node["dest_flat_index"]
     if int(source.shape[0]) != len(idx):
@@ -520,15 +532,11 @@ def _exec_node(
     `slicer` is passed only while executing a scan's step block (see `_run_scan_node`)."""
     kind = node.get("kind", "assign")
     if kind == "assign":
-        if "context_pos" in node:  # step-block assignment: stacked tables, step axis at position 0
-            if slicer is None or list(node["context_pos"]) != [0]:
-                raise ValueError(f"step assignment needs a step slicer and context_pos [0], got {node.get('context_pos')!r}")
-            return _run_node(node, store, dtype, slicer, 1)
-        return _run_node(node, store, dtype)
+        return _run_compute(node, store, dtype, slicer)
     if kind == "scan":
         return _run_scan_node(node, store, dtype)
     if kind == "scatter":
-        return _run_scatter_node(node, store, dtype, scatter_mode)
+        return _run_scatter_node(node, store, dtype, scatter_mode, slicer)
     if kind == "pointwise":
         return _run_pointwise_node(node, store, dtype)
     if kind == "axiswise":
@@ -628,8 +636,12 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
     _bind_captures(step, node["step_captures"], store, states)
     for n in step["nodes"]:  # validate metadata without evaluating a hypothetical step
         kind = n.get("kind", "assign")
-        if kind not in ("assign", "pointwise", "axiswise"):
+        if kind not in ("assign", "pointwise", "axiswise", "scatter"):
             raise ValueError(f"unsupported scan step node kind {kind!r}")
+        if kind == "scatter":  # a scratch scatter: static placement table, checked as at top level
+            if len(n["dest_flat_index"]) != _prod(list(n["output_shape"])):
+                raise ValueError("scan step scatter table is not one entry per source coordinate")
+            _check_index(n["dest_flat_index"], _prod(list(n["dest_shape"])), "scan step scatter")
         _check_slot(n["dest"], step["num_slots"], "scan step dest")
         if kind in _NONLIN_FNS:
             _check_fn(kind, n["fn"])
@@ -642,7 +654,7 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
                 raise ValueError(f"step-mask marker mask_context_rank {rank!r} is not an int >= 1")
             if "include" not in n or len(n["include"]) != steps * _prod(list(n["shape"])):
                 raise ValueError("step-aware axiswise include table is not steps * prod(shape) entries")
-        if kind == "assign":
+        if kind in ("assign", "scatter"):
             _check_factors(n["terms"], _algebra(n, dtype))
             for term in n["terms"]:
                 for factor in term["factors"]:

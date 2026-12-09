@@ -1,6 +1,6 @@
 # Design: scatter into scan scratch (U-Net inside a scan)
 
-Status: DESIGN for approval, 2026-12-08, base local main 157f4cb7. Process path: Full (new capability on the scan checker/compile/reference/JAX surface). No code accompanies this note.
+Status: LANDED 2026-12-08 (approach A; B and C parked), base local main 157f4cb7. Process path: Full (new capability on the scan checker/compile/reference/JAX surface). Outcome and parked list: section 35 of `jax_scan_record.md`.
 Evidence is scratch probes only (Lean `prepareEvalPlan` + `affineReferenceRender` + Dense run); JAX was not run and no value was compared with a model. "Observed" below means that Lean-side result.
 
 ## 1. Intent and why

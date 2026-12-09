@@ -9,9 +9,9 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:2588:0: Expression",
-      "EvalPlanCodegen.lean:2603:0: Expression",
-      "EvalPlanCodegen.lean:2623:0: Expression"
+      "EvalPlanCodegen.lean:2601:0: Expression",
+      "EvalPlanCodegen.lean:2616:0: Expression",
+      "EvalPlanCodegen.lean:2636:0: Expression"
     ]
   },
   {
@@ -24,15 +24,15 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:3067:0: Expression"
+      "EvalPlanCodegen.lean:3080:0: Expression"
     ]
   },
   {
     "label": "L4 (checkJaxScatterSupport ignores its profile: the compute half is always graded under .realOnly)",
     "task": "TS",
     "file": "LeanNCD/Eval/Plan/Executable.lean",
-    "old": "checked.plan.compute false false profile\n",
-    "new": "checked.plan.compute false false .realOnly\n",
+    "old": "checked.plan.compute false allowContext profile\n",
+    "new": "checked.plan.compute false allowContext .realOnly\n",
     "targets": [
       "Eval.Plan.ExecutableTest",
       "JaxExperiment"

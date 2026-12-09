@@ -689,6 +689,16 @@ def buildScatterPlacement (nodeIndex : Nat) (s : ScatterPlan) :
     idxs := idxs.push (flatIndex destShape (dc.map Int.toNat))
   return idxs
 
+/-- The gate-free scatter record shared by an outer scatter (`renderScatterNode`) and a scan block's
+    scratch scatter (`renderScanBlockNodes`, which appends `extra`, its `"context_pos"` field). The
+    placement table is context-free: the placement map's domain is the SOURCE coordinate only. -/
+private def renderScatterRecord (nodeIndex : Nat) (s : ScatterPlan) (extra : String := "") :
+    Except JaxCodegenError String := do
+  let idxs ← buildScatterPlacement nodeIndex s
+  return "{\"kind\": \"scatter\", " ++ (← renderAffineFields nodeIndex s.compute) ++
+    ", \"dest_shape\": " ++ pyNatListLit s.destShape ++
+    ", \"dest_flat_index\": " ++ pyNatListLit idxs ++ extra ++ "}"
+
 /-- One scatter node's static record: `"kind": "scatter"`, the compute half's fields (so the runtime
     evaluates the SOURCE-shaped tensor with the unchanged assignment machinery), `"dest_shape"`, and
     `"dest_flat_index"` — one entry per source coordinate in worker order. No fill or collision
@@ -698,11 +708,7 @@ def buildScatterPlacement (nodeIndex : Nat) (s : ScatterPlan) :
 private def renderScatterNode (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedScatterPlan) : Except JaxCodegenError String := do
   requireJaxScatterSupport sigs nodeIndex checked
-  let s := checked.plan
-  let idxs ← buildScatterPlacement nodeIndex s
-  return "{\"kind\": \"scatter\", " ++ (← renderAffineFields nodeIndex s.compute) ++
-    ", \"dest_shape\": " ++ pyNatListLit s.destShape ++
-    ", \"dest_flat_index\": " ++ pyNatListLit idxs ++ "}"
+  renderScatterRecord nodeIndex checked.plan
 
 /-- The name the Python runtime dispatches a pointwise function on. -/
 def pointwiseFnName : PointwiseFn → String
@@ -829,22 +835,29 @@ def buildScanWriteIndex (nodeIndex stateIndex : Nat) (stateShape outShape : List
     (the runtime reads a stacked table as step-major, which holds only for that layout).
     Pointwise/axiswise steps render as at the outer level, except that a STEP block (`stepCtxs = some
     ctxs`, the scan's step contexts in step order; `none` for the base block) hands `ctxs` to an
-    axiswise step, so a step-aware mask renders its stacked include table (`renderAxiswiseNode`). -/
+    axiswise step, so a step-aware mask renders its stacked include table (`renderAxiswiseNode`).
+    A scratch scatter renders as the outer scatter record (`renderScatterRecord`: compute half plus
+    its static `dest_flat_index` placement table); in a STEP block its compute half also carries
+    `"context_pos": [0]` (the same `ctxField` check as a step assignment). The scatter case is
+    admitted only after `checkJaxScanSupport`. -/
 def renderScanBlockNodes (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
     (ev : CheckedPlanBlock) : Except JaxCodegenError (Array String) := do
+  -- a STEP block's assignment or scatter compute half: every term at context position `0`.
+  let ctxField (a : AssignPlan) : Except JaxCodegenError String := do
+    if stepCtxs.isNone then return ""
+    for h : ti in [0 : a.terms.size] do
+      unless a.terms[ti].contextPos == #[0] do
+        throw (.scanContextPos nodeIndex ti a.terms[ti].contextPos)
+    return ", \"context_pos\": [0]"
   let mut nodes : Array String := #[]
   for e in ev.checkedNodes do
     match e with
     | .assign a =>
-        let mut ctxStr := ""
-        if stepCtxs.isSome then
-          for h : ti in [0 : a.plan.terms.size] do
-            unless a.plan.terms[ti].contextPos == #[0] do
-              throw (.scanContextPos nodeIndex ti a.plan.terms[ti].contextPos)
-          ctxStr := ", \"context_pos\": [0]"
-        nodes := nodes.push ("{" ++ (← renderAffineFields nodeIndex a.plan) ++ ctxStr ++ "}")
+        nodes := nodes.push ("{" ++ (← renderAffineFields nodeIndex a.plan) ++ (← ctxField a.plan) ++ "}")
     | .pointwise p => nodes := nodes.push (renderPointwiseNode p)
     | .axiswise a => nodes := nodes.push (← renderAxiswiseNode nodeIndex a stepCtxs)
+    -- a scratch scatter: the outer scatter record, gated by `checkJaxScanSupport`.
+    | .scatter s => nodes := nodes.push (← renderScatterRecord nodeIndex s.plan (← ctxField s.plan.compute))
   return nodes
 
 private def renderScanBlock (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))

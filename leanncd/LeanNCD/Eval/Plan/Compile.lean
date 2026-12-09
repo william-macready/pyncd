@@ -10,6 +10,7 @@ import LeanNCD.Eval.Scatter   -- `scatterSourceAxes`: ONE definition of a scatte
 import LeanNCD.DSL.Pipeline.Lowering
 import LeanNCD.DSL.Pipeline.ScheduledValidation
 import LeanNCD.Eval.CollectorShape
+import LeanNCD.Eval.Scan   -- `scanScatterSourceAxes`: the reference scan's scatter source basis
 
 /-!
 # Source compiler: capability preflight (Wave C C4) and scan specialization (Wave F F4)
@@ -145,13 +146,18 @@ def checkScatterLHSSlot (stmtName : String) : LHSSlot → Except CapabilityError
     the reference already sums it (F3-a). Only the top-level sibling admits a multi-axis row. A
     RAW constant affine slot is also still refused here, but a surface program never reaches this
     preflight with one: `lowerArith` (`lowerConstSlots`) rewrites it to a single-axis unit-axis row
-    first (F3-b stage 1), so only a hand-built schedule that bypasses `lowerArith` carries one. -/
-def checkScanScatterLHSSlot (stmtName : String) : LHSSlot → Except CapabilityError Unit
+    first (F3-b stage 1), so only a hand-built schedule that bypasses `lowerArith` carries one.
+
+    `scratch := true` (a recurrence scatter into step-local SCRATCH, not a state) admits multi-axis
+    rows exactly as the top-level sibling does: scratch is placed by the top-level `ScatterPlan`
+    worker, which ⊕-folds collisions. A STATE row keeps the refusal (`classifyWriteRow` unchanged). -/
+def checkScanScatterLHSSlot (stmtName : String) (scratch : Bool := false) :
+    LHSSlot → Except CapabilityError Unit
   | .free _     => pure ()
   | .freeNorm _ => pure ()
   | .iterAt ..  => pure ()
   | .iterNext _ => pure ()
-  | .affine e   => checkScatterAffineExpr false stmtName e
+  | .affine e   => checkScatterAffineExpr scratch stmtName e
 
 /-- A scatter's own nonlinearity admission, and the one restored producer of the retained
     `unsupportedNonlin` constructor. Only `.identity` is admitted, matching the reference evaluator
@@ -281,7 +287,7 @@ def checkScanLHSSlot (stmtName : String) : LHSSlot → Except CapabilityError Un
     the scan's context-axis list and, for extents/geometry, inferred sizes — neither available at
     preflight — so they belong to `compileScan`'s `ScanCompileError`/`resolveNonlinAxis` tier further
     down this file, not here. -/
-def checkScanBlockStmt : Stmt → Except CapabilityError Unit
+def checkScanBlockStmt (scratch : Bool := false) : Stmt → Except CapabilityError Unit
   | .assign nm slots rhs => do
       for s in slots do checkScanLHSSlot nm s
       checkAggOp nm rhs.agg
@@ -289,7 +295,7 @@ def checkScanBlockStmt : Stmt → Except CapabilityError Unit
       for t in rhs.body.terms do
         for f in t.factors do checkFactor nm f
   | .scatter nm slots rhs => do
-      for s in slots do checkScanScatterLHSSlot nm s
+      for s in slots do checkScanScatterLHSSlot nm scratch s
       checkAggOp nm rhs.agg
       checkNonlinScatter nm rhs.nonlin
       for t in rhs.body.terms do
@@ -313,7 +319,10 @@ def checkScanStmt : ScanStmt → Except CapabilityError Unit
   | .plain s      => checkStmt s
   | .scan nm axes base recur _ => do
       if axes.isEmpty then throw (.noAdvancingAxis nm)
-      for s in base ++ recur do checkScanBlockStmt s
+      for s in base do checkScanBlockStmt false s
+      -- a recurrence statement whose name no base statement writes is step-local scratch.
+      let stateNames := base.map Stmt.lhsName
+      for s in recur do checkScanBlockStmt (!stateNames.contains s.lhsName) s
   | .scanPre nm .. => throw (.recurrenceOrCallback nm)
 
 /-- Capability preflight over a whole `ScheduledProgram`: decls in order, then stmts in order, first
@@ -429,7 +438,9 @@ private def checkScanBlockStatePins (warnings : List EvalWarning)
       (caps.find? (·.inputSlot == s)).bind (fun c =>
         match c.source with | .external g => some g | .state _ => none)
     for step in blk.steps do
-      if let some a := step.assign? then
+      -- A scratch scatter's reads live in its `compute` half (`BlockStep.assign?` is `none` for it).
+      let a? := match step with | .scatter s => some s.compute | _ => step.assign?
+      if let some a := a? then
         checkPlainStatePins warnings stateSlotInfo stmtIdx a outer
 
 /-- External names in first-seen-read order, DERIVED from `sched.stmts` (reads minus produced) by
@@ -972,7 +983,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
   let mut resultOf : HashMap String (Nat × List LHSSlot) := {}
   let mut scratchOf : HashMap String Nat := {}
   for h : ri in [0 : recurParts.size] do
-    let (nm, slots, _, isScatter) := recurParts[ri]
+    let (nm, slots, rhs, isScatter) := recurParts[ri]
     for sl in slots do
       match sl with
       | .iterAt a _ => throw (scanErr warnings (.iterAtInStepBlock scanName nm ri a.uid))
@@ -997,7 +1008,9 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
           throw (scanErr warnings (.duplicateStateResult scanName nm firstRi ri))
       | none => resultOf := resultOf.insert nm (ri, slots)
     else
-      if isScatter then
+      -- A scratch scatter is admitted in the real (sum) sort only; a tropical or predicate one is
+      -- refused (design note §5, parked).
+      if isScatter && (rhs.agg != .sum || dtypeOfDecl (declEnv[nm]?) == .bool) then
         throw (scanErr warnings (.scatterScratchNotAdmitted scanName nm ri))
       unless advancing.isEmpty do
         throw (scanErr warnings (.orphanAdvancingResult scanName nm ri))
@@ -1249,7 +1262,46 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
   let mut resultSlotOf : HashMap String TensorSlot := {}
   let mut scratchSlotOf : HashMap String TensorSlot := {}
   for h : ri in [0 : recurParts.size] do
-    let (nm, slots, rhs, _) := recurParts[ri]
+    let (nm, slots, rhs, isScatter) := recurParts[ri]
+    if isScatter && !stateNames.contains nm then
+      -- A scatter into step-local SCRATCH: the top-level `ScatterPlan` lowering
+      -- (`residualizeAssignment` + `scatterPlacementOrFail` + `scatterRangeOrFail`), with the
+      -- scan context passed through. The source basis `srcUids` is `scanScatterSourceAxes slots`
+      -- (LHS source axes only, no RHS axes) minus the scan context: the same list the reference's
+      -- `evalStmtSliceSeeded` `.scatter` arm passes as `.free` slots to `evalAssignDtypedSeeded`
+      -- (minus its step seed, the iteration axes). An RHS-only axis is in neither list, so each
+      -- path contracts it per term in its compute (`residualizeAssignment` here, the reference's
+      -- `evalAssignDtypedSeeded` there) before placement. Its `Nonlin` is `.identity`
+      -- (`checkNonlinScatter`), so the destination slot is the result slot; the slot markers are
+      -- still checked against it (`resolveNonlinAxis`, as the top-level scatter does), so a
+      -- `.freeNorm` slot is refused as the reference's `checkNormMarkers` refuses it.
+      let _ ← liftNonlin warnings (resolveNonlinAxis nm rhs.nonlin slots)
+      let srcUids : List UID := ((scanScatterSourceAxes slots).map (·.uid)).filter
+        (fun u => !ctxUids.contains u)
+      let srcShape ←
+        liftShape warnings (srcUids.toArray.mapM (resolveSizeOrFail stepSizes (.assignOutput nm)))
+      let destSlot := stepSigs.size
+      let sigsNow := stepSigs
+      let scratchNow := scratchSlotOf
+      let resolveSource (name : String) : TensorSlot × Array Nat :=
+        let s := match stepCaptureOf[name]? with
+          | some c => c
+          | none => scratchNow.getD name 0
+        (s, (sigsNow.getD s { shape := #[], dtype := .f64 }).shape)
+      let destDtype := dtypeOfDecl (declEnv[nm]?)
+      let computePlan ← residualizeAssignment stepSizes warnings nm ctxUids stepExtents srcUids
+        ({} : HashMap UID Int) resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
+        (destDtype == .bool) destSlot srcShape rhs.agg rhs.body.terms
+      let computePlan := { computePlan with algebra := algebraForDest destDtype rhs.agg }
+      let (outCoeffs, outBias, destShape) ←
+        liftShape warnings (scatterPlacementOrFail srcUids srcShape slots)
+      liftShape warnings (scatterRangeOrFail nm srcShape outCoeffs outBias destShape)
+      stepSigs := stepSigs.push { shape := destShape, dtype := destDtype }
+      stepAssignPlans := stepAssignPlans.push computePlan
+      stepSteps := stepSteps.push (.scatter { compute := computePlan, destShape, outCoeffs, outBias })
+      stepMaskOf := stepMaskOf.push none
+      scratchSlotOf := scratchSlotOf.insert nm destSlot
+      continue
     let outputUids := scanOutputUids slots
     let outputShape ←
       liftShape warnings (outputUids.toArray.mapM (resolveSizeOrFail stepSizes (.assignOutput nm)))

@@ -640,7 +640,7 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
       let st := raw.states.getD w.stateIndex default
       for step in blk.steps do
         match step with
-        | .assign a =>
+        | .assign a | .scatter { compute := a, .. } =>
             if a.destinationSlot == w.outputSlot then
               let expected := algebraStateInit a.algebra
               unless st.initValue == expected do
@@ -781,7 +781,8 @@ private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
   for h : ai in [0 : raw.stepBlock.steps.size] do
     match raw.stepBlock.steps[ai] with
     | .pointwise _ | .axiswise _ => pure ()
-    | .assign a =>
+    -- a scratch scatter's compute half reads captures exactly like an assignment does.
+    | .assign a | .scatter { compute := a, .. } =>
         let mask? := soleConsumerMask raw.stepBlock raw.stepWrites a.destinationSlot
         for h2 : ti in [0 : a.terms.size] do
           let t := a.terms[ti]
