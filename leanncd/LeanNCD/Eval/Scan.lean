@@ -255,6 +255,37 @@ private def checkBaseReads (scanName : String) (stateNames : List String)
       if stateNames.contains rn then
         throw (.stateReadInBaseBlock scanName bi rn)
 
+/-- Shape 1c: the slot discipline of a step-local SCRATCH scatter (a recurrence `.scatter` whose
+    name is no state), mirroring the checked backend's refusals for its rows. Per statement in
+    `recur` order, slots left to right: an `.iterAt`/`.iterNext` slot names an iteration axis the
+    step seeds (`scanSeededAxisAsOutput`; checked `iterAtInStepBlock` / `orphanAdvancingResult`); an
+    `.affine` slot naming no source axis, a constant `T[3, j]` or a zero scale
+    (`scanWriteRowNotAdmitted`; checked `scatterOrAffineLhs`). Then the whole write image is
+    range-checked STATICALLY (`scatterWriteOutOfRange`, the first out-of-range source coordinate
+    in row-major order, iteration axes at 0), as the checked backend's `scatterRangeOrFail` does at
+    prepare time: the step-loop write check alone never runs when the scan takes no step (history
+    extent 1). A repeated axis (`T[2*j, j]`, checked `duplicateAxisInLhs`) is NOT refused here: no
+    reference constructor fits it (parked). -/
+private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes : HashMap UID Nat)
+    (stateNames : List String) (recur : List Stmt) : Except EvalError Unit := do
+  for (s, ri) in recur.zipIdx do
+    match s with
+    | .scatter nm slots _ =>
+        if stateNames.contains nm then continue
+        for (sl, d) in slots.zipIdx do
+          match sl with
+          | .iterAt a _ | .iterNext a => throw (.scanSeededAxisAsOutput scanName nm false ri a.uid)
+          | _ => if affineWithoutSource sl then throw (.scanWriteRowNotAdmitted scanName nm false ri d)
+        let shape ← scanStateShape sizes slots
+        let srcAxes := (scanScatterSourceAxes slots).filter (fun a => !axUids.contains a.uid)
+        let seed0 : HashMap UID Int := axUids.foldl (fun m u => m.insert u 0) {}
+        for sc in DenseTensor.allCoords (srcAxes.map (fun a => sizes.getD a.uid 0)) do
+          let coord := (srcAxes.zip sc).foldl (fun m (a, v) => m.insert a.uid (Int.ofNat v)) seed0
+          let oc := slots.map (fun sl => evalIdx coord sl.outIdx)
+          unless (oc.zip shape).all (fun (z, n) => 0 ≤ z && z < (n : Int)) do
+            throw (.scatterWriteOutOfRange nm oc sc)
+    | _ => pure ()
+
 /-- Static structural validation of a scan, run by `evalScan` BEFORE any state is allocated, so
     every rejection precedes evaluation. A scan with several faults reports the FIRST of these, in
     this order (it mirrors the checked backend's phase order in `Plan/Compile.lean`: recurrence
@@ -265,6 +296,7 @@ private def checkBaseReads (scanName : String) (stateNames : List String)
     1b. `scanSeededAxisAsOutput`, over `base` then `recur` in order: a `.free`/`.freeNorm` slot on
        an axis the reference seeds for that statement (a base's own `.iterAt` pins, any iteration
        axis of a step);
+    1c. step-local scratch scatters (`checkScratchScatters`), in `recur` order;
     2. `scanWriteRowNotAdmitted` then `inconsistentStateExtent`, states in first-base order, each
        placement in turn (bases, then the result; the extent against the state's first placement,
        lowest dimension first);
@@ -302,6 +334,7 @@ def checkScanStructure (scanName : String) (axes : List AxisSpec) (sizes : HashM
           if axUids.contains a.uid then
             throw (.scanSeededAxisAsOutput scanName s.lhsName false ri a.uid)
       | _ => pure ()
+  checkScratchScatters scanName axUids sizes stateNames recur
   checkStatePlacements scanName sizes stateNames base recur
   checkBaseReads scanName stateNames base
   for (s, bi) in base.zipIdx do
