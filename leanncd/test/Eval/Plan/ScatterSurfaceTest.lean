@@ -460,4 +460,112 @@ def extIn32 : NamedDenseEnv32 :=
 #guard agreeOf "Z" extState [4, 3] #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000]
   #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000] extIn64 extIn32
 
+/-! ### Scatter into a scan STATE in the max-plus, min-plus and Boolean sorts (slice 1b)
+
+`Z[3 * p + k, t +1] := maxreduce(Wt[k, f] · E[p, f])` (o = 6, p = 2, k = 2): the placement covers the cells
+0, 1, 3, 4 and never the cells 2 (an INTERIOR hole) or 5 (the TAIL, past the scratch image `3 * 1 + 1 + 1 = 5`).
+Every uncovered cell holds the sort's `0_K` (`-inf` for max-plus, `+inf` for min-plus, `0` for Boolean), tail
+included. The expected cells come from an independent plain-Python model of the recurrence (not from the
+evaluators), so these pins can fail when ALL legs agree on a wrong answer: the tail cell 5 of a max-plus state
+read `0` while the reference and both plans agreed, because the scratch was allocated at its derived extent 5
+and the commit's out-of-range read pads a plain `0`. -/
+
+def tsNegInf : Float := -1.0 / 0.0
+def tsPosInf : Float := 1.0 / 0.0
+def tsIn64 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[6], #[0.5, -1, 2, 0, 1, -2]⟩
+    |>.insert "W" ⟨[2, 2], #[1, 0.25, -0.5, 2]⟩ |>.insert "Wt" ⟨[2, 2], #[0.5, 1.5, -1, 0.75]⟩
+def tsIn32 : NamedDenseEnv32 :=
+  ({} : NamedDenseEnv32).insert "X" ⟨[6], #[0.5, -1, 2, 0, 1, -2]⟩
+    |>.insert "W" ⟨[2, 2], #[1, 0.25, -0.5, 2]⟩ |>.insert "Wt" ⟨[2, 2], #[0.5, 1.5, -1, 0.75]⟩
+
+def tropState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f32 X(o), W(f, k), Wt(k, f)
+  tensor f32 Z(o, t), E(p, f)
+  Z[o, 0] := X[o]
+  E[p, f] := maxreduce(W[f, k] · Z[3 * p + k, t])
+  Z[3 * p + k, t +1] := maxreduce(Wt[k, f] · E[p, f])
+}
+-- Donor: `tropState`, `maxreduce` -> `minreduce` throughout.
+def tropStateMin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f32 X(o), W(f, k), Wt(k, f)
+  tensor f32 Z(o, t), E(p, f)
+  Z[o, 0] := X[o]
+  E[p, f] := minreduce(W[f, k] · Z[3 * p + k, t])
+  Z[3 * p + k, t +1] := minreduce(Wt[k, f] · E[p, f])
+}
+-- Donor: `tropState` over predicates (AND inside a term, OR across the contraction); `Closed` is the one
+-- `f32` tensor that makes the schedule binary32 (an all-predicate program derives binary64 storage).
+def boolState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  predicate X(o), W(f, k), Wt(k, f)
+  predicate Z(o, t), E(p, f)
+  tensor f32 Closed(o)
+  Z[o, 0] := X[o]
+  E[p, f] := W[f, k] · Z[3 * p + k, t]
+  Z[3 * p + k, t +1] := Wt[k, f] · E[p, f]
+  Closed[o] := Z[o, 2]
+}
+-- Donor: `tropState`, with a NON-neutral sum base `Y[o, f] · X[o]` under the max recurrence: the base votes
+-- the real sort and the recurrence max-plus, so the state's sort is in conflict. Left unrewritten, the
+-- program keeps `scanStateAlgebraMismatch` (a rewrite would feed a real scratch into a max-plus state).
+def tropStateMixed : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f32 X(o), W(f, k), Wt(k, f), Y(o, f)
+  tensor f32 Z(o, t), E(p, f)
+  Z[o, 0] := Y[o, f] · X[o]
+  E[p, f] := maxreduce(W[f, k] · Z[3 * p + k, t])
+  Z[3 * p + k, t +1] := maxreduce(Wt[k, f] · E[p, f])
+}
+
+#guard compErr tropState == none
+#guard compErr tropStateMin == none
+#guard compErr boolState == none
+-- rows are `o`, columns `t`: cell 2 (interior) and cell 5 (tail) are `-inf` after step 0.
+def tropMaxCells : Array Float :=
+  #[0.5, 2.5, 5.25, -1, 1.75, 4.5, 2, tsNegInf, tsNegInf, 0, 4.5, 7.25, 1, 3.75, 6.5, -2, tsNegInf, tsNegInf]
+def tropMinCells : Array Float :=
+  #[0.5, -0.25, -1, -1, -1.75, -2.5, 2, tsPosInf, tsPosInf, 0, 1, 0.75, 1, 0, -0.75, -2, tsPosInf, tsPosInf]
+#guard agreeOf "Z" tropState [6, 3] tropMaxCells (tropMaxCells.map Float.toFloat32) tsIn64 tsIn32
+#guard agreeOf "Z" tropStateMin [6, 3] tropMinCells (tropMinCells.map Float.toFloat32) tsIn64 tsIn32
+
+def bsIn64 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[6], #[1, 0, 0, 1, 0, 1]⟩
+    |>.insert "W" ⟨[2, 2], #[1, 0, 0, 1]⟩ |>.insert "Wt" ⟨[2, 2], #[1, 0, 1, 1]⟩
+def bsIn32 : NamedDenseEnv32 :=
+  ({} : NamedDenseEnv32).insert "X" ⟨[6], #[1, 0, 0, 1, 0, 1]⟩
+    |>.insert "W" ⟨[2, 2], #[1, 0, 0, 1]⟩ |>.insert "Wt" ⟨[2, 2], #[1, 0, 1, 1]⟩
+def boolCells : Array Float := #[1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 0]
+/-- Binary64 plan over the decl-aware signature (a `predicate` input is `bool`; `run64` signs every input `f64`). -/
+def runDecl64 (p : TLProgram) (i : NamedDenseEnv) : Option NamedDenseEnv :=
+  (scheduled (as64 p)).bind fun s =>
+    (InputSignature.ofDenseInputsForDecls s.decls i).toOption.bind fun sig =>
+      (prepareEvalPlan s sig).toOption.bind fun pp => (runPreparedDense pp i).toOption.map (·.env)
+#guard ((ref64 boolState bsIn64).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float.toBits),
+        (runDecl64 boolState bsIn64).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float.toBits),
+        (run32 boolState bsIn32).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float32.toBits)) ==
+  (some ([6, 3], boolCells.map Float.toBits), some ([6, 3], boolCells.map Float.toBits),
+   some ([6, 3], (boolCells.map Float.toFloat32).map Float32.toBits))
+
+def tsMixedIn64 : NamedDenseEnv :=
+  tsIn64.insert "Y" ⟨[6, 2], #[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]⟩
+-- the statement is left as written, so the capability preflight still refuses its multi-axis state row ...
+#guard (compErr tropStateMixed).any (fun m => (m.splitOn "multiAxisScatterLhs").length > 1)
+-- ... and the reference reports the sort conflict, so the rewrite did not turn it into an accepted program.
+#guard (refErr tropStateMixed tsMixedIn64).any (fun m => (m.splitOn "scanStateAlgebraMismatch").length > 1)
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

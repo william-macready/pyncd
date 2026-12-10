@@ -441,6 +441,11 @@ def scatterRangeViolation (srcShape : Array Nat) (coeffs : Array (Array Int)) (b
     and its per-dimension width and extent (no fill or collision-policy clause: the worker derives
     its identity and folds collisions from `algebra.reduceId`/`reduceOp`) — global facts before the loop, the same shape `checkAssign` itself uses.
 
+    **The destination extent must be at least the derived one** (`scatterDestExtentMismatch` when it is
+    narrower). A wider destination is the scan-scratch scatter at its declared extent: the worker fills the
+    whole destination with `reduceId`, so a cell no write covers holds the algebra's `0_K` out to the
+    declared extent (it matters for a tropical algebra, where a reader of the tail would pad with `0`, not `-inf`).
+
     The compute half is checked with `destSigShape? := some s.destShape`, which is the whole point of
     that parameter: the registered destination signature must carry the DESTINATION extent, while
     `s.compute.outputShape` is the SOURCE iteration domain. Every other `checkAssign` clause applies
@@ -480,7 +485,10 @@ private def checkScatterCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSi
     match scatterDestExtent s.compute.outputShape row bias with
     | none => throw (.scatterDestExtentUnknown d)
     | some derived =>
-        unless declared == derived do
+        -- a destination NARROWER than the image is a mismatch; a WIDER one is well defined (the worker
+        -- fills it with `reduceId` and the range clause below checks every write against it): the
+        -- scan-scratch scatter is allocated at its declared extent, which may exceed its image.
+        unless derived ≤ declared do
           throw (.scatterDestExtentMismatch d declared derived)
   -- Range, after EVERY extent clause (see the docstring). An empty source box writes nothing.
   if let some (d, lo, hi, declared) :=

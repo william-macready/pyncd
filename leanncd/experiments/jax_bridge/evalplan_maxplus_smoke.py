@@ -205,9 +205,9 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 37, "19 max-plus/real fixtures followed by the 18 min-plus ones"
+    assert len(fixtures) == 39, "19 max-plus/real fixtures, the 18 min-plus ones, then the 2 state-scatter ones"
     bool_fixtures = checked_module.BOOLEAN
-    assert len(bool_fixtures) == 19
+    assert len(bool_fixtures) == 20, "19 Boolean raw fixtures, then the state-scatter one"
     for f in fixtures + bool_fixtures:
         for jit in (False, True):
             output = run(f, jit)
@@ -221,6 +221,23 @@ def verify(precision, checked_path, logic_path=None):
                                       else entry(output)})
 
     by = {f["name"]: f for f in fixtures}
+    # Scatter into a scan STATE (slice 1b): `Z[3 * p + k, t +1] := maxreduce(...)` is rewritten to a scratch scatter in the state's
+    # sort plus a plain commit. The step holds exactly one scatter node, in the state's algebra, whose destination is allocated at
+    # the DECLARED extent 6 (the image is 5): the cells no write covers, the interior cell 2 and the TAIL cell 5, hold the sort's
+    # `0_K` at every written step. A scratch allocated at its derived extent reads the tail as a plain `0` (all legs agreeing).
+    state_cases = ((by["state_scatter_trop_max"], "max_plus", -np.inf), (by["state_scatter_trop_min"], "min_plus", np.inf),
+                   ({f["name"]: f for f in bool_fixtures}["state_scatter_bool"], "boolean", 0.0))
+    for f, algebra, zero_k in state_cases:
+        step_nodes = f["scan" + suffix]["step"]["nodes"]
+        scatters = [n for n in step_nodes if n.get("kind") == "scatter"]
+        assert len(scatters) == 1 and scatters[0]["algebra"] == algebra and list(scatters[0]["dest_shape"]) == [6], (f["name"], scatters)
+        assert sorted(int(v) for v in scatters[0]["dest_flat_index"]) == [0, 1, 3, 4], f["name"]  # cells 2 and 5 are never written
+        for jit in (False, True):
+            outs = [np.asarray(a) for a in run(f, jit)]
+            states = [a for a in outs if a.shape == (6, 3)]
+            assert len(states) == 1, (f["name"], [a.shape for a in outs])
+            for o, t in ((2, 1), (2, 2), (5, 1), (5, 2)):
+                assert states[0][o, t] == zero_k, (f["name"], jit, o, t, states[0][o, t])
     # One check per direction. The min-plus hole starts at `+inf` (`pos_inf`), and the opposite infinity of the
     # false cast and a source infinity is NaN.
     for hole, opposing, is_inf in (("scan_context_holes", "false_source_opposing_infinity", np.isneginf),

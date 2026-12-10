@@ -1012,10 +1012,6 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
           throw (scanErr warnings (.duplicateStateResult scanName nm firstRi ri))
       | none => resultOf := resultOf.insert nm (ri, slots)
     else
-      -- A scratch scatter is admitted in the real (sum) sort only; a tropical or predicate one is
-      -- refused (design note §5, parked).
-      if isScatter && (rhs.agg != .sum || dtypeOfDecl (declEnv[nm]?) == .bool) then
-        throw (scanErr warnings (.scatterScratchNotAdmitted scanName nm ri))
       unless advancing.isEmpty do
         throw (scanErr warnings (.orphanAdvancingResult scanName nm ri))
       for sl in slots do
@@ -1299,9 +1295,12 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
       let computePlan := { computePlan with algebra := algebraForDest destDtype rhs.agg }
       let (outCoeffs, outBias, destShape) ←
         liftShape warnings (scatterPlacementOrFail srcUids srcShape slots)
-      -- the image must stay within the DECLARED extent (`scratchImageLimit`, shared with the reference)
+      -- the image must stay within the DECLARED extent (`scratchImageLimit`, shared with the reference),
+      -- and the scratch IS allocated at that extent: an uncovered cell, tail included, holds the
+      -- destination sort's `0_K` (`checkScatter` admits a destination at least as wide as the image)
       let limit := (scratchImageLimit (declEnv[nm]?) stepSizes destShape.toList).toArray
       liftShape warnings (scatterRangeOrFail nm srcShape outCoeffs outBias limit)
+      let destShape := limit
       stepSigs := stepSigs.push { shape := destShape, dtype := destDtype }
       stepAssignPlans := stepAssignPlans.push computePlan
       stepSteps := stepSteps.push (.scatter { compute := computePlan, destShape, outCoeffs, outBias })

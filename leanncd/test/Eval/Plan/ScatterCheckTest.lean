@@ -252,8 +252,9 @@ plan is rejected when either leaves `[0, destShape[d])` — an out-of-range writ
 backends (decision note §B6), so the checked plan refuses it at check time and the worker's old
 silent skip is unreachable.
 
-Because the extent clause (`scatterDestExtentMismatch`) runs first and forces `destShape[d]` to be
-`outExtent`'s answer, every destination extent below is the DERIVED one. A single positive-coefficient
+Because the extent clause (`scatterDestExtentMismatch`) runs first and forces `destShape[d]` to be at
+least `outExtent`'s answer, a destination extent below is the DERIVED one unless a case says it is wider
+(the scan scratch scatter, allocated at its declared extent). A single positive-coefficient
 axis always fits its derived extent, so the corner off-by-one pairs use a two-axis row with a negative
 coefficient, where the derived (legacy-linear) extent `bias + Σ c_k·n_k` can sit exactly at `max + 1`
 or `max`. Every payload below was observed from a real run. Source box: `X : [3,2]`. -/
@@ -316,13 +317,22 @@ def boxCheck (row : Array Int) (bias : Int) : Except PlanError CheckedScatterPla
 #guard errOf (checkScatter (boxSigs #[7]) (boxScatter 7 #[3, -1] 1))
   == some (.scatterDestExtentMismatch 0 7 8)
 
--- Order across dimensions: dim 0 is out of range (`i-1`, extent 2 correct) while dim 1 has a WRONG
--- declared extent (7 vs derived 2). Every width/extent clause precedes any range clause, so the
+-- Order across dimensions: dim 0 is out of range (`i-1`, extent 2 correct) while dim 1 has a TOO SMALL
+-- declared extent (1 vs derived 2). Every width/extent clause precedes any range clause, so the
 -- extent mismatch at dim 1 wins over the earlier-dimension range error.
+#guard errOf (checkScatter (boxSigs #[2, 1])
+    { compute := boxCompute, destShape := #[2, 1]
+    , outCoeffs := #[#[1, 0], #[0, 1]], outBias := #[-1, 0] })
+  == some (.scatterDestExtentMismatch 1 1 2)
+-- A destination WIDER than the derived extent is admitted (the scan-scratch scatter at its declared
+-- extent; the worker fills it with `reduceId`), and the range clause still runs against that wider extent.
+#guard isOk (checkScatter (boxSigs #[3, 7])
+    { compute := boxCompute, destShape := #[3, 7]
+    , outCoeffs := #[#[1, 0], #[0, 1]], outBias := #[0, 0] })
 #guard errOf (checkScatter (boxSigs #[2, 7])
     { compute := boxCompute, destShape := #[2, 7]
     , outCoeffs := #[#[1, 0], #[0, 1]], outBias := #[-1, 0] })
-  == some (.scatterDestExtentMismatch 1 7 2)
+  == some (.scatterWriteOutOfRange 0 (-1) 1 2)
 -- ... and the same plan with the right dim-1 extent reports the dim-0 range error.
 #guard errOf (checkScatter (boxSigs #[2, 2])
     { compute := boxCompute, destShape := #[2, 2]
