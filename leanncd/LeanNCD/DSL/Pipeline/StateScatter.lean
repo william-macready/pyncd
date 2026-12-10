@@ -21,11 +21,12 @@ for the hand-written pair. No backend changes.
 
 **Narrow trigger, so nothing admitted today moves.** Only a statement with an `.iterNext` slot AND an
 `.affine` slot that `scatterAffineClass` calls `.multiAxis` is rewritten. State rows the native path
-already takes (free, strided single-axis, a lowered constant) keep it. A state that is not plain real-sum
-(a `predicate`, a `linear` declaration, or any writer of the name whose `agg` is not `.sum`) is left as
-written, so it keeps the accurate `multiAxisScatterLhs` refusal rather than a refusal naming the synthetic
-scratch (scratch scatter is real-sum only, `scatterScratchNotAdmitted`; widening it is its own slice).
-Base statements, `recurMorphism`, hand-built `.scatter`, and an undeclared or rank-mismatched destination
+already takes (free, strided single-axis, a lowered constant) keep it. The scratch scatter runs in the
+state's own sort (real, max-plus, min-plus, Boolean), so the rewrite is sort-agnostic with two exceptions
+left as written, so they keep the accurate `multiAxisScatterLhs` / `scanStateAlgebraMismatch` refusal rather
+than a silently different program: a `linear` declaration, and a state with another NON-NEUTRAL writer whose
+`agg` differs from the trigger's (a sum base under a max recurrence would make the scratch and the state vote
+different sorts, which this phase must not second-guess). Base statements, `recurMorphism`, hand-built `.scatter`, and an undeclared or rank-mismatched destination
 pass through unchanged.
 
 **The scratch must join the scan.** `finalizeScans` keeps a non-iteration statement in the recurrence only if
@@ -41,24 +42,24 @@ name of the program. -/
 namespace LeanNCD
 
 /-- The statement is a recurrence write into a state that the native state path cannot place: an
-`.iterNext` slot plus a multi-axis affine slot, real-sum. -/
+`.iterNext` slot plus a multi-axis affine slot. Its sort is whatever its `agg` and destination say. -/
 def Stmt.isMultiAxisStateWrite : Stmt → Bool
   | .assign _ ls rhs =>
       ls.any (fun | .iterNext _ => true | _ => false) &&
-      ls.any (fun | .affine e => scatterAffineClass e == .multiAxis | _ => false) &&
-      rhs.agg == .sum
+      ls.any (fun | .affine e => scatterAffineClass e == .multiAxis | _ => false)
   | _ => false
 
-/-- A declaration's axes when it is a plain real tensor (`tensor` / `typedTensor`); `none` for every
-predicate / linear declaration. -/
-private def realTensorAxes? : Decl → Option (List AxisSpec)
-  | .tensor _ ax | .typedTensor _ _ ax => some ax
+/-- A declaration's axes when it is a `tensor` / `typedTensor` / `predicate` (the sorts a scratch scatter
+runs in); `none` for a `linear` declaration. -/
+private def scatterableAxes? : Decl → Option (List AxisSpec)
+  | .tensor _ ax | .typedTensor _ _ ax | .predicate _ ax => some ax
   | _ => none
 
 /-- The state's declaration renamed to `tmp` over `axes`. -/
 private def renameDecl (tmp : String) (axes : List AxisSpec) : Decl → Option Decl
   | .tensor _ _ => some (.tensor tmp axes)
   | .typedTensor ty _ _ => some (.typedTensor ty tmp axes)
+  | .predicate _ _ => some (.predicate tmp axes)
   | _ => none
 
 private def isIterNext : LHSSlot → Bool
@@ -78,11 +79,11 @@ private def programNames (rp : ResolvedProgram) : List String :=
   rp.decls.map Decl.name ++ rp.stmts.flatMap stmtNames
 
 /-- The scratch declaration, the scratch statement and the commit statement for one trigger statement, or
-`none` when the state is not a plain real declaration of matching rank or a slot of the statement is a
-scan slot other than `.iterNext`. -/
+`none` when the state is not a `tensor` / `typedTensor` / `predicate` declaration of matching rank or a slot
+of the statement is a scan slot other than `.iterNext`. -/
 private def rewriteOne (tmp : String) (decl : Decl) (nm : String) (ls : List LHSSlot) (rhs : RHSExpr) :
     Option (Decl × Stmt × Stmt) := do
-  let axes ← realTensorAxes? decl
+  let axes ← scatterableAxes? decl
   guard (ls.length == axes.length)
   guard (ls.all (fun | .iterAt .. => false | _ => true))
   let pairs := ls.zip axes
@@ -94,12 +95,14 @@ private def rewriteOne (tmp : String) (decl : Decl) (nm : String) (ls : List LHS
     { body := { terms := [{ factors := [.read tmp (keptAxes.map IdxExpr.axis)] }] }, nonlin := .identity }
   return (tmpDecl, scratch, .assign nm commitSlots commitRhs)
 
-/-- Whether every statement writing `nm` is a real-sum `.assign` (a tropical base under a `sum`
-recurrence would make the state's sort a vote this phase must not second-guess). -/
-private def writersAllRealSum (stmts : List Stmt) (nm : String) : Bool :=
+/-- Whether every statement writing `nm` is an `.assign` that is sort-neutral or carries the trigger's `agg`
+(a non-neutral base of another sort would make the state's sort a vote this phase must not second-guess:
+the unrewritten program then keeps `scanStateAlgebraMismatch`). A neutral writer (a plain copy) adopts the
+state's sort whatever its annotation. -/
+private def writersAgreeOnSort (stmts : List Stmt) (nm : String) (agg : AggOp) : Bool :=
   stmts.all (fun s => s.lhsName != nm ||
     match s with
-    | .assign _ _ rhs => rhs.agg == .sum
+    | .assign _ _ rhs => s.isSortNeutral || rhs.agg == agg
     | _ => false)
 
 /-- The state-scatter rewrite phase: see the module docstring. Run between `checkScatterNonlin` and
@@ -115,7 +118,7 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
     | .assign nm ls rhs =>
         -- the scratch joins the scan only if the right-hand side reads something scan-dependent
         let joinsScan := s.readNames.any (fun r => !(dep.getD r []).isEmpty)
-        if s.isMultiAxisStateWrite && writersAllRealSum rp.stmts nm && joinsScan then
+        if s.isMultiAxisStateWrite && writersAgreeOnSort rp.stmts nm rhs.agg && joinsScan then
           match env[nm]? with
           | some decl =>
               let tmp := freshName used (nm ++ "__scatter") (used.length + 1)

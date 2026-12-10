@@ -44,6 +44,13 @@ private def commitReads (sp : ScheduledProgram) : Option (List String) :=
         else none
     | _ => none
 
+private def aggOf : Stmt → Option AggOp
+  | .assign _ _ r | .scatter _ _ r => some r.agg
+  | _ => none
+
+private def isPredicateDecl (sp : ScheduledProgram) (n : String) : Bool :=
+  sp.decls.any fun | .predicate m _ => m == n | _ => false
+
 private def slotKinds (s : Stmt) : List String :=
   s.slots.map fun
     | .free _ => "free" | .freeNorm _ => "freeNorm" | .iterAt .. => "iterAt"
@@ -75,7 +82,8 @@ def stridedState : TLProgram := tlprog!{
   Z[2 * p + 1, c, t +1] := V[f] · E[p, c]
 }
 
-/-- `upState` with a max-plus recurrence: not real-sum, so it is not rewritten. -/
+/-- `upState` with a max-plus recurrence: rewritten like the real one (slice 1b), the scratch carrying the
+state's sort through its own `agg`. -/
 def upStateMax : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 8
@@ -84,6 +92,33 @@ def upStateMax : TLProgram := tlprog!{
   tensor f64 X(o, c), W(f, c), Wt(c, k, f)
   tensor f64 Z(o, c, t), E(p, f)
   Z[o, c, 0] := X[o, c]
+  E[p, f] := relu(W[f, c] · Z[2 * p, c, t])
+  Z[2 * p + k, c, t +1] := maxreduce(Wt[c, k, f] · E[p, f])
+}
+
+/-- `upState` over a `predicate` state (Boolean sort): the scratch is declared `predicate` too. -/
+def upStateBool : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  predicate X(o, c), W(f, c), Wt(c, k, f)
+  predicate Z(o, c, t), E(p, f)
+  Z[o, c, 0] := X[o, c]
+  E[p, f] := W[f, c] · Z[2 * p, c, t]
+  Z[2 * p + k, c, t +1] := Wt[c, k, f] · E[p, f]
+}
+
+/-- `upStateMax` with a NON-neutral sum base: the base votes the real sort, the recurrence max-plus. The
+rewrite must NOT fire (a real scratch would feed a max-plus state); the conflict stays a compile error. -/
+def upStateMixed : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  tensor f64 X(o, c), W(f, c), Wt(c, k, f), Y(o, c, f)
+  tensor f64 Z(o, c, t), E(p, f)
+  Z[o, c, 0] := Y[o, c, f] · X[o, c]
   E[p, f] := relu(W[f, c] · Z[2 * p, c, t])
   Z[2 * p + k, c, t +1] := maxreduce(Wt[c, k, f] · E[p, f])
 }
@@ -130,12 +165,22 @@ def extOnly : TLProgram := tlprog!{
 #guard (scheduled stridedState).any fun sp =>
   (recurOf sp).any fun s => s.lhsName == "Z" && slotKinds s == ["affine", "free", "iterNext"]
 
--- (c) a max-plus recurrence is not rewritten: no scratch is declared and the write still names `Z` with the multi-axis slot
--- (the plan compiler then gives it the existing `multiAxisScatterLhs` refusal, pinned by `ScanCompileTest`).
-#guard (scheduled upStateMax).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+-- (c) a max-plus recurrence IS rewritten (slice 1b): one scratch scatter that keeps the recurrence's `max` agg, and a
+-- commit that reads it. The state's sort reaches the scratch through that annotation.
+#guard (scheduled upStateMax).any fun sp => ((recurOf sp).filter (isScatterTo "Z__scatter")).length == 1
+#guard (scheduled upStateMax).any fun sp => commitReads sp == some ["Z__scatter"]
 #guard (scheduled upStateMax).any fun sp =>
+  (recurOf sp).any fun s => isScatterTo "Z__scatter" s && aggOf s == some .max
+-- (c2) a predicate state is rewritten onto a predicate scratch (the sort comes from the declaration).
+#guard (scheduled upStateBool).any fun sp => ((recurOf sp).filter (isScatterTo "Z__scatter")).length == 1
+#guard (scheduled upStateBool).any fun sp => isPredicateDecl sp "Z__scatter"
+-- (c3) a conflicting sort vote (sum base, max recurrence) is NOT rewritten: no scratch is declared and the write still
+-- names `Z` with the multi-axis slot, so the program keeps its `scanStateAlgebraMismatch` (reported by the evaluators,
+-- pinned in `ScatterSurfaceTest`) rather than a real scratch feeding a max-plus state. The accept neighbour is
+-- `upStateMax` above (a neutral base adopts the state's sort).
+#guard (scheduled upStateMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled upStateMixed).any fun sp =>
   (recurOf sp).any fun s => s.lhsName == "Z" && slotKinds s == ["affine", "free", "iterNext"]
-
 -- (e) a state scatter whose right-hand side reads no scan-dependent name is not rewritten (the scratch would be
 -- hoisted out of the scan and `t` contracted, a silent wrong value): no scratch declared, the write still names `Z`.
 #guard (scheduled extOnly).any fun sp => !(declNames sp).any (·.endsWith "__scatter")

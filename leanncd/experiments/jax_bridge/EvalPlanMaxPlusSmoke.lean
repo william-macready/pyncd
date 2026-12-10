@@ -559,6 +559,68 @@ def minCases : IO (List String) := do
   let iv ← ivMinUnstacked
   return raw ++ [mixed, mixed3, ctx, zero] ++ iv
 
+/-! ### Scatter into a scan STATE in the max-plus, min-plus and Boolean sorts (slice 1b)
+
+`Z[3 * p + k, t +1] := maxreduce(Wt[k, f] · E[p, f])` (o = 6, p = 2, k = 2): rewritten by `desugarStateScatter` to a scratch
+scatter in the state's own sort plus a plain commit. The placement covers the cells 0, 1, 3, 4; cell 2 is an INTERIOR hole and
+cell 5 the TAIL past the scratch image, and both hold the sort's `0_K` (`-inf` / `+inf` / `false`). The Lean value pins live in
+`ScatterSurfaceTest` (cells from an independent Python model); these fixtures run the same programs on JAX bit-for-bit against
+Lean's own `runDenseScan` / `runDenseScan32`. Donor: `blScanFixture`. -/
+
+def stateTropProg (red : String) : TLProgram :=
+  if red == "max" then tlprog!{
+    iter t = 3
+    axis o : ℕ = 6
+    axis p : ℕ = 2
+    axis k : ℕ = 2
+    tensor f64 X(o), W(f, k), Wt(k, f)
+    tensor f64 Z(o, t), E(p, f)
+    Z[o, 0] := X[o]
+    E[p, f] := maxreduce(W[f, k] · Z[3 * p + k, t])
+    Z[3 * p + k, t +1] := maxreduce(Wt[k, f] · E[p, f])
+  } else tlprog!{
+    iter t = 3
+    axis o : ℕ = 6
+    axis p : ℕ = 2
+    axis k : ℕ = 2
+    tensor f64 X(o), W(f, k), Wt(k, f)
+    tensor f64 Z(o, t), E(p, f)
+    Z[o, 0] := X[o]
+    E[p, f] := minreduce(W[f, k] · Z[3 * p + k, t])
+    Z[3 * p + k, t +1] := minreduce(Wt[k, f] · E[p, f])
+  }
+
+def stateBoolProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  predicate X(o), W(f, k), Wt(k, f)
+  predicate Z(o, t), E(p, f)
+  tensor f64 Closed(o)
+  Z[o, 0] := X[o]
+  E[p, f] := W[f, k] · Z[3 * p + k, t]
+  Z[3 * p + k, t +1] := Wt[k, f] · E[p, f]
+  Closed[o] := Z[o, 2]
+}
+
+def stateTropEnv : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" (dense [6] #[0.5, -1, 2, 0, 1, -2])
+    |>.insert "W" (dense [2, 2] #[1, 0.25, -0.5, 2]) |>.insert "Wt" (dense [2, 2] #[0.5, 1.5, -1, 0.75])
+
+def stateBoolEnv : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" (dense [6] #[1, 0, 0, 1, 0, 1])
+    |>.insert "W" (dense [2, 2] #[1, 0, 0, 1]) |>.insert "Wt" (dense [2, 2] #[1, 0, 1, 1])
+
+/-- The max-plus and min-plus state-scatter fixtures (appended to `ADVERSARIAL`). -/
+def stateScatterTropical : IO (List String) := do
+  return [← blScanFixture "state_scatter_trop_max" (stateTropProg "max") stateTropEnv,
+          ← blScanFixture "state_scatter_trop_min" (stateTropProg "min") stateTropEnv]
+
+/-- The Boolean state-scatter fixture (appended to `BOOLEAN`). -/
+def stateScatterBoolean : IO String :=
+  blScanFixture "state_scatter_bool" stateBoolProg stateBoolEnv
+
 end JaxBridge.MaxPlusSmoke
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
@@ -568,6 +630,8 @@ def main (args : List String) : IO Unit := do
   let bl ← JaxBridge.MaxPlusSmoke.booleanRaw
   let iv ← JaxBridge.MaxPlusSmoke.ivUnstacked
   let mn ← JaxBridge.MaxPlusSmoke.minCases
-  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx, zero] ++ iv ++ mn) ++ "\n]\n" ++
-    "BOOLEAN = [\n" ++ String.intercalate ",\n" bl ++ "\n]\n")
-  IO.println s!"max-plus: generated {adv.length + 2 + iv.length} checked edge cases, {mn.length} min-plus cases, {bl.length} Boolean raw fixtures"
+  let st ← JaxBridge.MaxPlusSmoke.stateScatterTropical
+  let stb ← JaxBridge.MaxPlusSmoke.stateScatterBoolean
+  IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx, zero] ++ iv ++ mn ++ st) ++ "\n]\n" ++
+    "BOOLEAN = [\n" ++ String.intercalate ",\n" (bl ++ [stb]) ++ "\n]\n")
+  IO.println s!"max-plus: generated {adv.length + 2 + iv.length} checked edge cases, {mn.length} min-plus cases, {st.length} state-scatter cases, {bl.length + 1} Boolean raw fixtures"

@@ -34,7 +34,7 @@ So the feature is a surface rewrite onto forms every backend already accepts. No
 
 - **A (chosen). Pipeline rewrite** to scratch scatter plus plain commit. Maximal reuse, no backend
   change, and slices 2 and 3 inherit scratch's collision folding. Costs one scratch buffer per step and
-  inherits scratch's limits (real-sum only, one producer per scratch).
+  inherits scratch's limits (one producer per scratch; real-sum only until slice 1b, which widened scratch to every sort).
 - **B. Native state rows** (F3-b stage 2): a new `WriteRowKind`, a `commitWrite` fold, JAX scatter-add in the
   carry. About 2-3x the cost, duplicates the scratch worker, and slices 2 and 3 would repeat it.
 - **C. Hybrid:** `commitWrite` and the JAX carry call the scratch worker. Touches all three backends for
@@ -74,9 +74,9 @@ and the state's extent is refused by the existing extent agreement, exactly as f
 **Left alone (existing path unchanged, so no existing fixture or mutation manifest moves).**
 - State rows the native path already admits (constant, strided single-axis, free). Only `.multiAxis`
   triggers the rewrite. Unifying them onto the rewrite is parked.
-- A state that is not plain real-sum (predicate, tropical, linear sorts, or `rhs.agg ≠ .sum`). The statement
-  stays as written and keeps the accurate `multiAxisScatterLhs` refusal rather than a
-  `scatterScratchNotAdmitted` naming a synthetic scratch.
+- (Slice 1 only; widened by slice 1b, see the last bullet of the non-goals.) A state that is not plain
+  real-sum was left as written. Now only a `linear` state, or a state with another NON-NEUTRAL writer whose `agg`
+  differs from the trigger's (a sum base under a max recurrence keeps its `scanStateAlgebraMismatch`), is.
 - Base statements (`.iterAt`), `recurMorphism`, and anything with a non-identity nonlinearity (already
   refused earlier by `checkScatterNonlin`).
 
@@ -91,10 +91,10 @@ and the state's extent is refused by the existing extent agreement, exactly as f
 
 - No change to `Eval/Scan.lean`, `Eval/Plan/*`, JAX emission, or `classifyWriteRow` / `WriteRowKind`.
 - Not slices 2 or 3, scratch refusal wording, or gradients through the scan.
-- Not tropical/Boolean state scatter. Scratch scatter is real-sum only (`scatterScratchNotAdmitted`), so
-  those sorts need a separate slice 1b that widens scratch admission (reference, plan compile, JAX,
-  `0_K` init). Agreed order: slice 1, a read-only probe to size 1b, then 1b before slices 2 and 3. When 1b
-  lands, the sort guard in the rewrite is deleted.
+- (Slice 1 only.) Tropical/Boolean state scatter was left to slice 1b, which LANDED 2026-12-10 (record section 38):
+  scan scratch scatter is admitted in every sort (`scatterScratchNotAdmitted` deleted), the scratch is allocated
+  at its DECLARED extent (`checkScatter` admits a destination at least as wide as the image), and the rewrite's
+  sort guard became "every non-neutral writer carries the trigger's `agg`". Agreed order from here: slice 2, then 3.
 - Anti-goal: a rewrite that silently changes the meaning of a program accepted today. The trigger is
   narrow for that reason, and a fixture pins that an already-admitted strided state write is unchanged.
 

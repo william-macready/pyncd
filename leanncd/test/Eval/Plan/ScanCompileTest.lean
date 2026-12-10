@@ -2478,13 +2478,13 @@ def s6ScratchScatter : Stmt :=
     [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
     [s6ScratchScatter, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])]))
     (InputSignature.ofDenseInputs s6Inputs)).isOk
--- ... a tropical one is refused.
+-- ... and so is a tropical one (slice 1b): it lowers to the same `BlockStep.scatter` in its own algebra.
 def s6ScratchScatterMax : Stmt :=
   .scatter "T" [.affine (.scale 2 s6j)] { s6rhs "X3" [.axis s6j] with agg := .max }
-#guard s6Cause
+#guard (prepareEvalPlan (retargetT s6k (s6Schedule "bad"
     [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
-    [s6ScratchScatterMax, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])] ==
-  some (.scan (.scatterScratchNotAdmitted "bad" "T" 0))
+    [s6ScratchScatterMax, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])]))
+    (InputSignature.ofDenseInputs s6Inputs)).isOk
 
 def s6ExtentMismatchBase :=
   s6Scatter "S" (.affine (.scale 2 s6j)) (.iterAt s6l 0) "X3" [.axis s6j]

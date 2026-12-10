@@ -123,7 +123,7 @@ run_cmd do
 (if this fails, the test above may be passing for the wrong reason)"
 
 -- A real (sum) scatter into per-step scratch is admitted (scan scratch scatter): it is placed onto a
--- fresh `0_K` tensor every step. A tropical one is still refused before evaluating the scratch RHS,
+-- fresh `0_K` tensor every step. A tropical one (slice 1b) is admitted the same way, in its own sort,
 -- even when the extent-one scan has no dynamic recurrence iterations.
 run_cmd do
   let i := ax "i" 1; let l := ax "l" 9
@@ -146,10 +146,9 @@ run_cmd do
   | .error e => throwError s!"scan-scatter scratch: expected admission, got {e}"
   let scratchMax : Stmt := .scatter "Tmp" [.affine (.scale 2 i)]
     { body := { terms := [{ factors := [.read "X" [.axis i]] }] }, nonlin := .identity, agg := .max }
-  match evalScanF64 [] env sizes (.scan "S" [l] [base] [scratchMax, recur] false) with
-  | .error (.invalidScanNode .onlyAssignInSlice) => pure ()
-  | .error e => throwError s!"tropical scan-scatter scratch: wrong error: {e}"
-  | .ok _ => throwError "tropical scan-scatter scratch: expected rejection"
+  match evalScanF64 [Decl.typedTensor .f64 "Tmp" [e]] env sizes (.scan "S" [l] [base] [scratchMax, recur] false) with
+  | .ok _ => pure ()
+  | .error e => throwError s!"tropical scan-scatter scratch: expected admission, got {e}"
 
 -- (a) External read at the CURRENT coordinate: S[l+1] := S[l] + X[l], X plain, indexed by the
 -- loop axis itself (distinct from RC4's rejected look-AHEAD X[l+1] case). Verified: S=[1,11,31].
