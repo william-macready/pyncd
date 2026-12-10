@@ -16,7 +16,7 @@ So `=` is a contribution, not an assignment. Several statements may write the sa
 
 We look at five short programs. Each is used again later in the chapter.
 
-**Example 1.1 (matrix multiply, then with a bias).** Let $W$ have shape $(m,n)$ and $X$ shape $(n,p)$.
+<a id="ex-1-1"></a>**Example 1.1 (matrix multiply, then with a bias).** Let $W$ have shape $(m,n)$ and $X$ shape $(n,p)$.
 
 ```text
 Y[i,j] = W[i,k] X[k,j]
@@ -38,7 +38,7 @@ tl.Out[q, dm] = tl.W2[dm, dh] * tl.Y[q, dh] + tl.H[q, dm]   # contraction + resi
 
 Here `dh` is summed in the first term only, and `tl.H[q, dm]` is a residual added once.
 
-**Example 1.2 (the boundary example).** Let $C$ and $R$ be inputs of shapes $(4)$ and $(5)$, and $T$ a defined tensor of shape $(5,4)$ (spec Section 11.1):
+<a id="ex-1-2"></a>**Example 1.2 (the boundary example).** Let $C$ and $R$ be inputs of shapes $(4)$ and $(5)$, and $T$ a defined tensor of shape $(5,4)$ (spec Section 11.1):
 
 ```text
 T[0,c] = C[c]    # c in [4]
@@ -50,7 +50,7 @@ $$T[0,0]=C[0]+R[0].$$
 There is no requirement that the two contributions agree. The interior coordinates $(r,c)$ with $r,c\ge1$ receive no contribution and are $0$. In one formula,
 $$T[r,c]=\mathbf{1}_{r=0}\,C[c]+\mathbf{1}_{c=0}\,R[r].$$
 
-**Example 1.3 (an MLP layer with relu).** Let $W$, $X$, $B$ be as in Example 1.1:
+<a id="ex-1-3"></a>**Example 1.3 (an MLP layer with relu).** Let $W$, $X$, $B$ be as in Example [1.1](#ex-1-1):
 
 ```text
 H[i] = relu(W[i,k] X[k] + B[i])
@@ -66,7 +66,7 @@ T[i] = relu(V[i])         Pre[i] = V[i]
 
 The left program has two contributions to each $T[i]$ and gives $\mathrm{relu}(U[i])+\mathrm{relu}(V[i])$. The right program collects $\mathrm{Pre}[i]=U[i]+V[i]$ first and then applies relu once. For $U[i]=1$, $V[i]=-1$ the left gives $1$ and the right gives $0$. The activation boundary is set by the shape of the expressions, not by the order of lines.
 
-**Example 1.4 (a guarded statement).** Let $X=(4,-1)$ and let $Y$ have shape $(2)$ (spec Section 21.3):
+<a id="ex-1-4"></a>**Example 1.4 (a guarded statement).** Let $X=(4,-1)$ and let $Y$ have shape $(2)$ (spec Section 21.3):
 
 ```text
 Y[i] = log(X[i]) where i < 1
@@ -74,7 +74,7 @@ Y[i] = log(X[i]) where i < 1
 
 The guard `where i < 1` keeps only the valuation $i=0$. The program has one contribution, $\log 4$, so $Y=(\log 4,\,0)$. The coordinate $Y[1]$ is addressed by nothing and is $0$. The partial primitive $\log$ is never applied to $X[1]=-1$.
 
-**Example 1.5 (a finite history, the scan example).** Let $X,Z$ be inputs of shape $(d)$, let $H$ be defined of shape $(d,N+1)$, and let $F:\mathbb{R}^{[d]}\to\mathbb{R}^{[d]}$ be a total function (spec Section 11.4):
+<a id="ex-1-5"></a>**Example 1.5 (a finite history, the scan example).** Let $X,Z$ be inputs of shape $(d)$, let $H$ be defined of shape $(d,N+1)$, and let $F:\mathbb{R}^{[d]}\to\mathbb{R}^{[d]}$ be a total function (spec Section 11.4):
 
 ```text
 H[i,l]   = X[i]             # i in [d], l in [N+1]
@@ -88,7 +88,7 @@ Take $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$ and $F(h)[0]=2h[0]$. Then
 $$H_0=2+3=5,\qquad H_1=2+2\cdot5=12,\qquad H_2=2+2\cdot12=26,$$
 so $H[0,0]=5$, $H[0,1]=12$, $H[0,2]=26$. The program names $H$ on both sides, yet at the level of coordinates $H[\cdot,l+1]$ reads only $H[\cdot,l]$. Chapter 5 turns that observation into a rank certificate. The printed variable `l` has two different ranges, $[N+1]$ and $[N]$, in different statements. Reusing a spelling does not identify binders.
 
-**Why this matters for an agentic coder.** An agent that reads `=` as assignment will generate code that overwrites. In Example 1.2 overwriting loses the corner sum; in Example 1.5 it loses the persistent input $X$. The first thing to teach an agent about TL is: every statement is a summand, and unwritten coordinates are zero.
+**Why this matters for an agentic coder.** An agent that reads `=` as assignment will generate code that overwrites. In Example [1.2](#ex-1-2) overwriting loses the corner sum; in Example [1.5](#ex-1-5) it loses the persistent input $X$. The first thing to teach an agent about TL is: every statement is a summand, and unwritten coordinates are zero.
 
 ## 2. Surface versus core
 
@@ -98,7 +98,7 @@ The surface language is short to write but leaves information implicit: which va
 
 An *index variable* such as $i$ is a bound symbol ranging over a finite coordinate set $I_i=[n_i]$. Two variables with the same spelling in different statements are unrelated. Two slots use the same variable only if the statement says so by using one variable identity; equal spelling in different statements, or equal extent, does not make variables the same. Chapter 2 treats the matching of axes properly.
 
-**Definition 1.6 (context and valuation).** An *index context* is a finite list of distinct index variables with their ranges,
+<a id="def-1-6"></a>**Definition 1.6 (context and valuation).** An *index context* is a finite list of distinct index variables with their ranges,
 $$\Gamma=(i_1:I_{i_1},\dots,i_k:I_{i_k}).$$
 A *valuation* for $\Gamma$ assigns each variable a coordinate in its range. The set of valuations is
 $$\mathrm{Val}(\Gamma)=\prod_{i\in\mathrm{vars}(\Gamma)}I_i.$$
@@ -127,7 +127,7 @@ An index variable that occurs in a term of the right-hand side but not in the st
 $$C_b=\mathrm{FV}(t_b)\setminus\mathrm{vars}(\Gamma_s),$$
 where $\Gamma_s$ is the statement's context (spec Section 15.2). In an unannotated surface statement it consists of the variables in the output indices; an explicit binder `for i in [n]` adds $i$ to $\Gamma_s$ even when $i$ does not appear in the output (Section 2.5), and then $i$ is not contracted. Each variable in $C_b$ gets a reduction $\bigoplus_{k\in I_k}$ around its own term. Then:
 $$W[i,k]X[k]+B[i]\;\mapsto\;\Big(\bigoplus_{k\in I_k}W[i,k]\otimes X[k]\Big)\oplus B[i].$$
-It does not elaborate to $\bigoplus_k(W[i,k]\otimes X[k]\oplus B[i])$, which would add the bias $|I_k|$ times. The difference is visible at an empty range: if $I_k=[0]$ the first form gives $0\oplus B[i]=B[i]$ and the second gives $0$. A registered unary primitive $f$ enclosing the right side puts the whole elaborated body inside its argument, $E_s=f(B_s)$, which is why $\mathrm{relu}$ in Example 1.3 sees the sum and the bias together.
+It does not elaborate to $\bigoplus_k(W[i,k]\otimes X[k]\oplus B[i])$, which would add the bias $|I_k|$ times. The difference is visible at an empty range: if $I_k=[0]$ the first form gives $0\oplus B[i]=B[i]$ and the second gives $0$. A registered unary primitive $f$ enclosing the right side puts the whole elaborated body inside its argument, $E_s=f(B_s)$, which is why $\mathrm{relu}$ in Example [1.3](#ex-1-3) sees the sum and the bias together.
 
 ### 2.4 The core constructors
 
@@ -145,11 +145,11 @@ Core expressions are built from the constructors below (spec Section 13.3). All 
 | $\mathrm{at}(E,(e_1,\dots,e_m))$ | Selection: the scalar at one coordinate of an array expression $E$. |
 | $f(E_1,\dots,E_q)$ | Application of a registered primitive, such as $\mathrm{relu}$ or $\log$, which carries its own domain of definition $\mathcal{D}_f$. |
 
-The primitive registry matters here. A primitive is a deterministic function on its domain $\mathcal{D}_f\subseteq\tau_1\times\dots\times\tau_q$, and outside it the application is undefined. A registered primitive may take and return arrays; $F$ in Example 1.5 is one. `tab` builds its argument and `at` selects from its result. For real arithmetic, $\mathrm{relu}$ is defined everywhere, $\log$ needs $x>0$, and division needs a nonzero divisor.
+The primitive registry matters here. A primitive is a deterministic function on its domain $\mathcal{D}_f\subseteq\tau_1\times\dots\times\tau_q$, and outside it the application is undefined. A registered primitive may take and return arrays; $F$ in Example [1.5](#ex-1-5) is one. `tab` builds its argument and `at` selects from its result. For real arithmetic, $\mathrm{relu}$ is defined everywhere, $\log$ needs $x>0$, and division needs a nonzero divisor.
 
 ### 2.5 The core statement form
 
-**Definition 1.7 (core statement).** A core statement with identifier $s$ has the form
+<a id="def-1-7"></a>**Definition 1.7 (core statement).** A core statement with identifier $s$ has the form
 $$\text{for }\Gamma_s\text{ where }Q_s:\qquad T_s[e_{s,1},\dots,e_{s,k_s}]\mathrel{+}=E_s.$$
 Here $T_s$ is a defined tensor, $\Gamma_s$ is the statement's context of contribution variables, $Q_s$ is its guard (true if omitted), the $e_{s,r}$ are affine output indices over $\Gamma_s$, and $E_s$ is a scalar body whose free variables lie in $\Gamma_s$. The symbol $\mathrel{+}=$ is shorthand for "contribute"; it never reads the current value of $T_s$.
 
@@ -159,12 +159,12 @@ The binders $\Gamma_s$ are part of the statement. They are collected before outp
 
 The recipe is: collect $\Gamma_s$ from the output indices, bind every other variable by a reduction around its own term, and put a primitive around the whole body.
 
-- Bias and activation (Examples 1.1 and 1.3). The formula of Section 2.3 is the core body; for Example 1.3 it sits inside $\mathrm{relu}$.
-- Guard (Example 1.4). The guard moves to the `where` clause: for $i\in[2]$ where $i<1$: $Y[i]\mathrel{+}=\log(X[i])$.
-- The scan (Example 1.5). The first statement has $\Gamma=(i:[d],l:[N+1])$ and body $X[i]$, which does not mention $l$. That is a broadcast, not a contraction: varying $l$ makes separate contributions with the same value. The third statement contains the slice $H[:,l]$, which expands to a tabulation with a fresh bound variable $j$, and the selection $[i]$ expands to $\mathrm{at}$:
+- Bias and activation (Examples [1.1](#ex-1-1) and [1.3](#ex-1-3)). The formula of Section 2.3 is the core body; for Example [1.3](#ex-1-3) it sits inside $\mathrm{relu}$.
+- Guard (Example [1.4](#ex-1-4)). The guard moves to the `where` clause: for $i\in[2]$ where $i<1$: $Y[i]\mathrel{+}=\log(X[i])$.
+- The scan (Example [1.5](#ex-1-5)). The first statement has $\Gamma=(i:[d],l:[N+1])$ and body $X[i]$, which does not mention $l$. That is a broadcast, not a contraction: varying $l$ makes separate contributions with the same value. The third statement contains the slice $H[:,l]$, which expands to a tabulation with a fresh bound variable $j$, and the selection $[i]$ expands to $\mathrm{at}$:
 $$\text{for }i\in[d],\,l\in[N]:\quad H[i,l+1]\mathrel{+}=\mathrm{at}\Big(F\big(\mathrm{tab}_{j\in[d]}H[j,l]\big),(i)\Big).$$
 
-The surface language accepts only an additive body of products of scalar factors, optionally under one unary operator or one marked slice operator. Factors are literals, named reads, Iverson values $\mathbf{1}_Q$, and registered unary operators applied to a named read; a factor adds no reduction of its own (spec Section 15.1). The slice shorthand `H[:,l]` followed by a selection `[i]`, as in Example 1.5, is not in this fragment: it is an explicit core scalar expression written in short form (spec Section 15.1), while a marked slice operator (`A[q,s.]`) is a separate abbreviation (spec Section 15.4). Anything more deeply nested must be written directly in core, with explicit reductions and tabulations. This restriction exists so that no scope for a contraction has to be guessed. Elaboration never merges two textually identical statements and never orders statements.
+The surface language accepts only an additive body of products of scalar factors, optionally under one unary operator or one marked slice operator. Factors are literals, named reads, Iverson values $\mathbf{1}_Q$, and registered unary operators applied to a named read; a factor adds no reduction of its own (spec Section 15.1). The slice shorthand `H[:,l]` followed by a selection `[i]`, as in Example [1.5](#ex-1-5), is not in this fragment: it is an explicit core scalar expression written in short form (spec Section 15.1), while a marked slice operator (`A[q,s.]`) is a separate abbreviation (spec Section 15.4). Anything more deeply nested must be written directly in core, with explicit reductions and tabulations. This restriction exists so that no scope for a contraction has to be guessed. Elaboration never merges two textually identical statements and never orders statements.
 
 **Why this matters for an agentic coder.** Two classes of bug live here. An agent may put a contraction around the whole right-hand side, so that a bias gets added once per summed index. An agent may also encode a boundary as a zero factor when it should be a guard, which changes both the number of contributions, which partial primitives are ever evaluated, and which reads must be in bounds. Both are checked cheaply against the elaboration rules, never by running the program.
 
@@ -182,14 +182,14 @@ After elaboration every statement $s$ carries the data below. They are the inter
 
 $D_s$ and $\phi_s$ depend on indices only. That is why the set of contributions is known without evaluating a single body.
 
-**Definition 1.8 (occurrences, destinations, fibres).** The set of *occurrences* of a program $P$ is the disjoint union
+<a id="def-1-8"></a>**Definition 1.8 (occurrences, destinations, fibres).** The set of *occurrences* of a program $P$ is the disjoint union
 $$\mathcal{O}_P=\coprod_{s\in P}D_s=\{(s,\nu)\mid s\in P,\ \nu\in D_s\}.$$
 The *destination* of an occurrence $o=(s,\nu)$ is $\mathrm{dst}(o)=(T_s,\phi_s(\nu))\in\mathrm{Addr}_{\mathrm{Def}}$. The *fibre* (writer family) of a defined address $a$ is
 $$\mathcal{C}_P(a)=\mathrm{dst}^{-1}(a)=\{o\in\mathcal{O}_P\mid\mathrm{dst}(o)=a\}.$$
 
 An *address* $(T,p)$ is a tensor name together with a coordinate. Coordinates of different tensors are different addresses even if the tuples coincide. 
 
-**Proposition 1.9.** The fibres $\mathcal{C}_P(a)$, over defined addresses $a$ in the image of $\mathrm{dst}$, partition $\mathcal{O}_P$. The addresses outside the image have empty fibres.
+<a id="prop-1-9"></a>**Proposition 1.9.** The fibres $\mathcal{C}_P(a)$, over defined addresses $a$ in the image of $\mathrm{dst}$, partition $\mathcal{O}_P$. The addresses outside the image have empty fibres.
 
 *Proof.* $\mathrm{dst}$ is a function on $\mathcal{O}_P$, and the fibres of a function partition its domain. The write maps land in the declared shapes because structural well-formedness requires it (spec Section 14.3, condition 4). $\square$
 
@@ -266,7 +266,7 @@ The fibres are:
 | $(Y,1)$ | $\{(s3,j{=}1)\}$ |
 | $(L,())$ | $\{(s4,())\}$ |
 
-There are five defined addresses, and $2+2+1+1+1=7$ occurrences, as Proposition 1.9 requires. Every fibre is nonempty here. The only collisions are the two addresses of $Z$, where s1 and s2 both write.
+There are five defined addresses, and $2+2+1+1+1=7$ occurrences, as Proposition [1.9](#prop-1-9) requires. Every fibre is nonempty here. The only collisions are the two addresses of $Z$, where s1 and s2 both write.
 
 ### 4.4 Values on the primary input $\eta_1$
 
@@ -368,10 +368,10 @@ list $\mathcal{O}_P$ with destinations, and write down every nonempty fibre. Whi
 
 4. **Guard versus Iverson.** Let $X=(1,\,e,\,-7)$ with $i\in[3]$. (a) Compare `F[i] = log(X[i]) where i < 2` with `F[i] = 1_{i<2} log(X[i])`. State $D_s$ for each and say which has a value on this input and why. (b) Give an input vector on which the second program does have a value.
 
-5. **Boundary fibres.** Let $C$ have shape $(3)$, $R$ shape $(2)$, and $T$ shape $(2,3)$ with the statements of Example 1.2 restricted to these shapes. Write $\phi_1$ and $\phi_2$, list all five occurrences, and write the fibre of each of the six coordinates of $T$. Which fibres are empty, which have one member, and which two? Check Proposition 1.9.
+5. **Boundary fibres.** Let $C$ have shape $(3)$, $R$ shape $(2)$, and $T$ shape $(2,3)$ with the statements of Example [1.2](#ex-1-2) restricted to these shapes. Write $\phi_1$ and $\phi_2$, list all five occurrences, and write the fibre of each of the six coordinates of $T$. Which fibres are empty, which have one member, and which two? Check Proposition [1.9](#prop-1-9).
 
 6. **Lost binder.** Let $X=(3,-1,2)$ and $Y$ have shape $(1)$. Count the occurrences of `Y[i-i] = relu(X[i])` ($i\in[3]$) and compute $Y[0]$. Compare with `Pre[i-i] = X[i]; Y[0] = relu(Pre[0])`, which has the same $X$ and a defined `Pre` of shape $(1)$. Why do the answers differ, and which paragraph of Section 2 explains it?
 
 7. $^*$ **Where does Scorer succeed?** With $W$ and $B$ fixed as in Section 4.4, find all $X=(x_0,x_1)\in\mathbb{R}^2$ for which every occurrence body of `Scorer`, evaluated on the collected values of $Z$ and $Y$, is defined. Show your answer is a half-plane in $x$ and say how it relates to $\eta_0$ and $\eta_1$. Does $Z[0]$ matter? Does the answer change if s2 is duplicated (a statement $s2'$ identical to s2)? What if $B=(1,1)$ and s2 is duplicated?
 
-8. $^*$ **Scan by hand.** For Example 1.5 with $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$, $F(h)[0]=2h[0]$: (a) elaborate the three statements to core, giving $\Gamma_s$ for each; (b) list all six occurrences with destinations and write the three fibres; (c) give $\mathrm{Read}$ of the occurrence $(s3,\,l{=}1)$; (d) compute the collected value of each of the three addresses and check $5,12,26$; (e) say what the statement set becomes for $N=0$ and what $H$ is then. Explain why it is wrong to decide from the printed names alone that the program has a cyclic dependency.
+8. $^*$ **Scan by hand.** For Example [1.5](#ex-1-5) with $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$, $F(h)[0]=2h[0]$: (a) elaborate the three statements to core, giving $\Gamma_s$ for each; (b) list all six occurrences with destinations and write the three fibres; (c) give $\mathrm{Read}$ of the occurrence $(s3,\,l{=}1)$; (d) compute the collected value of each of the three addresses and check $5,12,26$; (e) say what the statement set becomes for $N=0$ and what $H$ is then. Explain why it is wrong to decide from the printed names alone that the program has a cyclic dependency.

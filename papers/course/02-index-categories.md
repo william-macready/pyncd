@@ -41,7 +41,7 @@ says what they are. Index manipulation (transposing, taking a diagonal,
 broadcasting, scattering) acts only on domains. Arithmetic acts only on
 values.
 
-**Definition 2.1 (coordinate sets).** An axis $a$ has an identity and an
+<a id="def-2-1"></a>**Definition 2.1 (coordinate sets).** An axis $a$ has an identity and an
 extent $n_a\in\mathbb{N}$; its coordinate range is $[n_a]$. A shape is a
 finite list of axes; its coordinate set is the product
 $[n_{a_1}]\times\cdots\times[n_{a_k}]$. The scalar shape has the empty list
@@ -76,7 +76,7 @@ index expressions. A purely set-level instance of the same discipline:
 $[2]\times[3]$ and $[3]\times[2]$ are isomorphic but different objects, and
 a transpose must write down the swap.
 
-The Lean module realizes Definition 2.1 directly.
+The Lean module realizes Definition [2.1](#def-2-1) directly.
 
 `leanncd/LeanNCD/Semantics/Types.lean`:
 
@@ -95,12 +95,12 @@ abbrev Shape := List Axis
 
 `Coord` builds the right-nested product
 $[n_{a_1}]\times([n_{a_2}]\times(\cdots\times 1))$, which is canonically
-isomorphic to the flat product of Definition 2.1. The empty shape gives
+isomorphic to the flat product of Definition [2.1](#def-2-1). The empty shape gives
 `Unit`, the set $1$. Notice that `Coord` reads only `a.extent`. The `uid`
 lives in the `Shape`, not in the coordinate type. This is the precise sense
 in which the coordinate set forgets identity.
 
-**Definition 2.2 (index maps).** Fix an index context
+<a id="def-2-2"></a>**Definition 2.2 (index maps).** Fix an index context
 $\Gamma=(i_1:[n_1],\dots,i_k:[n_k])$ with valuation set
 $\mathrm{Val}(\Gamma)=\prod_m [n_m]$ and an admissible subset
 $D\subseteq\mathrm{Val}(\Gamma)$ (the guard). An in-bounds tuple of affine
@@ -150,7 +150,7 @@ coordinate $3$ is never written and the map is neither. In such a write,
 both $i$ and $j$ parameterize occurrences and no index is contracted: the
 sums at colliding coordinates come from collection (pushforward along the
 write map, Section 5), whereas a contraction's sum is a reduction inside one
-occurrence's body (Proposition 2.13). The values can coincide; the
+occurrence's body (Proposition [2.13](#prop-2-13)). The values can coincide; the
 occurrence counts and machine steps do not. And a guard does not
 move coordinates: it is the inclusion of a subobject
 $D\hookrightarrow\mathrm{Val}(\Gamma)$, and a guarded write map is a
@@ -188,7 +188,7 @@ families of *sets*, where every operation is forced by a universal property,
 and then in Section 3 to count. Counting turns disjoint union into $+$ and
 cartesian product into $\cdot$, and the einsum operations fall out.
 
-Recall the notation of Definition 0.1 in [Chapter 0](00-prerequisites.md): $I$
+Recall the notation of Definition [0.1](00-prerequisites.md#def-0-1) in [Chapter 0](00-prerequisites.md): $I$
 is a finite *set*, and $\underline{I}$ is the *discrete category* on it,
 whose objects are the elements of $I$ and whose only morphisms are
 identities. A family of sets over $I$ is a functor $A:\underline{I}\to\mathbf{Set}$.
@@ -198,7 +198,7 @@ $\alpha:A\Rightarrow B$ is just a family of functions $\alpha_i:A(i)\to B(i)$
 with no naturality condition to check. As in Chapter 0, $\mathbf{Set}^I$
 abbreviates $\mathbf{Set}^{\underline{I}}$, the category of such families.
 
-The same data can be packaged as one map: by Proposition 0.2 of
+The same data can be packaged as one map: by Proposition [0.2](00-prerequisites.md#prop-0-2) of
 [Chapter 0](00-prerequisites.md), a family $A$ corresponds to its total set
 $\coprod_{i\in I}A(i)\to I$, and $\mathbf{Set}^I$ is equivalent to the
 slice $\mathbf{Set}/I$. The running example lives here: the destination map
@@ -207,7 +207,7 @@ $\mathrm{dst}:\mathcal{O}_P\to\mathrm{Addr}_{\mathrm{Def}}$ of
 sends each address $a$ to its writer family $\mathcal{C}_P(a)$, for example
 $(Z,0)\mapsto\{(s1,j{=}0),(s2,j{=}0)\}$.
 
-**Definition 2.3 (restriction).** For $f:I\to J$ in $\mathbf{FinSet}$,
+<a id="def-2-3"></a>**Definition 2.3 (restriction).** For $f:I\to J$ in $\mathbf{FinSet}$,
 restriction $f^\ast:\mathbf{Set}^J\to\mathbf{Set}^I$ is precomposition with the
 induced functor $\underline{f}:\underline{I}\to\underline{J}$:
 $(f^\ast B)(i)=B(f(i))$.
@@ -220,7 +220,7 @@ $I\times_J E=\{(i,e)\mid f(i)=p(e)\}\to I$. The fibre over $i$ is
 $p^{-1}(f(i))$, which is $B(f(i))$. This is why restriction is also called
 pullback.
 
-**Theorem 2.4 (the adjoint triple).** Restriction has a left adjoint
+<a id="thm-2-4"></a>**Theorem 2.4 (the adjoint triple).** Restriction has a left adjoint
 $\Sigma_f$ and a right adjoint $\Pi_f$:
 
 $$
@@ -238,10 +238,10 @@ constructions, canonical isomorphisms. In the slice picture $\Sigma_f$ is
 simply "compose with $f$": it sends $p:E\to I$ to $f\circ p:E\to J$, whose
 fibre over $j$ is the disjoint union of the fibres of $p$ over $f^{-1}(j)$.
 
-*Proof.* (i) *Kan extensions.* This is Proposition 0.11 of
+*Proof.* (i) *Kan extensions.* This is Proposition [0.11](00-prerequisites.md#prop-0-11) of
 [Chapter 0](00-prerequisites.md): the comma categories $\underline{f}\downarrow j$ and
 $j\downarrow\underline{f}$ are the discrete category on the fibre $f^{-1}(j)$, so the
-pointwise formula (Proposition 0.10) computes $\mathrm{Lan}_fA$ as the
+pointwise formula (Proposition [0.10](00-prerequisites.md#prop-0-10)) computes $\mathrm{Lan}_fA$ as the
 coproduct over the fibre and $\mathrm{Ran}_fA$ as the product. Part (ii)
 verifies the adjunctions by hand, so the proof does not depend on the
 general theory.
@@ -288,7 +288,7 @@ $$
 
 naturally in $A$ and $B$ by the same bookkeeping.
 
-(iii) *Units and counits.* By Proposition 0.4 the bijections determine the
+(iii) *Units and counits.* By Proposition [0.4](00-prerequisites.md#prop-0-4) the bijections determine the
 units and counits; we record the formulas. For $\Sigma_f\dashv f^\ast$ the
 unit is the coproduct injection and the counit is the fold map that forgets
 which copy $b$ came from:
@@ -370,8 +370,8 @@ at each $j$. In tensor language: "sum $X$ over $i$, then broadcast the
 result to every $j$" equals "broadcast $X$ to every $(j,i)$, then sum out
 $i$ for each $j$".
 
-**Example 2.5.** Take $f:[2]\times[2]\to[2]$, $(j,i)\mapsto j$, and the
-one-point family $A(j,i)=\{\ast\}$, as in Example 0.12 of
+<a id="ex-2-5"></a>**Example 2.5.** Take $f:[2]\times[2]\to[2]$, $(j,i)\mapsto j$, and the
+one-point family $A(j,i)=\{\ast\}$, as in Example [0.12](00-prerequisites.md#ex-0-12) of
 [Chapter 0](00-prerequisites.md). Concretely,
 $\Sigma_fA(0)=\{((0,0),\ast),((0,1),\ast)\}$: one element for each $i$ in
 the fibre, tagged by where it came from. And
@@ -406,8 +406,8 @@ core constructor; its familiar instances occur only in other sorts
 implementing $f_!$, the decategorified shadow of $\Sigma_f$. The $K$-valued
 laws it obeys (functoriality, invariance under relabeling, grouping over
 coproducts) have the same shape as the $\mathbf{Set}$-valued isomorphisms
-and are proved directly (Proposition 2.7); nothing is inherited from
-Theorem 2.4 as a theorem. For a loop that accumulates into `out[f(i)]`,
+and are proved directly (Proposition [2.7](#prop-2-7)); nothing is inherited from
+Theorem [2.4](#thm-2-4) as a theorem. For a loop that accumulates into `out[f(i)]`,
 these laws license changing the loop order, chunking the source, and
 renaming source indices. They do not license dropping tags: a loop that
 skips "duplicate" sources has replaced a coproduct by a union.
@@ -449,11 +449,11 @@ $$
 $$
 
 Each formula is the cardinality of the corresponding definition in
-Theorem 2.4, using $|\coprod|=\sum$ and $|\prod|=\prod$. Read from right to
+Theorem [2.4](#thm-2-4), using $|\coprod|=\sum$ and $|\prod|=\prod$. Read from right to
 left, they *define* three operations on scalar families: sum over the fibre,
 precomposition, and product over the fibre. The first two get names.
 
-**Definition 2.6 (pullback and pushforward).** For $f:I\to J$:
+<a id="def-2-6"></a>**Definition 2.6 (pullback and pushforward).** For $f:I\to J$:
 
 $$
 f^\ast:K^J\to K^I,\quad f^\ast v=v\circ f;\qquad
@@ -465,7 +465,7 @@ $(K,\oplus,0_K)$; the empty fibre gives $0_K$.
 Which structure is needed for which operation: the commutative monoid
 $(K,\oplus,0_K)$ for $f_!$ (contraction as a sum); the commutative semiring
 $(K,\oplus,\otimes,0_K,1_K)$ for the pointwise product, for the einsum formula
-of Proposition 2.13 and for the transpose identity (Proposition 2.8).
+of Proposition [2.13](#prop-2-13) and for the transpose identity (Proposition [2.8](#prop-2-8)).
 
 The third operation of a tensor program, the pointwise product
 $(u\otimes v)(m)=u(m)\otimes v(m)$ of two families on one index set $M$, does
@@ -481,7 +481,7 @@ families, and applying the homomorphism $\kappa$ transports both to $K$. That is
 the precise content of "pushforward is the decategorification of
 $\Sigma_f$". It is a statement about families that *are* cardinalities. A
 general real family such as $X=(1,-2)$ is not the cardinality of anything,
-so for general $K$ we do not derive the laws of $f_!$ from Theorem 2.4. We
+so for general $K$ we do not derive the laws of $f_!$ from Theorem [2.4](#thm-2-4). We
 prove them directly from the commutative monoid laws, and we use the set
 level only as a guide to which laws to expect. This is the honest version of
 the slogan, and it is the stance of CONVENTIONS fact 12.
@@ -514,7 +514,7 @@ In the next statement $K^I$ carries the pointwise monoid structure,
 $(v\oplus w)(i)=v(i)\oplus w(i)$ and $0(i)=0_K$, and $\mathbf{CMon}$ is the
 category of commutative monoids and monoid homomorphisms.
 
-**Proposition 2.7 (laws of pushforward).** For a commutative monoid $K$:
+<a id="prop-2-7"></a>**Proposition 2.7 (laws of pushforward).** For a commutative monoid $K$:
 
 1. $f_!$ is a monoid homomorphism: $f_!(0)=0$, $f_!(v\oplus w)=f_!v\oplus f_!w$.
 2. $(\mathrm{id}_I)_!=\mathrm{id}_{K^I}$ and $(g\circ f)_!=g_!\circ f_!$.
@@ -590,7 +590,7 @@ s2, and $Z[0]=V_{s1}[0]\oplus V_{s2}[0]=-1+1=0$.
 
 **The Lean module.** The file
 [`Collection.lean`](../../leanncd/LeanNCD/Semantics/Collection.lean) is a
-line-by-line transcription of Definition 2.6 and Proposition 2.7.
+line-by-line transcription of Definition [2.6](#def-2-6) and Proposition [2.7](#prop-2-7).
 
 `leanncd/LeanNCD/Semantics/Collection.lean`:
 
@@ -615,8 +615,8 @@ finite, `AddCommMonoid K` is $(K,\oplus,0_K)$, and `DecidableEq I` lets the
 
 | Statement | Lean name in `Collection.lean` |
 | --- | --- |
-| Definition 2.6, $f^\ast$ | `pullback` |
-| Definition 2.6, $f_!$ | `pushforward` |
+| Definition [2.6](#def-2-6), $f^\ast$ | `pullback` |
+| Definition [2.6](#def-2-6), $f_!$ | `pushforward` |
 | 2.7(1), $f_!(0)=0$ | `pushforward_zero` |
 | 2.7(1), $f_!(v\oplus w)=f_!v\oplus f_!w$ | `pushforward_add` |
 | 2.7(1), packaged as a homomorphism `Family O K →+ Family I K` | `pushforwardHom` |
@@ -631,7 +631,7 @@ that is a sigma type, Lean's coproduct $\coprod_{a\in A}B(a)$. The pullback
 laws have no named theorems; they hold by unfolding `v ∘ f`. The module
 proves no adjunction between pullback and pushforward.
 
-**Proposition 2.8 (transpose identity).** For a commutative semiring $K$,
+<a id="prop-2-8"></a>**Proposition 2.8 (transpose identity).** For a commutative semiring $K$,
 $u\in K^I$, $w\in K^J$, and the pairing $\langle u,v\rangle_I=\bigoplus_i u(i)\otimes v(i)$:
 
 $$
@@ -653,7 +653,7 @@ The second step is right distributivity of $\otimes$ over $\oplus$, applied
 to each fibre; for an empty fibre it is $0_K\otimes w(j)=0_K$, absorption.
 In that step $w(j)$ was rewritten as $w(f(i))$, which is legitimate because
 $f(i)=j$ inside the fibre. The third step merges the sums over the
-partition $I=\coprod_jf^{-1}(j)$, which is Proposition 2.7(2) for the
+partition $I=\coprod_jf^{-1}(j)$, which is Proposition [2.7](#prop-2-7)(2) for the
 composite $I\xrightarrow{f}J\to1$. The last expression is
 $\langle u,f^\ast w\rangle_I$. $\square$
 
@@ -666,13 +666,13 @@ $\langle\theta,\pi_{\mathrm{out}}^\ast B\rangle=1\cdot1+(-2)\cdot1+2\cdot0+2\cdo
 
 *What the identity means.* For vector spaces with a chosen basis, the
 adjoint (transpose) of a linear map $T$ is the map $T^\top$ with
-$\langle Tu,w\rangle=\langle u,T^\top w\rangle$. Proposition 2.8 says that
+$\langle Tu,w\rangle=\langle u,T^\top w\rangle$. Proposition [2.8](#prop-2-8) says that
 $f^\ast$ is the transpose of $f_!$. In matrix terms (Exercise 3), the matrix
 of $f_!$ has a $1_K$ in position $(j,i)$ exactly when $f(i)=j$, and the
 matrix of $f^\ast$ is its transpose. This is what "adjoint" means for linear
 maps.
 
-*Where the identity comes from.* Proposition 2.8, with the direct proof
+*Where the identity comes from.* Proposition [2.8](#prop-2-8), with the direct proof
 above, is the theorem. The set level explains it: the transpose identity is
 the decategorified shadow of the *projection formula* for $\Sigma_f$, also
 called *Frobenius reciprocity*, together with functoriality of $\Sigma$
@@ -708,7 +708,7 @@ $\Sigma_{J\to1}\Sigma_f(A\times f^\ast B)$, and by functoriality
 cardinality is $\sum_i|A(i)|\cdot|B(f(i))|=\langle u,f^\ast w\rangle_I$. So
 for families that are cardinalities, the transpose identity is the count of
 a chain of set-level isomorphisms. For general $K$ the identity is proved
-directly, as above. (The hom-set bijection of Theorem 2.4 counts to a
+directly, as above. (The hom-set bijection of Theorem [2.4](#thm-2-4) counts to a
 different, multiplicative identity,
 $\prod_j|B(j)|^{|\Sigma_fA(j)|}=\prod_i|B(f(i))|^{|A(i)|}$.)
 
@@ -744,7 +744,7 @@ families inside expressions, by tabulating a scalar body over an index, and
 takes them apart by selecting an entry. Both constructors come from one
 adjunction.
 
-**Proposition 2.9 (the Naperian adjunction).** For a finite set $I$,
+<a id="prop-2-9"></a>**Proposition 2.9 (the Naperian adjunction).** For a finite set $I$,
 $(-)\times I\dashv(-)^I$ on $\mathbf{Set}$, with unit tabulation
 $\eta_A:A\to(A\times I)^I$ and counit lookup $\mathrm{ev}:A^I\times I\to A$.
 Consequently $K^{I\times J}\cong(K^J)^I$ (currying). The core constructor
@@ -758,15 +758,15 @@ is a representable functor. Representable functors are called Naperian,
 after Napier, because each has a "logarithm", its representing object $I$,
 and the logarithm of a product of two of them is the disjoint union of
 their logarithms: $A^I\times A^J\cong A^{I\sqcup J}$. The adjunction is
-also a composite of the triple of Theorem 2.4 for $!:I\to1$: identifying
+also a composite of the triple of Theorem [2.4](#thm-2-4) for $!:I\to1$: identifying
 $\mathbf{Set}^1$ with $\mathbf{Set}$, $(-)\times I=\Sigma_!\,!^\ast$ and
 $(-)^I=\Pi_!\,!^\ast$, and
 $\mathbf{Set}(\Sigma_!\,!^\ast A,B)\cong\mathbf{Set}^I(!^\ast A,!^\ast B)\cong\mathbf{Set}(A,\Pi_!\,!^\ast B)$.
 
 *Proof.* The adjunction, its unit and counit, and currying are
-Proposition 0.6 of [Chapter 0](00-prerequisites.md) and the currying
+Proposition [0.6](00-prerequisites.md#prop-0-6) of [Chapter 0](00-prerequisites.md) and the currying
 consequence stated after it. Write $\hat g:A\to B^I$, $\hat g(a)=(i\mapsto g(a,i))$, for the
-transpose of $g:A\times I\to B$. By Proposition 0.4,
+transpose of $g:A\times I\to B$. By Proposition [0.4](00-prerequisites.md#prop-0-4),
 $\hat g=g^I\circ\eta_A$, and $g=\mathrm{ev}\circ(\hat g\times\mathrm{id}_I)$.
 
 For the constructors, fix a context $\Gamma$ with valuation set
@@ -792,7 +792,7 @@ $\mathrm{at}(\mathrm{tab}_j(E),(p))(\nu)=\hat E(\nu)(p(\nu))=E(\nu,p(\nu))$,
 which is $E[j:=p]$ evaluated at $\nu$. In arrows,
 $\mathrm{ev}\circ\langle\hat E,p\rangle=\mathrm{ev}\circ(\hat E\times\mathrm{id}_I)\circ\langle\mathrm{id},p\rangle=E\circ\langle\mathrm{id},p\rangle$:
 naturality of the counit followed by the first triangle identity, which is
-the defining property of the transpose (Proposition 0.4). The argument
+the defining property of the transpose (Proposition [0.4](00-prerequisites.md#prop-0-4)). The argument
 treats $E$ as a total function, which is why the equation is restricted to
 total bodies. $\square$
 
@@ -868,7 +868,7 @@ needs nothing from $K$. A scatter-add or a reduction is $f_!$: it needs a
 commutative monoid, and it is a homomorphism that composes, ignores
 renumbering of sources, and can be computed chunk by chunk. Moving a weight
 across a reduction is the transpose identity or the projection formula
-(Lemma 2.12c in Section 4), and needs the full semiring. Tabulate-then-select differs from
+(Lemma [2.12c](#lem-2-12c) in Section 4), and needs the full semiring. Tabulate-then-select differs from
 direct evaluation once bodies can fail. Cite the Lean theorem for a law when
 one exists; when none does (no adjunction on $K$-families), do not invent
 one.
@@ -882,7 +882,7 @@ $J_1\leftarrow M\to J_2$ with a third leg to the output. The case of one
 operand and one output is a span, and spans compose. This section
 shows that composing contractions is composing spans.
 
-**Definition 2.10 (span).** A span from $I$ to $J$ in $\mathbf{FinSet}$ is
+<a id="def-2-10"></a>**Definition 2.10 (span).** A span from $I$ to $J$ in $\mathbf{FinSet}$ is
 $I\xleftarrow{l}M\xrightarrow{r}J$. Spans compose by pullback:
 $(I\leftarrow M\to J)$ then $(J\leftarrow N\to L)$ gives
 $I\leftarrow M\times_J N\to L$ with $M\times_J N=\{(m,n)\mid r(m)=l'(n)\}$.
@@ -895,15 +895,15 @@ In the composite, the second span is $J\xleftarrow{l'}N\xrightarrow{r'}L$,
 and the legs of the composite are $l\circ\pi_M$ and $r'\circ\pi_N$, where
 $\pi_M,\pi_N$ are the projections from $M\times_JN$. Read the apex as a set
 of "paths": an element is a pair $(m,n)$ whose middle coordinates agree.
-Definition 2.10 is Definition 0.29 of [Chapter 0](00-prerequisites.md)
+Definition [2.10](#def-2-10) is Definition [0.29](00-prerequisites.md#def-0-29) of [Chapter 0](00-prerequisites.md)
 restricted to finite sets; Chapter 0 defers the proof of the category laws
 to here.
 
-**Proposition 2.10a (spans form a category).** Composition in
-Definition 2.10 is well defined on isomorphism classes, associative and
+<a id="prop-2-10a"></a>**Proposition 2.10a (spans form a category).** Composition in
+Definition [2.10](#def-2-10) is well defined on isomorphism classes, associative and
 unital, so $\mathbf{Span}(\mathbf{FinSet})$ is a category.
 
-*Proof.* We check the three things Definition 2.10 needs.
+*Proof.* We check the three things Definition [2.10](#def-2-10) needs.
 
 *Composition is well defined on isomorphism classes.* Let
 $\alpha:M\to\bar M$ be an isomorphism of spans from $I$ to $J$ (so
@@ -938,7 +938,7 @@ two composites are isomorphic spans. Since morphisms are isomorphism
 classes, composition is strictly associative and unital in
 $\mathbf{Span}(\mathbf{FinSet})$. $\square$
 
-**Definition 2.11 (linearization).** A span $I\xleftarrow{l}M\xrightarrow{r}J$
+<a id="def-2-11"></a>**Definition 2.11 (linearization).** A span $I\xleftarrow{l}M\xrightarrow{r}J$
 with a weight $w\in K^M$ determines the matrix
 $\mathrm{Lin}(l,w,r)=\langle l,r\rangle_!\,w\in K^{I\times J}$, the
 pushforward of the weight along the paired map
@@ -965,7 +965,7 @@ $$
 \end{aligned}
 $$
 
-by distributivity and then Proposition 2.7(4) for the partition of
+by distributivity and then Proposition [2.7](#prop-2-7)(4) for the partition of
 $r^{-1}(j)$ by the value of $l$. Conversely, the map applied to the indicator
 family $\delta_i$ ($1_K$ at $i$, $0_K$ elsewhere) returns row $i$ of the
 matrix.
@@ -981,13 +981,13 @@ are isomorphic when a bijection of apexes commutes with the legs *and*
 carries one weight to the other ($\bar w\circ\alpha=w$). The composite of
 $(l,w,r)$ and $(l',w',r')$ has weight $\pi_M^\ast w\otimes\pi_N^\ast w'$ on
 $M\times_JN$. The identity weighted span is the identity span with weight
-$1$. The checks of Proposition 2.10a go through, with associativity of
+$1$. The checks of Proposition [2.10a](#prop-2-10a) go through, with associativity of
 $\otimes$ added for the associativity law and $1_K\otimes w=w$ added for the
 unit laws. An unweighted span is a weighted span with
 $w=1$, and composites of such spans keep weight $1\otimes1=1$, so
 $\mathbf{Span}(\mathbf{FinSet})$ sits inside the weighted category.
 
-**Proposition 2.12 (composition linearizes to matrix product).** For
+<a id="prop-2-12"></a>**Proposition 2.12 (composition linearizes to matrix product).** For
 composable weighted spans, the linearization of the pullback composite is
 the composite of the linearizations:
 
@@ -998,7 +998,7 @@ $$
 
 *Proof.* We need three lemmas, each a direct fibre computation.
 
-**Lemma 2.12a (Beck–Chevalley, decategorified).** For the pullback square with
+<a id="lem-2-12a"></a>**Lemma 2.12a (Beck–Chevalley, decategorified).** For the pullback square with
 $P=M\times_JN$ and any $x\in K^M$,
 
 $$
@@ -1008,15 +1008,15 @@ $$
 At $n\in N$ the left side is $\bigoplus_{m:\ r(m)=l'(n)}x(m)$. The right side
 is $\bigoplus_{(m,n')\in P,\ n'=n}x(m)$. The map $m\mapsto(m,n)$ is a bijection
 from $\{m\mid r(m)=l'(n)\}$ onto the fibre $\pi_N^{-1}(n)$, by the definition
-of $P$. Reindexing along it (Proposition 2.7(3)) shows the two sums are equal.
+of $P$. Reindexing along it (Proposition [2.7](#prop-2-7)(3)) shows the two sums are equal.
 Note that this is the cardinality of the set-level isomorphism
 $\Sigma_{\pi_N}\pi_M^\ast\cong l'^\ast\Sigma_r$ (Beck–Chevalley, Section 2).
 
-**Lemma 2.12b (pullback preserves products).** For $h:P\to M$ and
+<a id="lem-2-12b"></a>**Lemma 2.12b (pullback preserves products).** For $h:P\to M$ and
 $x,y\in K^M$, $h^\ast(x\otimes y)=h^\ast x\otimes h^\ast y$, because both are
 $p\mapsto x(h(p))\otimes y(h(p))$.
 
-**Lemma 2.12c (projection formula).** For $h:P\to N$, $x\in K^P$ and $y\in K^N$,
+<a id="lem-2-12c"></a>**Lemma 2.12c (projection formula).** For $h:P\to N$, $x\in K^P$ and $y\in K^N$,
 
 $$
 (h_!x)\otimes y=h_!\big(x\otimes h^\ast y\big).
@@ -1037,7 +1037,7 @@ l'^\ast\,r_!(l^\ast u\otimes w)
 \end{aligned}
 $$
 
-Multiply by $w'$ and use Lemma 2.12c with $h=\pi_N$:
+Multiply by $w'$ and use Lemma [2.12c](#lem-2-12c) with $h=\pi_N$:
 
 $$
 (\pi_N)_!\big((l\pi_M)^\ast u\otimes\pi_M^\ast w\big)\otimes w' =
@@ -1045,21 +1045,21 @@ $$
 $$
 
 Finally apply $r'_!$ and use $r'_!\circ(\pi_N)_!=(r'\circ\pi_N)_!$ from
-Proposition 2.7(2). The result is the right side of the proposition. $\square$
+Proposition [2.7](#prop-2-7)(2). The result is the right side of the proposition. $\square$
 
-**Corollary 2.12d (Lin is a functor).** $\mathrm{Lin}$ is a functor
+<a id="cor-2-12d"></a>**Corollary 2.12d (Lin is a functor).** $\mathrm{Lin}$ is a functor
 $\mathbf{Span}(\mathbf{FinSet})\to\mathbf{Mat}(K)$, and more generally a
 functor from weighted spans.
 
 *Proof.* Define $\mathrm{Lin}$ on a weighted span by its matrix
 $\langle l,r\rangle_!w$. It is well defined on isomorphism classes by
-Proposition 2.7(3): an isomorphism $\alpha$ satisfies
+Proposition [2.7](#prop-2-7)(3): an isomorphism $\alpha$ satisfies
 $\langle\bar l,\bar r\rangle\circ\alpha=\langle l,r\rangle$ and
 $\bar w\circ\alpha=w$, so $\langle\bar l,\bar r\rangle_!\bar w=\langle l,r\rangle_!w$.
 It preserves identities: the identity span with weight $1$ has matrix
 $\langle\mathrm{id},\mathrm{id}\rangle_!1$, which is $1_K$ on the diagonal
 and $0_K$ elsewhere, the delta matrix. (As maps, $u\mapsto\mathrm{id}_!(u\otimes1)=u$
-by `pushforward_id`.) It preserves composition by Proposition 2.12, since the
+by `pushforward_id`.) It preserves composition by Proposition [2.12](#prop-2-12), since the
 map determines the matrix. $\square$
 
 $\mathrm{Lin}$ is the decategorification of span composition: the apex of a composite
@@ -1079,9 +1079,9 @@ The contracted index $j$ is the variable the pullback glues on.
 The slogan "composition of two contractions is matrix multiplication" is a
 statement about composition of morphisms in $\mathbf{Mat}(K)$. It is
 transported from composition by pullback in $\mathbf{Span}(\mathbf{FinSet})$
-by the functor $\mathrm{Lin}$ of Corollary 2.12d. A single statement with
+by the functor $\mathrm{Lin}$ of Corollary [2.12d](#cor-2-12d). A single statement with
 several operands is the one-span presentation of the same composite: the
-global valuation set $M$ of Proposition 2.13 plays the role of the pullback
+global valuation set $M$ of Proposition [2.13](#prop-2-13) plays the role of the pullback
 apex, with one projection per operand and one for the output.
 
 *Running example.* The statement s1 is such a composite. Encode $X$ as the
@@ -1109,7 +1109,7 @@ convention* says that a finite product of an ordered list of factors is the
 left-nested product, so two products of the same factors in the same order
 are the same term and relating them uses no law of $\otimes$.
 
-**Proposition 2.13 (pure einsum; Proposition 19.1 of the specification).**
+<a id="prop-2-13"></a>**Proposition 2.13 (pure einsum; Proposition 19.1 of the specification).**
 Consider an einsum with $m\ge1$ operands $T_1,\dots,T_m$, global valuation
 set $M=\mathrm{Val}(\Gamma_{\mathrm{all}})$, operand projections
 $\pi_\ell:M\to\mathrm{Coord}(T_\ell)$ and output projection
@@ -1154,7 +1154,7 @@ $$
 \mathrm{pr}_s:M\to\mathrm{Val}(\Gamma_s),\quad\phi_s:\mathrm{Val}(\Gamma_s)\to\mathrm{Coord}(Y).
 $$
 
-By Proposition 2.7(2), $(\pi_{\mathrm{out}})_!=(\phi_s)_!\circ(\mathrm{pr}_s)_!$.
+By Proposition [2.7](#prop-2-7)(2), $(\pi_{\mathrm{out}})_!=(\phi_s)_!\circ(\mathrm{pr}_s)_!$.
 The inner pushforward $(\mathrm{pr}_s)_!$ is the body's nested reduction
 over the contracted variables. The outer pushforward $(\phi_s)_!$ is the
 sum over the write fibre that defines $V_s^\rho$. A repeated output index
@@ -1174,7 +1174,7 @@ Lean proves the proposition for the bounded source fragment only, as
 independence from the order of nested reductions is
 `interpret_contract_reindex`
 (`leanncd/LeanNCD/Semantics/Source/Lowering.lean`), which is relabeling,
-Proposition 2.7(3), at the level of interpreted expressions. Beyond that
+Proposition [2.7](#prop-2-7)(3), at the level of interpreted expressions. Beyond that
 fragment the proposition remains a proof obligation
 ([Part II, Section 17.3](../semantics/tensor_logic_semantics_part_ii.md#173-connection-to-the-contribution-core)).
 These three names live in the `Source/` subdirectory of
@@ -1196,10 +1196,10 @@ non-surjective $\pi_{\mathrm{out}}$ with empty off-diagonal fibres.
 *Why this matters for an agentic coder.* An agent compiling einsum does not
 need a name-matching heuristic. It needs the three maps and the two
 functors. The optimizations of this section (fusing contractions,
-reordering sums, contraction order) are instances of Proposition 2.12 or
-Proposition 2.7 and can be checked against those laws. Contraction-order
+reordering sums, contraction order) are instances of Proposition [2.12](#prop-2-12) or
+Proposition [2.7](#prop-2-7) and can be checked against those laws. Contraction-order
 optimization, for example, is associativity of span composition plus
-functoriality of $\mathrm{Lin}$ (Corollary 2.12d). Other rewrites, such as
+functoriality of $\mathrm{Lin}$ (Corollary [2.12d](#cor-2-12d)). Other rewrites, such as
 delta elimination and distribution over a pointwise $\oplus$, need the
 conditions of
 [Part II, Sections 17.4 and 17.5](../semantics/tensor_logic_semantics_part_ii.md#174-delta-tensors-and-diagonal-identities).
@@ -1212,7 +1212,7 @@ is not a span.
 
 ## 5. Occurrences are a coproduct
 
-**Definition 2.14 (occurrences and destinations).** For a program $P$ with
+<a id="def-2-14"></a>**Definition 2.14 (occurrences and destinations).** For a program $P$ with
 statements $s$, the occurrence set is the coproduct
 $\mathcal{O}_P=\coprod_s D_s$ and the destination map
 $\mathrm{dst}=[\,(T_s,\phi_s)\,]_s:\mathcal{O}_P\to\mathrm{Addr}_{\mathrm{Def}}$
@@ -1239,7 +1239,7 @@ $$
 
 (When defined tensors have different sorts, the pushforward is taken tensor
 by tensor with the monoid of each tensor's sort; the regrouping is
-Proposition 2.7(4).) Every property of collection that does not depend on
+Proposition [2.7](#prop-2-7)(4).) Every property of collection that does not depend on
 the bodies is therefore a property of $\mathrm{dst}_!$, already proved in
 Section 3: an address with no writers gets $0_K$; collection can be
 computed statement by statement and summed (grouping); and renaming
@@ -1250,7 +1250,7 @@ have occurrences tagged by different statement identifiers: in a coproduct
 they are different elements and different summands, while in a union of
 "texts with valuations" they would collapse to one. The first reading is
 the correct one (CONVENTIONS fact 1). Relabeling the occurrence set by a
-*bijection* is harmless (Proposition 2.7(3)); deleting a duplicate is not a
+*bijection* is harmless (Proposition [2.7](#prop-2-7)(3)); deleting a duplicate is not a
 bijection. Try it: add to `Scorer` a statement s2' with the same text as
 s2. Then $\mathcal{O}_P$ has nine elements and on $\eta_1$ the three writers
 of $Z$ give $Z=(-1+1+1,\ 4+0+0)=(1,4)$. Deduplicating s2' gives back
@@ -1354,14 +1354,14 @@ writers, changes the answer.
 - **No $\otimes$ on $\bot$.** All values here are defined scalars. Strict
   products, the failure of $0\otimes\bot=0$, and lax naturality of batching
   are in [Chapter 3](03-partiality.md). The only glimpse was the caution
-  after Proposition 2.9.
+  after Proposition [2.9](#prop-2-9).
 - **No additive pushforward of undefined values.** Collection begins after
   every admitted body is defined; $\bot$ is never a summand and is not
   $0_K$ ([Chapter 4](04-denotational.md)).
-- **No adjunction on $K$-families.** Proposition 2.8 is the decategorified
+- **No adjunction on $K$-families.** Proposition [2.8](#prop-2-8) is the decategorified
   shadow of the projection formula for $\Sigma_f$, proved directly; the
   adjunction is a theorem only for $\mathbf{Set}$-valued families
-  (Theorem 2.4).
+  (Theorem [2.4](#thm-2-4)).
 - **No vector-space tensor products.** Products of value spaces are
   cartesian, and $\otimes$ is the pointwise product on one coordinate set.
 - **No St/Br graded PROP.** The categorical proposal's identity-aware
@@ -1388,14 +1388,14 @@ writers, changes the answer.
    are left adjoint to $B\mapsto(f_s^\ast B)_s$. Deduce the grouping
    isomorphism $\Sigma_fA\cong\coprod_s\Sigma_{f_s}\iota_s^\ast A$ from the
    uniqueness of adjoints, without computing a fibre, and take cardinalities
-   to recover Proposition 2.7(4) for $\mathbb{N}$-valued families.
-3. Use the transpose identity (Proposition 2.8) to show that $f_!$ and
+   to recover Proposition [2.7](#prop-2-7)(4) for $\mathbb{N}$-valued families.
+3. Use the transpose identity (Proposition [2.8](#prop-2-8)) to show that $f_!$ and
    $f^\ast$ are transposes of each other as matrices over $K$ when $I,J$ are
    enumerated. Write both matrices for $\pi_{\mathrm{out}}:M\to[2]$ of s1,
    with $M$ enumerated as $(0,0),(0,1),(1,0),(1,1)$, and redo the running
-   example after Proposition 2.8 as a matrix computation.
+   example after Proposition [2.8](#prop-2-8) as a matrix computation.
 4. Compute the span composite for `Y[i,k] = A[i,j] B[j,k]` followed by
-   `Z[i] = Y[i,k] C[k]` and check that Proposition 2.12 gives the same
+   `Z[i] = Y[i,k] C[k]` and check that Proposition [2.12](#prop-2-12) gives the same
    matrix as evaluating the two statements in sequence.
 5. Write the diagonal read `tr = A[i,i]` as a weighted span $1\leftarrow[n]\to 1$
    and compute its linearization.
@@ -1411,19 +1411,19 @@ writers, changes the answer.
    a total body $E$ with free indices $i\in I$ and $j\in J$, show that
    $\mathrm{tab}_i\big(\bigoplus_{j\in J}E\big)=(\pi_1)_!\big(\mathrm{tab}_{(i,j)}(E)\big)$
    in $K^I$ ("sum then tabulate" equals "tabulate then sum"), using
-   currying $K^{I\times J}\cong(K^J)^I$ (Proposition 2.9) and the fact that
+   currying $K^{I\times J}\cong(K^J)^I$ (Proposition [2.9](#prop-2-9)) and the fact that
    the fibre of $\pi_1$ over $i$ is $\{i\}\times J\cong J$ (relabeling,
-   Proposition 2.7(3)). Then let $E$ be partial: show that both sides are
+   Proposition [2.7](#prop-2-7)(3)). Then let $E$ be partial: show that both sides are
    defined exactly when $E$ is defined at every $(i,j)$ (strictness of
    tabulation and reduction, [Chapter 3](03-partiality.md)), so the equation
    still holds with equal definedness, unlike the equation of
-   Proposition 2.9.
-8. $^\ast$ Proposition 2.10a proves that $\mathbf{Span}(\mathbf{FinSet})$ is
+   Proposition [2.9](#prop-2-9).
+8. $^\ast$ Proposition [2.10a](#prop-2-10a) proves that $\mathbf{Span}(\mathbf{FinSet})$ is
    a category by computing with elements. (a) Reprove it for spans in any
    category with pullbacks, using only the universal property of the
-   pullback (Definition 0.27): show that composition is well defined on
+   pullback (Definition [0.27](00-prerequisites.md#def-0-27)): show that composition is well defined on
    isomorphism classes, and obtain associativity and the unit laws by
    pasting pullback squares (prove the pasting lemma you use). (b) Show that
-   $\mathrm{Lin}$ (Corollary 2.12d) is faithful when $K=\mathbb{N}$: two
+   $\mathrm{Lin}$ (Corollary [2.12d](#cor-2-12d)) is faithful when $K=\mathbb{N}$: two
    spans $I\leftarrow M\to J$ with the same matrix are isomorphic. (c) Show
    that it is not faithful when $K$ is the Boolean sort.
