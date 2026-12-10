@@ -277,7 +277,8 @@ private def checkBaseReads (scanName : String) (stateNames : List String)
     step seeds (`scanSeededAxisAsOutput`; checked `iterAtInStepBlock` / `orphanAdvancingResult`); an
     `.affine` slot naming no source axis, a constant `T[3, j]` or a zero scale
     (`scanWriteRowNotAdmitted`; checked `scatterOrAffineLhs`). Then the whole write image is
-    range-checked STATICALLY (`scatterWriteOutOfRange`, the first out-of-range source coordinate
+    range-checked STATICALLY against the scratch's DECLARED extent where its axis has a size (`scratchImageLimit`, else the
+    slots' own derived extent) (`scatterWriteOutOfRange`, the first out-of-range source coordinate
     in row-major order, iteration axes at 0), as the checked backend's `scatterRangeOrFail` does at
     prepare time: the step-loop write check alone never runs when the scan takes no step (history
     extent 1). A repeated axis (`T[2*j, j]`) is a diagonal placement and is admitted here AND by the
