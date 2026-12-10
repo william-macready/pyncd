@@ -125,6 +125,7 @@ import LeanNCD.DSL.Pipeline.ScheduledValidation
 import LeanNCD.DSL.Pipeline.RouteFragments
 import LeanNCD.DSL.Pipeline.Collect
 import LeanNCD.DSL.Pipeline.MaskPropagation
+import LeanNCD.DSL.Pipeline.StateScatter
 import LeanNCD.DSL.Pipeline.Lowering
 import LeanNCD.DSL.Pipeline.RouteSpec
 import LeanNCD.DSL.Compile

@@ -35,7 +35,7 @@ Goals
 - The reference evaluator (`Eval/Scan.lean`) and the checked plan agree on the new admission (reference-alignment rule: the reference rejects what the checked plan rejects). Today the reference also refuses it (`invalidScanNode .onlyAssignInSlice`), so both sides change.
 
 Non-goals (parked, own slices)
-- Scatter into the STATE with collisions or partial writes ("B": new `WriteRowKind`, multi-coefficient state rows, `commitWrite` combine and copy-on-untouched; the F3-b record sizes it at about 8 mutants). Not needed by any U-Net probed. State writes stay on `classifyWriteRow` unchanged.
+- Scatter into the STATE with collisions or partial writes ("B": new `WriteRowKind`, multi-coefficient state rows, `commitWrite` combine and copy-on-untouched; the F3-b record sizes it at about 8 mutants). Not needed by any U-Net probed. State writes stay on `classifyWriteRow` unchanged. (Update 2026-12-09: a MULTI-AXIS state row, `Z[2*p + k, c, t +1]`, is now accepted by rewriting it to scratch scatter plus commit, `desugarStateScatter`, record section 37; native state rows with collisions or several writers are still open.)
 - Multi-writer scratch (several scatters into one scratch), and any change to `duplicateScratchProducer`.
 - Division/modulo in index expressions (declined 2026-11-09; U-Net does not need it).
 - Gradients through the scan scatter, a 2-D U-Net in a scan, non-U-Net variants (parked unless cheap, see section 5).

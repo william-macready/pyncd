@@ -1221,6 +1221,29 @@ def Stmt.adoptBaseIterAxes (base step : Stmt) : Stmt :=
   | .scatter nm ls r => .scatter nm (remap ls) r
   | .recurMorphism _ _ _ => base
 
+/-- The scan-dependency map of a statement list: each produced tensor name to the set of scan
+    iteration-axis UIDs it (transitively) depends on. Every name written by a statement with an
+    iteration slot is seeded with that statement's iteration axes, then the sets propagate through
+    reads to a fixpoint (bounded: `dep` grows monotonically, capped by #stmts passes). A read of an
+    EXTERNAL tensor adds nothing, even when it is indexed by an iteration axis. Shared by `finalizeScans`
+    (which statements are per-step intermediates of a scan) and `desugarStateScatter` (whether a
+    rewritten scratch would join the scan). -/
+def scanDependence (stmts : List Stmt) : HashMap String (List UID) := Id.run do
+  let mut dep : HashMap String (List UID) := {}
+  for s in stmts do
+    unless s.iterInfo.isEmpty do
+      dep := dep.insert s.lhsName ((dep.getD s.lhsName [] ++ s.iterInfo.map (·.axis.uid)).eraseDups)
+  for _ in List.range (stmts.length + 1) do
+    let mut changed := false
+    for s in stmts do
+      let cur := dep.getD s.lhsName []
+      let merged := (cur ++ s.readNames.flatMap (fun r => dep.getD r [])).eraseDups
+      if merged.length != cur.length then
+        dep := dep.insert s.lhsName merged
+        changed := true
+    unless changed do break
+  return dep
+
 /-- Group `iterAt`/`iterNext` stmts by iteration-axis UID into (coupled) `ScanStmt.scan` nodes;
     pass everything else through as `ScanStmt.plain`. Validates base-case coverage and causality.
 
@@ -1254,19 +1277,7 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
   -- Q/K/V/S/…, recomputed from the layer state every step — and belongs in the recurrence body. A
   -- non-iter stmt with the empty set is genuinely loop-invariant and stays `.plain` (evaluated once,
   -- the original behaviour). Bounded fixpoint: `dep` grows monotonically, capped by #stmts passes.
-  let mut dep : HashMap String (List UID) := {}
-  for s in nonPre do
-    unless s.iterInfo.isEmpty do
-      dep := dep.insert s.lhsName ((dep.getD s.lhsName [] ++ s.iterInfo.map (·.axis.uid)).eraseDups)
-  for _ in List.range (nonPre.length + 1) do
-    let mut changed := false
-    for s in nonPre do
-      let cur := dep.getD s.lhsName []
-      let merged := (cur ++ s.readNames.flatMap (fun r => dep.getD r [])).eraseDups
-      if merged.length != cur.length then
-        dep := dep.insert s.lhsName merged
-        changed := true
-    unless changed do break
+  let dep := scanDependence nonPre
   -- CONNECTED COMPONENTS over iteration-axis UIDs: two iter-stmts are coupled iff their axis-sets
   -- share a UID (the §12.1 `G`/`H` coupled scan, and each axis of a genuine multi-axis scan). One
   -- `ScanStmt.scan` per component. Bounded union-find: repeated merge, capped by #stmts passes.

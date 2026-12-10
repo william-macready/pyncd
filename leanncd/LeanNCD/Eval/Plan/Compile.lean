@@ -150,7 +150,7 @@ def checkScatterLHSSlot (stmtName : String) : LHSSlot → Except CapabilityError
 
     `scratch := true` (a recurrence scatter into step-local SCRATCH, not a state) admits multi-axis
     rows exactly as the top-level sibling does: scratch is placed by the top-level `ScatterPlan`
-    worker, which ⊕-folds collisions. A STATE row keeps the refusal (`classifyWriteRow` unchanged). -/
+    worker, which ⊕-folds collisions. A STATE row keeps the refusal (`classifyWriteRow` unchanged); a surface multi-axis state row never reaches it, `desugarStateScatter` rewrites it to a scratch scatter plus a commit. -/
 def checkScanScatterLHSSlot (stmtName : String) (scratch : Bool := false) :
     LHSSlot → Except CapabilityError Unit
   | .free _     => pure ()

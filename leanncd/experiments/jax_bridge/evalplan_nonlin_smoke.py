@@ -66,6 +66,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "unet1d_add_scan", "unet1d_add_scan32", "unet1d_cat_scan", "unet1d_cat_scan32",
                         "unet2d_add_scan", "unet2d_add_scan32", "unet2d_cat_scan", "unet2d_cat_scan32",
                         "scan_scratch_collide", "scan_scratch_collide32", "scan_scratch_diag", "scan_scratch_diag32", "scan_scratch_stride", "scan_scratch_stride32",
+                        "state_scatter_up", "state_scatter_up32", "state_scatter_up2d", "state_scatter_up2d32",
                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
@@ -4572,6 +4573,78 @@ def scan_stride_pins(by: dict, sfx: str) -> None:
     print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
 
 
+def np_state_up(inp: dict, steps: int = 2, wrong: str | None = None) -> dict:
+    """Numpy loop model of `state_scatter_up`: per step `E = relu(Z[0::2] W^T)` (`p = 4`), the write `Z'[2p + k, c] = sum_f Wt[c, k, f] E[p, f]` for
+    `k` in 0..1 (the WHOLE state is replaced: every row is written once), `Z__scatter` the placed slab (the rewrite's scratch). `wrong` builds the
+    non-vacuity models: "tap-swapped" uses tap `1 - k`, "odd-rows-dropped" never writes `k = 1`, "block-layout" places `p + 4 k` (contiguous halves)."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    zs = [f["X"]]
+    for _ in range(steps):
+        e = np.maximum(zs[-1][0::2] @ f["W"].T, 0.0)
+        up = np.zeros_like(zs[-1])
+        for k in range(2):
+            tap = 1 - k if wrong == "tap-swapped" else k
+            if wrong == "odd-rows-dropped" and k == 1:
+                continue
+            rows = np.arange(4) + 4 * k if wrong == "block-layout" else 2 * np.arange(4) + k
+            up[rows, :] = e @ f["Wt"][:, tap, :].T
+        zs.append(up)
+    return {"E": e, "Z__scatter": up, "Z": np.stack(zs, axis=-1)}
+
+
+def np_state_up2d(inp: dict, steps: int = 2, wrong: str | None = None) -> dict:
+    """Numpy loop model of `state_scatter_up2d`: `E[p, q] = relu(W Z[2p, 2q, :])` (`p = 2`, `q = 3`), `Z'[2p + a, 2q + b, c] = sum_f Wt[c, a, b, f] E[p, q, f]`
+    (the whole `4 x 6` state replaced). `wrong`: "tap-swapped" uses `Wt[c, b, a, f]`, "a-dropped" never writes `a = 1`, "transposed-placement" places
+    `(2p + b, 2q + a)`."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    zs = [f["X"]]
+    for _ in range(steps):
+        e = np.maximum(np.einsum("fc,pqc->pqf", f["W"], zs[-1][0::2, 0::2, :]), 0.0)
+        up = np.zeros_like(zs[-1])
+        for a in range(2):
+            for b in range(2):
+                if wrong == "a-dropped" and a == 1:
+                    continue
+                w = f["Wt"][:, b, a, :] if wrong == "tap-swapped" else f["Wt"][:, a, b, :]
+                r, s = (b, a) if wrong == "transposed-placement" else (a, b)
+                up[r::2, s::2, :] = np.einsum("cf,pqf->pqc", w, e)
+        zs.append(up)
+    return {"E": e, "Z__scatter": up, "Z": np.stack(zs, axis=-1)}
+
+
+def state_scatter_pins(by: dict, sfx: str) -> None:
+    """Pins of `state_scatter_up` / `state_scatter_up2d`: a multi-axis row written straight into the scan STATE, rewritten by the pipeline to a scratch
+    scatter plus a plain commit. The EMITTED step has exactly one scatter node whose placement table writes every cell of the state slab exactly once
+    (rows `2p + k`, a bijection); every export (only the state `Z`: `E` and the synthetic scratch `Z__scatter` are consumed) on Lean, eager and jit equals the explicit-loop model; the
+    tap-swapped, dropped-tap and wrong-layout models are rejected."""
+    cases = [("state_scatter_up", np_state_up, [8, 2], ("tap-swapped", "odd-rows-dropped", "block-layout")),
+             ("state_scatter_up2d", np_state_up2d, [4, 6, 2], ("tap-swapped", "a-dropped", "transposed-placement"))]
+    for base, model, shape, wrong_kinds in cases:
+        name = base + sfx
+        fx = by[name]
+        fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        kinds = scan_step_kinds(fx)
+        assert kinds.count("scatter") == 1, (name, kinds)
+        scan = next(n for n in fx["plan"]["nodes"] if n.get("kind") == "scan")
+        node = next(n for n in scan["step"]["nodes"] if n.get("kind") == "scatter")
+        flat = sorted(int(v) for v in node["dest_flat_index"])
+        assert list(node["dest_shape"]) == shape and flat == list(range(int(np.prod(shape)))), (name, node["dest_shape"], flat)
+        want = model(fin)
+        wrongs = {w: model(fin, wrong=w) for w in wrong_kinds}
+        views = conv_views(by, name)
+        exports = sorted(views["lean"])
+        assert "Z" in exports and set(exports) <= set(want), (name, exports)
+        for who, outs in views.items():
+            assert sorted(outs) == exports, (name, who, sorted(outs))
+            for n in exports:
+                check_np(name, who, n, outs[n], want[n])
+        gaps = {what: max(float(np.max(np.abs(want[n] - m[n]))) for n in exports) for what, m in wrongs.items()}
+        for what, g in gaps.items():
+            assert g > 1e-2, (name, "the state placement is indistinguishable from", what, g)
+        print_conv_stats(name)
+        print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
+
+
 def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     """A MALFORMED scratch-scatter node in a scan step block is rejected by the Python runtime (eager and jit) with its own message: an
     out-of-range (== size) or negative destination index, a placement table shorter than the source, a `context_pos` other than `[0]`. Parked: a MISSING
@@ -6611,6 +6684,8 @@ def main() -> None:
     scan_collide_pins(by, sfx)
     scan_diag_pins(by, sfx)
     scan_stride_pins(by, sfx)
+    # A MULTI-AXIS ROW INTO THE SCAN STATE (rewritten to a scratch scatter plus a commit): see `state_scatter_pins`.
+    state_scatter_pins(by, sfx)
     scan_scatter_node_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see

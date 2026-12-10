@@ -279,14 +279,30 @@ def scanCoupled : TLProgram := tlprog!{
 #guard compErr scanCoupled == none
 #guard agreeOf "G" scanCoupled [3, 3] #[1, 3, 9, 2, 14, 98, 3, 33, 363] #[1, 3, 9, 2, 14, 98, 3, 33, 363]
 #guard agreeOf "H" scanCoupled [3, 3] #[0, 0, 0, 0, 0, 0, 6, 50, 470] #[0, 0, 0, 0, 0, 0, 6, 50, 470]
+-- Scatter into the scan STATE (`desugarStateScatter`): the multi-axis row `G[j + k, l +1]` used to be refused
+-- (`multiAxisScatterLhs`); the pipeline now rewrites it to a scratch scatter plus a plain commit. All three legs
+-- agree with each other AND with the hand-written two-statement twin. Expected cells by hand: row `r` of step `l + 1` is
+-- `sum_{j + k = r} G[j, l] · W[j, k]` for `r < 3`: step 1 = [1, 8, 23], step 2 = [1, 26, 147].
+-- KNOWN LIMIT (parked, pre-existing in scan scratch scatter): the image has 4 rows but `G` is 3 wide, and the 4th row
+-- (`G[2, l] · W[2, 1]`) is silently DROPPED, whereas the top-level twin is refused (`axis size conflict for uid: 3 vs 4`).
+-- The hand-written twin truncates identically, so the rewrite inherits it. If scan scratch ever enforces the declared
+-- extent, this fixture must flip to a typed refusal deliberately.
 def scanMultiStep : TLProgram := tlprog!{
   iter l = 3
   tensor f32 G(j, l), X(j), W(j, k)
   G[j, 0] := X[j]
   G[j + k, l +1] := G[j, l] · W[j, k]
 }
-#guard compErr scanMultiStep ==
-  some "preflight LeanNCD.Eval.Plan.CapabilityError.multiAxisScatterLhs \"G: affine LHS slot\""
+def scanMultiStepTwin : TLProgram := tlprog!{
+  iter l = 3
+  tensor f32 G(j, l), S(j), X(j), W(j, k)
+  G[j, 0] := X[j]
+  S[j + k] := G[j, l] · W[j, k]
+  G[j, l +1] := S[j]
+}
+#guard compErr scanMultiStep == none
+#guard agreeOf "G" scanMultiStep [3, 3] #[1, 1, 1, 2, 8, 26, 3, 23, 147] #[1, 1, 1, 2, 8, 26, 3, 23, 147]
+#guard cellsOf "G" scanMultiStep == cellsOf "G" scanMultiStepTwin
 -- KNOWN LIMIT (F3-b stage 1 review R1, parked): a scan state's published extent comes from its slots, not
 -- from a pinned declaration of the axis. `j` is declared 3 wide, yet `=1` publishes `G` with 2 rows; the
 -- top-level twin `S(j=3)`, `S[=5]` is refused (`writerExtentExceedsBox`), a strided scan slot `G[2*j, ..]`
@@ -391,5 +407,39 @@ def predScanStridedBase : TLProgram := tlprog!{
 #guard (refErr predScanStridedBase).isSome
 #guard (planErr64 predScanStridedBase).any (·.isSome)
 #guard (planErr32 predScanStridedBase).any (·.isSome)
+
+-- `desugarStateScatter` only rewrites a statement whose scratch would JOIN the scan (its right-hand side reads a scan-dependent
+-- name). `extOnly` reads only the external `U[p, t]`: rewritten, the scratch would be hoisted out of the scan and `t` contracted
+-- (a silent wrong value: `Z[., 1]` = 10 + 20 + 30 instead of 10), so it stays as written and the plan refuses it as before.
+def extOnly : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f32 Z(o, t), X(o), U(p, t)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := U[p, t]
+}
+#guard compErr extOnly ==
+  some "preflight LeanNCD.Eval.Plan.CapabilityError.multiAxisScatterLhs \"Z: affine LHS slot\""
+-- The accept-neighbour: the same statement also reads the state, so the scratch is per-step and `t` is bound by the scan.
+-- By hand (X = [1, 2, 3, 4], U = [[10, 20, 30], [100, 200, 300]]): `Z[2p + k, t + 1] = U[p, t] · Z[2p, t]`, so
+-- step 1 = [10, 10, 300, 300], step 2 = [200, 200, 60000, 60000].
+def extState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f32 Z(o, t), X(o), U(p, t)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := U[p, t] · Z[2 * p, t]
+}
+def extIn64 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[4], #[1, 2, 3, 4]⟩ |>.insert "U" ⟨[2, 3], #[10, 20, 30, 100, 200, 300]⟩
+def extIn32 : NamedDenseEnv32 :=
+  ({} : NamedDenseEnv32).insert "X" ⟨[4], #[1, 2, 3, 4]⟩ |>.insert "U" ⟨[2, 3], #[10, 20, 30, 100, 200, 300]⟩
+#guard compErr extState == none
+#guard agreeOf "Z" extState [4, 3] #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000]
+  #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000] extIn64 extIn32
 
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

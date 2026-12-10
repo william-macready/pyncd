@@ -55,6 +55,13 @@ hand-written one.
 `reclassifyIterSlots`) with at least one `.affine` slot that `scatterAffineClass` (`DSL/Ast.lean`) calls
 `.multiAxis`. Reuse `scatterAffineClass`; do not re-derive the predicate.
 
+**Scan membership guard (added after review).** `finalizeScans` keeps a non-iteration statement in the
+recurrence only if it transitively reads a scan state. A scratch whose right-hand side reads none (only
+externals, e.g. `Z[2*p + k, t +1] := U[p, t]`) would be hoisted out and `t` contracted, a silent wrong
+value. So the rewrite also requires the right-hand side to read a scan-dependent name, using the same
+dependency computation as `finalizeScans` (`scanDependence`, extracted and shared). Externally driven state
+scatters stay refused and are parked (they need a marker on the scratch).
+
 **Rewrite.** For `S[s₁ … sₙ, iterNext] := rhs`:
 1. a fresh scratch `Tmp` declared as the state's declaration with the iteration dimension(s) removed
    (same axes, same element type);
@@ -97,8 +104,9 @@ and the state's extent is refused by the existing extent agreement, exactly as f
   `AxisSpec`s, not re-created by name.
 - The scratch name must not collide with a user name (collision is a compile error or is avoided), and
   must be a valid identifier in the generated Lean and Python.
-- Both pipeline compositions in `DSL/Compile.lean` change together, and so do the three test files that
-  re-compose the phases by hand (`StructuralTest`, `MaskPropagationTest`, `RouteWeaveTest`).
+- Both pipeline compositions in `DSL/Compile.lean` change together. The three test files that re-compose the
+  phases by hand (`StructuralTest`, `MaskPropagationTest`, `RouteWeaveTest`) were left unchanged: none of their
+  programs triggers the rewrite, so they equal production.
 
 ## What is left to the builder (measure, then decide)
 
