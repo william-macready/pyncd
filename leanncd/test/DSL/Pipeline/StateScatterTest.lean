@@ -101,6 +101,19 @@ def upStateClash : TLProgram := tlprog!{
   Z[2 * p + k, c, t +1] := Wt[c, k, f] · E[p, f]
 }
 
+
+/-- `upState` driven only by an external read `U[p, t]`: the scratch would not join the scan, so no rewrite. -/
+def extOnly : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  tensor f64 X(o, c), Wt(c, k, f), U(p, f, t)
+  tensor f64 Z(o, c, t)
+  Z[o, c, 0] := X[o, c]
+  Z[2 * p + k, c, t +1] := Wt[c, k, f] · U[p, f, t]
+}
+
 -- (a) the rewrite: one scratch scatter, then the plain commit that reads it.
 #guard (scheduled upState).any fun sp => ((recurOf sp).filter (isScatterTo "Z__scatter")).length == 1
 #guard (scheduled upState).any fun sp => commitReads sp == some ["Z__scatter"]
@@ -121,6 +134,12 @@ def upStateClash : TLProgram := tlprog!{
 -- (the plan compiler then gives it the existing `multiAxisScatterLhs` refusal, pinned by `ScanCompileTest`).
 #guard (scheduled upStateMax).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
 #guard (scheduled upStateMax).any fun sp =>
+  (recurOf sp).any fun s => s.lhsName == "Z" && slotKinds s == ["affine", "free", "iterNext"]
+
+-- (e) a state scatter whose right-hand side reads no scan-dependent name is not rewritten (the scratch would be
+-- hoisted out of the scan and `t` contracted, a silent wrong value): no scratch declared, the write still names `Z`.
+#guard (scheduled extOnly).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled extOnly).any fun sp =>
   (recurOf sp).any fun s => s.lhsName == "Z" && slotKinds s == ["affine", "free", "iterNext"]
 
 -- (d) a user name equal to the generated one forces a longer one.

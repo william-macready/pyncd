@@ -1,4 +1,4 @@
-import LeanNCD.DSL.Pipeline.Types
+import LeanNCD.DSL.Pipeline.Structural
 
 /-!
 # Scatter into a scan state (`desugarStateScatter`): a multi-axis state row as scratch scatter plus commit
@@ -27,6 +27,13 @@ written, so it keeps the accurate `multiAxisScatterLhs` refusal rather than a re
 scratch (scratch scatter is real-sum only, `scatterScratchNotAdmitted`; widening it is its own slice).
 Base statements, `recurMorphism`, hand-built `.scatter`, and an undeclared or rank-mismatched destination
 pass through unchanged.
+
+**The scratch must join the scan.** `finalizeScans` keeps a non-iteration statement in the recurrence only if
+it (transitively) reads a scan state (`scanDependence`); a scratch whose right-hand side reads no state
+(`Z[2*p + k, t +1] := U[p, t]` with `U` external) would be hoisted out as a loop-invariant statement and
+its free `t` CONTRACTED instead of bound per step, a silent wrong value. Such a statement is therefore left
+as written (the plan then refuses it with `multiAxisScatterLhs`, as before). Externally driven state
+scatters need a marker on the scratch and are parked.
 
 **Names.** The scratch is `<state>__scatter`, with `_` appended until it equals no declared, written or read
 name of the program. -/
@@ -98,6 +105,7 @@ private def writersAllRealSum (stmts : List Stmt) (nm : String) : Bool :=
 /-- The state-scatter rewrite phase: see the module docstring. Run between `checkScatterNonlin` and
 `lowerArith`. -/
 def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
+  let dep := scanDependence rp.stmts
   let mut used := programNames rp
   let mut decls := rp.decls
   let mut env := rp.env
@@ -105,7 +113,9 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   for s in rp.stmts do
     match s with
     | .assign nm ls rhs =>
-        if s.isMultiAxisStateWrite && writersAllRealSum rp.stmts nm then
+        -- the scratch joins the scan only if the right-hand side reads something scan-dependent
+        let joinsScan := s.readNames.any (fun r => !(dep.getD r []).isEmpty)
+        if s.isMultiAxisStateWrite && writersAllRealSum rp.stmts nm && joinsScan then
           match env[nm]? with
           | some decl =>
               let tmp := freshName used (nm ++ "__scatter") (used.length + 1)

@@ -55,6 +55,13 @@ hand-written one.
 `reclassifyIterSlots`) with at least one `.affine` slot that `scatterAffineClass` (`DSL/Ast.lean`) calls
 `.multiAxis`. Reuse `scatterAffineClass`; do not re-derive the predicate.
 
+**Scan membership guard (added after review).** `finalizeScans` keeps a non-iteration statement in the
+recurrence only if it transitively reads a scan state. A scratch whose right-hand side reads none (only
+externals, e.g. `Z[2*p + k, t +1] := U[p, t]`) would be hoisted out and `t` contracted, a silent wrong
+value. So the rewrite also requires the right-hand side to read a scan-dependent name, using the same
+dependency computation as `finalizeScans` (`scanDependence`, extracted and shared). Externally driven state
+scatters stay refused and are parked (they need a marker on the scratch).
+
 **Rewrite.** For `S[s₁ … sₙ, iterNext] := rhs`:
 1. a fresh scratch `Tmp` declared as the state's declaration with the iteration dimension(s) removed
    (same axes, same element type);

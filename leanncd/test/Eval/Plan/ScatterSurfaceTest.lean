@@ -408,4 +408,38 @@ def predScanStridedBase : TLProgram := tlprog!{
 #guard (planErr64 predScanStridedBase).any (·.isSome)
 #guard (planErr32 predScanStridedBase).any (·.isSome)
 
+-- `desugarStateScatter` only rewrites a statement whose scratch would JOIN the scan (its right-hand side reads a scan-dependent
+-- name). `extOnly` reads only the external `U[p, t]`: rewritten, the scratch would be hoisted out of the scan and `t` contracted
+-- (a silent wrong value: `Z[., 1]` = 10 + 20 + 30 instead of 10), so it stays as written and the plan refuses it as before.
+def extOnly : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f32 Z(o, t), X(o), U(p, t)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := U[p, t]
+}
+#guard compErr extOnly ==
+  some "preflight LeanNCD.Eval.Plan.CapabilityError.multiAxisScatterLhs \"Z: affine LHS slot\""
+-- The accept-neighbour: the same statement also reads the state, so the scratch is per-step and `t` is bound by the scan.
+-- By hand (X = [1, 2, 3, 4], U = [[10, 20, 30], [100, 200, 300]]): `Z[2p + k, t + 1] = U[p, t] · Z[2p, t]`, so
+-- step 1 = [10, 10, 300, 300], step 2 = [200, 200, 60000, 60000].
+def extState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f32 Z(o, t), X(o), U(p, t)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := U[p, t] · Z[2 * p, t]
+}
+def extIn64 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[4], #[1, 2, 3, 4]⟩ |>.insert "U" ⟨[2, 3], #[10, 20, 30, 100, 200, 300]⟩
+def extIn32 : NamedDenseEnv32 :=
+  ({} : NamedDenseEnv32).insert "X" ⟨[4], #[1, 2, 3, 4]⟩ |>.insert "U" ⟨[2, 3], #[10, 20, 30, 100, 200, 300]⟩
+#guard compErr extState == none
+#guard agreeOf "Z" extState [4, 3] #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000]
+  #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000] extIn64 extIn32
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest
