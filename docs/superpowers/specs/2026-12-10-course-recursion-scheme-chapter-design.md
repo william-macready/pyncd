@@ -136,16 +136,19 @@ explicitly leaves open.
    distinguished time axis** (a "scan program": one history axis, unit stride;
    multi-axis and strided scans are non-goals, stated as such) and is a
    *definition* on that class, with RNN and KV-cache examples chosen to fit.
-5. **Iteration as the engine.** Let $P$ have a rank certificate $r$ with
-   maximum $R$, and let $\rho_0\in\mathrm{AdmEnv}(P)$ extend $\eta$. If every
-   iterate $\Phi_P^k(\rho_0)$, $k\le R+1$, lies in $\mathrm{AdmEnv}(P)$, then
-   $\Phi_P^{R+1}(\rho_0)$ is the unique model, and it is independent of $\rho_0$;
-   proof by induction on rank. **No claim is made when an iterate leaves
-   $\mathrm{AdmEnv}(P)$:** a bad start can make a body undefined although a
-   model exists, so leaving it says nothing about models. Contrast with Chapter 0
-   Section 7 (no iteration in general) and Chapter 5 Example 5.36 (unranked
-   programs with none, one or many models); the rank certificate is exactly
-   what makes iteration safe.
+5. **Iteration as the engine.** Let $P$ have a rank certificate, and let $L$
+   be the number of defined addresses in the longest chain of $\mathrm{Dep}$
+   among defined addresses ($L\le\max r$). Let $\rho_0\in\mathrm{AdmEnv}(P)$
+   extend $\eta$. If every iterate $\Phi_P^k(\rho_0)$, $k\le L$, lies in
+   $\mathrm{AdmEnv}(P)$, then $\Phi_P^{L}(\rho_0)$ is the unique model, and it
+   is independent of $\rho_0$; proof by induction on the chain length. (For
+   Example 1.5 with $d=1$, $N=2$: $L=3$, and from the zero start two
+   applications give $H=(5,12,6)$, so $L-1$ is not enough.) **No claim is made
+   when an iterate leaves $\mathrm{AdmEnv}(P)$:** a bad start can make a body
+   undefined although a model exists, so leaving it says nothing about models.
+   Contrast with Chapter 0 Section 7 (no iteration in general) and Chapter 5
+   Example 5.36 (unranked programs with none, one or many models); the rank
+   certificate is exactly what makes iteration safe.
 6. **Agreement.** The recursion theorem, the iteration result, the unique
    model of Chapter 4 and the machine's run (Chapter 5 Theorem 5.28) coincide on
    Example 1.5. Show $5, 12, 26$ for the first three; for the machine, point to
