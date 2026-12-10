@@ -49,3 +49,69 @@ undefined when some occurrence body in the fibre $\mathcal{C}_P(a)$ is undefined
 For `Scorer` the recursion runs through the ranks of Chapter 5: $r=0$ on the eight input addresses, $r(Z,j)=1$, $r(Y,j)=2$ and $r(L,())=3$. On $\eta_1$ it computes $Z=(0,4)$, $Y=(0,4)$ and $L=\log 4$, so $D$ is everything and $\mathrm{Models}(\text{Scorer},\eta_1)$ is a single environment. On $\eta_0$ it computes $Z=(1,0)$ and $Y=(1,0)$, and then $c_{(L,())}$ is applied to $Y[1]=0$, where $\log$ is undefined. So $(L,())\notin D$ and $\mathrm{Models}(\text{Scorer},\eta_0)=\varnothing$, as in Chapter 4.
 
 *Why this matters for an agentic coder.* "Compute in rank order" is not a scheduling heuristic. It is the construction in the proof of Theorem 6.5, and the proof shows why the answer does not depend on which order refining the rank you pick. An implementation that evaluates a recurrence in time order is correct for that reason, and for no other.
+
+## 3. Folds
+
+The simplest recurrences read only the previous slice. Their recursion is the one Chapter 0 already named: the unique map out of the initial algebra of $1\sqcup X$.
+
+<a id="prop-6-7"></a>**Proposition 6.7 (the single-predecessor coalgebra).** Let $F(X)=1\sqcup X$ on $\mathbf{Set}$. The initial algebra $[0,\mathrm{succ}]:1\sqcup\mathbb{N}\to\mathbb{N}$ of Proposition [0.21](00-prerequisites.md#prop-0-21) is a bijection, and its inverse
+$$\pi:\mathbb{N}\to1\sqcup\mathbb{N},\qquad\pi(0)=\ast,\quad\pi(n+1)=n,$$
+is an $F$-coalgebra (Definition [0.22](00-prerequisites.md#def-0-22)). For an $F$-algebra $(A,\alpha)$ with $\alpha=[\alpha_0,\alpha_1]$, a function $h:\mathbb{N}\to A$ is an algebra morphism iff $h=\alpha\circ F(h)\circ\pi$, that is, iff $h(0)=\alpha_0$ and $h(n+1)=\alpha_1(h(n))$. In particular there is exactly one such $h$.
+
+*Proof.* Every natural number is $0$ or a successor, and not both, and succ is injective, so $[0,\mathrm{succ}]$ is a bijection; $\pi$ is its inverse. The morphism condition $h\circ[0,\mathrm{succ}]=\alpha\circ F(h)$ is equivalent to $h=\alpha\circ F(h)\circ\pi$ by composing with $\pi$, and componentwise it is the two displayed equations. These determine $h$ by induction on $n$. $\square$
+
+Under the inclusion of $1\sqcup X$ into $\mathcal{P}_{\mathrm{fin}}(X)$ (send $\ast$ to $\varnothing$ and $x$ to $\{x\}$), $\pi$ is the $\mathcal{P}_{\mathrm{fin}}$-coalgebra $n\mapsto\{n-1\}$ for $n>0$ and $0\mapsto\varnothing$. It is the "depends on the previous slice" coalgebra on the time axis.
+
+<a id="thm-6-8"></a>**Theorem 6.8 (a single-read scan is a fold).** Let $(P,H)$ be a scan program with slice coordinate set $S$, let $A=K^S$, and let $\eta$ be an input. Suppose
+
+1. every dependency of an address in slice $0$ lies in $\mathrm{In}$, and every dependency of an address in slice $l+1$ lies in $\mathrm{In}$ or in slice $l$;
+2. the local rules are total and the same at every time: there are $\alpha_0\in A$ and a total $\alpha:A\to A$ such that, with the input part of the argument supplied by $\eta$, $c_{(H,(p,0))}=\alpha_0(p)$ and $c_{(H,(p,l+1))}$ applied to slice $l$ with value $h\in A$ is $\alpha(h)(p)$.
+
+Let $h:\mathbb{N}\to A$ be the unique algebra morphism from $(\mathbb{N},[0,\mathrm{succ}])$ to $(A,[\alpha_0,\alpha])$ (Proposition [6.7](#prop-6-7)). Then $\rho^\ast(H,(p,l))=h(l)(p)$ for every $l\in[N+1]$ and $p\in S$, where $\rho^\ast$ is the recursion of Theorem [6.5](#thm-6-5).
+
+*Proof.* By induction on $l$, following the recursion that defines $\rho^\ast$. In slice $0$ the dependencies are inputs, whose values are $\eta$, so $\rho^\ast(H,(p,0))=\alpha_0(p)=h(0)(p)$. If slice $l$ of $\rho^\ast$ is $h(l)$, then the dependencies of slice $l+1$ are inputs, with values $\eta$, and slice $l$, with value $h(l)$; totality of $\alpha$ puts slice $l+1$ in $D$ and gives $\rho^\ast(H,(p,l+1))=\alpha(h(l))(p)=h(l+1)(p)$. $\square$
+
+<a id="ex-6-9"></a>**Example 6.9 (Example 1.5 is a fold).** Take $d=1$, so $A=K^{[1]}\cong\mathbb{R}$, with $\alpha_0=X+Z$ and $\alpha(h)=X+F(h)$. With $X[0]=2$, $Z[0]=3$, $F(h)=2h$ the fold gives $h(0)=5$, $h(1)=2+2\cdot5=12$ and $h(2)=2+2\cdot12=26$, so $H=(5,12,26)$, as in Chapter 1.
+
+*Why this matters for an agentic coder.* A single-read recurrence needs state of one slice only: the fold carries $h(l)$ and nothing else. That is the semantic fact behind carrying one state tensor from step to step, and it is checkable from the dependency sets alone.
+
+## 4. Windows and course-of-values recursion
+
+Many recurrences read more than the previous slice. A causal attention head reads every earlier position; a three-tap filter reads three. The dependency structure on the time axis tells these apart.
+
+<a id="def-6-10"></a>**Definition 6.10 (read set and read depth).** Let $(P,H)$ be a scan program. The *read set* of slice $l$ is $R(l)=\{m<l\mid\text{some address of slice }m\text{ is a dependency of an address of slice }l\}$. Then $(P,H)$ has
+
+- *single* read depth if $R(l)\subseteq\{l-1\}$ for all $l$;
+- *window* read depth $w\ge1$ if $R(l)\subseteq\{m\mid l-w\le m<l\}$ for all $l$ (single is $w=1$);
+- *course-of-values* read depth otherwise, which in general means only $R(l)\subseteq[l]$, as Definition [6.1](#def-6-1) guarantees.
+
+The classification applies to scan programs, that is, to one time axis with consecutive indices. These read sets are the transitions of a $\mathcal{P}_{\mathrm{fin}}$-coalgebra on $[N+1]$, and sending an address of $H$ to its time coordinate is a lax morphism from the part of $\mathrm{Dep}$ inside $H$ into it (Definition [5.25](05-operational.md#def-5-25)). The single and window cases are the coalgebras $l\mapsto\{l-1\}$ and $l\mapsto\{l-w,\dots,l-1\}$; the general case is $(\mathbb{N},\mathrm{pred})$ with $\mathrm{pred}(n)=[n]$, the target of the measure in Remark [5.23](05-operational.md#rem-5-23).
+
+<a id="ex-6-11"></a>**Example 6.11 (a prefix sum reads everything earlier).** With a guard (Example [1.4](01-tensor-logic.md#ex-1-4)) on the time index:
+
+```text
+C[l] = X[l]               # l in [N+1]
+C[l] = C[m] where m < l   # l in [N+1], m in [N+1]
+```
+
+The second statement contracts $m$ over all earlier slices, so $R(l)=[l]$ and the read depth is course-of-values. With $N=3$ and $X=(1,1,1,1)$, $C_l=X_l+\sum_{m<l}C_m$ gives $C=(1,2,4,8)$. A causal attention head has the same shape, with the contraction over earlier positions carried by the key and value tensors.
+
+<a id="ex-6-12"></a>**Example 6.12 (a window of two).**
+
+```text
+W[l]   = X[l]     # l in [4]
+W[l+1] = W[l]     # l in [3]
+W[l+2] = W[l]     # l in [2]
+```
+
+Here $R(l)\subseteq\{l-2,l-1\}$, so the read depth is a window with $w=2$. With $X=(1,1,1,1)$ the recurrence $W_l=X_l+W_{l-1}+W_{l-2}$ (terms with a negative index are absent) gives $W=(1,2,4,7)$. Compare Example [6.11](#ex-6-11), which agrees up to $l=2$ and then diverges: the window forgets $W_0$ at $l=3$.
+
+The recursion theorem is stated for finite programs. For the time axis alone, the course-of-values case is the instance for the coalgebra $(\mathbb{N},\mathrm{pred})$.
+
+<a id="prop-6-13"></a>**Proposition 6.13 (course-of-values recursion).** Let $g_n:K^{[n]}\to K$ be a function for each $n\in\mathbb{N}$. There is exactly one $f:\mathbb{N}\to K$ with $f(n)=g_n(f|_{[n]})$ for all $n$.
+
+*Proof.* The coalgebra $(\mathbb{N},\mathrm{pred})$ is well-founded, by the measure $\mu(n)=n$ (Proposition [0.26](00-prerequisites.md#prop-0-26)(a)). For each $N$, restrict to the finite coalgebra on $[N+1]$ with local rules $g_n$ and apply the argument of Theorem [6.5](#thm-6-5), which uses only the coalgebra, the local rules and a rank, here $r(n)=n$; all rules are total, so $D=[N+1]$ and there is exactly one solution $f_N$. By uniqueness $f_{N+1}$ restricts to $f_N$, so the $f_N$ fit together into a unique $f$. $\square$
+
+This is *course-of-values recursion* (in the recursion-scheme literature, a histomorphism): the value at $n$ may use the whole history below it. Proposition [6.7](#prop-6-7) is the case where $g_n$ looks only at $f(n-1)$. The fold, the window and the full history are three sizes of the same scheme, and Theorem [6.5](#thm-6-5) is the single statement behind all of them.
+
+*Why this matters for an agentic coder.* The read depth says how much history an implementation must keep. A fold keeps one slice, a window of width $w$ keeps $w$ slices, and a course-of-values recurrence such as attention keeps the whole history (a KV cache). Choosing a bounded buffer for a program whose read depth is unbounded is a semantic error, not an optimization.
