@@ -34,6 +34,22 @@ def scanScatterSourceAxes (slots : List LHSSlot) : List AxisSpec :=
     (fun acc a =>
       if acc.any (fun seen => seen.uid == a.uid) then acc else acc ++ [a]) []
 
+/-- The extent a step-local scratch scatter's image must stay within, per dimension: the DECLARED
+    extent (the size of the declared axis, when it has one), else the slots' own derived extent
+    (`derived`, the shape the scatter is placed onto). A scratch's shape is derived from its own
+    slots, so without this limit an image WIDER than the declaration was silently truncated by the
+    reads of the declared extent; the top-level twin is refused by size inference
+    (`axis size conflict`). An image NARROWER than the declaration stays legal (the uncovered cells
+    hold the identity). Shared by the reference (`checkScratchScatters`) and the checked plan
+    (`compileScan`), so the two refuse the same programs. -/
+def scratchImageLimit (decl : Option Decl) (sizes : HashMap UID Nat) (derived : List Nat) : List Nat :=
+  match decl with
+  | some (.tensor _ axes) | some (.typedTensor _ _ axes) =>
+      if axes.length == derived.length then
+        (axes.zip derived).map (fun (a, n) => (sizes[a.uid]?).getD n)
+      else derived
+  | _ => derived
+
 /-- Evaluate ONE stmt with a SET of iteration axes pinned (`seed : uid ↦ value`), over its
     remaining dense source axes, returning `(name, slice)`. Reads gather from `env`, which holds the
     partial state at ALL iterations, so a read `G[…,l]` works. The seeded axes are pinned via
@@ -268,7 +284,7 @@ private def checkBaseReads (scanName : String) (stateNames : List String)
     checked plan (`compileScan` Phase 1 skips `duplicateAxisInLhs` for a scratch scatter); a STATE
     row still refuses it. -/
 private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes : HashMap UID Nat)
-    (stateNames : List String) (recur : List Stmt) : Except EvalError Unit := do
+    (denv : DeclEnv) (stateNames : List String) (recur : List Stmt) : Except EvalError Unit := do
   for (s, ri) in recur.zipIdx do
     match s with
     | .scatter nm slots _ =>
@@ -278,12 +294,13 @@ private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes 
           | .iterAt a _ | .iterNext a => throw (.scanSeededAxisAsOutput scanName nm false ri a.uid)
           | _ => if affineWithoutSource sl then throw (.scanWriteRowNotAdmitted scanName nm false ri d)
         let shape ← scanStateShape sizes slots
+        let limit := scratchImageLimit denv[nm]? sizes shape
         let srcAxes := (scanScatterSourceAxes slots).filter (fun a => !axUids.contains a.uid)
         let seed0 : HashMap UID Int := axUids.foldl (fun m u => m.insert u 0) {}
         for sc in DenseTensor.allCoords (srcAxes.map (fun a => sizes.getD a.uid 0)) do
           let coord := (srcAxes.zip sc).foldl (fun m (a, v) => m.insert a.uid (Int.ofNat v)) seed0
           let oc := slots.map (fun sl => evalIdx coord sl.outIdx)
-          unless (oc.zip shape).all (fun (z, n) => 0 ≤ z && z < (n : Int)) do
+          unless (oc.zip limit).all (fun (z, n) => 0 ≤ z && z < (n : Int)) do
             throw (.scatterWriteOutOfRange nm oc sc)
     | _ => pure ()
 
@@ -311,7 +328,7 @@ private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes 
     scan with both a marker fault and a structure fault reports the structure constructor first,
     while the checked backend reports the marker fault first. -/
 def checkScanStructure (scanName : String) (axes : List AxisSpec) (sizes : HashMap UID Nat)
-    (stateNames : List String) (base recur : List Stmt) : Except EvalError Unit := do
+    (denv : DeclEnv) (stateNames : List String) (base recur : List Stmt) : Except EvalError Unit := do
   let axUids := axes.map (·.uid)
   for s in base do
     match s with
@@ -335,7 +352,7 @@ def checkScanStructure (scanName : String) (axes : List AxisSpec) (sizes : HashM
           if axUids.contains a.uid then
             throw (.scanSeededAxisAsOutput scanName s.lhsName false ri a.uid)
       | _ => pure ()
-  checkScratchScatters scanName axUids sizes stateNames recur
+  checkScratchScatters scanName axUids sizes denv stateNames recur
   checkStatePlacements scanName sizes stateNames base recur
   checkBaseReads scanName stateNames base
   for (s, bi) in base.zipIdx do
@@ -441,7 +458,7 @@ def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Has
               unless scanStateAlgebra denv (base ++ recur) nm == .real do
                 throw (.invalidScanNode .onlyAssignInSlice)
           | _ => pure ()
-      checkScanStructure scanName axes sizes stateNames base recur
+      checkScanStructure scanName axes sizes denv stateNames base recur
       -- The state's own sort: its `unit0` allocates a cell, its `combine` is the ⊕ a write folds in.
       let stateCombine : String → Combine := fun nm =>
         combineFor decls nm (scanStateAlgebra denv (base ++ recur) nm).stateAgg
