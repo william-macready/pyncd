@@ -82,6 +82,20 @@ of partial maps is lax-natural, not natural.
 7. **A self-contained mini Lean development** (`lean/MiniTensorLogic.lean`,
    compiled with `lake env lean` from `leanncd/`), separate from the
    production `LeanNCD.Semantics` modules, which are cited not copied.
+8. **Scans: recursion schemes as the frame, iteration of the equation
+   operator as the proof engine, meaning only.** Chapter 6 treats a scan as
+   a recurrence over a time axis whose meaning is already fixed by Chapters
+   4 and 5; it proves one recursion theorem over the finite well-founded
+   dependency coalgebra and reads the fold, the bounded window and
+   course-of-values recursion off the read depth. Iteration of $\Phi_P$ is a
+   theorem about ranked programs whose iterates stay admissible, never a
+   definition. Compiled scans are not in Chapter 6: as in every other
+   chapter, compilation is outlook, so they are a section of Chapter 8.
+   Rejected: a general theory of recursive coalgebras (not needed, not
+   proved here) and iteration as the definition (Chapter 4 shows $\Phi_P$ is
+   not an endomap). The insertion renumbered the Lean chapter to 7 and the
+   outlook to 8 by `tools/renumber_chapters.py`; `assessment/` is frozen
+   and keeps the old numbers.
 
 ## Authoring plan (agents as graduate students)
 
@@ -94,8 +108,9 @@ of partial maps is lax-natural, not natural.
 | 2 | 04 denotational semantics | Opus | equalizer + span semantics |
 | 2 | 05 operational semantics | Opus | coalgebra + correspondence proof |
 | 2 | lean/MiniTensorLogic.lean | Opus | must compile; proofs |
-| 3 | 06 from categories to Lean | Sonnet | dictionary + walkthrough |
-| 3 | 07 outlook | Haiku, Sonnet-reviewed | summary of existing records |
+| 3 | 07 from categories to Lean | Sonnet | dictionary + walkthrough |
+| 3 | 08 outlook | Haiku, Sonnet-reviewed | summary of existing records |
+| 6 | 06 scans (added after waves 1-5; inserted before Lean, which became 07, and the outlook 08) | Sonnet, executed natively from a written plan, one whole-branch review | recursion theorem on the dependency coalgebra; sections 1-9 and exercises; compiled scans stay in 08 |
 | 4 | reviews, one per chapter | Sonnet | spec conformance |
 | 5 | assessment: students see only the notes | Sonnet and Haiku | efficacy test |
 | 5 | grading and revision | instructor | |

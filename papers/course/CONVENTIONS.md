@@ -15,8 +15,9 @@ Chapters cite each other by file name and section title.
 | `03-partiality.md` | Partial computations | Pfn = Kleisli(Option), strict pairing, `sequence`, lax naturality, read footprints |
 | `04-denotational.md` | Denotational semantics | Env, Collect, Φ_P, Models as equalizer, denotation as span |
 | `05-operational.md` | Operational semantics | configurations, store extension, machine coalgebra, invariants, ranks, correspondence |
+| `06-scans.md` | Scans: recurrences as recursion schemes | scan program, local rule, recursion theorem, fold, window and course-of-values recursion, iteration, partiality |
 | `07-lean.md` | From categories to Lean | dictionary, the mini development, agentic workflow |
-| `08-outlook.md` | Refinement and open problems | Part V simulation, what is proved, adjustments to the proposal |
+| `08-outlook.md` | Refinement and open problems | Part V simulation, what is proved, compiled scans, adjustments to the proposal |
 | `lean/MiniTensorLogic.lean` | Mini development | compiled companion |
 | `assessment/` | Questions, keys, results | efficacy test |
 
@@ -73,6 +74,8 @@ dropped.
 | CONTRIBUTE, PUBLISH, UNDEFINED | the three rules |
 | $\mathrm{Init}(P,\eta)$, $\mathsf{Conf}\Downarrow\rho$ | initial configuration; successful completion with final environment $\rho$ |
 | $\mathrm{Dep}(a)$, $r:\mathrm{Addr}_\Sigma\to\mathbb{N}$ | dependency set; rank certificate ($b\in\mathrm{Dep}(a)\Rightarrow r(b)<r(a)$) |
+| $c_a : K^{\mathrm{Dep}(a)}\rightharpoonup K$, $\mathrm{Done}$, $\rho^\ast$ | local rule at a defined address; the set of addresses on which the recursion of Chapter 6 is defined; the value it computes. $\mathrm{Done}$ is never written $D$, which is $D_s$ above |
+| $H_l$, $\Lambda(a)$, $\Lambda$ | time slice $l$ of a scan tensor $H$; the longest chain of defined addresses below $a$, and its maximum (Chapter 6). Never $L$, which is the running example's tensor |
 | $\mu(\sigma,\alpha,U)=\lvert U\rvert+\lvert\mathrm{Addr}_{\mathrm{Def}}\setminus\mathrm{dom}\,\sigma\rvert$ | termination measure |
 
 Math is written with `$...$` inline and `$$` display blocks on their own
