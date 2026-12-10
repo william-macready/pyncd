@@ -182,7 +182,7 @@ Note that $\bot$ is one extra point with no order and no arithmetic: it is not z
 $$g\star f=\mu_C\circ T(g)\circ f:A\to TC.$$
 Associativity and the unit laws follow from the monad laws (the unit laws are the first two laws, associativity is the third together with naturality of $\mu$).
 
-Define *bind*: for $x\in TB$ and $k:B\to TC$, $\;x\mathbin{\texttt{>>=}}k:=\mu_C(T(k)(x))$. Then $(g\star f)(a)=f(a)\mathbin{\texttt{>>=}}g$: "run $f$, feed its result, if any, to $g$". Lean's *do-notation* is syntax for this composition (we use the term only informally; Chapter 6 gives the dictionary).
+Define *bind*: for $x\in TB$ and $k:B\to TC$, $\;x\mathbin{\texttt{>>=}}k:=\mu_C(T(k)(x))$. Then $(g\star f)(a)=f(a)\mathbin{\texttt{>>=}}g$: "run $f$, feed its result, if any, to $g$". Lean's *do-notation* is syntax for this composition (we use the term only informally; Chapter 7 gives the dictionary).
 
 <a id="prop-0-16"></a>**Proposition 0.16.** $\mathrm{Kl}(\mathrm{Option})\cong\mathbf{Pfn}$, an isomorphism of categories that is the identity on objects.
 

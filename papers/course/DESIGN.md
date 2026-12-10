@@ -25,7 +25,7 @@ is introduced only where it buys something in that example.
   Nothing in the notes may contradict it.
 - `papers/semantics/categorical_tensor_logic_semantics.md` is a proposal.
   The notes adjust it (see Decisions) where that simplifies exposition or
-  proofs. Adjustments are stated in `07-outlook.md`.
+  proofs. Adjustments are stated in `08-outlook.md`.
 - `leanncd/LeanNCD/Semantics/*.lean` is the landed Lean reference. The
   notes cite it by definition and theorem name, verified against the files.
 

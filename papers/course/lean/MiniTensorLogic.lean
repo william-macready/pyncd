@@ -12,7 +12,7 @@ import Mathlib.Tactic.DeriveFintype
 # MiniTensorLogic: the compiled companion of the course
 
 This file is the Lean companion of the course on the categorical semantics of
-Tensor Logic (`papers/course/`). Chapter 6 walks through it. It is a deliberately
+Tensor Logic (`papers/course/`). Chapter 7 walks through it. It is a deliberately
 small re-telling of the production module `LeanNCD.Semantics` (under
 `leanncd/LeanNCD/Semantics/`), which it does NOT import:
 
@@ -25,7 +25,7 @@ small re-telling of the production module `LeanNCD.Semantics` (under
   scheduler.
 
 Simplifications versus production are stated where they occur and collected in
-Chapter 6. The scalar sort of every example is `K = ℚ`, so everything computes.
+Chapter 7. The scalar sort of every example is `K = ℚ`, so everything computes.
 -/
 
 namespace Course

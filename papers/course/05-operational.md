@@ -4,7 +4,7 @@
 
 The semantic authority is Part IV of the specification (`papers/semantics/tensor_logic_semantics_part_iv.md`, Sections 23 to 28); results carry its number in parentheses. The Lean counterparts are in `leanncd/LeanNCD/Semantics/`: `Machine.lean`, `Readiness.lean`, `Invariants.lean`, `Soundness.lean`, `Measure.lean`, `Ranks.lean` and `Progress.lean`. Every Lean name below is copied from those files.
 
-A word on honesty (CONVENTIONS Section 5). The specification and Lean define the machine as a *transition relation*, `Step`. The coalgebra, the observation map, the thin category and the lax morphism are this course's organization of that relation (an organizing choice of this chapter's own framing; Chapter 7 lists where the notes adjust the categorical proposal). Each categorical statement repackages a theorem about the relation, and we say which. Lean defines no $\mathcal{P}_{\mathrm{fin}}$-coalgebra.
+A word on honesty (CONVENTIONS Section 5). The specification and Lean define the machine as a *transition relation*, `Step`. The coalgebra, the observation map, the thin category and the lax morphism are this course's organization of that relation (an organizing choice of this chapter's own framing; Chapter 8 lists where the notes adjust the categorical proposal). Each categorical statement repackages a theorem about the relation, and we say which. Lean defines no $\mathcal{P}_{\mathrm{fin}}$-coalgebra.
 
 We use [Chapter 0](00-prerequisites.md#5-algebras-and-coalgebras) for coalgebras (Definition [0.22](00-prerequisites.md#def-0-22), Example [0.23](00-prerequisites.md#ex-0-23), Definitions [0.24](00-prerequisites.md#def-0-24) and [0.25](00-prerequisites.md#def-0-25), Proposition [0.26](00-prerequisites.md#prop-0-26)); [Chapter 3](03-partiality.md#6-read-footprints-and-stability) for read footprints, read stability and ready evaluation (Definition [3.20](03-partiality.md#def-3-20), Proposition [3.22](03-partiality.md#prop-3-22), Definition [3.24](03-partiality.md#def-3-24)); and [Chapter 4](04-denotational.md#4-models-as-an-equalizer) for $\mathrm{AdmEnv}(P)$, $\mathrm{Collect}_P$, $\Phi_P$, the equalizer $\mathrm{Fix}(P)$ with its fibres $\mathrm{Models}(P,\eta)$ (Proposition [4.12](04-denotational.md#prop-4-12)), and the [witness span](04-denotational.md#6-the-semantics-as-a-span) $W_P\cong\mathrm{Fix}(P)$ (Proposition [4.19](04-denotational.md#prop-4-19)).
 
@@ -483,7 +483,7 @@ A[1] = B[0]
 
 Coordinatewise $r(X,())=0$, $r(A,0)=1$, $r(B,0)=2$, $r(A,1)=3$ is a certificate. At tensor level, though, $A$ reads $B$ and $B$ reads $A$, a cycle $A\to B\to A$ that is not a scan node's read of its own state, so production rejects it.
 
-*Why this matters for an agentic coder.* The certificate turns "the machine might answer" into "the machine always answers", and makes *any* legal scheduler correct, which licenses any out-of-order interleaving of single steps; parallel or batched execution additionally needs the refinement argument of Chapter 7. Without one, Theorem [5.18](#thm-5-18) still says how to read success and failure; a blocked run must be reported as unsupported, never as a value.
+*Why this matters for an agentic coder.* The certificate turns "the machine might answer" into "the machine always answers", and makes *any* legal scheduler correct, which licenses any out-of-order interleaving of single steps; parallel or batched execution additionally needs the refinement argument of Chapter 8. Without one, Theorem [5.18](#thm-5-18) still says how to read success and failure; a blocked run must be reported as unsupported, never as a value.
 
 ## 9. Worked runs
 
@@ -641,7 +641,7 @@ For ranked programs, what depends on the schedule and what does not:
 | intermediate accumulators ($\alpha(Z,0)$ is $-1$ or $1$ after one $Z[0]$ writer) | the final environment of a success (Proposition [5.30](#prop-5-30)) |
 | which failing occurrence is reported, and the store recorded with it | the length of a successful run, $\lvert\mathcal{O}_P\rvert+\lvert\mathrm{Addr}_{\mathrm{Def}}\rvert$ |
 
-**Why this is the right shape for a correctness statement.** Theorem [5.28](#thm-5-28) quantifies over *every* maximal run, so it is a property of the coalgebra, not of a scheduler. That makes it portable. A backend need not reproduce one schedule; it must show that each of its executions corresponds to *some* run of this coalgebra, and then the correspondence transfers: success means the unique model, failure means none. Chapter 7 describes the Part V refinement layer that states this obligation.
+**Why this is the right shape for a correctness statement.** Theorem [5.28](#thm-5-28) quantifies over *every* maximal run, so it is a property of the coalgebra, not of a scheduler. That makes it portable. A backend need not reproduce one schedule; it must show that each of its executions corresponds to *some* run of this coalgebra, and then the correspondence transfers: success means the unique model, failure means none. Chapter 8 describes the Part V refinement layer that states this obligation.
 
 *Why this matters for an agentic coder.* The handoff to a backend is a refinement obligation, not a test suite. "It matches the reference on $\eta_1$" checks one point of $W_P^{\mathrm{op}}$. "Every compiled execution is a run of the reference machine, up to stuttering" checks the whole span, failures included.
 
@@ -653,10 +653,10 @@ For ranked programs, what depends on the schedule and what does not:
 
 ## 12. What this chapter did not do
 
-- **No storage.** Accumulators and the store are logical. Physical slots, buffer reuse and liveness belong to Part V and Chapter 7; a logical rank does not by itself justify overwriting a value a remaining operation still needs (Section 28).
+- **No storage.** Accumulators and the store are logical. Physical slots, buffer reuse and liveness belong to Part V and Chapter 8; a logical rank does not by itself justify overwriting a value a remaining operation still needs (Section 28).
 - **No batching.** One step handles one occurrence or address. Batched execution is refinement with stuttering, and Chapter 3 explains why batching a partial map is only lax-natural.
 - **No floating point.** $K$ is exact. Exact commutative sums are not bitwise floating-point guarantees; a machine-arithmetic interpretation must fix a reduction order or a numerical criterion.
-- **No Turi-Plotkin bialgebra.** A bialgebraic treatment would add a syntax functor and a distributive law of syntax over behaviour. The categorical semantics document lists "a bounded scope-aware bialgebraic pilot" as a future direction (Summary roadmap; elaborated in Section 10.3) and states that "No generic coalgebra instance or Turi-Plotkin distributive law is supplied by the prototype" (Section 8). Chapter 7 covers the outlook.
+- **No Turi-Plotkin bialgebra.** A bialgebraic treatment would add a syntax functor and a distributive law of syntax over behaviour. The categorical semantics document lists "a bounded scope-aware bialgebraic pilot" as a future direction (Summary roadmap; elaborated in Section 10.3) and states that "No generic coalgebra instance or Turi-Plotkin distributive law is supplied by the prototype" (Section 8). Chapter 8 covers the outlook.
 - **No solver.** A cyclic program can have a unique model and still block. General cyclic solvers are "a separately justified extension, not an implicit fallback" (Section 28).
 
 ## Exercises

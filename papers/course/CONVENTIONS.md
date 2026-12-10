@@ -15,8 +15,8 @@ Chapters cite each other by file name and section title.
 | `03-partiality.md` | Partial computations | Pfn = Kleisli(Option), strict pairing, `sequence`, lax naturality, read footprints |
 | `04-denotational.md` | Denotational semantics | Env, Collect, Φ_P, Models as equalizer, denotation as span |
 | `05-operational.md` | Operational semantics | configurations, store extension, machine coalgebra, invariants, ranks, correspondence |
-| `06-lean.md` | From categories to Lean | dictionary, the mini development, agentic workflow |
-| `07-outlook.md` | Refinement and open problems | Part V simulation, what is proved, adjustments to the proposal |
+| `07-lean.md` | From categories to Lean | dictionary, the mini development, agentic workflow |
+| `08-outlook.md` | Refinement and open problems | Part V simulation, what is proved, adjustments to the proposal |
 | `lean/MiniTensorLogic.lean` | Mini development | compiled companion |
 | `assessment/` | Questions, keys, results | efficacy test |
 

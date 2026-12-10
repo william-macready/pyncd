@@ -533,7 +533,7 @@ Contrast `Scorer` on $\eta_0$, where admissible extensions exist and the equatio
 
 - **No execution.** Chapter 5 gives the reference machine and its correspondence with the unique-model meaning.
 - **No solver.** A unique model gives a denotation, not a method (Section 20.4).
-- **No floating point** and **no Part V.** $K$ is exact throughout; refinement is outlined in Chapter 7.
+- **No floating point** and **no Part V.** $K$ is exact throughout; refinement is outlined in Chapter 8.
 - **No metadata-bearing interfaces**, transports, or output-only determinacy (Example [4.15](#ex-4-15)).
 
 ## Exercises

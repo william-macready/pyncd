@@ -1369,7 +1369,7 @@ writers, changes the answer.
   PROP, that is, a symmetric monoidal category of string diagrams) graded
   by an index PROP $\mathbf{St}$ whose objects are shapes and whose
   morphisms are reindexings. It is discussed only in the
-  [outlook](07-outlook.md).
+  [outlook](08-outlook.md).
 
 ## Exercises
 
