@@ -2248,6 +2248,14 @@ def s6Schedule (name := "S") (base recur : List Stmt) : ScheduledProgram :=
  { decls := s6Decls, stmts := [.scan name [s6l] base recur false]
  , env := {}, extNames := {"X3", "X6", "Y3", "Z32"}, explicitSizes := {} }
 
+/-- `explicitF64Sched` declares an undeclared scratch `T` over its first write's SOURCE axis, which is
+    not the extent its image lands in. A pin that is about the image staying within `T`'s extent
+    (`scratchImageLimit`) re-targets that synthesized declaration to the intended extent axis. -/
+def retargetT (ax : AxisSpec) (sched : ScheduledProgram) : ScheduledProgram :=
+  { sched with decls := sched.decls.map fun
+      | .typedTensor ty "T" _ => .typedTensor ty "T" [ax]
+      | d => d }
+
 def s6AllAssign (steps : Array BlockStep) : Bool :=
  steps.all (fun s => match s with | .assign _ => true | .pointwise _ | .axiswise _ | .scatter _ => false)
 
@@ -2466,9 +2474,9 @@ def s6ContextAffine : Stmt :=
 def s6ScratchScatter : Stmt :=
   .scatter "T" [.affine (.scale 2 s6j)] (s6rhs "X3" [.axis s6j])
 -- A real (sum) scatter into step-local scratch is admitted (`BlockStep.scatter`) ...
-#guard (prepareEvalPlan (s6Schedule "bad"
+#guard (prepareEvalPlan (retargetT s6k (s6Schedule "bad"
     [.assign "S" [.iterAt s6l 0] (s6rhs "X3" [.const 0])]
-    [s6ScratchScatter, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])])
+    [s6ScratchScatter, .assign "S" [.iterNext s6l] (s6rhs "S" [.axis s6l])]))
     (InputSignature.ofDenseInputs s6Inputs)).isOk
 -- ... a tropical one is refused.
 def s6ScratchScatterMax : Stmt :=
@@ -3252,7 +3260,8 @@ def ssIterNextSlot := ssScratchSched (.scatter "T" [.affine (.scale 2 s6j), .ite
 #guard ssPlanCause ssIterNextSlot == some (.scan (.orphanAdvancingResult "bad" "T" 0))
 #guard ssRefRefuses ssIterNextSlot (fun | .scanSeededAxisAsOutput "bad" "T" false 0 u => u == s6l.uid | _ => false)
 -- Out-of-range image with a history extent of 1 (no step runs): refused statically on both paths.
-def ssRangeNoStep := ssScratchSched (.scatter "T" [.affine (.affine (-1) [(1, s6j)])] (s6rhs "X3" [.axis s6j])) 1
+def ssRangeNoStep := retargetT s6q
+  (ssScratchSched (.scatter "T" [.affine (.affine (-1) [(1, s6j)])] (s6rhs "X3" [.axis s6j])) 1)
 #guard ssPlanCause ssRangeNoStep == some (.shape (.scatterImageOutOfRange "T" 0 (-1) 1 2))
 #guard ssRefRefuses ssRangeNoStep (fun | .scatterWriteOutOfRange "T" [-1] [0] => true | _ => false)
 -- A `.freeNorm` marker on an identity scratch scatter: refused by the plan (`resolveNonlinAxis`) as by
@@ -3267,7 +3276,7 @@ def ssFreeNormSlot := ssScratchSched
     half (`checkScanBlockStatePins`), as the reference's `checkPlainStateReads` does. -/
 def ssPinR : AxisSpec := ⟨"ssPinR", 6090, .nat⟩
 def ssPinSched (pin : Int) : ScheduledProgram :=
-  ssSchedOf (.iter ssPinR 3 :: s6Decls)
+  retargetT s6k <| ssSchedOf (.iter ssPinR 3 :: s6Decls)
     [.scan "A" [s6l] [.assign "G" [.free s6j, .iterAt s6l 0] (s6rhs "X3" [.axis s6j])]
         [.assign "G" [.free s6j, .iterNext s6l] (s6rhs "G" [.axis s6j, .axis s6l])] false,
       .scan "B" [ssPinR] [.assign "S" [.iterAt ssPinR 0] (s6rhs "X3" [.const 0])]
