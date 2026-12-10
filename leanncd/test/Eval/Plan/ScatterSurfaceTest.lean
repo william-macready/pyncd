@@ -280,13 +280,12 @@ def scanCoupled : TLProgram := tlprog!{
 #guard agreeOf "G" scanCoupled [3, 3] #[1, 3, 9, 2, 14, 98, 3, 33, 363] #[1, 3, 9, 2, 14, 98, 3, 33, 363]
 #guard agreeOf "H" scanCoupled [3, 3] #[0, 0, 0, 0, 0, 0, 6, 50, 470] #[0, 0, 0, 0, 0, 0, 6, 50, 470]
 -- Scatter into the scan STATE (`desugarStateScatter`): the multi-axis row `G[j + k, l +1]` used to be refused
--- (`multiAxisScatterLhs`); the pipeline now rewrites it to a scratch scatter plus a plain commit. All three legs
--- agree with each other AND with the hand-written two-statement twin. Expected cells by hand: row `r` of step `l + 1` is
--- `sum_{j + k = r} G[j, l] · W[j, k]` for `r < 3`: step 1 = [1, 8, 23], step 2 = [1, 26, 147].
--- KNOWN LIMIT (parked, pre-existing in scan scratch scatter): the image has 4 rows but `G` is 3 wide, and the 4th row
--- (`G[2, l] · W[2, 1]`) is silently DROPPED, whereas the top-level twin is refused (`axis size conflict for uid: 3 vs 4`).
--- The hand-written twin truncates identically, so the rewrite inherits it. If scan scratch ever enforces the declared
--- extent, this fixture must flip to a typed refusal deliberately.
+-- (`multiAxisScatterLhs`); the pipeline now rewrites it to a scratch scatter plus a plain commit. A scan scratch scatter
+-- must stay within the DECLARED extent of its destination (`scratchImageLimit`): here the image has 4 rows but `G` is
+-- 3 wide, so BOTH the reference (`scatterWriteOutOfRange`, rendered `evalScatter ...`) and the checked plans
+-- (`scatterImageOutOfRange`, dimension 0, image [0, 3], extent 3) refuse it, as the top-level twin does (`axis size
+-- conflict`). The hand-written two-statement twin is refused identically. Before this check the 4th row was silently
+-- DROPPED on every backend (the earlier KNOWN LIMIT of this fixture).
 def scanMultiStep : TLProgram := tlprog!{
   iter l = 3
   tensor f32 G(j, l), X(j), W(j, k)
@@ -301,8 +300,27 @@ def scanMultiStepTwin : TLProgram := tlprog!{
   G[j, l +1] := S[j]
 }
 #guard compErr scanMultiStep == none
-#guard agreeOf "G" scanMultiStep [3, 3] #[1, 1, 1, 2, 8, 26, 3, 23, 147] #[1, 1, 1, 2, 8, 26, 3, 23, 147]
-#guard cellsOf "G" scanMultiStep == cellsOf "G" scanMultiStepTwin
+#guard refErr scanMultiStep ==
+  some "evalScatter G__scatter: write to output coord [3] (from source coord [2, 1]) is outside the destination extent"
+#guard planErr64 scanMultiStep == some (some (.shape (.scatterImageOutOfRange "G__scatter" 0 0 3 3)))
+#guard planErr32 scanMultiStep == some (some (.shape (.scatterImageOutOfRange "G__scatter" 0 0 3 3)))
+#guard refErr scanMultiStepTwin ==
+  some "evalScatter S: write to output coord [3] (from source coord [2, 1]) is outside the destination extent"
+#guard planErr64 scanMultiStepTwin == some (some (.shape (.scatterImageOutOfRange "S" 0 0 3 3)))
+-- The accept-neighbour: an image NARROWER than the declaration stays legal (`m` has extent 1, so `G[m + k]` covers rows 0 and 1 of
+-- the 3-row `G`; row 2 keeps the identity 0). By hand (X = [1, 2, 3], V = [[2, 3]]): step 1 = [2, 3, 0], step 2 = [4, 6, 0].
+def scanMultiNarrow : TLProgram := tlprog!{
+  iter l = 3
+  tensor f32 G(j, l), X(j), V(m, k)
+  G[j, 0] := X[j]
+  G[m + k, l +1] := G[m, l] · V[m, k]
+}
+def narrowIn64 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[3], #[1, 2, 3]⟩ |>.insert "V" ⟨[1, 2], #[2, 3]⟩
+def narrowIn32 : NamedDenseEnv32 :=
+  ({} : NamedDenseEnv32).insert "X" ⟨[3], #[1, 2, 3]⟩ |>.insert "V" ⟨[1, 2], #[2, 3]⟩
+#guard compErr scanMultiNarrow == none
+#guard agreeOf "G" scanMultiNarrow [3, 3] #[1, 2, 4, 2, 3, 6, 3, 0, 0] #[1, 2, 4, 2, 3, 6, 3, 0, 0] narrowIn64 narrowIn32
 -- KNOWN LIMIT (F3-b stage 1 review R1, parked): a scan state's published extent comes from its slots, not
 -- from a pinned declaration of the axis. `j` is declared 3 wide, yet `=1` publishes `G` with 2 rows; the
 -- top-level twin `S(j=3)`, `S[=5]` is refused (`writerExtentExceedsBox`), a strided scan slot `G[2*j, ..]`

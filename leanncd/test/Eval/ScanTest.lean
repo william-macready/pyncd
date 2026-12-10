@@ -130,14 +130,18 @@ run_cmd do
   let Z := tensorOf [] [0]; let X := tensorOf [2] [1, 2]
   let env : HashMap String DenseTensor :=
     (({} : HashMap String DenseTensor).insert "Z" Z).insert "X" X
-  let sizes := (({} : HashMap UID Nat).insert 1 2).insert 9 1
+  -- `Tmp` is declared over an extent-3 axis `e`: the image `2*i` (i < 2) reaches coordinate 2, and the
+  -- scratch image must stay within the declared extent (an undeclared `Tmp` would be given the
+  -- source axis `i` by `explicitF64Decls`, extent 2, and rightly refused).
+  let e := ax "e" 4
+  let sizes := ((({} : HashMap UID Nat).insert 1 2).insert 9 1).insert 4 3
   let base : Stmt := .assign "S" [.iterAt l 0]
     { body := { terms := [{ factors := [.read "Z" []] }] }, nonlin := .identity }
   let scratch : Stmt := .scatter "Tmp" [.affine (.scale 2 i)]
     { body := { terms := [{ factors := [.read "X" [.axis i]] }] }, nonlin := .identity }
   let recur : Stmt := .assign "S" [.iterNext l]
     { body := { terms := [{ factors := [.read "S" [.axis l]] }] }, nonlin := .identity }
-  match evalScanF64 [] env sizes (.scan "S" [l] [base] [scratch, recur] false) with
+  match evalScanF64 [Decl.typedTensor .f64 "Tmp" [e]] env sizes (.scan "S" [l] [base] [scratch, recur] false) with
   | .ok _ => pure ()
   | .error e => throwError s!"scan-scatter scratch: expected admission, got {e}"
   let scratchMax : Stmt := .scatter "Tmp" [.affine (.scale 2 i)]

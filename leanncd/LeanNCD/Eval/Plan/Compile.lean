@@ -1299,7 +1299,9 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
       let computePlan := { computePlan with algebra := algebraForDest destDtype rhs.agg }
       let (outCoeffs, outBias, destShape) ←
         liftShape warnings (scatterPlacementOrFail srcUids srcShape slots)
-      liftShape warnings (scatterRangeOrFail nm srcShape outCoeffs outBias destShape)
+      -- the image must stay within the DECLARED extent (`scratchImageLimit`, shared with the reference)
+      let limit := (scratchImageLimit (declEnv[nm]?) stepSizes destShape.toList).toArray
+      liftShape warnings (scatterRangeOrFail nm srcShape outCoeffs outBias limit)
       stepSigs := stepSigs.push { shape := destShape, dtype := destDtype }
       stepAssignPlans := stepAssignPlans.push computePlan
       stepSteps := stepSteps.push (.scatter { compute := computePlan, destShape, outCoeffs, outBias })
