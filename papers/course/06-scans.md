@@ -171,7 +171,7 @@ This is strictness (CONVENTIONS fact 4) at the level of slices: a tabulation ove
 - **Do not claim "iterate until stable" for unranked programs.** Theorem [6.14](#thm-6-14) needs a rank certificate and admissible iterates. Without a rank, Example [6.15](#ex-6-15)(b) shows a stable-looking iteration that has no model, one, or many, and a program that never settles.
 - **An undefined step is a failure of the whole scan.** Proposition [6.18](#prop-6-18): never default it, skip it, or continue to later slices.
 
-**Where this is used in the course.** [Chapter 8](08-outlook.md) takes the recursion of this chapter as what a compiled scan must refine: the compiled form carries state from one step to the next, and Chapter 8's section on compiled scans treats this chapter's meaning as the specification that the compiled form refines. [Chapter 5](05-operational.md#ex-5-35) is the machine-level view of the same example: Example [5.35](05-operational.md#ex-5-35) is the run that Example [6.17](#ex-6-17) checks against the recursion.
+**Where this is used in the course.** [Chapter 8](08-outlook.md) takes the recursion of this chapter as what a compiled scan must refine: the compiled form carries state from one step to the next, and the section on [compiled scans](08-outlook.md#compiled-scans) treats this chapter's meaning as the specification that the compiled form refines. [Chapter 5](05-operational.md#ex-5-35) is the machine-level view of the same example: Example [5.35](05-operational.md#ex-5-35) is the run that Example [6.17](#ex-6-17) checks against the recursion.
 
 ## 9. What this chapter did not do
 
