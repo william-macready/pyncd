@@ -64,7 +64,8 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "unet1d_add", "unet1d_add32", "unet1d_cat", "unet1d_cat32",
                         "unet2d_add", "unet2d_add32", "unet2d_cat", "unet2d_cat32",
                         "unet1d_add_scan", "unet1d_add_scan32", "unet1d_cat_scan", "unet1d_cat_scan32",
-                        "scan_scratch_collide", "scan_scratch_collide32", "scan_scratch_diag", "scan_scratch_diag32",
+                        "unet2d_add_scan", "unet2d_add_scan32", "unet2d_cat_scan", "unet2d_cat_scan32",
+                        "scan_scratch_collide", "scan_scratch_collide32", "scan_scratch_diag", "scan_scratch_diag32", "scan_scratch_stride", "scan_scratch_stride32",
                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
@@ -123,7 +124,8 @@ MODEL_TOL = {"float64": 1e-12, "float32": 1e-6}
 # (`unet2d_cat32`, at `Y3`); even the first convolution alone (36 terms) reaches 9.9e-7. 1e-5 keeps a 3.5x margin; every wrong model the
 # 2-D pins use differs by more than 1e-2, so the pin stays 1000x tighter than any bug it must catch. Binary64 keeps `MODEL_TOL`.
 # The 1-D U-Net SCAN fixtures run two applied steps with a residual state: MEASURED worst scaled difference vs the numpy model 9.3e-7 (`unet1d_add_scan32`, headroom 1.1x) and 5.4e-7 (`unet1d_cat_scan32`, 1.9x; max abs 1.1e-6), the rounding of step 1 feeding step 2. 1e-5 gives 10x / 19x; every wrong model their pins use differs by more than 0.5 (smallest: the odd-phase upsample 0.97, the collision last-writer-wins 0.55).
-MODEL_TOL_FIXTURE = {"unet2d_add32": 1e-5, "unet2d_cat32": 1e-5, "unet1d_add_scan32": 1e-5, "unet1d_cat_scan32": 1e-5}
+MODEL_TOL_FIXTURE = {"unet2d_add32": 1e-5, "unet2d_cat32": 1e-5, "unet1d_add_scan32": 1e-5, "unet1d_cat_scan32": 1e-5,
+                    "unet2d_add_scan32": 1e-5, "unet2d_cat_scan32": 1e-5}
 
 
 def model_tol(fixture: str) -> float:
@@ -4329,6 +4331,65 @@ def unet_scan_pins(by: dict, sfx: str) -> None:
         print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
 
 
+# The 2-D U-Net-in-a-scan fixtures: stem -> concatenation-skip variant (see the Lean comment above `unet2dAddScanProg`).
+UNET2D_SCAN = {"unet2d_add_scan": False, "unet2d_cat_scan": True}
+
+
+def np_unet2d_scan(inp: dict, cat: bool, steps: int = 2, **wrong) -> dict:
+    """Numpy loop model of `unet2d_add_scan` / `unet2d_cat_scan`: `steps` applications of the feed-forward `np_unet2d` step (the oracle of `unet2d_add` /
+    `unet2d_cat`, unchanged) to the image state, with the residual update `Z <- Z + Out`. The cat variant's split weights are re-joined into
+    `unet2d_cat`'s `W3[g, l, e, z]` (`E1` half first). Returns the LAST step's intermediates and the state history `Z[o, s, c, t]` (`iter t = 3`: TWO
+    steps run). `wrong` is passed to every `np_unet2d` step."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    if cat:
+        f["W3"] = np.concatenate([f["W3a"], f["W3b"]], axis=3)
+    zs = [f["X"]]
+    for _ in range(steps):
+        out = np_unet2d(dict(f, X=zs[-1]), cat=cat, **wrong)
+        zs.append(zs[-1] + out["Out"])
+    out["Z"] = np.stack(zs, axis=-1)
+    return out
+
+
+def unet2d_scan_pins(by: dict, sfx: str) -> None:
+    """Pins of the 2-D U-Net-in-a-scan fixtures. Structure: one scan whose step block holds exactly one scatter (the scratch `Up`, a MULTI-AXIS
+    row `Up[2 * p + k, 2 * r + m, d]`); the cat variant's `W3a` / `W3b` are bitwise the halves of `unet2d_cat`'s `W3` and `Ones` is all ones.
+    Values: every export on Lean, eager and jit against `np_unet2d_scan`. Non-vacuity: the skip dropped, the transposed convolution's window
+    axes exchanged (add), the upsample written to the bottom-right cell of each block only (cat)."""
+    for stem, cat in UNET2D_SCAN.items():
+        name = f"{stem}{sfx}"
+        fx = by[name]
+        fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        kinds = scan_step_kinds(fx)
+        assert kinds.count("scatter") == 1, (name, "the scan step must hold exactly one scatter", kinds)
+        scan = next(n for n in fx["plan"]["nodes"] if n.get("kind") == "scan")
+        node = next(n for n in scan["step"]["nodes"] if n.get("kind") == "scatter")
+        assert len(node["dest_shape"]) == 3 and node["dest_shape"][:2] == [8, 12], (name, node["dest_shape"])
+        if cat:
+            w3 = lean_array(by["unet2d_cat" + sfx]["inputs"]["W3"])
+            assert np.array_equal(np.concatenate([fin["W3a"], fin["W3b"]], axis=3), w3), (name, "split weights are not the halves of W3")
+            assert fin["Ones"].shape == (2, 2) and np.all(fin["Ones"] == 1.0), (name, fin["Ones"])
+        want = np_unet2d_scan(fin, cat)
+        views = conv_views(by, name)
+        exports = sorted(views["lean"])
+        assert "Z" in exports and set(exports) <= set(want), (name, exports)
+        assert views["lean"]["Z"].shape == want["Z"].shape == (8, 12, 4, 3), (name, views["lean"]["Z"].shape)
+        for who, outs in views.items():
+            assert sorted(outs) == exports, (name, who, sorted(outs))
+            for n in exports:
+                check_np(name, who, n, outs[n], want[n])
+        wrong = {"skip dropped": np_unet2d_scan(fin, cat, skip=False)}
+        if cat:
+            wrong["upsample at the bottom-right cell only"] = np_unet2d_scan(fin, True, up="odd-odd")
+        else:
+            wrong["transposed-convolution window axes exchanged"] = np_unet2d_scan(fin, False, swap_up=True)
+        gaps = {what: max(float(np.max(np.abs(want[n] - m[n]))) for n in exports) for what, m in wrong.items()}
+        for what, g in gaps.items():
+            assert g > 1e-2, (name, "the 2-D scan U-Net pin is indistinguishable from", what, g)
+        print_conv_stats(name)
+        print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
+
+
 def np_scan_collide(inp: dict, steps: int = 2, fold: str = "sum") -> dict:
     """Numpy loop model of `scan_scratch_collide`: per step `E = Z[:p] We^T`, `R = relu(E)`, the overlapping placement `Up[p + j] += Wc[:, j] R[p]`
     folded with `np.add.at` (collisions SUM), `Y3 = Up Wy^T`, `Z <- Z + Y3`. `fold` builds the WRONG models of the non-vacuity pin (placement
@@ -4453,6 +4514,62 @@ def scan_diag_pins(by: dict, sfx: str) -> None:
     print_conv_stats(name)
     print(f"  {name} step kinds {kinds}; exports {exports}; writes per scratch row {hits.tolist()}; wrong-model gaps: "
           + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
+
+
+def np_scan_stride(inp: dict, steps: int = 2, wrong: str | None = None) -> dict:
+    """Numpy loop model of `scan_scratch_stride`: per step `E2 = relu(Z[0::2] W1^T)` (`p = 4` rows `Z[2p]`), the repeated-axis placement
+    `Up[2p, p] = sum_f V[f] E2[p, f]` (cells `(2p, p)`, every other cell 0), `Y3 = Up Wo^T`, `Z <- Z + Y3`. `wrong` builds the non-vacuity models:
+    "reversed-column" writes `(2p, 3 - p)`, "first-slot-dropped" writes `(p, p)`, "rows-only" spreads each write over the whole row `2p`."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    zs = [f["X0"]]
+    for _ in range(steps):
+        e2 = np.maximum(zs[-1][0::2] @ f["W1"].T, 0.0)
+        vals = e2 @ f["V"]
+        up = np.zeros((zs[-1].shape[0], f["Wo"].shape[1]))
+        p = np.arange(4)
+        if wrong is None:
+            up[2 * p, p] = vals
+        elif wrong == "reversed-column":
+            up[2 * p, 3 - p] = vals
+        elif wrong == "first-slot-dropped":
+            up[p, p] = vals
+        elif wrong == "rows-only":
+            up[2 * p, :] = vals[:, None]
+        else:
+            raise ValueError(wrong)
+        y3 = up @ f["Wo"].T
+        zs.append(zs[-1] + y3)
+    return {"E2": e2, "Up": up, "Y3": y3, "Z": np.stack(zs, axis=-1)}
+
+
+def scan_stride_pins(by: dict, sfx: str) -> None:
+    """Pins of `scan_scratch_stride`: a scratch scatter whose row repeats an axis with DIFFERENT coefficients (`Up[2 * p, p]`). The EMITTED
+    placement table writes exactly the cells `(2p, p)`, each once; every export on Lean, eager and jit equals the explicit-loop model; the
+    reversed-column, first-slot-dropped and whole-row-spread wrong models are rejected."""
+    name = "scan_scratch_stride" + sfx
+    fx = by[name]
+    fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    kinds = scan_step_kinds(fx)
+    assert kinds.count("scatter") == 1, (name, kinds)
+    scan = next(n for n in fx["plan"]["nodes"] if n.get("kind") == "scan")
+    node = next(n for n in scan["step"]["nodes"] if n.get("kind") == "scatter")
+    n_rows, n_cols = node["dest_shape"]
+    flat = sorted(int(v) for v in node["dest_flat_index"])
+    assert (n_rows, n_cols) == (8, 4) and flat == sorted(int(2 * p * n_cols + p) for p in range(4)), (name, node["dest_shape"], flat)
+    want = np_scan_stride(fin)
+    wrongs = {w: np_scan_stride(fin, wrong=w) for w in ("reversed-column", "first-slot-dropped", "rows-only")}
+    views = conv_views(by, name)
+    exports = sorted(views["lean"])
+    assert "Z" in exports and set(exports) <= set(want), (name, exports)
+    for who, outs in views.items():
+        assert sorted(outs) == exports, (name, who, sorted(outs))
+        for n in exports:
+            check_np(name, who, n, outs[n], want[n])
+    gaps = {what: max(float(np.max(np.abs(want[n] - m[n]))) for n in exports) for what, m in wrongs.items()}
+    for what, g in gaps.items():
+        assert g > 1e-2, (name, "the strided diagonal placement is indistinguishable from", what, g)
+    print_conv_stats(name)
+    print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
 
 
 def scan_scatter_node_pins(by: dict, sfx: str) -> None:
@@ -6490,8 +6607,10 @@ def main() -> None:
     # 1-D U-NET INSIDE A SCAN (a scratch scatter in the scan step) and a COLLIDING scratch scatter: see `unet_scan_pins`, `scan_collide_pins`,
     # `scan_scatter_node_pins`.
     unet_scan_pins(by, sfx)
+    unet2d_scan_pins(by, sfx)
     scan_collide_pins(by, sfx)
     scan_diag_pins(by, sfx)
+    scan_stride_pins(by, sfx)
     scan_scatter_node_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see
