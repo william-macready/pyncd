@@ -561,6 +561,33 @@ def runDecl64 (p : TLProgram) (i : NamedDenseEnv) : Option NamedDenseEnv :=
   (some ([6, 3], boolCells.map Float.toBits), some ([6, 3], boolCells.map Float.toBits),
    some ([6, 3], (boolCells.map Float.toFloat32).map Float32.toBits))
 
+-- Donor: `boolState`, `p` widened to 3: the image `3 * p + k` reaches cell 7 of the declared extent-6 predicate state. A
+-- `predicate` scratch is held to its declared extent like a `tensor` one (`scratchImageLimit`): refused on the reference
+-- and on the checked plan, not silently truncated by the readers of the declared extent.
+def boolStateWide : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  axis p : ℕ = 3
+  axis k : ℕ = 2
+  predicate X(o), W(f, k), Wt(k, f)
+  predicate Z(o, t), E(p, f)
+  tensor f32 Closed(o)
+  Z[o, 0] := X[o]
+  E[p, f] := W[f, k] · Z[3 * p + k, t]
+  Z[3 * p + k, t +1] := Wt[k, f] · E[p, f]
+  Closed[o] := Z[o, 2]
+}
+def planErrDecl64 (p : TLProgram) (i : NamedDenseEnv) : Bool :=
+  match (scheduled (as64 p)) with
+  | none => false
+  | some s => match (InputSignature.ofDenseInputsForDecls s.decls i).toOption with
+    | none => false
+    | some sig => (prepareEvalPlan s sig).isOk == false
+#guard (refErr boolStateWide bsIn64).isSome
+#guard planErrDecl64 boolStateWide bsIn64
+-- the accept neighbour `boolState` prepares and runs (pinned above)
+#guard !planErrDecl64 boolState bsIn64
+
 def tsMixedIn64 : NamedDenseEnv :=
   tsIn64.insert "Y" ⟨[6, 2], #[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]⟩
 -- the statement is left as written, so the capability preflight still refuses its multi-axis state row ...

@@ -44,7 +44,7 @@ def scanScatterSourceAxes (slots : List LHSSlot) : List AxisSpec :=
     (`compileScan`), so the two refuse the same programs. -/
 def scratchImageLimit (decl : Option Decl) (sizes : HashMap UID Nat) (derived : List Nat) : List Nat :=
   match decl with
-  | some (.tensor _ axes) | some (.typedTensor _ _ axes) =>
+  | some (.tensor _ axes) | some (.typedTensor _ _ axes) | some (.predicate _ axes) =>
       if axes.length == derived.length then
         (axes.zip derived).map (fun (a, n) => (sizes[a.uid]?).getD n)
       else derived
