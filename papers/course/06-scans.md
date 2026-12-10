@@ -2,7 +2,7 @@
 
 **Summary.** A scan is a recurrence over a finite time axis. Chapters 4 and 5 already fix what it means (the unique model of its equations) and why running it works (a rank certificate). This chapter explains both as one recursion over the well-founded dependency coalgebra, and sorts recurrences into folds, bounded-window recurrences and course-of-values recurrences.
 
-The semantic authority is the specification: the finite-history example is Sections 11.4 and 27.4, and the rank certificate is Section 23.4 (`papers/semantics/tensor_logic_semantics_part_iv.md`). The Lean counterpart of the rank certificate is `Ranks.lean` in `leanncd/LeanNCD/Semantics/` (Chapter 5, Section 8). Nothing in this chapter is a Lean theorem: the recursion theorem below is proved on paper, for finite programs only.
+The semantic authority is the specification: the finite-history example is Section 11.4 (`papers/semantics/tensor_logic_semantics_part_i.md`) and Section 27.4, and the rank certificate is Section 23.4 (`papers/semantics/tensor_logic_semantics_part_iv.md`). The Lean counterpart of the rank certificate is `Ranks.lean` in `leanncd/LeanNCD/Semantics/` (Chapter 5, Section 8). Nothing in this chapter is a Lean theorem: the recursion theorem below is proved on paper, for finite programs only.
 
 A word on honesty (CONVENTIONS Section 5). The names "fold" and "course-of-values recursion" are this course's reading of structures the specification already has. What is proved here is a statement about finite well-founded $\mathcal{P}_{\mathrm{fin}}$-coalgebras, by induction on a rank. It is not a general theory of recursive coalgebras.
 
@@ -21,7 +21,7 @@ The *slice* $H_l$ is the set of addresses $\{(H,(p,l))\mid p\}$. Dependencies on
 
 <a id="ex-6-2"></a>**Example 6.2 (Example 1.5 as a scan program).** With $d$ coordinates per slice, $\mathrm{Dep}(H,(i,0))=\{(X,i),(Z,i)\}$ and $\mathrm{Dep}(H,(i,l+1))=\{(X,i)\}\cup\{(H,(j,l))\mid j\in[d]\}$ (Example [5.35](05-operational.md#ex-5-35)). Every dependency inside $H$ goes from slice $l+1$ to slice $l$, so condition 2 holds, and $r(H,(i,l))=l+1$ with $r=0$ on $X$ and $Z$ is a rank certificate. For $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$ and $F(h)[0]=2h[0]$ the history is $H=(5,12,26)$.
 
-*Why this matters for an agentic coder.* A loop over time has a meaning that does not depend on how the loop is scheduled only because every read of $H$ goes strictly back in time. An edit that adds a read of the current or a later slice changes the program class: the rank certificate is gone, and Chapter 5 no longer promises progress.
+*Why this matters for an agentic coder.* A loop over time has a meaning that does not depend on how the loop is scheduled only because every read of $H$ goes strictly back in time. An edit that adds a read of the current or a later slice of $H$ by $H$ leaves the class of scan programs (Definition [6.1](#def-6-1), condition 2), and the time-order argument is gone. The program may still have a rank certificate (a reverse-time scan does) or not (two addresses of one slice reading each other does not), and that has to be checked again.
 
 ## 2. The dependency coalgebra is the recursion
 
@@ -30,8 +30,8 @@ The *slice* $H_l$ is the set of addresses $\{(H,(p,l))\mid p\}$. Dependencies on
 To say this precisely we need the equations in the form "the value at $a$ is computed from the values at $\mathrm{Dep}(a)$".
 
 <a id="def-6-3"></a>**Definition 6.3 (local rule; solution).** Let $P$ be a program and $\eta\in\mathrm{Env}(\mathrm{In})$ an input. For a defined address $a$, the *local rule* at $a$ is the partial function
-$$c_a:K^{\mathrm{Dep}(a)}\rightharpoonup K,\qquad c_a(\sigma)=\mathrm{Collect}_P(\rho)(a)\ \text{ for any complete environment }\rho\text{ extending }\sigma,$$
-undefined when some occurrence body in the fibre $\mathcal{C}_P(a)$ is undefined at $\rho$. This is well defined: every occurrence in $\mathcal{C}_P(a)$ reads only inside $\mathrm{Dep}(a)$ (Definition [5.24](05-operational.md#def-5-24)), so by read stability (Proposition [3.22](03-partiality.md#prop-3-22)) the result, including undefinedness, does not depend on the choice of $\rho$. An empty fibre gives $c_a=0_K$. A *solution for $\eta$* is a complete environment $\rho$ with $\rho|_{\mathrm{In}}=\eta$ such that, for every defined address $a$, $c_a(\rho|_{\mathrm{Dep}(a)})$ is defined and equals $\rho(a)$.
+$$c_a:K^{\mathrm{Dep}(a)}\rightharpoonup K,\qquad c_a(\sigma)=\bigoplus_{(s,\nu)\in\mathcal{C}_P(a)}[\![E_s]\!]_{\rho,\nu}\ \text{ for any complete environment }\rho\text{ extending }\sigma,$$
+undefined when some occurrence body in the fibre $\mathcal{C}_P(a)$ is undefined at $\rho$. This is the part of $\mathrm{Collect}_P(\rho)(a)$ that concerns the fibre of $a$ alone: $\mathrm{Collect}_P$ itself is defined only on $\mathrm{AdmEnv}(P)$, which asks every occurrence of $P$ to be defined, so it is not used here. The rule is well defined: every occurrence in $\mathcal{C}_P(a)$ reads only inside $\mathrm{Dep}(a)$ (Definition [5.24](05-operational.md#def-5-24)), so by read stability (Proposition [3.22](03-partiality.md#prop-3-22)) the result, including undefinedness, does not depend on the choice of $\rho$. An empty fibre gives $c_a=0_K$. A *solution for $\eta$* is a complete environment $\rho$ with $\rho|_{\mathrm{In}}=\eta$ such that, for every defined address $a$, $c_a(\rho|_{\mathrm{Dep}(a)})$ is defined and equals $\rho(a)$.
 
 <a id="prop-6-4"></a>**Proposition 6.4 (models are solutions).** $\mathrm{Models}(P,\eta)$ is exactly the set of solutions for $\eta$. No rank certificate is needed.
 
@@ -77,15 +77,15 @@ Let $h:\mathbb{N}\to A$ be the unique algebra morphism from $(\mathbb{N},[0,\mat
 
 ## 4. Windows and course-of-values recursion
 
-Many recurrences read more than the previous slice. A causal attention head reads every earlier position; a three-tap filter reads three. The dependency structure on the time axis tells these apart.
+Many recurrences read more than the previous slice. A causal attention head reads every earlier position; a three-tap filter reads three. The dependency structure on the time axis tells these apart. The statements are fixed and the extent $N$ of the time axis varies; a bound counts as a bound only if it does not depend on $N$.
 
-<a id="def-6-10"></a>**Definition 6.10 (read set and read depth).** Let $(P,H)$ be a scan program. The *read set* of slice $l$ is $R(l)=\{m<l\mid\text{some address of slice }m\text{ is a dependency of an address of slice }l\}$. Then $(P,H)$ has
+<a id="def-6-10"></a>**Definition 6.10 (read set and read depth).** Let $(P,H)$ be a scan program and $Q$ a tensor with a time axis: $Q=H$ for the recurrence itself, or another tensor (an attention output, say) that reads $H$ as a cache. The *read set* of slice $l$ of $Q$ is $R(l)=\{m\mid\text{some address of slice }m\text{ of }H\text{ is a dependency of an address of slice }l\text{ of }Q\}$. For $Q=H$ every $m<l$ by Definition [6.1](#def-6-1); for $Q\ne H$ we only have $m\le l$, because a cache written at step $l$ may be read at step $l$. The reading is
 
-- *single* read depth if $R(l)\subseteq\{l-1\}$ for all $l$;
-- *window* read depth $w\ge1$ if $R(l)\subseteq\{m\mid l-w\le m<l\}$ for all $l$ (single is $w=1$);
-- *course-of-values* read depth otherwise, which in general means only $R(l)\subseteq[l]$, as Definition [6.1](#def-6-1) guarantees.
+- *single* if $R(l)\subseteq\{l-1\}$ for all $l$ and all $N$ (here $Q=H$);
+- a *window* of width $w$ if $R(l)\subseteq\{m\mid l-w\le m\le l\}$ for all $l$ and all $N$, with $w$ independent of $N$ (single is $w=1$ with $Q=H$);
+- *course-of-values* otherwise: no width independent of $N$ bounds it, as when $R(l)$ is every slice that exists so far.
 
-The classification applies to scan programs, that is, to one time axis with consecutive indices. These read sets are the transitions of a $\mathcal{P}_{\mathrm{fin}}$-coalgebra on $[N+1]$, and sending an address of $H$ to its time coordinate is a lax morphism from the part of $\mathrm{Dep}$ inside $H$ into it (Definition [5.25](05-operational.md#def-5-25)). The single and window cases are the coalgebras $l\mapsto\{l-1\}$ and $l\mapsto\{l-w,\dots,l-1\}$; the general case is $(\mathbb{N},\mathrm{pred})$ with $\mathrm{pred}(n)=[n]$, the target of the measure in Remark [5.23](05-operational.md#rem-5-23).
+The classification applies to scan programs, that is, to one time axis with consecutive indices. For $Q=H$ these read sets are the transitions of a $\mathcal{P}_{\mathrm{fin}}$-coalgebra on $[N+1]$, and sending an address of $H$ to its time coordinate is a lax morphism from the part of $\mathrm{Dep}$ inside $H$ into it (Definition [5.25](05-operational.md#def-5-25)). The single and window cases are the coalgebras $l\mapsto\{l-1\}$ and $l\mapsto\{l-w,\dots,l-1\}$; the general case is $(\mathbb{N},\mathrm{pred})$ with $\mathrm{pred}(n)=[n]$, the target of the measure in Remark [5.23](05-operational.md#rem-5-23).
 
 <a id="ex-6-11"></a>**Example 6.11 (a prefix sum reads everything earlier).** With a guard (Example [1.4](01-tensor-logic.md#ex-1-4)) on the time index:
 
@@ -94,7 +94,7 @@ C[l] = X[l]               # l in [N+1]
 C[l] = C[m] where m < l   # l in [N+1], m in [N+1]
 ```
 
-The second statement contracts $m$ over all earlier slices, so $R(l)=[l]$ and the read depth is course-of-values. With $N=3$ and $X=(1,1,1,1)$, $C_l=X_l+\sum_{m<l}C_m$ gives $C=(1,2,4,8)$. A causal attention head has the same shape, with the contraction over earlier positions carried by the key and value tensors.
+The second statement contracts $m$ over all earlier slices, so $R(l)=[l]$ for every $N$ and the read depth is course-of-values. With $N=3$ and $X=(1,1,1,1)$, $C_l=X_l+\sum_{m<l}C_m$ gives $C=(1,2,4,8)$. A causal attention head has the same shape with $Q$ the attention output and $H$ the key and value caches: position $l$ reads positions $m\le l$, so $R(l)=[l+1]$.
 
 <a id="ex-6-12"></a>**Example 6.12 (a window of two).**
 
@@ -104,7 +104,7 @@ W[l+1] = W[l]     # l in [3]
 W[l+2] = W[l]     # l in [2]
 ```
 
-Here $R(l)\subseteq\{l-2,l-1\}$, so the read depth is a window with $w=2$. With $X=(1,1,1,1)$ the recurrence $W_l=X_l+W_{l-1}+W_{l-2}$ (terms with a negative index are absent) gives $W=(1,2,4,7)$. Compare Example [6.11](#ex-6-11), which agrees up to $l=2$ and then diverges: the window forgets $W_0$ at $l=3$.
+Here $R(l)\subseteq\{l-2,l-1\}$ for every $N$, so the read depth is a window with $w=2$. With $X=(1,1,1,1)$ the recurrence $W_l=X_l+W_{l-1}+W_{l-2}$ (terms with a negative index are absent) gives $W=(1,2,4,7)$. Compare Example [6.11](#ex-6-11), which agrees up to $l=2$ and then diverges: the window forgets $W_0$ at $l=3$.
 
 The recursion theorem is stated for finite programs. For the time axis alone, the course-of-values case is the instance for the coalgebra $(\mathbb{N},\mathrm{pred})$.
 
@@ -120,7 +120,7 @@ This is *course-of-values recursion* (in the recursion-scheme literature, a hist
 
 Chapter 0 warned that taking all fixed points involves no order and no iteration from a starting point ([Chapter 0, Section 7](00-prerequisites.md#7-equalizers-and-fixed-points)), and Chapter 4 showed why: $\Phi_P$ is not an endomap, so "iterate $\Phi_P$" is not even well typed (Example [4.10](04-denotational.md#ex-4-10)). For a ranked program the recursion of Theorem [6.5](#thm-6-5) gives a case where iteration is safe, and says how long it takes.
 
-Let $\Lambda(a)=0$ for an input address and $\Lambda(a)=1+\max\{\Lambda(b)\mid b\in\mathrm{Dep}(a)\}$ for a defined address, with the maximum of the empty set $0$. Let $\Lambda=\max_a \Lambda(a)$, the number of defined addresses in the longest dependency chain. A rank certificate gives $r(a)\ge \Lambda(a)$, so $\Lambda\le\max r$.
+Let $\Lambda(a)=0$ for an input address and $\Lambda(a)=1+\max\{\Lambda(b)\mid b\in\mathrm{Dep}(a)\}$ for a defined address, with the maximum of the empty set $0$. Let $\Lambda=\max_a \Lambda(a)$, the number of defined addresses in the longest dependency chain. A rank certificate gives $r(a)\ge \Lambda(a)-1$ (a defined address with no dependencies has $\Lambda=1$ and may have $r=0$), so $\Lambda\le\max r+1$.
 
 <a id="thm-6-14"></a>**Theorem 6.14 (iteration reaches the model in $\Lambda$ steps).** Let $P$ have a rank certificate, let $\eta$ be an input, and let $\rho_0\in\mathrm{AdmEnv}(P)$ extend $\eta$. Put $\rho_{k+1}=\Phi_P(\rho_k)$, which is defined while $\rho_k\in\mathrm{AdmEnv}(P)$. If $\rho_0,\dots,\rho_{\Lambda-1}\in\mathrm{AdmEnv}(P)$, then $\mathrm{Models}(P,\eta)=\{\rho_\Lambda\}$. In particular $\rho_\Lambda$ does not depend on $\rho_0$.
 
@@ -130,7 +130,7 @@ Let $\Lambda(a)=0$ for an input address and $\Lambda(a)=1+\max\{\Lambda(b)\mid b
 
 <a id="ex-6-15"></a>**Example 6.15 (iteration on Example 1.5, and where it fails).** (a) Take $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$, $F(h)=2h$. The addresses $H_0,H_1,H_2$ form the longest chain of defined addresses, so $\Lambda=3$. From the zero start, the history $\rho_k|_H$ is
 $$k=0:\ (0,0,0),\qquad k=1:\ (5,2,2),\qquad k=2:\ (5,12,6),\qquad k=3:\ (5,12,26).$$
-Two applications are not enough, three are: $\Lambda-1$ steps can leave the last slice wrong, as here. (b) Without a rank certificate, iteration does not find the models of Example [5.36](05-operational.md#ex-5-36). For $T=X+2T$ with $X=3$ the rule is $t\mapsto3+2t$: from $0$ it gives $0,3,9,21,\dots$ and never settles, and only the start $-3$, which is the model, is stationary. For $T=T$ every start is stationary, because every real is a model. For $T=T+1$ the iterates $0,1,2,3,\dots$ never settle, because there is no model. (c) A start can leave $\mathrm{AdmEnv}(P)$ although a model exists. Replace $F$ by $F(h)=2h$ for $h\ne0$ and undefined at $h=0$: the model is still $(5,12,26)$, but from the zero start the first application already evaluates $F(0)$ and is undefined.
+Two applications are not enough, three are: $\Lambda-1$ steps can leave the last slice wrong, as here. (b) Without a rank certificate, iteration does not find the models of Example [5.36](05-operational.md#ex-5-36). For $T=X+2T$ with $X=3$ the rule is $t\mapsto3+2t$: from $0$ it gives $0,3,9,21,\dots$ and never settles, and only the start $-3$, which is the model, is stationary. For $T=T$ every start is stationary, because every real is a model. For $T=T+1$ the iterates $0,1,2,3,\dots$ never settle, because there is no model. (c) An iterate can leave $\mathrm{AdmEnv}(P)$ although a model exists. Replace $F$ by $F(h)=2h$ for $h\ne2$ and undefined at $h=2$. The model is still $(5,12,26)$, since $F$ is evaluated only at $5$ and $12$. The zero start is admissible and $\rho_1|_H=(5,2,2)$, but $\rho_1\notin\mathrm{AdmEnv}(P)$ because the step at slice $2$ evaluates $F(2)$, so $\rho_2=\Phi_P(\rho_1)$ is not defined and Theorem [6.14](#thm-6-14) says nothing.
 
 <a id="rem-6-16"></a>**Remark 6.16 (against Chapter 0's warning, and with it).** The theorem does not contradict "no iteration from a starting point". The semantics is still the set of all fixed points; iteration is a *consequence* of uniqueness for ranked programs, not a definition. What the rank certificate buys is that $\Phi_P^\Lambda$ forgets its start, so one run from any admissible start finds the unique model, when the iterates stay admissible. Without a rank, Example [6.15](#ex-6-15)(b) shows all three behaviours: no model, one, and many.
 
@@ -166,9 +166,9 @@ This is strictness (CONVENTIONS fact 4) at the level of slices: a tabulation ove
 
 ## 8. Why this matters for an agentic coder
 
-- **The time loop is correct because of the rank, not because of text order.** Running slices $0,1,\dots,N$ in order is a valid schedule because every read of $H$ goes strictly back in time (Definition [6.1](#def-6-1)). Reordering statements in the source does not change the meaning; adding a read of the current or a later slice removes the certificate and the guarantee (Proposition [6.4](#prop-6-4) still says what the models are, but Theorem [6.5](#thm-6-5) no longer gives existence or uniqueness).
-- **Read depth bounds memory, and only the read depth does.** A window recurrence reads at most $w$ earlier slices, so a buffer of $w$ slices is a faithful implementation, and nothing smaller is in general. This is sound only because the read depth is bounded; for a course-of-values recurrence the whole history must be kept (Proposition [6.13](#prop-6-13)).
-- **Do not claim "iterate until stable" for unranked programs.** Theorem [6.14](#thm-6-14) needs a rank certificate and admissible iterates. Without a rank, Example [6.15](#ex-6-15)(b) shows a stable-looking iteration that has no model, one, or many, and a program that never settles.
+- **The time loop is correct because of the rank, not because of text order.** Running slices $0,1,\dots,N$ in order is a valid schedule because every read of $H$ goes strictly back in time (Definition [6.1](#def-6-1)). Reordering statements in the source does not change the meaning; adding a read of the current or a later slice of $H$ by $H$ leaves the scan programs, and whether a rank certificate survives must be checked again. Without one, Proposition [6.4](#prop-6-4) still says what the models are, but Theorem [6.5](#thm-6-5) no longer gives uniqueness. With one, uniqueness holds but existence still does not (Remark [6.6](#rem-6-6)(b)).
+- **The read sets say which slices must be kept.** A window of width $w$ reads only the last $w$ slices, so the semantics does not need more than a buffer of $w$ slices of $H$ (and in general no fewer). This is sound only because the width does not depend on $N$; for a course-of-values recurrence, such as an attention head reading its key and value caches, the whole history is read. Whether a given implementation can drop slices is a separate argument (Chapter 8).
+- **Do not claim "iterate until stable" for unranked programs.** Theorem [6.14](#thm-6-14) needs a rank certificate and admissible iterates. Without a rank, Example [6.15](#ex-6-15)(b) shows programs with no model (the iteration never settles), with one model (it settles only from the model itself) and with many (every start is stationary).
 - **An undefined step is a failure of the whole scan.** Proposition [6.18](#prop-6-18): never default it, skip it, or continue to later slices.
 
 **Where this is used in the course.** [Chapter 8](08-outlook.md) takes the recursion of this chapter as what a compiled scan must refine: the compiled form carries state from one step to the next, and the section on [compiled scans](08-outlook.md#compiled-scans) treats this chapter's meaning as the specification that the compiled form refines. [Chapter 5](05-operational.md#ex-5-35) is the machine-level view of the same example: Example [5.35](05-operational.md#ex-5-35) is the run that Example [6.17](#ex-6-17) checks against the recursion.

@@ -68,11 +68,14 @@ def test_partial_step_is_undefined():
 
 
 def test_partial_start_says_nothing():
-    # A bad start leaves AdmEnv although a model exists.
+    # F undefined at 2: the zero start is admissible, the first iterate (5, 2, 2)
+    # is not (its step at slice 2 evaluates F(2)), yet the model exists.
     def f(h):
-        return None if h == 0 else 2 * h
+        return None if h == 2 else 2 * h
 
-    assert slice_iteration(X, Z, f, N, [Fr(0)] * 3, 3) is None
+    zero = [Fr(0)] * 3
+    assert slice_iteration(X, Z, f, N, zero, 1) == [5, 2, 2]
+    assert slice_iteration(X, Z, f, N, zero, 2) is None
     assert slice_fold(X, Z, f, N) == MODEL
 
 
@@ -85,3 +88,8 @@ def test_unranked_programs_from_example_5_36():
     assert iterate(lambda t: t, Fr(5), 2) == [5, 5, 5]
     # T = T + 1: never stationary (no model).
     assert iterate(lambda t: t + 1, Fr(0), 3) == [0, 1, 2, 3]
+
+
+def test_defined_address_with_empty_dependencies_has_chain_length_one():
+    # r may be 0 there, so the chain number is at most max r + 1, not max r.
+    assert longest_defined_chain({"a": []}, {"a"}) == 1
