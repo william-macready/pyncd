@@ -75,7 +75,7 @@ dropped.
 | $\mathrm{Init}(P,\eta)$, $\mathsf{Conf}\Downarrow\rho$ | initial configuration; successful completion with final environment $\rho$ |
 | $\mathrm{Dep}(a)$, $r:\mathrm{Addr}_\Sigma\to\mathbb{N}$ | dependency set; rank certificate ($b\in\mathrm{Dep}(a)\Rightarrow r(b)<r(a)$) |
 | $c_a : K^{\mathrm{Dep}(a)}\rightharpoonup K$, $\mathrm{Done}$, $\rho^\ast$ | local rule at a defined address; the set of addresses on which the recursion of Chapter 6 is defined; the value it computes. $\mathrm{Done}$ is never written $D$, which is $D_s$ above |
-| $H_l$, $\Lambda(a)$, $\Lambda$ | time slice $l$ of a scan tensor $H$; the longest chain of defined addresses below $a$, and its maximum (Chapter 6). Never $L$, which is the running example's tensor |
+| $H_l$, $R(l)$, $\Lambda(a)$, $\Lambda$ | time slice $l$ of a scan tensor $H$; the read set of slice $l$ (Definition 6.10); the longest chain of defined addresses below $a$, and its maximum (Chapter 6). Never $L$, which is the running example's tensor |
 | $\mu(\sigma,\alpha,U)=\lvert U\rvert+\lvert\mathrm{Addr}_{\mathrm{Def}}\setminus\mathrm{dom}\,\sigma\rvert$ | termination measure |
 
 Math is written with `$...$` inline and `$$` display blocks on their own

@@ -37,6 +37,11 @@ def test_iteration_from_zero_start_needs_L_applications():
     assert slice_iteration(X, Z, double, N, zero, 3) == MODEL
 
 
+def test_first_iterate_from_zero_start():
+    zero = [Fr(0)] * 3
+    assert slice_iteration(X, Z, double, N, zero, 1) == [Fr(5), Fr(2), Fr(2)]
+
+
 def test_iteration_one_short_is_wrong():
     zero = [Fr(0)] * 3
     assert slice_iteration(X, Z, double, N, zero, 2) == [Fr(5), Fr(12), Fr(6)]

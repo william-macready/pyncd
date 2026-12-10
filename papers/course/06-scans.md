@@ -54,13 +54,13 @@ For `Scorer` the recursion runs through the ranks of Chapter 5: $r=0$ on the eig
 
 The simplest recurrences read only the previous slice. Their recursion is the one Chapter 0 already named: the unique map out of the initial algebra of $1\sqcup X$.
 
-<a id="prop-6-7"></a>**Proposition 6.7 (the single-predecessor coalgebra).** Let $F(X)=1\sqcup X$ on $\mathbf{Set}$. The initial algebra $[0,\mathrm{succ}]:1\sqcup\mathbb{N}\to\mathbb{N}$ of Proposition [0.21](00-prerequisites.md#prop-0-21) is a bijection, and its inverse
-$$\pi:\mathbb{N}\to1\sqcup\mathbb{N},\qquad\pi(0)=\ast,\quad\pi(n+1)=n,$$
-is an $F$-coalgebra (Definition [0.22](00-prerequisites.md#def-0-22)). For an $F$-algebra $(A,\alpha)$ with $\alpha=[\alpha_0,\alpha_1]$, a function $h:\mathbb{N}\to A$ is an algebra morphism iff $h=\alpha\circ F(h)\circ\pi$, that is, iff $h(0)=\alpha_0$ and $h(n+1)=\alpha_1(h(n))$. In particular there is exactly one such $h$.
+<a id="prop-6-7"></a>**Proposition 6.7 (the single-predecessor coalgebra).** Let $F(X)=1\sqcup X$ on $\mathbf{Set}$. The initial algebra $[0,\mathrm{succ}]:1\sqcup\mathbb{N}\to\mathbb{N}$ of Proposition [0.21](00-prerequisites.md#prop-0-21) is a bijection (Lambek's lemma for this functor), and its inverse
+$$\gamma:\mathbb{N}\to1\sqcup\mathbb{N},\qquad\gamma(0)=\ast,\quad\gamma(n+1)=n,$$
+is an $F$-coalgebra (Definition [0.22](00-prerequisites.md#def-0-22)). For an $F$-algebra $(A,\beta)$ with $\beta=[\beta_0,\beta_1]$, a function $h:\mathbb{N}\to A$ is an algebra morphism iff $h=\beta\circ F(h)\circ\gamma$, that is, iff $h(0)=\beta_0$ and $h(n+1)=\beta_1(h(n))$. In particular there is exactly one such $h$.
 
-*Proof.* Every natural number is $0$ or a successor, and not both, and succ is injective, so $[0,\mathrm{succ}]$ is a bijection; $\pi$ is its inverse. The morphism condition $h\circ[0,\mathrm{succ}]=\alpha\circ F(h)$ is equivalent to $h=\alpha\circ F(h)\circ\pi$ by composing with $\pi$, and componentwise it is the two displayed equations. These determine $h$ by induction on $n$. $\square$
+*Proof.* Every natural number is $0$ or a successor, and not both, and succ is injective, so $[0,\mathrm{succ}]$ is a bijection; $\gamma$ is its inverse. The morphism condition $h\circ[0,\mathrm{succ}]=\beta\circ F(h)$ is equivalent to $h=\beta\circ F(h)\circ\gamma$ by composing with $\gamma$, and componentwise it is the two displayed equations. These determine $h$ by induction on $n$. $\square$
 
-Under the inclusion of $1\sqcup X$ into $\mathcal{P}_{\mathrm{fin}}(X)$ (send $\ast$ to $\varnothing$ and $x$ to $\{x\}$), $\pi$ is the $\mathcal{P}_{\mathrm{fin}}$-coalgebra $n\mapsto\{n-1\}$ for $n>0$ and $0\mapsto\varnothing$. It is the "depends on the previous slice" coalgebra on the time axis.
+Under the inclusion of $1\sqcup X$ into $\mathcal{P}_{\mathrm{fin}}(X)$ (send $\ast$ to $\varnothing$ and $x$ to $\{x\}$), $\gamma$ is the $\mathcal{P}_{\mathrm{fin}}$-coalgebra $n\mapsto\{n-1\}$ for $n>0$ and $0\mapsto\varnothing$. It is the "depends on the previous slice" coalgebra on the time axis.
 
 <a id="thm-6-8"></a>**Theorem 6.8 (a single-read scan is a fold).** Let $(P,H)$ be a scan program with slice coordinate set $S$, let $A=K^S$, and let $\eta$ be an input. Suppose
 
@@ -134,9 +134,9 @@ Two applications are not enough, three are: $\Lambda-1$ steps can leave the last
 
 <a id="rem-6-16"></a>**Remark 6.16 (against Chapter 0's warning, and with it).** The theorem does not contradict "no iteration from a starting point". The semantics is still the set of all fixed points; iteration is a *consequence* of uniqueness for ranked programs, not a definition. What the rank certificate buys is that $\Phi_P^\Lambda$ forgets its start, so one run from any admissible start finds the unique model, when the iterates stay admissible. Without a rank, Example [6.15](#ex-6-15)(b) shows all three behaviours: no model, one, and many.
 
-*Why this matters for an agentic coder.* "Repeat until nothing changes" is a correct implementation of a recurrence only for a ranked program, and only if each iterate stays admissible. The count $\Lambda$ is known in advance from the dependency sets: no convergence test is needed, and one extra pass is wasted.
+*Why this matters for an agentic coder.* "Repeat until nothing changes" is a correct implementation of a recurrence only for a ranked program, and only if each iterate stays admissible. The count $\Lambda$ is known in advance from the dependency sets: no convergence test is needed, and passes beyond $\Lambda$ change nothing.
 
-## 6. Four routes, one answer
+## 6. Five routes, one answer
 
 <a id="ex-6-17"></a>**Example 6.17 (Example 1.5 by every route).** For $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$ and $F(h)=2h$ the following all give $H=(5,12,26)$.
 
@@ -152,9 +152,9 @@ They agree because Proposition [6.4](#prop-6-4) identifies models with solutions
 
 ## 7. Partiality
 
-Chapter 3 made bodies partial. In the recursion this shows up as $a\notin \mathrm{Done}$.
+Chapter 3 made bodies partial, as partial functions $\mathbf{Pfn}=\mathrm{Kl}(\mathrm{Option})$ (Definition [0.15](00-prerequisites.md#def-0-15), Proposition [0.16](00-prerequisites.md#prop-0-16)). In the recursion this shows up as $a\notin \mathrm{Done}$.
 
-<a id="prop-6-18"></a>**Proposition 6.18 (an undefined slice makes everything after it undefined).** In the recursion of Theorem [6.5](#thm-6-5), if $a\notin \mathrm{Done}$ and $a\in\mathrm{Dep}(a')$ then $a'\notin \mathrm{Done}$. Consequently, in a scan program, once an address of slice $l$ is outside $\mathrm{Done}$, every address that reads it is outside $\mathrm{Done}$, no later slice is computed from "the slice without it", and $\mathrm{Models}(P,\eta)=\varnothing$.
+<a id="prop-6-18"></a>**Proposition 6.18 (an undefined address makes every reader of it undefined).** In the recursion of Theorem [6.5](#thm-6-5), if $a\notin \mathrm{Done}$ and $a\in\mathrm{Dep}(a')$ then $a'\notin \mathrm{Done}$. Consequently, in a scan program, once an address of slice $l$ is outside $\mathrm{Done}$, every address that reads it is outside $\mathrm{Done}$, no later slice is computed from "the slice without it", and $\mathrm{Models}(P,\eta)=\varnothing$.
 
 *Proof.* A defined address enters $\mathrm{Done}$ only when $\mathrm{Dep}(a')\subseteq \mathrm{Done}$. The last claim is Theorem [6.5](#thm-6-5)(2). $\square$
 
