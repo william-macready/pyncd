@@ -33,8 +33,9 @@ semantic error. For Tensor Logic the slogan is:
 | 3 | [Partial computations](03-partiality.md) | $\mathbf{Pfn}=\mathrm{Kl}(\mathrm{Option})$, strict pairing, `sequence`, lax naturality | what a body means when a primitive is undefined |
 | 4 | [Denotational semantics](04-denotational.md) | equalizer, span | how contributions combine; what a program means |
 | 5 | [Operational semantics](05-operational.md) | coalgebra, subcoalgebra invariants, well-foundedness, lax morphism | how it is computed; when computation agrees with meaning |
-| 6 | [From categories to Lean](06-lean.md) | the dictionary | how the structures become code |
-| 7 | [Refinement and open problems](07-outlook.md) | simulation | when a compiled program is correct |
+| 6 | [Scans: recurrences as recursion schemes](06-scans.md) | initial algebra, well-founded coalgebra, recursion theorem | what a recurrence means |
+| 7 | [From categories to Lean](07-lean.md) | the dictionary | how the structures become code |
+| 8 | [Refinement and open problems](08-outlook.md) | simulation | when a compiled program is correct |
 
 The companion Lean file is [`lean/MiniTensorLogic.lean`](lean/MiniTensorLogic.lean).
 Compile it from the `leanncd` directory with
@@ -48,7 +49,7 @@ agent "students" who saw only these notes) is under [`assessment/`](assessment/)
 The semantic authority is the Tensor Logic specification in
 [`../semantics/`](../semantics/README.md). The categorical presentation
 adapts the [categorical proposal](../semantics/categorical_tensor_logic_semantics.md);
-the adjustments are listed in Chapter 7. The production Lean modules are
+the adjustments are listed in Chapter 8. The production Lean modules are
 under [`../../leanncd/LeanNCD/Semantics/`](../../leanncd/LeanNCD/Semantics/).
 Instructor material: [DESIGN.md](DESIGN.md), [CONVENTIONS.md](CONVENTIONS.md).
 

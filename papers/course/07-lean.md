@@ -1,8 +1,8 @@
-# Chapter 6. From categories to Lean
+# Chapter 7. From categories to Lean
 
 **Summary.** Chapters [2](02-index-categories.md) to [5](05-operational.md) built the semantics of Tensor Logic from five structures: families with pullback and pushforward, the Kleisli category of `Option`, collection and the model equalizer, and the reference machine. This chapter shows how each becomes a Lean definition or theorem, first in a compiled companion of about one thousand lines (`lean/MiniTensorLogic.lean`, namespace `Course`, importing only Mathlib), then in the production modules `LeanNCD.Semantics.*`, and it explains what that buys a coding agent that must edit the code.
 
-We cite names from two bodies of Lean. The *mini development* is [`lean/MiniTensorLogic.lean`](lean/MiniTensorLogic.lean). The *production development* is [`leanncd/LeanNCD/Semantics/`](../../leanncd/LeanNCD/Semantics/). Every name below is copied from those files. Where this chapter writes a few lines of new Lean (Examples [6.1](#ex-6-1) and [6.2](#ex-6-2), and the exercises), it says so, and the lines were compiled in a scratch copy of the companion.
+We cite names from two bodies of Lean. The *mini development* is [`lean/MiniTensorLogic.lean`](lean/MiniTensorLogic.lean). The *production development* is [`leanncd/LeanNCD/Semantics/`](../../leanncd/LeanNCD/Semantics/). Every name below is copied from those files. Where this chapter writes a few lines of new Lean (Examples [7.1](#ex-7-1) and [7.2](#ex-7-2), and the exercises), it says so, and the lines were compiled in a scratch copy of the companion.
 
 ## 1. Why a proof assistant is the right target
 
@@ -435,9 +435,9 @@ Outside the chain: `Types` imports `LeanNCD.Exec.Uid`; `ExecutableState <- Progr
 
 These are five groups: indices (`Types`, `Collection`), partiality (`Expr`, `Interpret`, `Readiness`), programs (`Program`), models (`Models`), the machine (`Machine` and everything after it). `Collection` does not import `Interpret`, so `pushforward` cannot depend on $\bot$. Collect-after-definedness is enforced one level up, by the `AdmEnv` argument of `Program.collect`. An agent asked to change how reads work knows the change belongs in `Expr`, `Interpret` or `Readiness`, and that everything below it, including `evalWith_stable`, is affected. An agent asked to change publication works in `Machine` and knows `Invariants`, `Soundness`, `Measure` and `Progress` must follow. The mini file has the same one-way order: Part B uses nothing from Part A, Part C uses A and B, Part D uses A to C.
 
-**(b) Each law is a theorem, so a refactor that breaks it does not build.** If the body of `pushforward` is rewritten so that `pushforward_comp` is false, the file stops compiling at that theorem. Example [6.1](#ex-6-1) shows a mutation on the running example.
+**(b) Each law is a theorem, so a refactor that breaks it does not build.** If the body of `pushforward` is rewritten so that `pushforward_comp` is false, the file stops compiling at that theorem. Example [7.1](#ex-7-1) shows a mutation on the running example.
 
-<a id="ex-6-1"></a>**Example 6.1 (a mutation the build catches).** In a scratch copy of the companion, change `collect` so that it adds the candidate value, as in a naive "update in place":
+<a id="ex-7-1"></a>**Example 7.1 (a mutation the build catches).** In a scratch copy of the companion, change `collect` so that it adds the candidate value, as in a naive "update in place":
 
 ```lean
 def collect [Semiring K] (ρ : Env d K) (h : P.AdmEnv ρ) : Env d K :=
@@ -453,7 +453,7 @@ Two cautions. A mutation that changes only the *shape* of a definition can also 
 | Fact | Form | Where |
 | --- | --- | --- |
 | 1. One occurrence per valuation; duplicates are distinct | definition shape | `Program.Occ` is a sigma over list positions; production `Program.Occurrence` |
-| 2. Collection sums the fibre; empty is $0$; no prior value | definition shape and theorem | `pushforward`, `Program.collect`; `pushforward_zero`, `Program.collect_fibre`; Example [6.1](#ex-6-1) |
+| 2. Collection sums the fibre; empty is $0$; no prior value | definition shape and theorem | `pushforward`, `Program.collect`; `pushforward_zero`, `Program.collect_fibre`; Example [7.1](#ex-7-1) |
 | 3. $\bot$ is not zero, has no order; no least fixed point | definition shape | `none` of `Option`; `DefLE` orders maps, not `β`; `Program.collect` needs `h : P.AdmEnv ρ`; `Program.Models` ranges over all fixed points |
 | 4. Interpretation is strict | definition shape and theorem | `do`-blocks in `evalWith`; `sequenceFin_some_iff`; `not_cartesian` |
 | 5. Guard removes occurrences; Iverson multiplies | definition shape (production) | guard subtype in `Program.body` against `Expr.iverson`; not modelled in mini |
@@ -479,7 +479,7 @@ In fact 8, whether a theorem needs a hypothesis is visible in its signature, wit
 
 **(e) A worked scenario: "optimize by selecting before computing the array".**
 
-<a id="ex-6-2"></a>**Example 6.2 (select before compute).** An agent is asked to speed up a pipeline that builds a whole array of reciprocals $Q[j]=1/Y[j]$ and then reads $L=Q[1]$. Its plan: read $Y[1]$ first and compute only `recip (Y[1])`. In the notation of [Chapter 3](03-partiality.md#3-sequence-and-batching) it replaces "batch, then select" by "select, then batch". The agent first tries to *justify* the rewrite by stating it as a lemma for all index maps and all primitives:
+<a id="ex-7-2"></a>**Example 7.2 (select before compute).** An agent is asked to speed up a pipeline that builds a whole array of reciprocals $Q[j]=1/Y[j]$ and then reads $L=Q[1]$. Its plan: read $Y[1]$ first and compute only `recip (Y[1])`. In the notation of [Chapter 3](03-partiality.md#3-sequence-and-batching) it replaces "batch, then select" by "select, then batch". The agent first tries to *justify* the rewrite by stating it as a lemma for all index maps and all primitives:
 
 ```lean
 theorem select_first_unsound :
@@ -501,7 +501,7 @@ What the agent does with this: it reports the theorem to the user, and it lists 
 
 - It does not choose the semantics. Lean checks the theorems about the model written in Lean. Whether `Models` is the right notion of meaning is a design decision of the specification ([Chapter 4, Section 1](04-denotational.md#1-what-a-denotational-semantics-must-say)), and it was made before any Lean was written.
 - It does not prove floating-point claims. The mini file runs over $\mathbb{Q}$ and production over exact sorts. A theorem about exact sums is not a statement about the order of floating-point reductions ([Chapter 5, Section 12](05-operational.md#12-what-this-chapter-did-not-do)).
-- It does not replace mutation testing or fixtures. The specification distinguishes executed evidence (fixtures, mutations, oracles) from theorems. A theorem covers every input of the Lean model. A mutation test covers the code that implements the model. An agent that edits the compiler needs both, and [Chapter 7](07-outlook.md#2-what-is-proved-in-lean-today) returns to the gap between them.
+- It does not replace mutation testing or fixtures. The specification distinguishes executed evidence (fixtures, mutations, oracles) from theorems. A theorem covers every input of the Lean model. A mutation test covers the code that implements the model. An agent that edits the compiler needs both, and [Chapter 8](08-outlook.md#2-what-is-proved-in-lean-today) returns to the gap between them.
 
 ## 6. How to run and extend
 
@@ -535,6 +535,6 @@ The README gives the same command without the `PATH` prefix. A clean run prints 
 
 6. $^\ast$ **The converse of `batch_lax`.** State and prove: if `r : Fin m → Fin n` is surjective, then `DefLE (fun v => batch f (v ∘ r)) (fun v => (batch f v).map (fun w => w ∘ r))`. Hint: choose a section `g` of `r` with `choose`, build the batched value on `Fin n` from `b ∘ g`, and use `sequenceFin_eq_some_iff` both ways. Explain why this is the case in which Proposition [3.13](03-partiality.md#prop-3-13) holds with equality.
 
-7. **Three mutants.** Predict, for each of the following edits to a copy of the companion, which declarations fail to compile and what `#eval` prints. Then check. (a) `collect` adds `ρ a`, as in Example [6.1](#ex-6-1). (b) `Step.publish` loses its `finished` premise. (c) `pushforward` tests `f i ≠ j` instead of `f i = j`. Which of the three is caught only by the build and not by the `#eval` outputs?
+7. **Three mutants.** Predict, for each of the following edits to a copy of the companion, which declarations fail to compile and what `#eval` prints. Then check. (a) `collect` adds `ρ a`, as in Example [7.1](#ex-7-1). (b) `Step.publish` loses its `finished` premise. (c) `pushforward` tests `f i ≠ j` instead of `f i = j`. Which of the three is caught only by the build and not by the `#eval` outputs?
 
 8. **Why production needs no `initial_nodup`.** The mini file proves `Program.initial_nodup` because `pending` is a `List`. Read `initial` and the type `Pending` in `Machine.lean`, and explain why production has no counterpart. What does `Finset.univ` do for the statement "each occurrence contributes exactly once"? Which of the simplifications in Section 4 does this exercise illustrate?

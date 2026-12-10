@@ -314,7 +314,7 @@ A semantics for TL answers six questions. Each has a tempting answer that is wro
 | Q3 | How are several contributions to one coordinate combined? | "The last write wins." Wrong: a coordinate's value is the sum of its whole fibre, and duplicate statements are distinct summands. | [Chapter 4](04-denotational.md) |
 | Q4 | What does a whole program mean, including cyclic programs? | "Iterate the equations to a fixed point" (or "take the least one"). Wrong: there is no order on $\bot$ and no least fixed point; a model is *any* fixed point extending the inputs, and the denotation exists only when the model is unique. | [Chapter 4](04-denotational.md) |
 | Q5 | How is it computed, and when does computation agree with meaning? | "Run the statements in text order." Wrong: the order of statements is not the order of execution. An occurrence may run (CONTRIBUTE) once everything it reads is published and its body is defined, in any order relative to the other writers of its destination; an address is published (PUBLISH) only after every occurrence addressed to it has contributed. A successful run always yields the unique model, but "success if and only if a unique model exists" needs a rank certificate. | [Chapter 5](05-operational.md) |
-| Q6 | When is a compiled program correct? | "It matches the reference on some test inputs." Wrong: a compiled plan must refine the machine, including failing runs, and buffer reuse must not change which logical value is read. | [Chapter 7](07-outlook.md) |
+| Q6 | When is a compiled program correct? | "It matches the reference on some test inputs." Wrong: a compiled plan must refine the machine, including failing runs, and buffer reuse must not change which logical value is read. | [Chapter 8](08-outlook.md) |
 
 We spell out how the running example refutes each naive answer.
 
@@ -330,7 +330,7 @@ and an empty fibre gives $0_K$.
 
 **Q5.** In `Scorer` the textual order s1, s2, s3, s4 happens to work. Move s3 first and an executor that obeys text order reads $Z$ before it is complete. The right notion is a machine with three rules, CONTRIBUTE, PUBLISH and UNDEFINED, that fire when their premises hold in any order they allow (Chapter 5). For instance $(s1,j{=}0)$ and $(s2,j{=}0)$ may contribute to $(Z,0)$ in either order, and only PUBLISH waits for both. On $\eta_1$ a maximal run has seven CONTRIBUTE steps (one per occurrence) and five PUBLISH steps (one per defined address). The comparison with models needs a rank certificate: here $r=0$ on every input address, $r(Z,j)=1$, $r(Y,j)=2$, $r(L,())=3$.
 
-**Q6.** A compiled `Scorer` can be right on $\eta_1$ and wrong on $\eta_0$, for instance by returning a number there. Chapter 7 describes what is and is not proved about refinement.
+**Q6.** A compiled `Scorer` can be right on $\eta_1$ and wrong on $\eta_0$, for instance by returning a number there. Chapter 8 describes what is and is not proved about refinement.
 
 **Why this matters for an agentic coder.** The six questions are a checklist for review. Before trusting generated code, ask which of Q1 to Q6 it silently answered with a naive default.
 
