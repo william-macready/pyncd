@@ -115,3 +115,51 @@ The recursion theorem is stated for finite programs. For the time axis alone, th
 This is *course-of-values recursion* (in the recursion-scheme literature, a histomorphism): the value at $n$ may use the whole history below it. Proposition [6.7](#prop-6-7) is the case where $g_n$ looks only at $f(n-1)$. The fold, the window and the full history are three sizes of the same scheme, and Theorem [6.5](#thm-6-5) is the single statement behind all of them.
 
 *Why this matters for an agentic coder.* The read depth says how much history an implementation must keep. A fold keeps one slice, a window of width $w$ keeps $w$ slices, and a course-of-values recurrence such as attention keeps the whole history (a KV cache). Choosing a bounded buffer for a program whose read depth is unbounded is a semantic error, not an optimization.
+
+## 5. Iteration, and when it is safe
+
+Chapter 0 warned that taking all fixed points involves no order and no iteration from a starting point ([Chapter 0, Section 7](00-prerequisites.md#7-equalizers-and-fixed-points)), and Chapter 4 showed why: $\Phi_P$ is not an endomap, so "iterate $\Phi_P$" is not even well typed (Example [4.10](04-denotational.md#ex-4-10)). For a ranked program the recursion of Theorem [6.5](#thm-6-5) gives a case where iteration is safe, and says how long it takes.
+
+Let $L(a)=0$ for an input address and $L(a)=1+\max\{L(b)\mid b\in\mathrm{Dep}(a)\}$ for a defined address, with the maximum of the empty set $0$. Let $L=\max_a L(a)$, the number of defined addresses in the longest dependency chain. A rank certificate gives $r(a)\ge L(a)$, so $L\le\max r$.
+
+<a id="thm-6-14"></a>**Theorem 6.14 (iteration reaches the model in $L$ steps).** Let $P$ have a rank certificate, let $\eta$ be an input, and let $\rho_0\in\mathrm{AdmEnv}(P)$ extend $\eta$. Put $\rho_{k+1}=\Phi_P(\rho_k)$, which is defined while $\rho_k\in\mathrm{AdmEnv}(P)$. If $\rho_0,\dots,\rho_{L-1}\in\mathrm{AdmEnv}(P)$, then $\mathrm{Models}(P,\eta)=\{\rho_L\}$. In particular $\rho_L$ does not depend on $\rho_0$.
+
+*Proof.* Let $D$ and $\rho^\ast$ be as in Theorem [6.5](#thm-6-5). We show by induction on $k\le L$ that every address $a$ with $L(a)\le k$ is in $D$ and has $\rho_k(a)=\rho^\ast(a)$. For $k=0$ these are the input addresses, where $\rho_0(a)=\eta(a)=\rho^\ast(a)$. For the step, take $a$ with $L(a)\le k+1$. If $a$ is an input, $\Phi_P$ copies it. If $a$ is defined, every $b\in\mathrm{Dep}(a)$ has $L(b)\le k$, so by the hypothesis $b\in D$ and $\rho_k=\rho^\ast$ on $\mathrm{Dep}(a)$. Since $\rho_k\in\mathrm{AdmEnv}(P)$, the rule $c_a$ is defined on $\rho_k|_{\mathrm{Dep}(a)}=\rho^\ast|_{\mathrm{Dep}(a)}$, so $a\in D$, and $\rho_{k+1}(a)=c_a(\rho_k|_{\mathrm{Dep}(a)})=\rho^\ast(a)$. At $k=L$ every address is covered, so $D=\mathrm{Addr}_\Sigma$ and $\rho_L=\rho^\ast$, and Theorem [6.5](#thm-6-5)(1) gives $\mathrm{Models}(P,\eta)=\{\rho^\ast\}$. $\square$
+
+**Nothing is claimed when an iterate leaves $\mathrm{AdmEnv}(P)$.** A bad starting point can make a body undefined even though a model exists, so leaving $\mathrm{AdmEnv}(P)$ says nothing about models.
+
+<a id="ex-6-15"></a>**Example 6.15 (iteration on Example 1.5, and where it fails).** (a) Take $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$, $F(h)=2h$. The addresses $H_0,H_1,H_2$ form the longest chain of defined addresses, so $L=3$. From the zero start, the history $\rho_k|_H$ is
+$$k=0:\ (0,0,0),\qquad k=1:\ (5,2,2),\qquad k=2:\ (5,12,6),\qquad k=3:\ (5,12,26).$$
+Two applications are not enough, three are: $L-1$ steps can leave the last slice wrong, as here. (b) Without a rank certificate, iteration does not find the models of Example [5.36](05-operational.md#ex-5-36). For $T=X+2T$ with $X=3$ the rule is $t\mapsto3+2t$: from $0$ it gives $0,3,9,21,\dots$ and never settles, and only the start $-3$, which is the model, is stationary. For $T=T$ every start is stationary, because every real is a model. For $T=T+1$ the iterates $0,1,2,3,\dots$ never settle, because there is no model. (c) A start can leave $\mathrm{AdmEnv}(P)$ although a model exists. Replace $F$ by $F(h)=2h$ for $h\ne0$ and undefined at $h=0$: the model is still $(5,12,26)$, but from the zero start the first application already evaluates $F(0)$ and is undefined.
+
+<a id="rem-6-16"></a>**Remark 6.16 (against Chapter 0's warning, and with it).** The theorem does not contradict "no iteration from a starting point". The semantics is still the set of all fixed points; iteration is a *consequence* of uniqueness for ranked programs, not a definition. What the rank certificate buys is that $\Phi_P^L$ forgets its start, so one run from any admissible start finds the unique model, when the iterates stay admissible. Without a rank, Example [6.15](#ex-6-15)(b) shows all three behaviours: no model, one, and many.
+
+*Why this matters for an agentic coder.* "Repeat until nothing changes" is a correct implementation of a recurrence only for a ranked program, and only if each iterate stays admissible. The count $L$ is known in advance from the dependency sets: no convergence test is needed, and one extra pass is wasted.
+
+## 6. Four routes, one answer
+
+<a id="ex-6-17"></a>**Example 6.17 (Example 1.5 by every route).** For $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$ and $F(h)=2h$ the following all give $H=(5,12,26)$.
+
+| Route | Statement | Result |
+| --- | --- | --- |
+| Recursion over the dependency coalgebra | Theorem [6.5](#thm-6-5), rank order $r(H,(0,l))=l+1$ | $(5,12,26)$ |
+| Fold over the initial algebra | Theorem [6.8](#thm-6-8), Example [6.9](#ex-6-9) | $(5,12,26)$ |
+| Iteration of $\Phi_P$ from the zero start | Theorem [6.14](#thm-6-14), $k=L=3$, Example [6.15](#ex-6-15)(a) | $(5,12,26)$ |
+| The unique model | Proposition [6.4](#prop-6-4), Proposition [4.12](04-denotational.md#prop-4-12) | $\mathrm{Models}=\{\rho^\ast\}$ with $H=(5,12,26)$ |
+| The machine | Example [5.35](05-operational.md#ex-5-35): six CONTRIBUTE and three PUBLISH steps, the measure $\mu$ running from $9$ to $0$ | $H[0,0]=5$, $H[0,1]=12$, $H[0,2]=26$ |
+
+They agree because Proposition [6.4](#prop-6-4) identifies models with solutions, Theorem [6.5](#thm-6-5) says the solution is unique and is the recursion, the fold and the iteration are instances of it (Theorems [6.8](#thm-6-8) and [6.14](#thm-6-14)), and Theorem [5.28](05-operational.md#thm-5-28) says every maximal run of the machine returns it.
+
+## 7. Partiality
+
+Chapter 3 made bodies partial. In the recursion this shows up as $a\notin D$.
+
+<a id="prop-6-18"></a>**Proposition 6.18 (an undefined slice makes everything after it undefined).** In the recursion of Theorem [6.5](#thm-6-5), if $a\notin D$ and $a\in\mathrm{Dep}(a')$ then $a'\notin D$. Consequently, in a scan program, once an address of slice $l$ is outside $D$, every address that reads it is outside $D$, no later slice is computed from "the slice without it", and $\mathrm{Models}(P,\eta)=\varnothing$.
+
+*Proof.* A defined address enters $D$ only when $\mathrm{Dep}(a')\subseteq D$. The last claim is Theorem [6.5](#thm-6-5)(2). $\square$
+
+This is strictness (CONVENTIONS fact 4) at the level of slices: a tabulation over a slice is undefined when one component is (strict pairing, Definition [3.5](03-partiality.md#def-3-5), and `sequence`, Proposition [3.9](03-partiality.md#prop-3-9)). The recursion has no way to skip an undefined slice.
+
+<a id="ex-6-19"></a>**Example 6.19 (a step that fails).** Take $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$ and $F(h)=1/(h-5)$, undefined at $h=5$. Then $H_0=5$, and the step at slice $1$ evaluates $F(5)$, which is undefined. So $(H,(0,1))\notin D$, hence $(H,(0,2))\notin D$ by Proposition [6.18](#prop-6-18), and $\mathrm{Models}(P,\eta)=\varnothing$. Slice $2$ is not computed from slice $0$.
+
+*Why this matters for an agentic coder.* A scan that hits one undefined step has no result, not a result with a gap. An implementation that "keeps going" past an undefined slice, or fills it with a default, is not implementing this semantics.
