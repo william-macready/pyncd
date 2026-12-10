@@ -279,14 +279,30 @@ def scanCoupled : TLProgram := tlprog!{
 #guard compErr scanCoupled == none
 #guard agreeOf "G" scanCoupled [3, 3] #[1, 3, 9, 2, 14, 98, 3, 33, 363] #[1, 3, 9, 2, 14, 98, 3, 33, 363]
 #guard agreeOf "H" scanCoupled [3, 3] #[0, 0, 0, 0, 0, 0, 6, 50, 470] #[0, 0, 0, 0, 0, 0, 6, 50, 470]
+-- Scatter into the scan STATE (`desugarStateScatter`): the multi-axis row `G[j + k, l +1]` used to be refused
+-- (`multiAxisScatterLhs`); the pipeline now rewrites it to a scratch scatter plus a plain commit. All three legs
+-- agree with each other AND with the hand-written two-statement twin. Expected cells by hand: row `r` of step `l + 1` is
+-- `sum_{j + k = r} G[j, l] · W[j, k]` for `r < 3`: step 1 = [1, 8, 23], step 2 = [1, 26, 147].
+-- KNOWN LIMIT (parked, pre-existing in scan scratch scatter): the image has 4 rows but `G` is 3 wide, and the 4th row
+-- (`G[2, l] · W[2, 1]`) is silently DROPPED, whereas the top-level twin is refused (`axis size conflict for uid: 3 vs 4`).
+-- The hand-written twin truncates identically, so the rewrite inherits it. If scan scratch ever enforces the declared
+-- extent, this fixture must flip to a typed refusal deliberately.
 def scanMultiStep : TLProgram := tlprog!{
   iter l = 3
   tensor f32 G(j, l), X(j), W(j, k)
   G[j, 0] := X[j]
   G[j + k, l +1] := G[j, l] · W[j, k]
 }
-#guard compErr scanMultiStep ==
-  some "preflight LeanNCD.Eval.Plan.CapabilityError.multiAxisScatterLhs \"G: affine LHS slot\""
+def scanMultiStepTwin : TLProgram := tlprog!{
+  iter l = 3
+  tensor f32 G(j, l), S(j), X(j), W(j, k)
+  G[j, 0] := X[j]
+  S[j + k] := G[j, l] · W[j, k]
+  G[j, l +1] := S[j]
+}
+#guard compErr scanMultiStep == none
+#guard agreeOf "G" scanMultiStep [3, 3] #[1, 1, 1, 2, 8, 26, 3, 23, 147] #[1, 1, 1, 2, 8, 26, 3, 23, 147]
+#guard cellsOf "G" scanMultiStep == cellsOf "G" scanMultiStepTwin
 -- KNOWN LIMIT (F3-b stage 1 review R1, parked): a scan state's published extent comes from its slots, not
 -- from a pinned declaration of the axis. `j` is declared 3 wide, yet `=1` publishes `G` with 2 rows; the
 -- top-level twin `S(j=3)`, `S[=5]` is refused (`writerExtentExceedsBox`), a strided scan slot `G[2*j, ..]`

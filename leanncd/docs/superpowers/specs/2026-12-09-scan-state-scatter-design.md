@@ -97,8 +97,9 @@ and the state's extent is refused by the existing extent agreement, exactly as f
   `AxisSpec`s, not re-created by name.
 - The scratch name must not collide with a user name (collision is a compile error or is avoided), and
   must be a valid identifier in the generated Lean and Python.
-- Both pipeline compositions in `DSL/Compile.lean` change together, and so do the three test files that
-  re-compose the phases by hand (`StructuralTest`, `MaskPropagationTest`, `RouteWeaveTest`).
+- Both pipeline compositions in `DSL/Compile.lean` change together. The three test files that re-compose the
+  phases by hand (`StructuralTest`, `MaskPropagationTest`, `RouteWeaveTest`) were left unchanged: none of their
+  programs triggers the rewrite, so they equal production.
 
 ## What is left to the builder (measure, then decide)
 

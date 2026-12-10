@@ -2270,6 +2270,82 @@ def strideScanProg32 : TLProgram := tlprog!{
   Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
 }
 
+/-! ### Scatter into the scan STATE (`desugarStateScatter`)
+
+`state_scatter_up`: the transposed-convolution write goes straight into the state, `Z[2 * p + k, c, t +1] := Wt[c, k, f] · E[p, f]`
+(the row names two source axes, `p` and `k`; the whole state is replaced each step). The pipeline rewrites it to the scratch scatter
+`Z__scatter[2 * p + k, c] := …` plus the plain commit `Z[o, c, t +1] := Z__scatter[o, c]` (`Pipeline/StateScatter.lean`), so every
+backend sees only forms it already accepts. `state_scatter_up2d` is the same with two multi-axis slots, `Z[2 * p + a, 2 * q + b, c, t +1]`.
+Extents: o = 8, p = 4, k = 2 (1-D); o = 4, r = 6, p = 2, q = 3, a = b = 2 (2-D); c = 2, f = 3. -/
+
+def sUpX : Array Float := gqaGen 19.0 16       -- [o = 8, c = 2]
+def sUpW : Array Float := gqaGen 20.0 6        -- [f = 3, c = 2]
+def sUpWt : Array Float := gqaGen 21.0 12      -- [c = 2, k = 2, f = 3]
+def sUpEnv64 : HashMap String DenseTensor :=
+  env64 [("X", t64 [8, 2] sUpX), ("W", t64 [3, 2] sUpW), ("Wt", t64 [2, 2, 3] sUpWt)]
+def sUpEnv32 : NamedDenseEnv32 :=
+  env32 [("X", t32 [8, 2] sUpX), ("W", t32 [3, 2] sUpW), ("Wt", t32 [2, 2, 3] sUpWt)]
+def sUp2X : Array Float := gqaGen 22.0 48      -- [o = 4, r = 6, c = 2]
+def sUp2Wt : Array Float := gqaGen 23.0 24     -- [c = 2, a = 2, b = 2, f = 3]
+def sUp2Env64 : HashMap String DenseTensor :=
+  env64 [("X", t64 [4, 6, 2] sUp2X), ("W", t64 [3, 2] sUpW), ("Wt", t64 [2, 2, 2, 3] sUp2Wt)]
+def sUp2Env32 : NamedDenseEnv32 :=
+  env32 [("X", t32 [4, 6, 2] sUp2X), ("W", t32 [3, 2] sUpW), ("Wt", t32 [2, 2, 2, 3] sUp2Wt)]
+
+def stateUpProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  tensor f64 X(o, c), W(f, c), Wt(c, k, f)
+  tensor f64 Z(o, c, t), E(p, f)
+  Z[o, c, 0] := X[o, c]
+  E[p, f] := relu(W[f, c] · Z[2 * p, c, t])
+  Z[2 * p + k, c, t +1] := Wt[c, k, f] · E[p, f]
+}
+
+def stateUpProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  axis k : ℕ = 2
+  tensor X(o, c), W(f, c), Wt(c, k, f)
+  tensor Z(o, c, t), E(p, f)
+  Z[o, c, 0] := X[o, c]
+  E[p, f] := relu(W[f, c] · Z[2 * p, c, t])
+  Z[2 * p + k, c, t +1] := Wt[c, k, f] · E[p, f]
+}
+
+def stateUp2dProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis r : ℕ = 6
+  axis p : ℕ = 2
+  axis q : ℕ = 3
+  axis a : ℕ = 2
+  axis b : ℕ = 2
+  tensor f64 X(o, r, c), W(f, c), Wt(c, a, b, f)
+  tensor f64 Z(o, r, c, t), E(p, q, f)
+  Z[o, r, c, 0] := X[o, r, c]
+  E[p, q, f] := relu(W[f, c] · Z[2 * p, 2 * q, c, t])
+  Z[2 * p + a, 2 * q + b, c, t +1] := Wt[c, a, b, f] · E[p, q, f]
+}
+
+def stateUp2dProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis r : ℕ = 6
+  axis p : ℕ = 2
+  axis q : ℕ = 3
+  axis a : ℕ = 2
+  axis b : ℕ = 2
+  tensor X(o, r, c), W(f, c), Wt(c, a, b, f)
+  tensor Z(o, r, c, t), E(p, q, f)
+  Z[o, r, c, 0] := X[o, r, c]
+  E[p, q, f] := relu(W[f, c] · Z[2 * p, 2 * q, c, t])
+  Z[2 * p + a, 2 * q + b, c, t +1] := Wt[c, a, b, f] · E[p, q, f]
+}
+
 def collideScanProg32 : TLProgram := tlprog!{
   iter t = 3
   axis p : ℕ = 4
@@ -4246,6 +4322,8 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "scan_scratch_collide" collideScanProg collideEnv64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "scan_scratch_diag" diagScanProg diagEnv64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "scan_scratch_stride" strideScanProg strideEnv64 1 0 (scans := 1) (scanScatters := 1),
+    ← fixture64 "state_scatter_up" stateUpProg sUpEnv64 1 0 (scans := 1) (scanScatters := 1),
+    ← fixture64 "state_scatter_up2d" stateUp2dProg sUp2Env64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "rnn_gru" rnnGruProg rnnGruEnv64 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture64 "rnn_lstm" rnnLstmProg rnnLstmEnv64 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture64 "rnn_bi" rnnBiProg rnnBiEnv64 2 1 (some (10, 2, 1)) true (scans := 1),
@@ -4378,6 +4456,8 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "scan_scratch_collide32" collideScanProg32 collideEnv32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "scan_scratch_diag32" diagScanProg32 diagEnv32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "scan_scratch_stride32" strideScanProg32 strideEnv32 1 0 (scans := 1) (scanScatters := 1),
+    ← fixture32 "state_scatter_up32" stateUpProg32 sUpEnv32 1 0 (scans := 1) (scanScatters := 1),
+    ← fixture32 "state_scatter_up2d32" stateUp2dProg32 sUp2Env32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "rnn_gru32" rnnGruProg32 rnnGruEnv32 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture32 "rnn_lstm32" rnnLstmProg32 rnnLstmEnv32 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture32 "rnn_bi32" rnnBiProg32 rnnBiEnv32 2 1 (some (10, 2, 1)) true (scans := 1),
