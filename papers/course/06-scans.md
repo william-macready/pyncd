@@ -163,3 +163,34 @@ This is strictness (CONVENTIONS fact 4) at the level of slices: a tabulation ove
 <a id="ex-6-19"></a>**Example 6.19 (a step that fails).** Take $d=1$, $N=2$, $X[0]=2$, $Z[0]=3$ and $F(h)=1/(h-5)$, undefined at $h=5$. Then $H_0=5$, and the step at slice $1$ evaluates $F(5)$, which is undefined. So $(H,(0,1))\notin D$, hence $(H,(0,2))\notin D$ by Proposition [6.18](#prop-6-18), and $\mathrm{Models}(P,\eta)=\varnothing$. Slice $2$ is not computed from slice $0$.
 
 *Why this matters for an agentic coder.* A scan that hits one undefined step has no result, not a result with a gap. An implementation that "keeps going" past an undefined slice, or fills it with a default, is not implementing this semantics.
+
+## 8. Why this matters for an agentic coder
+
+- **The time loop is correct because of the rank, not because of text order.** Running slices $0,1,\dots,N$ in order is a valid schedule because every read of $H$ goes strictly back in time (Definition [6.1](#def-6-1)). Reordering statements in the source does not change the meaning; adding a read of the current or a later slice removes the certificate and the guarantee (Proposition [6.4](#prop-6-4) still says what the models are, but Theorem [6.5](#thm-6-5) no longer gives existence or uniqueness).
+- **Read depth bounds memory, and only the read depth does.** A window recurrence reads at most $w$ earlier slices, so a buffer of $w$ slices is a faithful implementation, and nothing smaller is in general. This is sound only because the read depth is bounded; for a course-of-values recurrence the whole history must be kept (Proposition [6.13](#prop-6-13)).
+- **Do not claim "iterate until stable" for unranked programs.** Theorem [6.14](#thm-6-14) needs a rank certificate and admissible iterates. Without a rank, Example [6.15](#ex-6-15)(b) shows a stable-looking iteration that has no model, one, or many, and a program that never settles.
+- **An undefined step is a failure of the whole scan.** Proposition [6.18](#prop-6-18): never default it, skip it, or continue to later slices.
+
+**Where this is used in the course.** [Chapter 8](08-outlook.md) takes the recursion of this chapter as what a compiled scan must refine: the compiled form carries state from one step to the next, and Chapter 8's section on compiled scans treats this chapter's meaning as the specification that the compiled form refines. [Chapter 5](05-operational.md#ex-5-35) is the machine-level view of the same example: Example [5.35](05-operational.md#ex-5-35) is the run that Example [6.17](#ex-6-17) checks against the recursion.
+
+## 9. What this chapter did not do
+
+- **No compiled scans.** What a compiled scan guarantees, and what evidence supports it, is the subject of Chapter 8. This chapter fixes only the meaning that compilation refines.
+- **No multi-axis or strided scans.** There is one time axis and unit steps. A scan over several axes or with a stride has a different dependency shape; it is an extension, not a consequence of Theorem [6.5](#thm-6-5).
+- **No unranked recurrences.** Without a rank certificate the recursion is not defined; Chapter 4 and Example [6.15](#ex-6-15)(b) are all this course says about them.
+- **No general recursive coalgebras.** Theorem [6.5](#thm-6-5) is about finite well-founded $\mathcal{P}_{\mathrm{fin}}$-coalgebras with a rank. The categorical notion of a recursive coalgebra, and the generalization of folds to arbitrary functors, is not developed.
+- **No Lean proof of the recursion theorem.** The only Lean touchpoint is the rank certificate, `RankCertificate` in `Ranks.lean` (`leanncd/LeanNCD/Semantics/`), and the progress theorems built on it in `Progress.lean`. Theorems [6.5](#thm-6-5), [6.8](#thm-6-8) and [6.14](#thm-6-14) are paper proofs.
+
+## Exercises
+
+1. **A small fold.** For $d=1$, $N=3$, $X=1$, $Z=0$ and $F(h)=h+1$ (so $H_0=X+Z$ and $H_{l+1}=X+F(H_l)$), compute $H$ by the fold of Example [6.9](#ex-6-9). Compute $L$ and check that Theorem [6.14](#thm-6-14) gives $H$ after exactly $L$ applications of $\Phi_P$ from the zero start.
+
+2. **Read depth.** Classify the read depth (single, window, or course-of-values; Definition [6.10](#def-6-10)) of (a) a causal attention recurrence in which position $l$ reads the keys and values of every position $m<l$, and (b) a recurrence $H_l$ that reads $H_{l-1}$, $H_{l-2}$ and $H_{l-3}$. In each case say how many slices a faithful implementation must retain.
+
+3. **No model, one model, many models.** Adapt Example [6.15](#ex-6-15)(b): give a program with no rank certificate that has (a) no model, (b) exactly one model, (c) more than one model. For each, say which hypothesis of Theorem [6.5](#thm-6-5) fails and what $\Phi_P$ does to the zero start.
+
+4. **The zero start can be wrong after $L-1$ steps.** Choose a scan program and an input and compute $\rho_k|_H$ for $k=0,\dots,L$ from the zero start, showing $\rho_{L-1}\ne\rho_L$. Then change the program so that an iterate leaves $\mathrm{AdmEnv}(P)$ (as in Example [6.15](#ex-6-15)(c)) and say what Theorem [6.14](#thm-6-14) still says.
+
+5. $^\ast$ **Course-of-values from the recursion theorem.** Prove Proposition [6.13](#prop-6-13) in detail from Theorem [6.5](#thm-6-5): construct the finite coalgebras on $[N+1]$, check the rank and local rules, and prove the restriction maps $f_{N+1}\mapsto f_N$ are compatible. Explain why $g_n$ being total matters.
+
+6. $^\ast$ **A body with a pole.** Let $F(h)=1/(h-c)$ in Example [6.2](#ex-6-2) with $d=1$, $N$ arbitrary and $X=2$, $Z=3$. For which $c\in\mathbb{Q}$ is $\mathrm{Models}(P,\eta)$ empty? Use Proposition [6.18](#prop-6-18) to show that the answer is determined by whether some $H_l=c$ with $l<N$ (the first such slice is where the model is lost), and say what a compiled implementation that returned a finite value at the later slices would have to be doing.
