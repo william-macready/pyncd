@@ -895,7 +895,7 @@ In the composite, the second span is $J\xleftarrow{l'}N\xrightarrow{r'}L$,
 and the legs of the composite are $l\circ\pi_M$ and $r'\circ\pi_N$, where
 $\pi_M,\pi_N$ are the projections from $M\times_JN$. Read the apex as a set
 of "paths": an element is a pair $(m,n)$ whose middle coordinates agree.
-Definition [2.10](#def-2-10) is Definition [0.29](00-prerequisites.md#def-0-29) of [Chapter 0](00-prerequisites.md)
+Definition [2.10](#def-2-10) is Definition [0.31](00-prerequisites.md#def-0-31) of [Chapter 0](00-prerequisites.md)
 restricted to finite sets; Chapter 0 defers the proof of the category laws
 to here.
 
@@ -1421,7 +1421,7 @@ writers, changes the answer.
 8. $^\ast$ Proposition [2.10a](#prop-2-10a) proves that $\mathbf{Span}(\mathbf{FinSet})$ is
    a category by computing with elements. (a) Reprove it for spans in any
    category with pullbacks, using only the universal property of the
-   pullback (Definition [0.27](00-prerequisites.md#def-0-27)): show that composition is well defined on
+   pullback (Definition [0.29](00-prerequisites.md#def-0-29)): show that composition is well defined on
    isomorphism classes, and obtain associativity and the unit laws by
    pasting pullback squares (prove the pasting lemma you use). (b) Show that
    $\mathrm{Lin}$ (Corollary [2.12d](#cor-2-12d)) is faithful when $K=\mathbb{N}$: two

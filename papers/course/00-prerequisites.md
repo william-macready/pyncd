@@ -229,34 +229,34 @@ This section follows [Appendix A](../semantics/categorical_operational_semantics
 
 The unique morphism out of an initial algebra is a definition by structural recursion; for $1\sqcup X$ it is recursion on $\mathbb{N}$.
 
-<a id="lem-0-lambek"></a>**Lambek's lemma.** If $(A,\alpha)$ is an initial $F$-algebra, then $\alpha:FA\to A$ is an isomorphism.
+<a id="lem-0-22"></a>**Lemma 0.22 (Lambek).** If $(A,\alpha)$ is an initial $F$-algebra, then $\alpha:FA\to A$ is an isomorphism.
 
 *Proof.* The pair $(FA,F\alpha)$ is an algebra, so initiality gives a unique morphism $h:(A,\alpha)\to(FA,F\alpha)$, that is, $h\circ\alpha=F(\alpha)\circ F(h)$. The composite $\alpha\circ h:A\to A$ is an algebra endomorphism of $(A,\alpha)$, because $\alpha\circ h\circ\alpha=\alpha\circ F(\alpha)\circ F(h)=\alpha\circ F(\alpha\circ h)$. The identity is another, so $\alpha\circ h=\mathrm{id}_A$ by initiality. Then $h\circ\alpha=F(\alpha)\circ F(h)=F(\alpha\circ h)=F(\mathrm{id}_A)=\mathrm{id}_{FA}$. $\square$
 
 So $\alpha^{-1}:A\to FA$ is a *coalgebra* on the carrier of the initial algebra. For $\mathbb{N}$ it is the predecessor map $\mathbb{N}\to1\sqcup\mathbb{N}$, $0\mapsto\ast$, $n+1\mapsto n$ (Chapter 6, Proposition [6.7](06-scans.md#prop-6-7)). Dually, the structure map of a final coalgebra is an isomorphism.
 
-<a id="def-0-22"></a>**Definition 0.22 ($F$-coalgebra).** An *$F$-coalgebra* is a pair $(X,\gamma)$ with $\gamma:X\to FX$. A morphism $h:(X,\gamma)\to(Y,\delta)$ is a morphism $h:X\to Y$ with $\delta\circ h=F(h)\circ\gamma$.
+<a id="def-0-23"></a>**Definition 0.23 ($F$-coalgebra).** An *$F$-coalgebra* is a pair $(X,\gamma)$ with $\gamma:X\to FX$. A morphism $h:(X,\gamma)\to(Y,\delta)$ is a morphism $h:X\to Y$ with $\delta\circ h=F(h)\circ\gamma$.
 
-<a id="ex-0-23"></a>**Example 0.23 (transition systems).** Let $\mathcal{P}_{\mathrm{fin}}(X)$ be the set of finite subsets of $X$, with $\mathcal{P}_{\mathrm{fin}}(g)(S)=g[S]$ the image. A coalgebra $\gamma:X\to\mathcal{P}_{\mathrm{fin}}(X)$ is a *finitely branching transition system*: write $x\to y$ when $y\in\gamma(x)$. Every state has finitely many successors, possibly none. A morphism $h$ satisfies $h[\gamma(x)]=\delta(h(x))$, which says two things: transitions are preserved ($x\to y$ implies $h(x)\to h(y)$), and every transition out of $h(x)$ lifts to one out of $x$.
+<a id="ex-0-24"></a>**Example 0.24 (transition systems).** Let $\mathcal{P}_{\mathrm{fin}}(X)$ be the set of finite subsets of $X$, with $\mathcal{P}_{\mathrm{fin}}(g)(S)=g[S]$ the image. A coalgebra $\gamma:X\to\mathcal{P}_{\mathrm{fin}}(X)$ is a *finitely branching transition system*: write $x\to y$ when $y\in\gamma(x)$. Every state has finitely many successors, possibly none. A morphism $h$ satisfies $h[\gamma(x)]=\delta(h(x))$, which says two things: transitions are preserved ($x\to y$ implies $h(x)\to h(y)$), and every transition out of $h(x)$ lifts to one out of $x$.
 
 In Chapter 5 the states are *configurations* $(\sigma,\alpha,U)$ of the reference machine and $\gamma$ sends one to its finitely many one-step successors; a terminal state has $\gamma(x)=\varnothing$.
 
-<a id="def-0-24"></a>**Definition 0.24 (subcoalgebra, invariant).** A subset $S\subseteq X$ is an *invariant* (or *subcoalgebra*) of $(X,\gamma)$ if it is closed under transition: $x\in S$ and $x\to y$ imply $y\in S$.
+<a id="def-0-25"></a>**Definition 0.25 (subcoalgebra, invariant).** A subset $S\subseteq X$ is an *invariant* (or *subcoalgebra*) of $(X,\gamma)$ if it is closed under transition: $x\in S$ and $x\to y$ imply $y\in S$.
 
 An invariant carries a unique coalgebra structure making $S\hookrightarrow X$ a coalgebra morphism: the restriction of $\gamma$, which lands in $S$ exactly by closure. Unions and intersections of invariants are invariants.
 
-<a id="def-0-25"></a>**Definition 0.25 (well-founded coalgebra).** A transition system is *well-founded* if it has no infinite path $x_0\to x_1\to x_2\to\cdots$.
+<a id="def-0-26"></a>**Definition 0.26 (well-founded coalgebra).** A transition system is *well-founded* if it has no infinite path $x_0\to x_1\to x_2\to\cdots$.
 
-<a id="prop-0-26"></a>**Proposition 0.26 (measures).** (a) If there is a function $\mu:X\to\mathbb{N}$ with $x\to y\Rightarrow\mu(y)<\mu(x)$, then the system is well-founded. (b) Conversely, a finitely branching well-founded system admits such a $\mu$.
+<a id="prop-0-27"></a>**Proposition 0.27 (measures).** (a) If there is a function $\mu:X\to\mathbb{N}$ with $x\to y\Rightarrow\mu(y)<\mu(x)$, then the system is well-founded. (b) Conversely, a finitely branching well-founded system admits such a $\mu$.
 
 *Proof.* (a) An infinite path would give an infinite strictly decreasing sequence $\mu(x_0)>\mu(x_1)>\cdots$ in $\mathbb{N}$, which cannot exist. (b) For a state $x$, the tree of paths starting at $x$ is finitely branching and has no infinite branch, so by König's lemma it is finite. Let $\mu(x)$ be the length of its longest path. A successor $y$ of $x$ starts a strictly shorter longest path. $\square$
 
 A measure is a transition-preserving map into $(\mathbb{N},>)$ (where $n\to m$ iff $m<n$) that need not reflect transitions. Example: the reference machine's $\mu(\sigma,\alpha,U)=\lvert U\rvert+\lvert\mathrm{Addr}_{\mathrm{Def}}\setminus\mathrm{dom}\,\sigma\rvert$ drops by $1$ at each CONTRIBUTE step (one fewer pending occurrence) and each PUBLISH step (one more published address). Configurations and the rules CONTRIBUTE and PUBLISH are defined in [Chapter 5, Section 3](05-operational.md#3-the-three-rules-and-the-machine-as-a-coalgebra); here only the arithmetic of $\mu$ matters. For `Scorer` on $\eta_1$ it starts at $7+5=12$, and a maximal run has $7$ CONTRIBUTE and $5$ PUBLISH steps, ending at $0$. The terminal UNDEFINED step, which leads to a failure configuration, is terminal there and is assigned measure $0$ in Chapter 5 and in the Lean `stateMeasure`.
 
-<a id="rem-0-recursion"></a>**Two kinds of recursion.** There are two ways to define a function by recursion, and Chapter 6 uses both.
+<a id="rem-0-28"></a>**Remark 0.28 (two kinds of recursion).** There are two ways to define a function by recursion, and Chapter 6 uses both.
 
 - *Out of an initial algebra (a fold).* The unique morphism $h:(\mathbb{N},[0,\mathrm{succ}])\to(A,\beta)$ is $h(0)=\beta_0$, $h(n+1)=\beta_1(h(n))$ (Proposition [0.21](#prop-0-21)). By Lambek's lemma this says $h=\beta\circ F(h)\circ\gamma$ with $\gamma$ the predecessor coalgebra: the value at a state is computed from the values at its predecessors. The recursion is justified because $\mathbb{N}$ is initial.
-- *Over a well-founded coalgebra.* For a finitely branching well-founded system $(X,\gamma)$ (Definition [0.25](#def-0-25)), Proposition [0.26](#prop-0-26) gives a measure $\mu$. A function whose value at $x$ is determined by its values at the successors $\gamma(x)$ is defined by induction on $\mu(x)$. The recursion is justified because the system is well-founded, not because anything is initial.
+- *Over a well-founded coalgebra.* For a finitely branching well-founded system $(X,\gamma)$ (Definition [0.26](#def-0-26)), Proposition [0.27](#prop-0-27) gives a measure $\mu$. A function whose value at $x$ is determined by its values at the successors $\gamma(x)$ is defined by induction on $\mu(x)$. The recursion is justified because the system is well-founded, not because anything is initial.
 
 The two agree on $(\mathbb{N},\gamma)$, where the second reads the successors of $n+1$ as $\{n\}$. They differ in what the rule may read: a fold reads only the previous value, while the second form lets the rule at $x$ read every successor in $\gamma(x)$, for instance all of $[n]$ in course-of-values recursion. We state no general theory of recursive coalgebras here. Chapter 6, Theorem [6.5](06-scans.md#thm-6-5) proves the second form for the dependency coalgebra of a ranked program, with a rule that depends on the point.
 
@@ -266,23 +266,23 @@ The two agree on $(\mathbb{N},\gamma)$, where the second reads the successors of
 
 **Where this is used in the course.** Chapter 5 ([Operational semantics](05-operational.md)) presents the reference machine as a $\mathcal{P}_{\mathrm{fin}}$-coalgebra: each configuration is sent to the finite set of configurations reachable in one step (Proposition [5.8](05-operational.md#prop-5-8) shows the branching is finite).
 
-- Safety properties are proved as invariants (subcoalgebras, Definition [0.24](#def-0-24)): the set of reachable configurations is closed under steps, and so is every set of configurations compatible with a candidate model.
-- Termination uses a measure $\mu$ that strictly decreases at each step (Proposition [0.26](#prop-0-26)), so the machine is well-founded.
+- Safety properties are proved as invariants (subcoalgebras, Definition [0.25](#def-0-25)): the set of reachable configurations is closed under steps, and so is every set of configurations compatible with a candidate model.
+- Termination uses a measure $\mu$ that strictly decreases at each step (Proposition [0.27](#prop-0-27)), so the machine is well-founded.
 - Progress uses a rank certificate, which is a lax morphism from the machine to $(\mathbb{N},\mathrm{pred})$ and so gives such a measure for programs that have one.
 
 Chapter 6 ([Scans](06-scans.md)) uses the initial algebra of $1\sqcup X$ and Lambek's lemma to read a recurrence that reads one earlier slice as a fold (Theorem [6.8](06-scans.md#thm-6-8)), and the second kind of recursion above, over the dependency coalgebra and its rank, to define the unique solution of a ranked program (Theorem [6.5](06-scans.md#thm-6-5)).
 
 ## 6. Spans and pullbacks
 
-<a id="def-0-27"></a>**Definition 0.27 (pullback).** Given $f:A\to C$ and $g:B\to C$, a *pullback* is an object $A\times_CB$ with maps $\pi_A,\pi_B$ satisfying $f\pi_A=g\pi_B$, universal among such: for every $p:P\to A$, $q:P\to B$ with $fp=gq$ there is a unique $u:P\to A\times_CB$ with $\pi_Au=p$ and $\pi_Bu=q$.
+<a id="def-0-29"></a>**Definition 0.29 (pullback).** Given $f:A\to C$ and $g:B\to C$, a *pullback* is an object $A\times_CB$ with maps $\pi_A,\pi_B$ satisfying $f\pi_A=g\pi_B$, universal among such: for every $p:P\to A$, $q:P\to B$ with $fp=gq$ there is a unique $u:P\to A\times_CB$ with $\pi_Au=p$ and $\pi_Bu=q$.
 
-<a id="prop-0-28"></a>**Proposition 0.28.** In $\mathbf{Set}$, $A\times_CB=\{(a,b)\mid f(a)=g(b)\}$ with the two coordinate projections.
+<a id="prop-0-30"></a>**Proposition 0.30.** In $\mathbf{Set}$, $A\times_CB=\{(a,b)\mid f(a)=g(b)\}$ with the two coordinate projections.
 
 *Proof.* Given $p,q$ with $fp=gq$, the map $u(x)=(p(x),q(x))$ lands in the subset and is the only one compatible with the projections. $\square$
 
 For $C=1$ the pullback is the product. For $g:1\to C$ picking an element $c$, the pullback $A\times_C1$ is the fibre $f^{-1}(c)$. In `Scorer` (with $\mathrm{dst}$, $\mathcal{O}_P$ and $\mathrm{Addr}_{\mathrm{Def}}$ as in Chapter 1, Section 3), for the destination map $\mathrm{dst}:\mathcal{O}_P\to\mathrm{Addr}_{\mathrm{Def}}$ and the address $(Z,0)$, the pullback along $(Z,0):1\to\mathrm{Addr}_{\mathrm{Def}}$ is the fibre $\{(s1,j{=}0),(s2,j{=}0)\}$, the two writers of $Z[0]$.
 
-<a id="def-0-29"></a>**Definition 0.29 (span).** A *span* from $A$ to $B$ is a diagram $A\xleftarrow{\ l\ }M\xrightarrow{\ r\ }B$; $M$ is the *apex*. Two spans with the same endpoints are *isomorphic* if there is a bijection of apexes commuting with both legs. Spans compose by pullback: $A\xleftarrow{\ l\ }M\xrightarrow{\ r\ }B$ followed by $B\xleftarrow{\ l'\ }N\xrightarrow{\ r'\ }C$ is
+<a id="def-0-31"></a>**Definition 0.31 (span).** A *span* from $A$ to $B$ is a diagram $A\xleftarrow{\ l\ }M\xrightarrow{\ r\ }B$; $M$ is the *apex*. Two spans with the same endpoints are *isomorphic* if there is a bijection of apexes commuting with both legs. Spans compose by pullback: $A\xleftarrow{\ l\ }M\xrightarrow{\ r\ }B$ followed by $B\xleftarrow{\ l'\ }N\xrightarrow{\ r'\ }C$ is
 $$A\xleftarrow{\ l\circ\pi_M\ }M\times_BN\xrightarrow{\ r'\circ\pi_N\ }C,\qquad M\times_BN=\{(m,n)\mid r(m)=l'(n)\}.$$
 The identity span on $A$ is $A\xleftarrow{\mathrm{id}}A\xrightarrow{\mathrm{id}}A$.
 
@@ -290,7 +290,7 @@ A pullback is unique only up to unique isomorphism, so composition is defined on
 
 A span is a relation with multiplicities: the apex records *how* each $a$ is related to each $b$. A function $f$ is the span $A\xleftarrow{\mathrm{id}}A\xrightarrow{f}B$.
 
-<a id="prop-0-30"></a>**Proposition 0.30 (partial functions as spans).** A partial function $p:A\rightharpoonup B$ corresponds to the span $A\xleftarrow{\ \subseteq\ }\mathrm{dom}(p)\xrightarrow{\ p\ }B$, whose left leg is injective (*monic*, i.e. injective in $\mathbf{Set}$). Isomorphism classes of spans with monic left leg correspond bijectively to partial functions, and span composition restricts to composition of partial functions.
+<a id="prop-0-32"></a>**Proposition 0.32 (partial functions as spans).** A partial function $p:A\rightharpoonup B$ corresponds to the span $A\xleftarrow{\ \subseteq\ }\mathrm{dom}(p)\xrightarrow{\ p\ }B$, whose left leg is injective (*monic*, i.e. injective in $\mathbf{Set}$). Isomorphism classes of spans with monic left leg correspond bijectively to partial functions, and span composition restricts to composition of partial functions.
 
 *Proof.* Two such spans are isomorphic iff they have the same domain and agree on it, since an apex bijection must commute with the injective left leg. For composition, with $p:A\rightharpoonup B$ and $q:B\rightharpoonup C$, the pullback is $\{(a,b)\mid a\in\mathrm{dom}(p),\ p(a)=b,\ b\in\mathrm{dom}(q)\}\cong\{a\in\mathrm{dom}(p)\mid p(a)\in\mathrm{dom}(q)\}$, with left leg the inclusion into $A$ and right leg $q\circ p$. This is the span of $q\circ p$. $\square$
 
@@ -302,9 +302,9 @@ So partial functions are the spans whose apex has at most one point over each $a
 
 ## 7. Equalizers and fixed points
 
-<a id="def-0-31"></a>**Definition 0.31 (equalizer).** For parallel morphisms $f,g:A\rightrightarrows B$, an *equalizer* is a morphism $e:E\to A$ with $fe=ge$, universal among such: every $m:P\to A$ with $fm=gm$ factors uniquely as $m=e\circ\bar m$.
+<a id="def-0-33"></a>**Definition 0.33 (equalizer).** For parallel morphisms $f,g:A\rightrightarrows B$, an *equalizer* is a morphism $e:E\to A$ with $fe=ge$, universal among such: every $m:P\to A$ with $fm=gm$ factors uniquely as $m=e\circ\bar m$.
 
-<a id="prop-0-32"></a>**Proposition 0.32.** In $\mathbf{Set}$ the equalizer is the inclusion of $E=\{a\in A\mid f(a)=g(a)\}$.
+<a id="prop-0-34"></a>**Proposition 0.34.** In $\mathbf{Set}$ the equalizer is the inclusion of $E=\{a\in A\mid f(a)=g(a)\}$.
 
 *Proof.* A map $m$ satisfies $fm=gm$ iff its image lies in $E$, and then factors uniquely through the injective inclusion. $\square$
 
@@ -327,8 +327,8 @@ The equation operator $\Phi_P$ of Chapter 4 is a map $\mathrm{AdmEnv}(P)\to\math
 
 3. Check the unit law of Definition [0.17](#def-0-17) for $\mathrm{sequence}$, and compute $\mathrm{sequence}$ on the vectors $(\downarrow 1,\bot)$ and $(\downarrow 1,\downarrow 2)$. Explain, using Example [0.19](#ex-0-19) and the two inputs $\eta_1$ (where $Y=(0,4)$) and $\eta_0$ (where $Y=(1,0)$) of `Scorer` (Chapter 1, Section 4; its statement s4 is `L[] = log(Y[1])`), at which of the two inputs batching $\log$ over all of $Y$ and statement s4 are each undefined.
 
-4. Let $X=\{0,1,2,3\}$ with $0\to1$, $0\to2$, $1\to3$, $2\to3$. (a) Find all invariants. (b) Find the smallest measure $\mu:X\to\mathbb{N}$ as in Proposition [0.26](#prop-0-26). (c) Add the transition $3\to0$: show well-foundedness fails and say which invariants survive.
+4. Let $X=\{0,1,2,3\}$ with $0\to1$, $0\to2$, $1\to3$, $2\to3$. (a) Find all invariants. (b) Find the smallest measure $\mu:X\to\mathbb{N}$ as in Proposition [0.27](#prop-0-27). (c) Add the transition $3\to0$: show well-foundedness fails and say which invariants survive.
 
-5. $^\ast$ Prove Proposition [0.26](#prop-0-26)(b) in detail, including the use of König's lemma. Give a well-founded coalgebra with no measure into $\mathbb{N}$ (necessarily not finitely branching).
+5. $^\ast$ Prove Proposition [0.27](#prop-0-27)(b) in detail, including the use of König's lemma. Give a well-founded coalgebra with no measure into $\mathbb{N}$ (necessarily not finitely branching).
 
-6. $^\ast$ Prove Proposition [0.30](#prop-0-30) in full. Then show that, with $\mathbf{Pfn}=\mathrm{Kl}(\mathrm{Option})$ and the identification of Proposition [0.16](#prop-0-16), the assignment sending a partial function to its span defines a functor $\mathbf{Pfn}\to\mathbf{Span}(\mathbf{Set})$, and that it is faithful.
+6. $^\ast$ Prove Proposition [0.32](#prop-0-32) in full. Then show that, with $\mathbf{Pfn}=\mathrm{Kl}(\mathrm{Option})$ and the identification of Proposition [0.16](#prop-0-16), the assignment sending a partial function to its span defines a functor $\mathbf{Pfn}\to\mathbf{Span}(\mathbf{Set})$, and that it is faithful.

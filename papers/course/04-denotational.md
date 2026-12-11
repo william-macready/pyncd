@@ -72,7 +72,7 @@ the strict interpretation of [Chapter 3](03-partiality.md). Bodies are scalar, s
   Env_Σ  ------------- ev_P ----------> Result(K)^{O_P}
 ```
 
-Concretely, by Proposition [0.28](00-prerequisites.md#prop-0-28),
+Concretely, by Proposition [0.30](00-prerequisites.md#prop-0-30),
 
 $$\mathrm{AdmEnv}(P)=\{\rho\in\mathrm{Env}_\Sigma\mid[\![E_s]\!]_{\rho,\nu}\neq\bot\ \text{for every }(s,\nu)\in\mathcal{O}_P\},$$
 
@@ -233,7 +233,7 @@ In a picture, with the square a pullback and the top row an equalizer:
 | collected values reproduce $\rho$ | equalizer of $\Phi_P$ and $i$ | $\mathrm{Fix}(P)$ |
 | $\rho\vert_{\mathrm{In}}=\eta$ | pullback along $\eta:1\to\mathrm{Env}(\mathrm{In})$ | $\mathrm{Models}(P,\eta)$ |
 
-*Proof.* (1) is Proposition [0.32](00-prerequisites.md#prop-0-32). (2) Under $\mathrm{Env}_\Sigma\cong\mathrm{Env}(\mathrm{In})\times\mathrm{Env}(\mathrm{Def})$ the two maps $\Phi_P$ and $i$ have the same first component $\mathrm{res}_{\mathrm{In}}\circ i$. Two maps into a product agree iff their components agree, so $\Phi_P\rho=i\rho$ iff $\mathrm{Collect}_P(\rho)=\rho\vert_{\mathrm{Def}}$. (3) By Proposition [0.28](00-prerequisites.md#prop-0-28) the pullback is $\{(\ast,\rho)\mid\rho\in\mathrm{Fix}(P),\ \rho\vert_{\mathrm{In}}=\eta\}$, which is $\mathrm{Models}(P,\eta)$ up to the bijection $(\ast,\rho)\mapsto\rho$. $\square$
+*Proof.* (1) is Proposition [0.34](00-prerequisites.md#prop-0-34). (2) Under $\mathrm{Env}_\Sigma\cong\mathrm{Env}(\mathrm{In})\times\mathrm{Env}(\mathrm{Def})$ the two maps $\Phi_P$ and $i$ have the same first component $\mathrm{res}_{\mathrm{In}}\circ i$. Two maps into a product agree iff their components agree, so $\Phi_P\rho=i\rho$ iff $\mathrm{Collect}_P(\rho)=\rho\vert_{\mathrm{Def}}$. (3) By Proposition [0.30](00-prerequisites.md#prop-0-30) the pullback is $\{(\ast,\rho)\mid\rho\in\mathrm{Fix}(P),\ \rho\vert_{\mathrm{In}}=\eta\}$, which is $\mathrm{Models}(P,\eta)$ up to the bijection $(\ast,\rho)\mapsto\rho$. $\square$
 
 Part (2) says the equations live only on $\mathrm{Def}$. The inputs are pinned by part (3), the spec's "$\rho$ extends $\eta$".
 
@@ -363,7 +363,7 @@ $$\mathrm{Env}(\mathrm{In})\xleftarrow{\ \ell\ }W_P\xrightarrow{\ r\ }\mathrm{En
 
 *Proof.* Every $\rho\in\mathrm{Fix}(P)$ is a model of exactly one input, namely $\rho\vert_{\mathrm{In}}$. So $\rho\mapsto(\rho\vert_{\mathrm{In}},\rho)$ is inverse to the projection. The rest is Proposition [4.12](#prop-4-12)(3). $\square$
 
-So the apex of the span is the equalizer itself, and the left leg remembers which input each model extends. The span lives in $\mathbf{Span}(\mathbf{Set})$ (Definition [0.29](00-prerequisites.md#def-0-29)), not $\mathbf{Span}(\mathbf{FinSet})$, because $\mathrm{Env}(\mathrm{In})$ is infinite when $K=\mathbb{R}$. The construction and its laws are exactly those of [Chapter 2, Definition 2.10](02-index-categories.md#4-contraction-patterns-are-spans): composition by pullback, equivalence by span isomorphism, identities $A\xleftarrow{\mathrm{id}}A\xrightarrow{\mathrm{id}}A$.
+So the apex of the span is the equalizer itself, and the left leg remembers which input each model extends. The span lives in $\mathbf{Span}(\mathbf{Set})$ (Definition [0.31](00-prerequisites.md#def-0-31)), not $\mathbf{Span}(\mathbf{FinSet})$, because $\mathrm{Env}(\mathrm{In})$ is infinite when $K=\mathbb{R}$. The construction and its laws are exactly those of [Chapter 2, Definition 2.10](02-index-categories.md#4-contraction-patterns-are-spans): composition by pullback, equivalence by span isomorphism, identities $A\xleftarrow{\mathrm{id}}A\xrightarrow{\mathrm{id}}A$.
 
 ### 6.1 Sequential composition is a pullback
 
@@ -435,7 +435,7 @@ Span isomorphism is coarse enough to forget how witnesses are named (any apex bi
 
 ### 6.3 Partial functions are the monic case
 
-By Proposition [0.30](00-prerequisites.md#prop-0-30), a span with injective left leg is the same as a partial function, and composition of such spans is composition in $\mathbf{Pfn}$.
+By Proposition [0.32](00-prerequisites.md#prop-0-32), a span with injective left leg is the same as a partial function, and composition of such spans is composition in $\mathbf{Pfn}$.
 
 <a id="def-4-26"></a>**Definition 4.26 (at most one model).** Say $P$ has *at most one model everywhere*, written $\mathrm{AtMostOneModels}(P)$, if $\lvert\mathrm{Models}(P,\eta)\rvert\le1$ for every $\eta$. (Appendix A.9 of the proposal uses the same term for its richer components.)
 
@@ -457,7 +457,7 @@ and on that domain $[\![P;Q]\!]=[\![Q]\!]\circ[\![P]\!]$, as a Kleisli composite
 
 *Proof.* By Corollary [4.23](#cor-4-23), $\mathrm{Models}(P;Q,\eta)\cong\coprod_{\rho_P\in\mathrm{Models}(P,\eta)}\mathrm{Models}(Q,\rho_P\vert_{\mathrm{Out}_P})$. Since $\mathrm{AtMostOneModels}(P)$, the index set is empty or a singleton $\{\rho_P\}$. If it is empty, $\mathrm{Models}(P;Q,\eta)$ is empty. Otherwise $\eta\in\mathrm{AdmInput}(P)$ and $\mathrm{Models}(P;Q,\eta)\cong\mathrm{Models}(Q,\rho_P\vert_{\mathrm{Out}_P})$, which has exactly one element iff $[\![P]\!](\eta)=\rho_P\vert_{\mathrm{Out}_P}\in\mathrm{AdmInput}(Q)$. This is the domain formula. On this domain the unique model of $P;Q$ glues $\rho_P$ and the unique $\rho_Q$ (Theorem [4.22](#thm-4-22)), and its output is $\rho_Q\vert_{\mathrm{Out}_Q}=[\![Q]\!]([\![P]\!](\eta))$. For (b), $\mathrm{AtMostOneModels}(Q)$ bounds every $\mathrm{Models}(Q,\cdot)$ by one element, so $\mathrm{Models}(P;Q,\eta)$ has at most one element for every $\eta$, which is $\mathrm{AtMostOneModels}(P;Q)$.
 
-Alternatively, with both hypotheses: both spans have monic left legs (Proposition [4.27](#prop-4-27)), so their composite is the graph of the composite partial function (Proposition [0.30](00-prerequisites.md#prop-0-30)). By Theorem [4.22](#thm-4-22) the span of $P;Q$ is isomorphic to this graph, so its left leg is monic, and by Proposition [4.27](#prop-4-27) and the bijection of Proposition [0.30](00-prerequisites.md#prop-0-30) between isomorphism classes of monic spans and partial functions, $[\![P;Q]\!]=[\![Q]\!]\circ[\![P]\!]$. $\square$
+Alternatively, with both hypotheses: both spans have monic left legs (Proposition [4.27](#prop-4-27)), so their composite is the graph of the composite partial function (Proposition [0.32](00-prerequisites.md#prop-0-32)). By Theorem [4.22](#thm-4-22) the span of $P;Q$ is isomorphic to this graph, so its left leg is monic, and by Proposition [4.27](#prop-4-27) and the bijection of Proposition [0.32](00-prerequisites.md#prop-0-32) between isomorphism classes of monic spans and partial functions, $[\![P;Q]\!]=[\![Q]\!]\circ[\![P]\!]$. $\square$
 
 The first proof uses $\mathrm{AtMostOneModels}(Q)$ only in its last step, for part (b): part (a) needs only $\mathrm{AtMostOneModels}(P)$ (Exercise 7). This one-sided form is proved here on paper only; the experimental Lean assumes both hypotheses. Example [4.30](#ex-4-30) shows that the hypothesis on $P$ cannot be dropped.
 
@@ -550,6 +550,6 @@ Contrast `Scorer` on $\eta_0$, where admissible extensions exist and the equatio
 
 6. **Relabeling and deletion.** (a) Show that swapping $s1$ and $s2$ in `Scorer` induces a bijection of $\mathcal{O}_P$ commuting with $\mathrm{dst}$, and conclude from `Program.collect_relabel` and `Program.models_relabel` that $\mathrm{Models}$ is unchanged. (First identify the swapped program's `Models` with `P.RelabeledModels ops e` for the induced `e`.) (b) In Example [4.31](#ex-4-31), write the inclusion of the occurrence set of the one-statement program into that of the two-statement program, and show it is not a bijection. (c) Over the Boolean sort with OR, deleting a duplicate does not change the collected value. Show that $\mathrm{AdmEnv}$ and $\mathrm{Models}$ are unchanged too (compare the definedness conditions of the two occurrences), and name one thing that still differs between the two programs. (Hint: $\mathcal{O}_P$, and Chapter 5's CONTRIBUTE count.)
 
-7. $^\ast$ **Composition in Pfn.** Prove Proposition [4.28](#prop-4-28) twice: once from Corollary [4.23](#cor-4-23) (counting "exactly one" rather than "nonempty"), and once from Proposition [0.30](00-prerequisites.md#prop-0-30) together with Theorem [4.22](#thm-4-22) and Proposition [4.27](#prop-4-27). Then show that the domain and value formulas already hold under $\mathrm{AtMostOneModels}(P)$ alone, and say exactly where the first proof uses $\mathrm{AtMostOneModels}(Q)$ and where the second needs it. Finally show, using Example [4.30](#ex-4-30), that $\mathrm{AtMostOneModels}(P)$ cannot be dropped.
+7. $^\ast$ **Composition in Pfn.** Prove Proposition [4.28](#prop-4-28) twice: once from Corollary [4.23](#cor-4-23) (counting "exactly one" rather than "nonempty"), and once from Proposition [0.32](00-prerequisites.md#prop-0-32) together with Theorem [4.22](#thm-4-22) and Proposition [4.27](#prop-4-27). Then show that the domain and value formulas already hold under $\mathrm{AtMostOneModels}(P)$ alone, and say exactly where the first proof uses $\mathrm{AtMostOneModels}(Q)$ and where the second needs it. Finally show, using Example [4.30](#ex-4-30), that $\mathrm{AtMostOneModels}(P)$ cannot be dropped.
 
 8. $^\ast$ **Choosing the equivalence.** (a) Prove Proposition [4.24](#prop-4-24). (b) Show that the input-output relation $\{(\ell(w),r(w))\}$ is an invariant of span isomorphism, but that equality of relations does not imply span isomorphism (Example [4.25](#ex-4-25)). (c) Using Example [4.30](#ex-4-30), show that equality of denotations $[\![P]\!]=[\![P']\!]$ is not preserved by gluing with a common $Q$. (d) Conclude that among the three equivalences "same relation", "same denotation", "isomorphic spans", only the last both determines the denotation and is preserved by composition.
