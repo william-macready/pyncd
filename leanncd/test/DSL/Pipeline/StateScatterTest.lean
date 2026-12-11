@@ -1,7 +1,7 @@
 import LeanNCD.DSL.Pipeline.StateScatter
 import LeanNCD.DSL.Compile
 
-/-! Structural tests for `desugarStateScatter` (scatter into a scan state, slice 1).
+/-! Structural tests for `desugarStateScatter` (scatter into a scan state, slices 1 and 2: one writer, then several).
 
 Each fixture is a real `tlprog!` program through the production schedule (`compileToScheduled`). The
 positive case pins the rewrite: a multi-axis state row becomes a scratch scatter over the original slots
@@ -190,5 +190,202 @@ def extOnly : TLProgram := tlprog!{
 -- (d) a user name equal to the generated one forces a longer one.
 #guard (scheduled upStateClash).any fun sp =>
   (declNames sp).contains "Z__scatter" && (declNames sp).contains "Z__scatter_"
+
+/-! ### Several recurrence writers to one state (slice 2)
+
+The group of recurrence writers of one state is rewritten as a unit: each writer that cannot be a commit TERM
+gets its own scratch (`Z__scatter`, `Z__scatter2`, ...), and ONE commit, placed after the last writer, reads
+the scratches and carries the terms of the identity-row linear writers. -/
+
+/-- Writers in the order (multi-axis scatter, identity-row carry, strided single-axis row): the carry becomes a
+commit TERM, the other two get a scratch each, and the commit goes where the LAST writer was. -/
+def groupCarry : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f64 Z(o, t), X(o), A(p, k), B(q)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[o, t +1] := Z[o, t]
+  Z[2 * q, t +1] := B[q] · Z[2 * q + 1, t]
+}
+
+/-- The state's recurrence writes (those carrying an `iterNext` slot), in schedule order. -/
+private def zWrites (sp : ScheduledProgram) : List Stmt :=
+  (recurOf sp).filter fun s => s.lhsName == "Z" && s.slots.any (fun | .iterNext _ => true | _ => false)
+
+/-- Position of the first recurrence statement satisfying `f`. -/
+private def posOf (sp : ScheduledProgram) (f : Stmt → Bool) : Option Nat :=
+  (recurOf sp).findIdx? f
+
+-- one scratch per non-term writer, in writer order; the carry gets none.
+#guard (scheduled groupCarry).any fun sp =>
+  (declNames sp).filter (·.endsWith "__scatter") == ["Z__scatter"] &&
+  (declNames sp).contains "Z__scatter2" && !(declNames sp).contains "Z__scatter3"
+#guard (scheduled groupCarry).any fun sp =>
+  ((recurOf sp).filter (isScatterTo "Z__scatter")).length == 1 &&
+  ((recurOf sp).filter (isScatterTo "Z__scatter2")).length == 1
+-- exactly ONE recurrence write to Z remains: the commit (slots free, iterNext), summing the scratch, the carry term and the
+-- second scratch in WRITER order, in the state's sort (`sum`).
+#guard (scheduled groupCarry).any fun sp => (zWrites sp).length == 1
+#guard (scheduled groupCarry).any fun sp =>
+  (zWrites sp).all fun s => slotKinds s == ["free", "iterNext"] && aggOf s == some .sum
+#guard (scheduled groupCarry).any fun sp => commitReads sp == some ["Z__scatter", "Z", "Z__scatter2"]
+-- the commit goes AFTER both scratches (after the last writer), and the scratches keep their writers' order.
+#guard (scheduled groupCarry).any fun sp =>
+  match posOf sp (isScatterTo "Z__scatter"), posOf sp (isScatterTo "Z__scatter2"),
+        posOf sp (fun s => s.lhsName == "Z" && slotKinds s == ["free", "iterNext"]) with
+  | some a, some b, some c => a < b && b < c
+  | _, _, _ => false
+
+/-- A max-plus group: the commit carries the state's sort (`max`), so the uncovered cells fold under `max`. -/
+def groupMax : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), A(p, k), B(q)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := maxreduce(A[p, k] · Z[p, t])
+  Z[2 * q + 1, t +1] := maxreduce(B[q] · Z[q, t])
+}
+#guard (scheduled groupMax).any fun sp => (zWrites sp).length == 1
+#guard (scheduled groupMax).any fun sp => (zWrites sp).all fun s => aggOf s == some .max
+#guard (scheduled groupMax).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
+#guard (scheduled groupMax).any fun sp =>
+  (recurOf sp).all fun s => !(isScatterTo "Z__scatter" s || isScatterTo "Z__scatter2" s) || aggOf s == some .max
+
+/-- A min-plus group: the commit's annotation is `min`. -/
+def groupMin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), A(p, k), B(q)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := minreduce(A[p, k] · Z[p, t])
+  Z[2 * q + 1, t +1] := minreduce(B[q] · Z[q, t])
+}
+#guard (scheduled groupMin).any fun sp => (zWrites sp).all fun s => aggOf s == some .min
+#guard (scheduled groupMin).any fun sp => (zWrites sp).length == 1
+
+/-- A NONLINEAR identity-row writer is never a commit term (the nonlinearity would wrap the whole commit):
+it goes through a plain scratch, so the commit reads two scratches and no `Z` term. -/
+def groupNonlin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), A(p, k), Y(o, g)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[o, t +1] := relu(Y[o, g] · Z[g, t])
+}
+#guard (scheduled groupNonlin).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
+#guard (scheduled groupNonlin).any fun sp => (zWrites sp).length == 1
+-- the plain scratch keeps the writer's slot (a `free` axis, not a scatter) and its nonlinearity.
+#guard (scheduled groupNonlin).any fun sp =>
+  (recurOf sp).any fun s => s.lhsName == "Z__scatter2" && slotKinds s == ["free"] && s.nonlinOf != .identity
+
+/-- Identity-row linear writers merge as commit TERMS, including an EXTERNAL-only one (`U`) and a contraction
+(`Y[o, g] · Z[g, t]`): only the scatter writer gets a scratch. -/
+def groupTerms : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), A(p, k), Y(o, g), U(o, t)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[o, t +1] := U[o, t]
+  Z[o, t +1] := Y[o, g] · Z[g, t]
+}
+#guard (scheduled groupTerms).any fun sp => (declNames sp).filter (·.endsWith "__scatter") == ["Z__scatter"]
+#guard (scheduled groupTerms).any fun sp => (zWrites sp).length == 1
+#guard (scheduled groupTerms).any fun sp => commitReads sp == some ["Z__scatter", "U", "Y", "Z"]
+
+/-- A mixed-sort group (a max-plus scatter and a SUM contraction) is not rewritten: the conflict keeps its
+`scanStateAlgebraMismatch` rather than being averaged. -/
+def groupMixed : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), A(p, k), Y(o, g)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := maxreduce(A[p, k] · Z[p, t])
+  Z[o, t +1] := Y[o, g] · Z[g, t]
+}
+#guard (scheduled groupMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled groupMixed).any fun sp => (zWrites sp).length == 2
+
+/-- An EXTERNAL-only scatter writer in a group: its scratch would be hoisted out of the scan, so the WHOLE group
+is left as written (no half rewrite: the state-reading scatter writer is not rewritten either). -/
+def groupExtScatter : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f64 Z(o, t), X(o), A(p, k), V(p, k, t)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[p + k, t +1] := V[p, k, t]
+}
+#guard (scheduled groupExtScatter).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled groupExtScatter).any fun sp => (zWrites sp).length == 2
+
+/-- No half rewrite, second case: the state-reading scatter writer is fine, but a NONLINEAR external-only
+writer needs a plain scratch that would be hoisted: the whole group stays as written. -/
+def groupExtNonlin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), A(p, k), U(o, t)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[o, t +1] := relu(U[o, t])
+}
+#guard (scheduled groupExtNonlin).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled groupExtNonlin).any fun sp => (zWrites sp).length == 2
+
+/-- Two identity-row writers and NO writer that needs a scratch: nothing triggers, so nothing moves
+(they keep today's `duplicateStateResult`). -/
+def groupNoTrigger : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[o, t +1] := U[o, t]
+}
+#guard (scheduled groupNoTrigger).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled groupNoTrigger).any fun sp => (zWrites sp).length == 2
+
+/-- A Boolean group with a default-sum NON-neutral base: every writer votes `bool` (a `predicate` destination), so both
+scatters are rewritten onto `predicate` scratches and one commit. (A `maxreduce` into a `predicate` destination is
+itself a compile error, `predicateAgg`, so the slice-1b gap "Boolean state with a `maxreduce` recurrence and a sum
+base is not rewritten" is unreachable from the surface; the vote swap changes nothing observable there.) -/
+def groupBool : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  predicate Z(o, t), X(o), Y(o, f), A(p, k), B(q)
+  Z[o, 0] := Y[o, f] · X[o]
+  Z[3 * p + k, t +1] := A[p, k] · Z[p, t]
+  Z[2 * q + 1, t +1] := B[q] · Z[q, t]
+}
+#guard (scheduled groupBool).any fun sp => isPredicateDecl sp "Z__scatter" && isPredicateDecl sp "Z__scatter2"
+#guard (scheduled groupBool).any fun sp => (zWrites sp).length == 1
+#guard (scheduled groupBool).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
+
+/-- A writer that places the iteration slot DIFFERENTLY from the first writer's (`Z[t +1, o]` against `Z[., t +1]`) cannot share
+the commit's slots: the whole group is left as written. -/
+def groupSwapped : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f64 Z(o, t), X(o), A(p, k)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[t +1, o] := Z[o, t]
+}
+#guard (scheduled groupSwapped).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled groupSwapped).any fun sp => (zWrites sp).length == 2
+
+/-- An identity-looking writer over a DIFFERENT axis (`Z[q, t +1]`, `q` is not the declared `o`) is not an identity row: it
+goes through a scratch, since as a commit term its `q` would be contracted instead of placed. -/
+def groupOtherAxis : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f64 Z(o, t), X(o), A(p, k), B(q)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[q, t +1] := B[q] · Z[q, t]
+}
+#guard (scheduled groupOtherAxis).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
 
 end LeanNCD.StateScatterTest

@@ -205,7 +205,7 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 39, "19 max-plus/real fixtures, the 18 min-plus ones, then the 2 state-scatter ones"
+    assert len(fixtures) == 40, "19 max-plus/real fixtures, the 18 min-plus ones, then the 3 state-scatter ones (max, min, the max group)"
     bool_fixtures = checked_module.BOOLEAN
     assert len(bool_fixtures) == 20, "19 Boolean raw fixtures, then the state-scatter one"
     for f in fixtures + bool_fixtures:
@@ -238,6 +238,46 @@ def verify(precision, checked_path, logic_path=None):
             assert len(states) == 1, (f["name"], [a.shape for a in outs])
             for o, t in ((2, 1), (2, 2), (5, 1), (5, 2)):
                 assert states[0][o, t] == zero_k, (f["name"], jit, o, t, states[0][o, t])
+    # SEVERAL WRITERS TO ONE max-plus STATE (slice 2): the multi-axis row `Z[3p + k]` and the strided row `Z[2q + 1]` are rewritten to two
+    # scratch scatters (max-plus, destination allocated at the DECLARED extent 6) and ONE `maxreduce` commit. The step holds exactly two scatter
+    # nodes; the cells of the images are {0, 1, 3, 4} and {1, 3} (overlap at 1 and 3), and cells 2 and 5 are covered by neither. The state equals an
+    # independent numpy model that folds with `max` (a `sum` fold, and a tail padded `0` instead of `-inf`, are rejected).
+    g = by["state_scatter_group_max"]
+    scatters = [n for n in g["scan" + suffix]["step"]["nodes"] if n.get("kind") == "scatter"]
+    assert len(scatters) == 2 and all(n["algebra"] == "max_plus" and list(n["dest_shape"]) == [6] for n in scatters), scatters
+    assert [sorted(int(v) for v in n["dest_flat_index"]) for n in scatters] == [[0, 1, 3, 4], [1, 3]], scatters
+    gx = np.asarray([0.5, -1, 2, 0, 1, -2], dtype=nd)
+    gw = np.asarray([[1, 0.25], [-0.5, 2]], dtype=nd)
+    gwt = np.asarray([[0.5, 1.5], [-1, 0.75]], dtype=nd)
+    gb = np.asarray([1.5, -0.5], dtype=nd)
+
+    def group_model(fold):
+        z = gx.copy()
+        zs = [z]
+        for _ in range(2):
+            e = np.full((2, 2), -np.inf, dtype=nd)
+            for p in range(2):
+                for f in range(2):
+                    e[p, f] = max(nd(gw[f, k] + z[3 * p + k]) for k in range(2))
+            new = np.full(6, -np.inf, dtype=nd)
+            for p in range(2):
+                for k in range(2):
+                    new[3 * p + k] = fold(new[3 * p + k], max(nd(gwt[k, f] + e[p, f]) for f in range(2)))
+            for q in range(2):
+                new[2 * q + 1] = fold(new[2 * q + 1], nd(gb[q] + z[q]))
+            z = new
+            zs.append(z)
+        return np.stack(zs, axis=-1)
+
+    want_group = group_model(lambda a, b: nd(max(a, b)))
+    for wrong, fold in (("sum fold", lambda a, b: nd(a + b) if np.isfinite(a) else b),):
+        assert not np.array_equal(group_model(fold), want_group), wrong
+    assert want_group[5, 1] == -np.inf and want_group[5, 2] == -np.inf, want_group
+    for jit in (False, True):
+        outs = [np.asarray(a) for a in run(g, jit)]
+        states = [a for a in outs if a.shape == (6, 3)]
+        assert len(states) == 1, [a.shape for a in outs]
+        assert np.array_equal(states[0], want_group), (jit, states[0], want_group)
     # One check per direction. The min-plus hole starts at `+inf` (`pos_inf`), and the opposite infinity of the
     # false cast and a source infinity is NaN.
     for hole, opposing, is_inf in (("scan_context_holes", "false_source_opposing_infinity", np.isneginf),
