@@ -621,6 +621,34 @@ def stateScatterTropical : IO (List String) := do
 def stateScatterBoolean : IO String :=
   blScanFixture "state_scatter_bool" stateBoolProg stateBoolEnv
 
+/-! ### Several writers to one max-plus state (slice 2)
+
+`state_scatter_group_max`: two recurrence writers to one state, `Z[3 * p + k, t +1] := maxreduce(Wt[k, f] · E[p, f])` and the strided
+`Z[2 * q + 1, t +1] := maxreduce(B[q] · Z[q, t])` (o = 6, p = 2, k = 2, q = 2). The group is rewritten to one scratch scatter per writer
+and ONE `maxreduce` commit: the writers overlap at cell 1 (the fold is a max, not a sum) and cell 5 is covered by neither image (`-inf`).
+The Lean value pins live in `ScatterSurfaceTest` (`grpMax`); this fixture runs the program on JAX against Lean's own `runDenseScan` /
+`runDenseScan32`. Donor: `stateTropProg`. -/
+
+def stateGroupMaxProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 X(o), W(f, k), Wt(k, f), B(q)
+  tensor f64 Z(o, t), E(p, f)
+  Z[o, 0] := X[o]
+  E[p, f] := maxreduce(W[f, k] · Z[3 * p + k, t])
+  Z[3 * p + k, t +1] := maxreduce(Wt[k, f] · E[p, f])
+  Z[2 * q + 1, t +1] := maxreduce(B[q] · Z[q, t])
+}
+
+def stateGroupMaxEnv : NamedDenseEnv :=
+  stateTropEnv.insert "B" (dense [2] #[1.5, -0.5])
+
+/-- The max-plus state-group fixture (appended to `ADVERSARIAL`). -/
+def stateScatterGroup : IO String :=
+  blScanFixture "state_scatter_group_max" stateGroupMaxProg stateGroupMaxEnv
+
 end JaxBridge.MaxPlusSmoke
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
@@ -630,7 +658,9 @@ def main (args : List String) : IO Unit := do
   let bl ← JaxBridge.MaxPlusSmoke.booleanRaw
   let iv ← JaxBridge.MaxPlusSmoke.ivUnstacked
   let mn ← JaxBridge.MaxPlusSmoke.minCases
-  let st ← JaxBridge.MaxPlusSmoke.stateScatterTropical
+  let stTrop ← JaxBridge.MaxPlusSmoke.stateScatterTropical
+  let stGrp ← JaxBridge.MaxPlusSmoke.stateScatterGroup
+  let st := stTrop ++ [stGrp]
   let stb ← JaxBridge.MaxPlusSmoke.stateScatterBoolean
   IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx, zero] ++ iv ++ mn ++ st) ++ "\n]\n" ++
     "BOOLEAN = [\n" ++ String.intercalate ",\n" (bl ++ [stb]) ++ "\n]\n")

@@ -67,6 +67,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "unet2d_add_scan", "unet2d_add_scan32", "unet2d_cat_scan", "unet2d_cat_scan32",
                         "scan_scratch_collide", "scan_scratch_collide32", "scan_scratch_diag", "scan_scratch_diag32", "scan_scratch_stride", "scan_scratch_stride32",
                         "state_scatter_up", "state_scatter_up32", "state_scatter_up2d", "state_scatter_up2d32",
+                        "state_scatter_group", "state_scatter_group32",
                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
@@ -4645,6 +4646,60 @@ def state_scatter_pins(by: dict, sfx: str) -> None:
         print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
 
 
+def np_state_group(inp: dict, steps: int = 2, wrong: str | None = None) -> dict:
+    """Numpy loop model of `state_scatter_group`: per step `E = relu(Z[0::2] W^T)` (`p = 4`), then the THREE writers fold into one new state:
+    the multi-axis row `Z[2p + k, c] += sum_f Wt[c, k, f] E[p, f]`, the strided row `Z[2p + 1, c] += sum_f V[f, c] E[p, f]` (it OVERLAPS the odd rows
+    of the first, collisions SUM) and the carry `Z[o, c] += Z[o, c]`. `wrong` builds the non-vacuity models: "overlap-overwritten" lets the
+    strided row replace the odd rows, "carry-dropped" omits the carry, "strided-dropped" omits the strided row."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    zs = [f["X"]]
+    for _ in range(steps):
+        z = zs[-1]
+        e = np.maximum(z[0::2] @ f["W"].T, 0.0)
+        new = np.zeros_like(z)
+        for k in range(2):
+            new[k::2, :] += e @ f["Wt"][:, k, :].T
+        if wrong == "overlap-overwritten":
+            new[1::2, :] = e @ f["V"]
+        elif wrong != "strided-dropped":
+            new[1::2, :] += e @ f["V"]
+        if wrong != "carry-dropped":
+            new += z
+        zs.append(new)
+    return {"E": e, "Z": np.stack(zs, axis=-1)}
+
+
+def state_group_pins(by: dict, sfx: str) -> None:
+    """Pins of `state_scatter_group`: three recurrence writers to ONE scan state, rewritten to two scratch scatters plus one commit (the carry is a
+    commit TERM). The EMITTED step holds exactly two scatter nodes, each over the `[8, 2]` state slab: the multi-axis row writes every cell once (a
+    bijection) and the strided row only the odd rows; every export (the state `Z`) on Lean, eager and jit equals the explicit-loop model; the
+    overwritten-overlap, dropped-carry and dropped-strided-row models are rejected."""
+    name = "state_scatter_group" + sfx
+    fx = by[name]
+    fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+    kinds = scan_step_kinds(fx)
+    assert kinds.count("scatter") == 2, (name, kinds)
+    scan = next(n for n in fx["plan"]["nodes"] if n.get("kind") == "scan")
+    nodes = [n for n in scan["step"]["nodes"] if n.get("kind") == "scatter"]
+    flats = sorted(sorted(int(v) for v in n["dest_flat_index"]) for n in nodes)
+    odd = sorted((2 * p + 1) * 2 + c for p in range(4) for c in range(2))
+    assert all(list(n["dest_shape"]) == [8, 2] for n in nodes), (name, [n["dest_shape"] for n in nodes])
+    assert flats == sorted([list(range(16)), odd]), (name, flats)
+    want = np_state_group(fin)
+    wrongs = {w: np_state_group(fin, wrong=w) for w in ("overlap-overwritten", "carry-dropped", "strided-dropped")}
+    views = conv_views(by, name)
+    exports = sorted(views["lean"])
+    assert exports == ["Z"], (name, exports)
+    for who, outs in views.items():
+        assert sorted(outs) == exports, (name, who, sorted(outs))
+        check_np(name, who, "Z", outs["Z"], want["Z"])
+    gaps = {what: float(np.max(np.abs(want["Z"] - m["Z"]))) for what, m in wrongs.items()}
+    for what, g in gaps.items():
+        assert g > 1e-2, (name, "the group fold is indistinguishable from", what, g)
+    print_conv_stats(name)
+    print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
+
+
 def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     """A MALFORMED scratch-scatter node in a scan step block is rejected by the Python runtime (eager and jit) with its own message: an
     out-of-range (== size) or negative destination index, a placement table shorter than the source, a `context_pos` other than `[0]`. Parked: a MISSING
@@ -6686,6 +6741,8 @@ def main() -> None:
     scan_stride_pins(by, sfx)
     # A MULTI-AXIS ROW INTO THE SCAN STATE (rewritten to a scratch scatter plus a commit): see `state_scatter_pins`.
     state_scatter_pins(by, sfx)
+    # SEVERAL WRITERS TO ONE STATE (two scratch scatters plus one commit): see `state_group_pins`.
+    state_group_pins(by, sfx)
     scan_scatter_node_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see

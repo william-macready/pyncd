@@ -67,7 +67,7 @@ path cannot place (an `.iterNext` slot plus a multi-axis affine slot). It is the
 the reason a writer is never a commit term. Its sort is whatever its `agg` and destination say. (Slice 3
 widens it by the repeated-axis state row.) -/
 def Stmt.needsStateScratch : Stmt → Bool
-  | .assign _ ls rhs =>
+  | .assign _ ls _ =>
       ls.any (fun | .iterNext _ => true | _ => false) &&
       ls.any (fun | .affine e => scatterAffineClass e == .multiAxis | _ => false)
   | _ => false

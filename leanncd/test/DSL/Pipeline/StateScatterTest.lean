@@ -1,7 +1,7 @@
 import LeanNCD.DSL.Pipeline.StateScatter
 import LeanNCD.DSL.Compile
 
-/-! Structural tests for `desugarStateScatter` (scatter into a scan state, slice 1).
+/-! Structural tests for `desugarStateScatter` (scatter into a scan state, slices 1 and 2: one writer, then several).
 
 Each fixture is a real `tlprog!` program through the production schedule (`compileToScheduled`). The
 positive case pins the rewrite: a multi-axis state row becomes a scratch scatter over the original slots
