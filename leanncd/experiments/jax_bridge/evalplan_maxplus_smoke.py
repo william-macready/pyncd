@@ -240,7 +240,7 @@ def verify(precision, checked_path, logic_path=None):
                 assert states[0][o, t] == zero_k, (f["name"], jit, o, t, states[0][o, t])
     # SEVERAL WRITERS TO ONE max-plus STATE (slice 2): the multi-axis row `Z[3p + k]` and the strided row `Z[2q + 1]` are rewritten to two
     # scratch scatters (max-plus, destination allocated at the DECLARED extent 6) and ONE `maxreduce` commit. The step holds exactly two scatter
-    # nodes; the cells of the images are {0, 1, 3, 4} and {1, 3} (overlap at 1 and 3), and cell 5 is covered by neither. The state equals an
+    # nodes; the cells of the images are {0, 1, 3, 4} and {1, 3} (overlap at 1 and 3), and cells 2 and 5 are covered by neither. The state equals an
     # independent numpy model that folds with `max` (a `sum` fold, and a tail padded `0` instead of `-inf`, are rejected).
     g = by["state_scatter_group_max"]
     scatters = [n for n in g["scan" + suffix]["step"]["nodes"] if n.get("kind") == "scatter"]

@@ -22,7 +22,9 @@ for the hand-written pair. No backend changes.
 **One path for a group of writers (slice 2).** The rewrite works on the GROUP of recurrence writers of one
 state (a single writer is a group of one, the form above). Both backends refuse two recurrence writers to one
 state (`duplicateStateResult`), so the group gets ONE commit, after the last writer, that ⊕-folds the writers'
-contributions in the state's own sort exactly as top-level collection does (`desugarMultiWriters`):
+contributions in the state's own sort, by the same ⊕ rule as top-level collection (`writerSort?`; this phase inlines the
+terms where `desugarMultiWriters` renames every writer to a private `T#k`, and it admits `predicate` scatter groups, which
+that pass refuses):
 
 ```
 S1[3*p + k] := rhs1            -- one scratch per writer that is not a commit term
@@ -56,6 +58,10 @@ its free `t` CONTRACTED instead of bound per step, a silent wrong value. A group
 a scratch is therefore left as written (the plan then refuses it with `multiAxisScatterLhs`, as before). An
 external-only identity-row writer is fine as a commit TERM, since the commit carries the `iterNext` slot.
 Externally driven state scatters need a marker on the scratch and are parked.
+
+**Neutral writers.** A sort-neutral writer abstains from the vote (`writerVotes`), so a scratch it feeds, and every neutral base of
+the state, is given the state's `agg` explicitly: the commit of a one-writer group is a single read, hence neutral, and an
+all-neutral state is voted by the annotations of its neutral writers.
 
 **Names.** The scratch is `<state>__scatter` (the second `<state>__scatter2`, ...), with `_` appended until it
 equals no declared, written or read name of the program. -/
@@ -186,6 +192,12 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
               env := r.decls.foldl (fun e d => e.insert d.name d) env
               repl := repl ++ (idxs.zip r.legs).map
                 (fun (i, leg) => (i, if some i == idxs.getLast? then leg ++ [commit] else leg))
+              -- the commit of a one-writer group is a single read, so sort-neutral: a neutral BASE of the state must carry the
+              -- state's sort too, or the fallback vote of an all-neutral state would count its own annotation
+              repl := repl ++ ((List.range rp.stmts.length).filterMap (fun i =>
+                (rp.stmts[i]?).bind fun s =>
+                  if s.lhsName == nm && !idxs.contains i && s.isSortNeutral then some (i, [s.withAgg sort.stateAgg])
+                  else none))
           | none => pure ()
       | _, _ => pure ()
   let out := rp.stmts.zipIdx.flatMap fun (s, i) =>

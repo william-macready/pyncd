@@ -625,7 +625,7 @@ def stateScatterBoolean : IO String :=
 
 `state_scatter_group_max`: two recurrence writers to one state, `Z[3 * p + k, t +1] := maxreduce(Wt[k, f] · E[p, f])` and the strided
 `Z[2 * q + 1, t +1] := maxreduce(B[q] · Z[q, t])` (o = 6, p = 2, k = 2, q = 2). The group is rewritten to one scratch scatter per writer
-and ONE `maxreduce` commit: the writers overlap at cell 1 (the fold is a max, not a sum) and cell 5 is covered by neither image (`-inf`).
+and ONE `maxreduce` commit: the writers overlap at cells 1 and 3 (the fold is a max, not a sum) and cells 2 and 5 are covered by neither image (`-inf`).
 The Lean value pins live in `ScatterSurfaceTest` (`grpMax`); this fixture runs the program on JAX against Lean's own `runDenseScan` /
 `runDenseScan32`. Donor: `stateTropProg`. -/
 

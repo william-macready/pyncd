@@ -671,6 +671,97 @@ def grpMaxNeutralCells : Array Float :=
 #guard agreeOf "Z" grpMaxNeutral [5, 3] grpMaxNeutralCells (grpMaxNeutralCells.map Float.toFloat32)
   (gsIn64 grpTropX [("A", [2, 2], #[0.5, 1, 2, 0.25])]) (gsIn32 grpTropX [("A", [2, 2], #[0.5, 1, 2, 0.25])])
 
+-- (2c) a sort-NEUTRAL base with an annotation of ANOTHER sort (`Z[o, 0] := minreduce(X[o])`, a plain copy) under a ONE-writer max-plus state: the base abstains
+-- from the vote, so the state is max-plus. After the rewrite the commit is a single scratch read, hence neutral too, and both writers of `Z` are neutral: the
+-- neutral base must adopt the group's `max`, or the fallback vote sees `min` against `max` and raises `scanStateAlgebraMismatch`. `A`, `Z0` as in (2).
+-- Step 1: [0.5, 3, 1.25, -inf, -inf]; step 2: [1, 5, 3.25, -inf, -inf] (cells 3 and 4 are never covered).
+def grpMaxMinBase : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f32 Z(o, t), X(o), A(p, k)
+  Z[o, 0] := minreduce(X[o])
+  Z[p + k, t +1] := maxreduce(A[p, k] · Z[p, t])
+}
+def grpMaxMinBaseCells : Array Float :=
+  #[0, 0.5, 1, 1, 3, 5, 2, 1.25, 3.25, 3, tsNegInf, tsNegInf, 4, tsNegInf, tsNegInf]
+#guard compErr grpMaxMinBase == none
+#guard agreeOf "Z" grpMaxMinBase [5, 3] grpMaxMinBaseCells (grpMaxMinBaseCells.map Float.toFloat32)
+  (gsIn64 grpTropX [("A", [2, 2], #[0.5, 1, 2, 0.25])]) (gsIn32 grpTropX [("A", [2, 2], #[0.5, 1, 2, 0.25])])
+
+-- (2d) max-plus group with a CARRY term, listed FIRST (the commit's slots come from the first writer): `Z[o] = max(.., Z[o])`. `A`, `B`, `Z0` as in
+-- (2). Step 1: the images give [0.5, 10, 1.25, 21, -inf] and the carry Z0 = [0, 1, 2, 3, 4]: Z1 = [0.5, 10, 2, 21, 4]. Step 2: the images give
+-- [1, 12, 10.25, 30, -inf] (cell 1: max(12, 10.5)) and the carry Z1: Z2 = [1, 12, 10.25, 30, 4]. A carry not folded by max would change cell 4 (a 4 survives only through the carry) or cell 2 (2, not 1.25).
+def grpMaxCarry : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f32 Z(o, t), X(o), A(p, k), B(q)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[p + k, t +1] := maxreduce(A[p, k] · Z[p, t])
+  Z[2 * q + 1, t +1] := maxreduce(B[q] · Z[q, t])
+}
+def grpMaxCarryCells : Array Float :=
+  #[0, 0.5, 1, 1, 10, 12, 2, 2, 10.25, 3, 21, 30, 4, 4, 4]
+#guard compErr grpMaxCarry == none
+#guard agreeOf "Z" grpMaxCarry [5, 3] grpMaxCarryCells (grpMaxCarryCells.map Float.toFloat32)
+  (gsIn64 grpTropX grpTropExtra) (gsIn32 grpTropX grpTropExtra)
+
+-- (2e) TWO states in one scan, each with its own group (the rewrite's bookkeeping across groups): `Z` is a scatter plus a carry, `Y` a scatter plus an
+-- EXTERNAL term. `A = [[1, 10], [2, 20]]`, `Z0 = [1, 2, 3]`, `Y0 = [1, 1, 1]`, `U[o, t] = 100 * 10^o * (t + 1)`. Z: step 1 = S + Z0 with S = [1, 14, 40]: [2, 16, 43];
+-- step 2 with S = [2, 52, 320]: [4, 68, 363]. Y: step 1 S = [1, 12, 20], + U[., 0] = [100, 1000, 10000]: [101, 1012, 10020]; step 2 S = [101, 3034, 20240],
+-- + U[., 1] = [200, 2000, 20000]: [301, 5034, 40240].
+def grpTwoStates : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), Y(o, t), X(o), V(o), A(p, k), U(o, t)
+  Z[o, 0] := X[o]
+  Y[o, 0] := V[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Y[p + k, t +1] := A[p, k] · Y[p, t]
+  Z[o, t +1] := Z[o, t]
+  Y[o, t +1] := U[o, t]
+}
+def grpTwoX : Array Float := #[1, 2, 3]
+def grpTwoExtra : List (String × List Nat × Array Float) :=
+  [("V", [3], #[1, 1, 1]), ("A", [2, 2], #[1, 10, 2, 20]),
+   ("U", [3, 3], #[100, 200, 300, 1000, 2000, 3000, 10000, 20000, 30000])]
+def grpTwoZ : Array Float := #[1, 2, 4, 2, 16, 68, 3, 43, 363]
+def grpTwoY : Array Float := #[1, 101, 301, 1, 1012, 5034, 1, 10020, 40240]
+#guard compErr grpTwoStates == none
+#guard agreeOf "Z" grpTwoStates [3, 3] grpTwoZ (grpTwoZ.map Float.toFloat32)
+  (gsIn64 grpTwoX grpTwoExtra) (gsIn32 grpTwoX grpTwoExtra)
+#guard agreeOf "Y" grpTwoStates [3, 3] grpTwoY (grpTwoY.map Float.toFloat32)
+  (gsIn64 grpTwoX grpTwoExtra) (gsIn32 grpTwoX grpTwoExtra)
+
+-- (2f) BOOLEAN group (AND inside a term, OR across the fold): `Z[p + k] = OR_{p+k=o} A[p, k] AND Z[p]` and `Z[2q + 1] = B[q] AND Z[q]`, o = 5,
+-- `A = [[1, 0], [1, 1]]`, `B = [1, 0]`, `Z0 = [1, 0, 1, 0, 0]`. Step 1: W1 = [1, 0, 0], W2 = cell 1: 1, cell 3: 0, so Z1 = [1, 1, 0, 0, 0] (the OVERLAP at cell 1
+-- is 0 OR 1 = 1: an AND of the writers would give 0). Step 2: W1 = [1, 1, 1], W2 = cell 1: 1, cell 3: 0: Z2 = [1, 1, 1, 0, 0] (cells 3 and 4 never covered: false).
+-- `Closed` is the one `f32` tensor that makes the schedule binary32, as in `boolState`.
+def boolGroup : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  predicate X(o), A(p, k), B(q)
+  predicate Z(o, t)
+  tensor f32 Closed(o)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[2 * q + 1, t +1] := B[q] · Z[q, t]
+  Closed[o] := Z[o, 2]
+}
+def bgIn64 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[5], #[1, 0, 1, 0, 0]⟩
+    |>.insert "A" ⟨[2, 2], #[1, 0, 1, 1]⟩ |>.insert "B" ⟨[2], #[1, 0]⟩
+def bgIn32 : NamedDenseEnv32 :=
+  ({} : NamedDenseEnv32).insert "X" ⟨[5], #[1, 0, 1, 0, 0]⟩
+    |>.insert "A" ⟨[2, 2], #[1, 0, 1, 1]⟩ |>.insert "B" ⟨[2], #[1, 0]⟩
+def bgCells : Array Float := #[1, 1, 1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0]
+#guard compErr boolGroup == none
+#guard ((ref64 boolGroup bgIn64).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float.toBits),
+        (runDecl64 boolGroup bgIn64).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float.toBits),
+        (run32 boolGroup bgIn32).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float32.toBits)) ==
+  (some ([5, 3], bgCells.map Float.toBits), some ([5, 3], bgCells.map Float.toBits),
+   some ([5, 3], (bgCells.map Float.toFloat32).map Float32.toBits))
+
 -- (3) MIN-PLUS, the same program with `minreduce`: step 1 the overlap cell 1 is min(1, 10) = 1, step 2 min(1.5, 10.5) = 1.5;
 -- the uncovered cell 4 is `+inf`. Z1 = [0.5, 1, 1.25, 21, +inf], Z2 = [1, 1.5, 1.25, 21, +inf].
 def grpMin : TLProgram := tlprog!{
