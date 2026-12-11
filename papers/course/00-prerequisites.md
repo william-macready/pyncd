@@ -229,6 +229,12 @@ This section follows [Appendix A](../semantics/categorical_operational_semantics
 
 The unique morphism out of an initial algebra is a definition by structural recursion; for $1\sqcup X$ it is recursion on $\mathbb{N}$.
 
+<a id="lem-0-lambek"></a>**Lambek's lemma.** If $(A,\alpha)$ is an initial $F$-algebra, then $\alpha:FA\to A$ is an isomorphism.
+
+*Proof.* The pair $(FA,F\alpha)$ is an algebra, so initiality gives a unique morphism $h:(A,\alpha)\to(FA,F\alpha)$, that is, $h\circ\alpha=F(\alpha)\circ F(h)$. The composite $\alpha\circ h:A\to A$ is an algebra endomorphism of $(A,\alpha)$, because $\alpha\circ h\circ\alpha=\alpha\circ F(\alpha)\circ F(h)=\alpha\circ F(\alpha\circ h)$. The identity is another, so $\alpha\circ h=\mathrm{id}_A$ by initiality. Then $h\circ\alpha=F(\alpha)\circ F(h)=F(\alpha\circ h)=F(\mathrm{id}_A)=\mathrm{id}_{FA}$. $\square$
+
+So $\alpha^{-1}:A\to FA$ is a *coalgebra* on the carrier of the initial algebra. For $\mathbb{N}$ it is the predecessor map $\mathbb{N}\to1\sqcup\mathbb{N}$, $0\mapsto\ast$, $n+1\mapsto n$ (Chapter 6, Proposition [6.7](06-scans.md#prop-6-7)). Dually, the structure map of a final coalgebra is an isomorphism.
+
 <a id="def-0-22"></a>**Definition 0.22 ($F$-coalgebra).** An *$F$-coalgebra* is a pair $(X,\gamma)$ with $\gamma:X\to FX$. A morphism $h:(X,\gamma)\to(Y,\delta)$ is a morphism $h:X\to Y$ with $\delta\circ h=F(h)\circ\gamma$.
 
 <a id="ex-0-23"></a>**Example 0.23 (transition systems).** Let $\mathcal{P}_{\mathrm{fin}}(X)$ be the set of finite subsets of $X$, with $\mathcal{P}_{\mathrm{fin}}(g)(S)=g[S]$ the image. A coalgebra $\gamma:X\to\mathcal{P}_{\mathrm{fin}}(X)$ is a *finitely branching transition system*: write $x\to y$ when $y\in\gamma(x)$. Every state has finitely many successors, possibly none. A morphism $h$ satisfies $h[\gamma(x)]=\delta(h(x))$, which says two things: transitions are preserved ($x\to y$ implies $h(x)\to h(y)$), and every transition out of $h(x)$ lifts to one out of $x$.
@@ -247,6 +253,13 @@ An invariant carries a unique coalgebra structure making $S\hookrightarrow X$ a 
 
 A measure is a transition-preserving map into $(\mathbb{N},>)$ (where $n\to m$ iff $m<n$) that need not reflect transitions. Example: the reference machine's $\mu(\sigma,\alpha,U)=\lvert U\rvert+\lvert\mathrm{Addr}_{\mathrm{Def}}\setminus\mathrm{dom}\,\sigma\rvert$ drops by $1$ at each CONTRIBUTE step (one fewer pending occurrence) and each PUBLISH step (one more published address). Configurations and the rules CONTRIBUTE and PUBLISH are defined in [Chapter 5, Section 3](05-operational.md#3-the-three-rules-and-the-machine-as-a-coalgebra); here only the arithmetic of $\mu$ matters. For `Scorer` on $\eta_1$ it starts at $7+5=12$, and a maximal run has $7$ CONTRIBUTE and $5$ PUBLISH steps, ending at $0$. The terminal UNDEFINED step, which leads to a failure configuration, is terminal there and is assigned measure $0$ in Chapter 5 and in the Lean `stateMeasure`.
 
+<a id="rem-0-recursion"></a>**Two kinds of recursion.** There are two ways to define a function by recursion, and Chapter 6 uses both.
+
+- *Out of an initial algebra (a fold).* The unique morphism $h:(\mathbb{N},[0,\mathrm{succ}])\to(A,\beta)$ is $h(0)=\beta_0$, $h(n+1)=\beta_1(h(n))$ (Proposition [0.21](#prop-0-21)). By Lambek's lemma this says $h=\beta\circ F(h)\circ\gamma$ with $\gamma$ the predecessor coalgebra: the value at a state is computed from the values at its predecessors. The recursion is justified because $\mathbb{N}$ is initial.
+- *Over a well-founded coalgebra.* For a finitely branching well-founded system $(X,\gamma)$ (Definition [0.25](#def-0-25)), Proposition [0.26](#prop-0-26) gives a measure $\mu$. A function whose value at $x$ is determined by its values at the successors $\gamma(x)$ is defined by induction on $\mu(x)$. The recursion is justified because the system is well-founded, not because anything is initial.
+
+The two agree on $(\mathbb{N},\gamma)$, where the second reads the successors of $n+1$ as $\{n\}$. They differ in what the rule may read: a fold reads only the previous value, while the second form lets the rule at $x$ read every successor in $\gamma(x)$, for instance all of $[n]$ in course-of-values recursion. We state no general theory of recursive coalgebras here. Chapter 6, Theorem [6.5](06-scans.md#thm-6-5) proves the second form for the dependency coalgebra of a ranked program, with a rule that depends on the point.
+
 **Final coalgebras (idea only).** A *final coalgebra* is a coalgebra $Z$ with exactly one morphism into it from every coalgebra. It is dual to the initial algebra. For a transition system it assigns each state its complete unfolded behaviour, so two states have the same image iff they are bisimilar (behaviourally indistinguishable); for $X\mapsto A\times X$ it is the set of infinite streams over $A$. We use it only by name.
 
 *Why this matters for an agentic coder.* A step function from configurations to their enabled successors is a coalgebra; "never fails" is an invariant and "terminates" is a measure. An invariant is proved once, by showing that it holds at the start and is preserved by every possible step, which covers all runs, whereas testing a few traces does not. Termination is proved by exhibiting a natural-number measure that strictly decreases at each step; without one, "it terminated on my tests" says nothing about other inputs. Because a step returns a set of successors, such proofs must cover every enabled step, not only the one the implementation happens to choose.
@@ -256,6 +269,8 @@ A measure is a transition-preserving map into $(\mathbb{N},>)$ (where $n\to m$ i
 - Safety properties are proved as invariants (subcoalgebras, Definition [0.24](#def-0-24)): the set of reachable configurations is closed under steps, and so is every set of configurations compatible with a candidate model.
 - Termination uses a measure $\mu$ that strictly decreases at each step (Proposition [0.26](#prop-0-26)), so the machine is well-founded.
 - Progress uses a rank certificate, which is a lax morphism from the machine to $(\mathbb{N},\mathrm{pred})$ and so gives such a measure for programs that have one.
+
+Chapter 6 ([Scans](06-scans.md)) uses the initial algebra of $1\sqcup X$ and Lambek's lemma to read a recurrence that reads one earlier slice as a fold (Theorem [6.8](06-scans.md#thm-6-8)), and the second kind of recursion above, over the dependency coalgebra and its rank, to define the unique solution of a ranked program (Theorem [6.5](06-scans.md#thm-6-5)).
 
 ## 6. Spans and pullbacks
 

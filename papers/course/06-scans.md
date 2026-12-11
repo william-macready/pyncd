@@ -6,7 +6,7 @@ The semantic authority is the specification: the finite-history example is Secti
 
 A word on honesty (CONVENTIONS Section 5). The names "fold" and "course-of-values recursion" are this course's reading of structures the specification already has. What is proved here is a statement about finite well-founded $\mathcal{P}_{\mathrm{fin}}$-coalgebras, by induction on a rank. It is not a general theory of recursive coalgebras.
 
-We use [Chapter 0](00-prerequisites.md#5-algebras-and-coalgebras) for $F$-algebras and the initial algebra of $1\sqcup X$ (Definition [0.20](00-prerequisites.md#def-0-20), Proposition [0.21](00-prerequisites.md#prop-0-21)), for coalgebras (Definition [0.22](00-prerequisites.md#def-0-22), Example [0.23](00-prerequisites.md#ex-0-23)) and for well-foundedness and measures (Definition [0.25](00-prerequisites.md#def-0-25), Proposition [0.26](00-prerequisites.md#prop-0-26)). From [Chapter 5](05-operational.md#8-ranks-and-progress) we use the dependency coalgebra and rank certificates (Definitions [5.24](05-operational.md#def-5-24) and [5.25](05-operational.md#def-5-25), Proposition [5.26](05-operational.md#prop-5-26)).
+We use [Chapter 0](00-prerequisites.md#5-algebras-and-coalgebras) for $F$-algebras and the initial algebra of $1\sqcup X$ (Definition [0.20](00-prerequisites.md#def-0-20), Proposition [0.21](00-prerequisites.md#prop-0-21), [Lambek's lemma](00-prerequisites.md#lem-0-lambek)), for the two kinds of recursion ([Two kinds of recursion](00-prerequisites.md#rem-0-recursion)), for coalgebras (Definition [0.22](00-prerequisites.md#def-0-22), Example [0.23](00-prerequisites.md#ex-0-23)) and for well-foundedness and measures (Definition [0.25](00-prerequisites.md#def-0-25), Proposition [0.26](00-prerequisites.md#prop-0-26)). From [Chapter 5](05-operational.md#8-ranks-and-progress) we use the dependency coalgebra and rank certificates (Definitions [5.24](05-operational.md#def-5-24) and [5.25](05-operational.md#def-5-25), Proposition [5.26](05-operational.md#prop-5-26)).
 
 ## 1. A recurrence program
 
@@ -54,7 +54,7 @@ For `Scorer` the recursion runs through the ranks of Chapter 5: $r=0$ on the eig
 
 The simplest recurrences read only the previous slice. Their recursion is the one Chapter 0 already named: the unique map out of the initial algebra of $1\sqcup X$.
 
-<a id="prop-6-7"></a>**Proposition 6.7 (the single-predecessor coalgebra).** Let $F(X)=1\sqcup X$ on $\mathbf{Set}$. The initial algebra $[0,\mathrm{succ}]:1\sqcup\mathbb{N}\to\mathbb{N}$ of Proposition [0.21](00-prerequisites.md#prop-0-21) is a bijection (Lambek's lemma for this functor), and its inverse
+<a id="prop-6-7"></a>**Proposition 6.7 (the single-predecessor coalgebra).** Let $F(X)=1\sqcup X$ on $\mathbf{Set}$. The initial algebra $[0,\mathrm{succ}]:1\sqcup\mathbb{N}\to\mathbb{N}$ of Proposition [0.21](00-prerequisites.md#prop-0-21) is a bijection ([Lambek's lemma](00-prerequisites.md#lem-0-lambek), which we also check directly below), and its inverse
 $$\gamma:\mathbb{N}\to1\sqcup\mathbb{N},\qquad\gamma(0)=\ast,\quad\gamma(n+1)=n,$$
 is an $F$-coalgebra (Definition [0.22](00-prerequisites.md#def-0-22)). For an $F$-algebra $(A,\beta)$ with $\beta=[\beta_0,\beta_1]$, a function $h:\mathbb{N}\to A$ is an algebra morphism iff $h=\beta\circ F(h)\circ\gamma$, that is, iff $h(0)=\beta_0$ and $h(n+1)=\beta_1(h(n))$. In particular there is exactly one such $h$.
 
