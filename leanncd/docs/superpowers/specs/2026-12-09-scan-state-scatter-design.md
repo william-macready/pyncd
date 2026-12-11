@@ -84,8 +84,10 @@ and the state's extent is refused by the existing extent agreement, exactly as f
 
 - `Z[2*p + k, c, t +1] := …` compiles and runs on the Lean reference, the checked plan, and JAX (f64 and f32),
   bit-for-bit equal to the hand-written two-statement form and matching an independent numpy model.
-- The rewrite is a single reusable function. Slice 2 (several writers) will extend it to merge writers
-  into one scratch, and slice 3 widens the trigger. Neither re-implements placement.
+- The rewrite is a single reusable function. Slice 2 (several writers) LANDED 2026-12-11 (record section 39):
+  the function now rewrites the group of recurrence writers of one state (one scratch per writer that is not a
+  commit term, ONE commit after the last writer, in the state's own sort), slice 1 being a group of one. Slice 3
+  widens the trigger (`Stmt.needsStateScratch`). Neither re-implements placement.
 
 ## Non-goals and anti-goals
 
