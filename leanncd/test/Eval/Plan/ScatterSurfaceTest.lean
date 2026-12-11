@@ -595,4 +595,162 @@ def tsMixedIn64 : NamedDenseEnv :=
 -- ... and the reference reports the sort conflict, so the rewrite did not turn it into an accepted program.
 #guard (refErr tropStateMixed tsMixedIn64).any (fun m => (m.splitOn "scanStateAlgebraMismatch").length > 1)
 
+/-! ### Several recurrence writers to ONE scan state (slice 2)
+
+The writers' contributions fold in the state's own sort exactly as top-level collection does (sum / max / min),
+through one scratch per non-term writer and ONE commit. EVERY leg (reference, plan64, plan32) agrees on a wrong
+merge (a `max` read as a sum, a tail cell padded `0` instead of `-inf`), so each pin below is computed BY HAND from
+the recurrence, with the overlap cells chosen so that sum, max and min differ. -/
+
+def gsIn64 (xs : Array Float) (extra : List (String × List Nat × Array Float)) : NamedDenseEnv :=
+  extra.foldl (fun e (n, sh, d) => e.insert n ⟨sh, d⟩) (({} : NamedDenseEnv).insert "X" ⟨[xs.size], xs⟩)
+def gsIn32 (xs : Array Float) (extra : List (String × List Nat × Array Float)) : NamedDenseEnv32 :=
+  extra.foldl (fun e (n, sh, d) => e.insert n ⟨sh, d.map Float.toFloat32⟩)
+    (({} : NamedDenseEnv32).insert "X" ⟨[xs.size], xs.map Float.toFloat32⟩)
+
+-- (1) SUM, three writers: a multi-axis scatter `Z[p + k]`, a strided single-axis scatter `Z[2q]` (the commit reads its
+-- cell 3 PAST the image 0..2, which holds 0) and a carry term. `A[p, k] = [[1, 10], [2, 20], [3, 30]]`, `B = [100, 1000]`,
+-- `Z0 = [1, 2, 3, 4]`. Step 1, `Z[o] = S1[o] + S2[o] + Z0[o]` with S1 = [1, 14, 49, 90] (cells 1 and 2 are overlaps:
+-- 10 + 4 = 14, 40 + 9 = 49), S2 = [200, 0, 4000, 0]: Z1 = [202, 16, 4052, 94]. Step 2: S1 = [202, 2052, 12476, 121560],
+-- S2 = [1600, 0, 94000, 0]: Z2 = [2004, 2068, 110528, 121654].
+def grpSum : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f32 Z(o, t), X(o), A(p, k), B(q)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[2 * q, t +1] := B[q] · Z[2 * q + 1, t]
+  Z[o, t +1] := Z[o, t]
+}
+def grpSumX : Array Float := #[1, 2, 3, 4]
+def grpSumExtra : List (String × List Nat × Array Float) :=
+  [("A", [3, 2], #[1, 10, 2, 20, 3, 30]), ("B", [2], #[100, 1000])]
+def grpSumCells : Array Float :=
+  #[1, 202, 2004, 2, 16, 2068, 3, 4052, 110528, 4, 94, 121654]
+#guard compErr grpSum == none
+#guard agreeOf "Z" grpSum [4, 3] grpSumCells (grpSumCells.map Float.toFloat32)
+  (gsIn64 grpSumX grpSumExtra) (gsIn32 grpSumX grpSumExtra)
+
+-- (2) MAX-PLUS, two writers, no carry: `Z[p + k] = max(A[p, k] + Z[p])` and `Z[2q + 1] = max(B[q] + Z[q])`. `A = [[0.5, 1], [2, 0.25]]`,
+-- `B = [10, 20]`, `Z0 = [0, 1, 2, 3, 4]`. The writers overlap at cell 1 (max(3, 10) = 10 at step 1, max(12, 10.5) = 12 at step 2: a sum
+-- would give 13 and 22.5, a min 3 and 10.5) and cell 4 is covered by NEITHER (the tail past both images): `-inf`, not `0`, and
+-- its base value 4 is overwritten by the state's `0_K` at step 1. Z1 = [0.5, 10, 1.25, 21, -inf], Z2 = [1, 12, 10.25, 30, -inf].
+def grpMax : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f32 Z(o, t), X(o), A(p, k), B(q)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := maxreduce(A[p, k] · Z[p, t])
+  Z[2 * q + 1, t +1] := maxreduce(B[q] · Z[q, t])
+}
+def grpTropX : Array Float := #[0, 1, 2, 3, 4]
+def grpTropExtra : List (String × List Nat × Array Float) :=
+  [("A", [2, 2], #[0.5, 1, 2, 0.25]), ("B", [2], #[10, 20])]
+def grpMaxCells : Array Float :=
+  #[0, 0.5, 1, 1, 10, 12, 2, 1.25, 10.25, 3, 21, 30, 4, tsNegInf, tsNegInf]
+#guard compErr grpMax == none
+#guard agreeOf "Z" grpMax [5, 3] grpMaxCells (grpMaxCells.map Float.toFloat32)
+  (gsIn64 grpTropX grpTropExtra) (gsIn32 grpTropX grpTropExtra)
+
+-- (2b) a sort-NEUTRAL writer (`Z[2q + 1] := Z[q]`: one read factor, default `sum` annotation) through its scratch in a max-plus group: the
+-- scratch must carry the STATE's sort (`max`), or its uncovered cells would pad `0` (real) instead of `-inf`. `q` is pinned to 2 so the
+-- writer is bounded. `A`, `Z0` as in (2). Step 1: W1 = [0.5, 3, 1.25], copy = cells 1, 3 take Z0[0] = 0, Z0[1] = 1: Z1 = [0.5, 3, 1.25, 1, -inf].
+-- Step 2: W1 = [1, 5, 3.25], copy = Z1[0] = 0.5 (cell 1), Z1[1] = 3 (cell 3): Z2 = [1, 5, 3.25, 3, -inf]. Cell 4 is `-inf`, not 0.
+def grpMaxNeutral : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  axis q : ℕ = 2
+  tensor f32 Z(o, t), X(o), A(p, k)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := maxreduce(A[p, k] · Z[p, t])
+  Z[2 * q + 1, t +1] := Z[q, t]
+}
+def grpMaxNeutralCells : Array Float :=
+  #[0, 0.5, 1, 1, 3, 5, 2, 1.25, 3.25, 3, 1, 3, 4, tsNegInf, tsNegInf]
+#guard compErr grpMaxNeutral == none
+#guard agreeOf "Z" grpMaxNeutral [5, 3] grpMaxNeutralCells (grpMaxNeutralCells.map Float.toFloat32)
+  (gsIn64 grpTropX [("A", [2, 2], #[0.5, 1, 2, 0.25])]) (gsIn32 grpTropX [("A", [2, 2], #[0.5, 1, 2, 0.25])])
+
+-- (3) MIN-PLUS, the same program with `minreduce`: step 1 the overlap cell 1 is min(1, 10) = 1, step 2 min(1.5, 10.5) = 1.5;
+-- the uncovered cell 4 is `+inf`. Z1 = [0.5, 1, 1.25, 21, +inf], Z2 = [1, 1.5, 1.25, 21, +inf].
+def grpMin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f32 Z(o, t), X(o), A(p, k), B(q)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := minreduce(A[p, k] · Z[p, t])
+  Z[2 * q + 1, t +1] := minreduce(B[q] · Z[q, t])
+}
+def grpMinCells : Array Float :=
+  #[0, 0.5, 1, 1, 1, 1.5, 2, 1.25, 1.25, 3, 21, 21, 4, tsPosInf, tsPosInf]
+#guard compErr grpMin == none
+#guard agreeOf "Z" grpMin [5, 3] grpMinCells (grpMinCells.map Float.toFloat32)
+  (gsIn64 grpTropX grpTropExtra) (gsIn32 grpTropX grpTropExtra)
+
+-- (4) TERMS: a multi-axis scatter, an EXTERNAL-only identity-row writer `U[o, t]` and a contraction `Y[o, g] · Z[g, t]`, the
+-- last two merged as commit terms (only the scatter gets a scratch). `A = [[1, 10], [2, 20]]`, `Y = [[1, 1, 0], [0, 2, 0], [1, 0, 3]]`,
+-- `U[o, t] = 100 * 10^o * (t + 1)`, `Z0 = [1, 2, 3]`. Step 1: S = [1, 14, 40], Y·Z0 = [3, 4, 10], U = [100, 1000, 10000]: Z1 = [104, 1018, 10050].
+-- Step 2: S = [104, 3076, 20360], Y·Z1 = [1122, 2036, 30254], U = [200, 2000, 20000]: Z2 = [1426, 7112, 70614].
+def grpTerms : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), A(p, k), Y(o, g), U(o, t)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[o, t +1] := U[o, t]
+  Z[o, t +1] := Y[o, g] · Z[g, t]
+}
+def grpTermsX : Array Float := #[1, 2, 3]
+def grpTermsExtra : List (String × List Nat × Array Float) :=
+  [("A", [2, 2], #[1, 10, 2, 20]), ("Y", [3, 3], #[1, 1, 0, 0, 2, 0, 1, 0, 3]),
+   ("U", [3, 3], #[100, 200, 300, 1000, 2000, 3000, 10000, 20000, 30000])]
+def grpTermsCells : Array Float := #[1, 104, 1426, 2, 1018, 7112, 3, 10050, 70614]
+#guard compErr grpTerms == none
+#guard agreeOf "Z" grpTerms [3, 3] grpTermsCells (grpTermsCells.map Float.toFloat32)
+  (gsIn64 grpTermsX grpTermsExtra) (gsIn32 grpTermsX grpTermsExtra)
+
+-- (5) a NONLINEAR identity-row writer goes through a plain scratch, never a commit term (the nonlinearity must not wrap the
+-- scatter): `relu(Y·Z)` is applied to the contraction alone. `Y = [[1, -1, 0], [0, -2, 0], [1, 0, 3]]`, `Z0 = [1, 2, 3]`.
+-- Step 1: S = [1, 14, 40], relu(Y·Z0) = relu([-1, -4, 10]) = [0, 0, 10]: Z1 = [1, 14, 50] (relu over the whole commit would give
+-- [0, 10, 50]). Step 2: S = [1, 38, 280], relu(Y·Z1) = relu([-13, -28, 151]) = [0, 0, 151]: Z2 = [1, 38, 431].
+def grpNonlin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), A(p, k), Y(o, g)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[o, t +1] := relu(Y[o, g] · Z[g, t])
+}
+def grpNonlinExtra : List (String × List Nat × Array Float) :=
+  [("A", [2, 2], #[1, 10, 2, 20]), ("Y", [3, 3], #[1, -1, 0, 0, -2, 0, 1, 0, 3])]
+def grpNonlinCells : Array Float := #[1, 1, 1, 2, 14, 38, 3, 50, 431]
+#guard compErr grpNonlin == none
+#guard agreeOf "Z" grpNonlin [3, 3] grpNonlinCells (grpNonlinCells.map Float.toFloat32)
+  (gsIn64 grpTermsX grpNonlinExtra) (gsIn32 grpTermsX grpNonlinExtra)
+
+-- (6) the refusals stay refusals. A mixed-sort group (max-plus scatter + SUM contraction) is not rewritten: the reference reports the
+-- sort conflict and the preflight the surviving multi-axis state row.
+def grpMixed : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), A(p, k), Y(o, g)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := maxreduce(A[p, k] · Z[p, t])
+  Z[o, t +1] := Y[o, g] · Z[g, t]
+}
+#guard (compErr grpMixed).any (fun m => (m.splitOn "multiAxisScatterLhs").length > 1)
+#guard (refErr grpMixed (gsIn64 grpTermsX grpNonlinExtra)).any
+  (fun m => (m.splitOn "scanStateAlgebraMismatch").length > 1)
+-- An EXTERNAL-only scatter writer in a group is refused as `extOnly` is (its scratch would be hoisted out of the scan); the
+-- state-reading scatter writer beside it is NOT half-rewritten.
+def grpExtScatter : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f32 Z(o, t), X(o), A(p, k), V(p, k, t)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[p + k, t +1] := V[p, k, t]
+}
+#guard (compErr grpExtScatter).any (fun m => (m.splitOn "multiAxisScatterLhs").length > 1)
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest
