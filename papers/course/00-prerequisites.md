@@ -80,7 +80,10 @@ $$\theta_{A,B}:\mathcal{D}(LA,B)\;\cong\;\mathcal{C}(A,RB),\qquad A\in\mathcal{C
 
 natural in $A$ and $B$. *Natural* means compatible with morphisms: for every $\mathcal{D}$-morphism $h:B\to B'$, $\mathcal{C}$-morphism $g:A'\to A$ and $\mathcal{D}$-morphism $\varphi:LA\to B$,
 
-$$\theta_{A,B'}(h\circ\varphi)=R(h)\circ\theta_{A,B}(\varphi),\qquad\theta_{A',B}(\varphi\circ L(g))=\theta_{A,B}(\varphi)\circ g.$$
+$$\begin{aligned}
+\theta_{A,B'}(h\circ\varphi)&=R(h)\circ\theta_{A,B}(\varphi)&&\text{(natural in }B\text{, along }h:B\to B'\text{)}\\
+\theta_{A',B}(\varphi\circ L(g))&=\theta_{A,B}(\varphi)\circ g&&\text{(natural in }A\text{, along }g:A'\to A\text{)}
+\end{aligned}$$
 
 Without this condition the bijections would carry no structure, since any two sets of the same size are in bijection. Equivalently, there are natural transformations $\eta:\mathrm{id}_{\mathcal{C}}\Rightarrow RL$ (the *unit*) and $\varepsilon:LR\Rightarrow\mathrm{id}_{\mathcal{D}}$ (the *counit*), with components $\eta_A:A\to RLA$ for $A\in\mathcal{C}$ and $\varepsilon_B:LRB\to B$ for $B\in\mathcal{D}$, satisfying the *triangle identities*
 
