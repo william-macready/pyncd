@@ -203,7 +203,7 @@ private def independentSlotNeighbor : SourceSnapshot :=
   let other : AxisSpec := ⟨"i", 19, .nat⟩
   ⟨⟨[.axis i (some 2), .axis other (some 2),
       .typedTensor .f64 "A" [i, other], .typedTensor .f64 "Y" []],
-    [.assign "Y" [] (rhs [[.read "A" [.axis i, .axis other]]])], {}, ∅⟩,
+    [.assign "Y" [] (rhs [[.read "A" [.axis i, .axis other]]])], {}, ∅, []⟩,
     [⟨2, .input, [2, 2]⟩, ⟨3, .output, []⟩], [⟨2, [2, 2], [2, 3, 5, 11]⟩]⟩
 
 private def independentRows : List Oracle.Contribution :=

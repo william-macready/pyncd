@@ -205,7 +205,7 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 40, "19 max-plus/real fixtures, the 18 min-plus ones, then the 3 state-scatter ones (max, min, the max group)"
+    assert len(fixtures) == 42, "19 max-plus/real fixtures, the 18 min-plus ones, then the 5 state-scatter ones (max, min, the max group, the diagonal row, the external-only diagonal)"
     bool_fixtures = checked_module.BOOLEAN
     assert len(bool_fixtures) == 20, "19 Boolean raw fixtures, then the state-scatter one"
     for f in fixtures + bool_fixtures:
@@ -278,6 +278,38 @@ def verify(precision, checked_path, logic_path=None):
         states = [a for a in outs if a.shape == (6, 3)]
         assert len(states) == 1, [a.shape for a in outs]
         assert np.array_equal(states[0], want_group), (jit, states[0], want_group)
+    # THE REPEATED-AXIS STATE ROW (slice 3) and the EXTERNALLY DRIVEN state scatter (scan-dependence marker), max-plus. `Z[j, j, t +1]` is a
+    # diagonal scratch scatter (destination (2, 2), flat cells {0, 3}) plus a commit; the off-diagonal cells are `-inf` from step 1 on. The
+    # external-only variant `maxreduce(U[j, t])` must bind `t` PER STEP: a hoisted scratch would `max`-contract it (step 1 diagonal [3, 4] instead of [3, -1]).
+    dx = np.asarray([[0.5, -1], [2, 1.5]], dtype=nd)
+    dv = np.asarray([1, -0.5], dtype=nd)
+    du = np.asarray([[3, 1, 2], [-1, 4, 0]], dtype=nd)
+
+    def diag_model(driven):
+        zs = [dx.copy()]
+        for step in range(2):
+            new = np.full((2, 2), -np.inf, dtype=nd)
+            for j in range(2):
+                new[j, j] = nd(dv[j] + zs[-1][j, j]) if driven == "state" else du[j, step]
+            zs.append(new)
+        return np.stack(zs, axis=-1)
+
+    for name, driven in (("state_scatter_diag_max", "state"), ("state_scatter_ext_max", "ext")):
+        f = by[name]
+        scatters = [n for n in f["scan" + suffix]["step"]["nodes"] if n.get("kind") == "scatter"]
+        assert len(scatters) == 1 and scatters[0]["algebra"] == "max_plus" and list(scatters[0]["dest_shape"]) == [2, 2], (name, scatters)
+        assert sorted(int(v) for v in scatters[0]["dest_flat_index"]) == [0, 3], (name, scatters)  # the diagonal only
+        want = diag_model(driven)
+        assert want[0, 1, 1] == -np.inf and want[1, 0, 2] == -np.inf, want
+        for jit in (False, True):
+            outs = [np.asarray(a) for a in run(f, jit)]
+            states = [a for a in outs if a.shape == (2, 2, 3)]
+            assert len(states) == 1, (name, [a.shape for a in outs])
+            assert np.array_equal(states[0], want), (name, jit, states[0], want)
+    hoisted = diag_model("ext").copy()
+    hoisted[0, 0, 1] = du[0].max()
+    hoisted[1, 1, 1] = du[1].max()
+    assert not np.array_equal(hoisted, diag_model("ext")), "hoisting `t` would be a visibly different value"
     # One check per direction. The min-plus hole starts at `+inf` (`pos_inf`), and the opposite infinity of the
     # false cast and a source infinity is NaN.
     for hole, opposing, is_inf in (("scan_context_holes", "false_source_opposing_infinity", np.isneginf),

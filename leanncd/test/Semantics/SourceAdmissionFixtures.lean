@@ -28,7 +28,7 @@ def specs : List TensorSpec :=
 def inputs : List InputBinding :=
   [⟨3, [2, 3], [1, 2, 3, 4, 5, 6]⟩, ⟨4, [2], [10, 20]⟩, ⟨6, [0], []⟩]
 
-def snapshot : SourceSnapshot := ⟨⟨decls, stmts, {}, ∅⟩, specs, inputs⟩
+def snapshot : SourceSnapshot := ⟨⟨decls, stmts, {}, ∅, []⟩, specs, inputs⟩
 
 structure TermView where
   bound : List UID

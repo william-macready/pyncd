@@ -48,7 +48,7 @@ private def exactFourLeg (run : ComparisonRun) (tensorUID declaration : Nat)
 private def duplicateTerms : SourceSnapshot :=
   ⟨⟨[.axis i (some 2), .typedTensor .f64 "A" [i], .typedTensor .f64 "Y" [i]],
     [.assign "Y" [.free i]
-      (rhs [[.read "A" [.axis i]], [.read "A" [.axis i]]])], {}, ∅⟩,
+      (rhs [[.read "A" [.axis i]], [.read "A" [.axis i]]])], {}, ∅, []⟩,
     [⟨1, .input, [2]⟩, ⟨2, .output, [2]⟩], [⟨1, [2], [5, 9]⟩]⟩
 
 private def duplicateTermOrigins (run : ComparisonRun) : Bool :=
@@ -91,7 +91,7 @@ private def packedMatrix (reordered : Bool) : SourceSnapshot :=
       .typedTensor .f64 "W" [i, k2], .typedTensor .f64 "X" xAxes,
       .typedTensor .f64 "Y" [i, j3]],
     [.assign "Y" [.free i, .free j3]
-      (rhs [[.read "W" [.axis i, .axis k2], .read "X" xSlots]])], {}, ∅⟩,
+      (rhs [[.read "W" [.axis i, .axis k2], .read "X" xSlots]])], {}, ∅, []⟩,
     [⟨3, .input, [2, 2]⟩, ⟨4, .input, xShape⟩, ⟨5, .output, [2, 3]⟩],
     [⟨3, [2, 2], [2, 3, 11, 13]⟩, ⟨4, xShape, xValues⟩]⟩
 

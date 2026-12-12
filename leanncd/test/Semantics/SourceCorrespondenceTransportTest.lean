@@ -8,7 +8,7 @@ namespace SourceCorrespondenceTransportTest
 private def transportSnapshot : SourceSnapshot :=
   ⟨⟨[.axis k (some 3), .axis e (some 0), .axis i (some 2),
       .tensor "A" [i, k], .tensor "Y" [i]],
-    [.assign "Y" [.free i] (rhs [[.read "A" [.axis i, .axis k]]])], {}, ∅⟩,
+    [.assign "Y" [.free i] (rhs [[.read "A" [.axis i, .axis k]]])], {}, ∅, []⟩,
     [⟨3, .input, [2, 3]⟩, ⟨4, .output, [2]⟩],
     [⟨3, [2, 3], [1, 2, 5, 10, 25, 45]⟩]⟩
 
@@ -299,7 +299,7 @@ private def nestedSnapshot : SourceSnapshot :=
       .tensor "A" [i, k], .tensor "B" [i], .tensor "S" []],
     [.assign "S" []
       (rhs [[.read "A" [.axis i, .axis k], .read "B" [.axis i],
-        .read "A" [.axis i, .axis k]]])], {}, ∅⟩,
+        .read "A" [.axis i, .axis k]]])], {}, ∅, []⟩,
     [⟨3, .input, [2, 3]⟩, ⟨4, .input, [2]⟩, ⟨5, .output, []⟩],
     [⟨3, [2, 3], [1 / 3, 2 / 3, 5, 10, 25, 45]⟩, ⟨4, [2], [2, 7]⟩]⟩
 

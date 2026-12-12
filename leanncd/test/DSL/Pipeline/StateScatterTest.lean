@@ -23,6 +23,14 @@ private def scheduled (p : TLProgram) : Option ScheduledProgram :=
 private def recurOf (sp : ScheduledProgram) : List Stmt :=
   (sp.stmts.filterMap fun | .scan _ _ _ r _ => some r | _ => none).flatten
 
+/-- The scratch names `desugarStateScatter` marks scan-dependent (the scan-dependence marker), in order; `none` if the
+program does not compile as far as that phase. -/
+private def scanSeedNames (p : TLProgram) : Option (List String) :=
+  match (assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=>
+      checkScatterNonlin >=> desugarStateScatter) p |>.run 0 with
+  | .ok rp _ => some (rp.scanSeeds.map (·.1))
+  | .error _ _ => none
+
 private def declNames (sp : ScheduledProgram) : List String := sp.decls.map Decl.name
 
 private def isScatterTo (n : String) : Stmt → Bool
@@ -137,7 +145,7 @@ def upStateClash : TLProgram := tlprog!{
 }
 
 
-/-- `upState` driven only by an external read `U[p, t]`: the scratch would not join the scan, so no rewrite. -/
+/-- `upState` driven only by an external read `U[p, t]`: the scratch is SEEDED as scan-dependent (the marker), so it is rewritten. -/
 def extOnly : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 8
@@ -181,11 +189,15 @@ def extOnly : TLProgram := tlprog!{
 #guard (scheduled upStateMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
 #guard (scheduled upStateMixed).any fun sp =>
   (recurOf sp).any fun s => s.lhsName == "Z" && slotKinds s == ["affine", "free", "iterNext"]
--- (e) a state scatter whose right-hand side reads no scan-dependent name is not rewritten (the scratch would be
--- hoisted out of the scan and `t` contracted, a silent wrong value): no scratch declared, the write still names `Z`.
-#guard (scheduled extOnly).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
-#guard (scheduled extOnly).any fun sp =>
-  (recurOf sp).any fun s => s.lhsName == "Z" && slotKinds s == ["affine", "free", "iterNext"]
+-- (e) a state scatter whose right-hand side reads no scan-dependent name IS rewritten, its scratch carrying the scan-dependence
+-- marker (without it the scratch would be hoisted out of the scan and `t` contracted, a silent wrong value). Values are
+-- pinned in `ScatterSurfaceTest` (`extOnly`).
+#guard (scheduled extOnly).any fun sp => ((recurOf sp).filter (isScatterTo "Z__scatter")).length == 1
+#guard (scheduled extOnly).any fun sp => commitReads sp == some ["Z__scatter"]
+-- the marker is recorded for exactly the scratch that needs it, over the state's iteration axis.
+#guard scanSeedNames extOnly == some ["Z__scatter"]
+-- a scratch that reads the state needs no marker.
+#guard scanSeedNames upState == some []
 
 -- (d) a user name equal to the generated one forces a longer one.
 #guard (scheduled upStateClash).any fun sp =>
@@ -308,8 +320,8 @@ def groupMixed : TLProgram := tlprog!{
 #guard (scheduled groupMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
 #guard (scheduled groupMixed).any fun sp => (zWrites sp).length == 2
 
-/-- An EXTERNAL-only scatter writer in a group: its scratch would be hoisted out of the scan, so the WHOLE group
-is left as written (no half rewrite: the state-reading scatter writer is not rewritten either). -/
+/-- An EXTERNAL-only scatter writer in a group: its scratch is seeded (marked scan-dependent), so the group is
+rewritten as a unit: two scratches, one commit. -/
 def groupExtScatter : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 4
@@ -318,11 +330,13 @@ def groupExtScatter : TLProgram := tlprog!{
   Z[p + k, t +1] := A[p, k] · Z[p, t]
   Z[p + k, t +1] := V[p, k, t]
 }
-#guard (scheduled groupExtScatter).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
-#guard (scheduled groupExtScatter).any fun sp => (zWrites sp).length == 2
+#guard (scheduled groupExtScatter).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
+#guard (scheduled groupExtScatter).any fun sp => (zWrites sp).length == 1
+-- only the external-only writer's scratch is marked.
+#guard scanSeedNames groupExtScatter == some ["Z__scatter2"]
 
-/-- No half rewrite, second case: the state-reading scatter writer is fine, but a NONLINEAR external-only
-writer needs a plain scratch that would be hoisted: the whole group stays as written. -/
+/-- A NONLINEAR external-only identity-row writer needs a plain scratch (never a commit term); the scratch is marked
+scan-dependent, so it stays inside the scan. -/
 def groupExtNonlin : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 3
@@ -331,8 +345,9 @@ def groupExtNonlin : TLProgram := tlprog!{
   Z[p + k, t +1] := A[p, k] · Z[p, t]
   Z[o, t +1] := relu(U[o, t])
 }
-#guard (scheduled groupExtNonlin).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
-#guard (scheduled groupExtNonlin).any fun sp => (zWrites sp).length == 2
+#guard (scheduled groupExtNonlin).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
+#guard (scheduled groupExtNonlin).any fun sp => (zWrites sp).length == 1
+#guard scanSeedNames groupExtNonlin == some ["Z__scatter2"]
 
 /-- Two identity-row writers and NO writer that needs a scratch: nothing triggers, so nothing moves
 (they keep today's `duplicateStateResult`). -/
@@ -387,5 +402,118 @@ def groupOtherAxis : TLProgram := tlprog!{
   Z[q, t +1] := B[q] · Z[q, t]
 }
 #guard (scheduled groupOtherAxis).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
+
+/-! ### The repeated-axis state row (slice 3)
+
+A state row whose slots (the iteration slot aside) repeat an axis, `Z[j, j, t +1]` or `Z[2 * j, j, t +1]`, is a diagonal
+placement the native state path cannot take, so it triggers the rewrite exactly like a multi-axis row. -/
+
+/-- A diagonal state row. -/
+def diagState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := V[j] · Z[j, j, t]
+}
+#guard (scheduled diagState).any fun sp => ((recurOf sp).filter (isScatterTo "Z__scatter")).length == 1
+#guard (scheduled diagState).any fun sp => commitReads sp == some ["Z__scatter"]
+-- the scratch has the state's axes minus the iteration axis and keeps both repeated slots; the commit is over the state's own axes.
+#guard (scheduled diagState).any fun sp => axesOf sp "Z__scatter" == some ["o", "d"]
+#guard (scheduled diagState).any fun sp =>
+  (recurOf sp).any fun s => isScatterTo "Z__scatter" s && slotKinds s == ["free", "free"]
+#guard (scheduled diagState).any fun sp =>
+  (zWrites sp).all fun s => slotKinds s == ["free", "free", "iterNext"]
+-- it reads the state, so it needs no marker.
+#guard scanSeedNames diagState == some []
+
+/-- A strided-and-repeated row (`2 * j` beside `j`). -/
+def diagStrided : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[2 * j, j, t +1] := V[j] · Z[2 * j, j, t]
+}
+#guard (scheduled diagStrided).any fun sp =>
+  (recurOf sp).any fun s => isScatterTo "Z__scatter" s && slotKinds s == ["affine", "free"]
+#guard (scheduled diagStrided).any fun sp => commitReads sp == some ["Z__scatter"]
+
+/-- A diagonal row driven only by an external tensor: rewritten AND marked. -/
+def diagExt : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), U(j, t)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := U[j, t]
+}
+#guard scanSeedNames diagExt == some ["Z__scatter"]
+#guard (scheduled diagExt).any fun sp => commitReads sp == some ["Z__scatter"]
+
+/-- A diagonal writer beside an identity-row carry: the carry stays a commit TERM, the diagonal gets the scratch. -/
+def diagGroup : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := V[j] · Z[j, j, t]
+  Z[o, d, t +1] := Z[o, d, t]
+}
+#guard (scheduled diagGroup).any fun sp => commitReads sp == some ["Z__scatter", "Z"]
+#guard (scheduled diagGroup).any fun sp => (zWrites sp).length == 1
+
+/-- A scratch that reads only the capture of ANOTHER scan (`S` runs over `u`) and the external `U[p, t]`: it depends on `u`, not on this
+state's iteration axis `t`, so it is marked as depending on `t` too. Unmarked it would be emitted after the scans and `t` summed
+away; marked, it spans two scan components, which `finalizeScans` refuses loudly. -/
+def crossScan : TLProgram := tlprog!{
+  iter u = 3
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 S(p, u), A(p), Z(o, t), X(o), U(p, t)
+  S[p, 0] := A[p]
+  S[p, u +1] := S[p, u]
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := S[p, 2] · U[p, t]
+}
+#guard scanSeedNames crossScan == some ["Z__scatter"]
+#guard (scheduled crossScan).isNone
+
+/-- A look-ahead read (`U[j, t + 1]`, `Z[j, j, t + 1]`) is a `causalityViolation` that `finalizeScans` reports for a state recurrence only, never
+for a per-step intermediate; the rewrite turns the writer into an intermediate, so it must leave a look-ahead writer as written. -/
+def aheadDiag : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), U(j, t)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := U[j, t + 1]
+}
+def aheadMulti : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), U(p, t)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := U[p, t + 1]
+}
+def aheadState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := V[j] · Z[j, j, t + 1]
+}
+#guard (scheduled aheadDiag).isNone
+#guard (scheduled aheadMulti).isNone
+#guard (scheduled aheadState).isNone
+#guard scanSeedNames aheadDiag == some []
 
 end LeanNCD.StateScatterTest

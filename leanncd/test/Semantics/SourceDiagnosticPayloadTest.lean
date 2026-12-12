@@ -172,7 +172,7 @@ private def profileSnapshot (values : List ℚ) (terms : List (List Nat)) : Sour
   let names := (List.range values.length).map fun index => s!"I{index}"
   ⟨⟨names.map (fun name => .typedTensor .f64 name []) ++ [.typedTensor .f64 "O" []],
       [.assign "O" [] (rhs (terms.map fun term =>
-        term.map fun index => .read s!"I{index}" []))], {}, ∅⟩,
+        term.map fun index => .read s!"I{index}" []))], {}, ∅, []⟩,
     (List.range values.length).map (fun index => ⟨index, .input, []⟩) ++
       [⟨values.length, .output, []⟩],
     values.zipIdx.map fun (value, index) => ⟨index, [], [value]⟩⟩

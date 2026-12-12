@@ -649,6 +649,43 @@ def stateGroupMaxEnv : NamedDenseEnv :=
 def stateScatterGroup : IO String :=
   blScanFixture "state_scatter_group_max" stateGroupMaxProg stateGroupMaxEnv
 
+/-! ### The repeated-axis state row and the externally driven state scatter, max-plus (slice 3 and the scan-dependence marker)
+
+`state_scatter_diag_max`: the diagonal state row `Z[j, j, t +1] := maxreduce(V[j] · Z[j, j, t])` on `Z(o = 2, d = 2, t)`, rewritten to a
+diagonal scratch scatter plus a commit; the off-diagonal cells are `-inf` from step 1 on. `state_scatter_ext_max`: the same diagonal
+driven ONLY by the external `U[j, t]`: the scratch is marked scan-dependent, so `t` is bound per step (a hoisted scratch would
+`max`-contract it). The Lean value pins live in `ScatterSurfaceTest` (`diagMax`, `diagExt`); these run the programs on JAX against Lean's
+own `runDenseScan` / `runDenseScan32`. Donor: `stateGroupMaxProg`. -/
+
+def stateDiagMaxProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := maxreduce(V[j] · Z[j, j, t])
+}
+
+def stateDiagMaxEnv : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" (dense [2, 2] #[0.5, -1, 2, 1.5]) |>.insert "V" (dense [2] #[1, -0.5])
+
+def stateExtMaxProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), U(j, t)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := maxreduce(U[j, t])
+}
+
+def stateExtMaxEnv : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" (dense [2, 2] #[0.5, -1, 2, 1.5]) |>.insert "U" (dense [2, 3] #[3, 1, 2, -1, 4, 0])
+
+/-- The two diagonal state-scatter fixtures (appended to `ADVERSARIAL`). -/
+def stateScatterDiag : IO (List String) := do
+  return [← blScanFixture "state_scatter_diag_max" stateDiagMaxProg stateDiagMaxEnv,
+          ← blScanFixture "state_scatter_ext_max" stateExtMaxProg stateExtMaxEnv]
+
 end JaxBridge.MaxPlusSmoke
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
@@ -660,7 +697,8 @@ def main (args : List String) : IO Unit := do
   let mn ← JaxBridge.MaxPlusSmoke.minCases
   let stTrop ← JaxBridge.MaxPlusSmoke.stateScatterTropical
   let stGrp ← JaxBridge.MaxPlusSmoke.stateScatterGroup
-  let st := stTrop ++ [stGrp]
+  let stDiag ← JaxBridge.MaxPlusSmoke.stateScatterDiag
+  let st := stTrop ++ [stGrp] ++ stDiag
   let stb ← JaxBridge.MaxPlusSmoke.stateScatterBoolean
   IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx, zero] ++ iv ++ mn ++ st) ++ "\n]\n" ++
     "BOOLEAN = [\n" ++ String.intercalate ",\n" (bl ++ [stb]) ++ "\n]\n")

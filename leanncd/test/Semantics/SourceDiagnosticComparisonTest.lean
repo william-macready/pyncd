@@ -18,7 +18,7 @@ private def matrixSnapshot : SourceSnapshot :=
     [.assign "Y" [.free i, .free j]
       (rhs [[.read "W" [.axis i, .axis k], .read "X" [.axis k, .axis j]]]),
      .assign "Z" [.free i, .free j] (rhs [[.read "Y" [.axis i, .axis j]]])],
-    {}, ∅⟩,
+    {}, ∅, []⟩,
     [⟨3, .input, [2, 3]⟩, ⟨4, .input, [3, 4]⟩,
      ⟨5, .output, [2, 4]⟩, ⟨6, .output, [2, 4]⟩],
     [⟨3, [2, 3], [1, 2, 3, 4, 5, 6]⟩,

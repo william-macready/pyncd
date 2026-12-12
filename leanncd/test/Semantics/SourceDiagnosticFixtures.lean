@@ -11,11 +11,11 @@ def vectorSnapshot : SourceSnapshot :=
       .typedTensor .f64 "A" [i, k], .typedTensor .f64 "B" [i],
       .typedTensor .f64 "Y" [i], .typedTensor .f64 "Empty" [e],
       .typedTensor .f64 "Diagonal" [i, i]],
-    stmts, {}, ∅⟩, specs, inputs⟩
+    stmts, {}, ∅, []⟩, specs, inputs⟩
 
 def scalarSnapshot : SourceSnapshot :=
   ⟨⟨[.typedTensor .f64 "A" [], .typedTensor .f64 "Y" []],
-    [.assign "Y" [] (rhs [[.read "A" []]])], {}, ∅⟩,
+    [.assign "Y" [] (rhs [[.read "A" []]])], {}, ∅, []⟩,
     [⟨0, .input, []⟩, ⟨1, .output, []⟩], [⟨0, [], [3]⟩]⟩
 
 end SourceDiagnosticFixtures

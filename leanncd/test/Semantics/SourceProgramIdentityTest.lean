@@ -334,7 +334,7 @@ example (source : AdmittedSource)
     oldState oldComplete oldSuccess newState newComplete newSuccess
 
 private def emptyPermutationCompletes : Bool :=
-  match admitSource ⟨⟨[], [], {}, ∅⟩, [], []⟩ with
+  match admitSource ⟨⟨[], [], {}, ∅, []⟩, [], []⟩ with
   | .error _ => false
   | .ok source =>
     let p := permuteStatements source (Equiv.refl _)
