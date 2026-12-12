@@ -1357,13 +1357,19 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
       unless radv.length == comp.length && comp.all (fun u => radv.contains u) do
         throw (CompileError.inconsistentScanAxes
           s!"{r.lhsName}: coupled scan statements advance over different axis sets (each must advance over the component's full axis set)")
-    -- validation concerns only the genuine state recurrences: per-step intermediates have no base
-    -- case and read the state at the current step, so neither check applies to them.
+    -- the base-case check concerns only the genuine state recurrences (per-step intermediates have no base case);
+    -- the causality check covers the state recurrences and, below, the per-step intermediates.
     for r in stateRecur do
       unless baseStmts.any (fun b => b.lhsName == r.lhsName) do
         throw (CompileError.missingBaseCase r.lhsName)
       for u in comp do
         if readsIterAhead r u then throw (CompileError.causalityViolation r.lhsName)
+    -- the same causality rule holds for a per-step INTERMEDIATE: it is recomputed at the current step, so a look-ahead read
+    -- (`E[o] := U[o, t + 1] · Z[o, t]`) has no value to see. (Only fed intermediates: a post-scan statement ranges over the axis.)
+    for s in nonPre do
+      if isInter s then
+        for u in comp do
+          if readsIterAhead s u then throw (CompileError.causalityViolation s.lhsName)
     -- FAIL LOUD (KG-scanprojection): an `isInter` statement (a per-step intermediate with no
     -- base case, or one written under a state's name) whose OWN LHS references the component's
     -- iteration axis is ambiguous — it looks like the user wants a per-step read-out tracked across

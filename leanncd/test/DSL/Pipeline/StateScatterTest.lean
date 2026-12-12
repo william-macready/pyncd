@@ -31,6 +31,12 @@ private def scanSeedNames (p : TLProgram) : Option (List String) :=
   | .ok rp _ => some (rp.scanSeeds.map (·.1))
   | .error _ _ => none
 
+/-- Why the program fails to compile (the `CompileError`, as text); `none` if it compiles to a schedule. -/
+private def schedError (p : TLProgram) : Option String :=
+  match p.compileToScheduled.run 0 with
+  | .ok _ _ => none
+  | .error e _ => some ((repr e).pretty 1000)
+
 private def declNames (sp : ScheduledProgram) : List String := sp.decls.map Decl.name
 
 private def isScatterTo (n : String) : Stmt → Bool
@@ -482,7 +488,9 @@ def crossScan : TLProgram := tlprog!{
   Z[2 * p + k, t +1] := S[p, 2] · U[p, t]
 }
 #guard scanSeedNames crossScan == some ["Z__scatter"]
-#guard (scheduled crossScan).isNone
+-- the refusal is the loud cross-component one, not some other failure
+#guard schedError crossScan ==
+  some "LeanNCD.CompileError.shapeMismatch \"Z__scatter: per-step intermediate spans multiple scan components\" \"a single scan component\""
 
 /-- A look-ahead read (`U[j, t + 1]`, `Z[j, j, t + 1]`) is a `causalityViolation` that `finalizeScans` reports for a state recurrence only, never
 for a per-step intermediate; the rewrite turns the writer into an intermediate, so it must leave a look-ahead writer as written. -/
@@ -511,9 +519,55 @@ def aheadState : TLProgram := tlprog!{
   Z[o, d, 0] := X[o, d]
   Z[j, j, t +1] := V[j] · Z[j, j, t + 1]
 }
-#guard (scheduled aheadDiag).isNone
-#guard (scheduled aheadMulti).isNone
-#guard (scheduled aheadState).isNone
+#guard schedError aheadDiag == some "LeanNCD.CompileError.causalityViolation \"Z\""
+#guard schedError aheadMulti == some "LeanNCD.CompileError.causalityViolation \"Z\""
+#guard schedError aheadState == some "LeanNCD.CompileError.causalityViolation \"Z\""
 #guard scanSeedNames aheadDiag == some []
+
+/-! ### A hand-written per-step intermediate that reads its iteration axis ahead
+
+`finalizeScans` checked `readsIterAhead` on state recurrences only, so a per-step INTERMEDIATE (a non-iteration statement folded into the
+recurrence body) with a look-ahead read compiled; the rewrite above is one way to produce such a statement, a user can also write one. -/
+
+/-- An intermediate reading the external `U` ahead. -/
+def handAheadExt : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o), U(o, t), E(o)
+  Z[o, 0] := X[o]
+  E[o] := U[o, t + 1] · Z[o, t]
+  Z[o, t +1] := E[o]
+}
+/-- An intermediate reading the STATE ahead. -/
+def handAheadState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o), E(o)
+  Z[o, 0] := X[o]
+  E[o] := Z[o, t + 1]
+  Z[o, t +1] := E[o]
+}
+/-- The accept neighbour: the same intermediate reading the CURRENT step. -/
+def handNow : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o), U(o, t), E(o)
+  Z[o, 0] := X[o]
+  E[o] := U[o, t] · Z[o, t]
+  Z[o, t +1] := E[o]
+}
+#guard schedError handAheadExt == some "LeanNCD.CompileError.causalityViolation \"E\""
+#guard schedError handAheadState == some "LeanNCD.CompileError.causalityViolation \"E\""
+#guard schedError handNow == none
+/-- Scope: a POST-scan statement (it ranges over the scan axis as an ordinary axis, fed by no recurrence) may read the state ahead. -/
+def handPost : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o), D(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  D[o, t] := Z[o, t + 1]
+}
+#guard schedError handPost == none
 
 end LeanNCD.StateScatterTest

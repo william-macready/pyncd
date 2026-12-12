@@ -3096,6 +3096,14 @@ Not covered by a mutant: the `c != 0` filter of `placementUids` (a zero net coef
 (present since slice 1: the old guard passed it too). `joinsScan` now asks for a dependence on the state's OWN iteration axes, so such a scratch is marked and spans two components, which `finalizeScans` refuses loudly (`StateScatterTest` `crossScan`; the
 pre-fix code is the mutant, both pins were red). (2) `finalizeScans` checks `readsIterAhead` on a state RECURRENCE only, and the rewrite turns the writer into a per-step intermediate, so a look-ahead writer
 (`Z[j, j, t +1] := U[j, t + 1]`, `... := V[j] · Z[j, j, t + 1]`, `Z[2*p + k, t +1] := U[p, t + 1]`) lost its `causalityViolation` (probe: it compiled and ran; the state look-ahead was still refused by the plan's `stateReadCausalIn`, not by the reference).
-`rewriteGroup` now leaves a look-ahead writer as written (`aheadDiag`, `aheadMulti`, `aheadState` pins, red before). A plain identity-row look-ahead was already `causalityViolation`. Not changed: a HAND-WRITTEN intermediate reading `Z[j, t + 1]` is still unchecked (pre-existing, not part of this branch).
+`rewriteGroup` now leaves a look-ahead writer as written (`aheadDiag`, `aheadMulti`, `aheadState` pins, red before). A plain identity-row look-ahead was already `causalityViolation`. A HAND-WRITTEN intermediate reading ahead was still unchecked after this branch; see the addendum below.
+
+### Addendum 2026-12-12: look-ahead on per-step intermediates, and the `crossScan` pin
+
+`finalizeScans` now applies `readsIterAhead` to a fed per-step INTERMEDIATE as well as to the state recurrences (`causalityViolation <intermediate name>`), so a hand-written
+`E[o] := U[o, t + 1] · Z[o, t]` or `E[o] := Z[o, t + 1]` is refused like the recurrence forms (both compiled before; probe in `StateScatterTest`, `handAheadExt`, `handAheadState`; accept neighbours `handNow` and
+`handPost`, a post-scan statement may read ahead). The `ahead*` and `crossScan` pins now compare the exact `CompileError` (`schedError`), so another failure can no longer satisfy them:
+`crossScan` is `shapeMismatch "Z__scatter: per-step intermediate spans multiple scan components" "a single scan component"`. Hand mutants, all killed: the intermediate check never throws; widened to every statement;
+the cross-component error text changed; `joinsScan` back to any scan dependence.
 
 **Parked.** A repeated-axis BASE row (`Z[j, j, 0]`, refused as before). The source-free row `Z[0*j, t +1]` (needs a reference change). Colliding placements ACROSS steps stay refused. Diagnostics of a refused rewritten group still name the synthetic scratch.
