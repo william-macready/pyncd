@@ -3074,7 +3074,7 @@ gets no marker, so every earlier program compiles identically. A general rule "a
 `Tot[j] := X[j, t]` (a loop-invariant contraction) would be pulled into the scan. Design choice kept: seed only the scratches that fail the old
 `joinsScan` test (seeding every scratch would be equivalent in value but moves more).
 Hand pins (`ScatterSurfaceTest`, `X = [1, 2, 3, 4]`, `U = [[10, 20, 30], [100, 200, 300]]`): `extOnly` = `[1,10,20 | 2,10,20 | 3,100,200 | 4,100,200]`
-(the hoisted value is 60 in every later cell), `grpExtScatter` (a state-reading and an external-only scatter writer in ONE group, no half rewrite)
+(the hoisted value is `[60, 60, 600, 600]` in every later step), `grpExtScatter` (a state-reading and an external-only scatter writer in ONE group, no half rewrite)
 `[1,101,301 | 2,514,3038 | 3,440,11080 | 4,0,0]`, `grpExtNonlin` (the first value pin for an external-only NONLINEAR writer beside a scatter writer: `relu` wraps `U` alone, the
 scatter values are negative so a relu around the whole commit would show) `[1,6,6 | 2,-6,-66 | 3,-40,122]`. Each on the reference, the binary64 plan and the binary32 plan.
 The old refusal pins (`extOnly`, `groupExtScatter`, `groupExtNonlin` in `StateScatterTest`, `extOnly`, `grpExtScatter` in `ScatterSurfaceTest`) flipped to the accepted behaviour on purpose.
@@ -3090,5 +3090,12 @@ Hand pins, reference == plan64 == plan32 (`ScatterSurfaceTest`): `diagStrided` `
 JAX: two max-plus fixtures, `state_scatter_diag_max` and `state_scatter_ext_max` (`evalplan_maxplus_smoke.py`, an independent numpy model, one scatter node of dest shape (2, 2) over flat cells {0, 3};
 the external-only one must bind `t` per step). Hand mutants (all killed): trigger never fires on a repeated axis; affine slots name no axis; repeat test inverted; free slots name no axis; repeat needs three occurrences.
 Not covered by a mutant: the `c != 0` filter of `placementUids` (a zero net coefficient such as `j - j`), which no fixture spells.
+
+**Review (one reader, no prior context) and its follow-ups.** The seed plumbing, the trigger, `placementUids` against the plan's `scanPlacementUids` and every hand pin were confirmed. Two real defects, both fixed test-first:
+(1) a scratch that depends only on ANOTHER scan (`Z[2*p + k, t +1] := S[p, 2] · U[p, t]`, `S` a scan over `u`) was not marked, because `joinsScan` asked for any scan dependence; it was emitted after the scans and its `t` summed away
+(present since slice 1: the old guard passed it too). `joinsScan` now asks for a dependence on the state's OWN iteration axes, so such a scratch is marked and spans two components, which `finalizeScans` refuses loudly (`StateScatterTest` `crossScan`; the
+pre-fix code is the mutant, both pins were red). (2) `finalizeScans` checks `readsIterAhead` on a state RECURRENCE only, and the rewrite turns the writer into a per-step intermediate, so a look-ahead writer
+(`Z[j, j, t +1] := U[j, t + 1]`, `... := V[j] · Z[j, j, t + 1]`, `Z[2*p + k, t +1] := U[p, t + 1]`) lost its `causalityViolation` (probe: it compiled and ran; the state look-ahead was still refused by the plan's `stateReadCausalIn`, not by the reference).
+`rewriteGroup` now leaves a look-ahead writer as written (`aheadDiag`, `aheadMulti`, `aheadState` pins, red before). A plain identity-row look-ahead was already `causalityViolation`. Not changed: a HAND-WRITTEN intermediate reading `Z[j, t + 1]` is still unchecked (pre-existing, not part of this branch).
 
 **Parked.** A repeated-axis BASE row (`Z[j, j, 0]`, refused as before). The source-free row `Z[0*j, t +1]` (needs a reference change). Colliding placements ACROSS steps stay refused. Diagnostics of a refused rewritten group still name the synthetic scratch.

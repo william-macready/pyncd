@@ -458,7 +458,7 @@ def extIn32 : NamedDenseEnv32 :=
 #guard agreeOf "Z" extState [4, 3] #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000]
   #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000] extIn64 extIn32
 -- `extOnly` by hand: step t writes Z[2p + k, t + 1] = U[p, t], so step 1 = [10, 10, 100, 100] and step 2 = [20, 20, 200, 200]
--- (the hoisted, `t`-contracted value would be 60 in every cell of every later step).
+-- (the hoisted, `t`-contracted value would be `[60, 60, 600, 600]` in every later step).
 #guard compErr extOnly == none
 #guard agreeOf "Z" extOnly [4, 3] #[1, 10, 20, 2, 10, 20, 3, 100, 200, 4, 100, 200]
   #[1, 10, 20, 2, 10, 20, 3, 100, 200, 4, 100, 200] extIn64 extIn32

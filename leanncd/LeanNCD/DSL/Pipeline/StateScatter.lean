@@ -60,7 +60,9 @@ state (`Z[2*p + k, t +1] := U[p, t]` with `U` external) would be hoisted out as 
 axis is dependent" rule is unsafe (a legitimate loop-invariant `Tot[j] := X[j, t]` is a contraction), so the rewrite
 MARKS exactly such a scratch: `ResolvedProgram.scanSeeds` records `(scratch name, the state's iteration-axis UIDs)`,
 `lowerArith` carries it to `LoweredProgram.scanSeeds`, and `finalizeScans` seeds `scanDependence` with it. A scratch that
-already reads a scan-dependent name gets no marker, so nothing admitted before moves. An external-only identity-row
+already reads a name depending on the state's OWN iteration axes gets no marker, so nothing admitted before moves; one that reads only a
+different scan's names (`Z[2*p + k, t +1] := S[p, 2] · U[p, t]` with `S` a scan over `u`) is marked too, and then spans two scan components, which
+`finalizeScans` refuses loudly instead of summing `t` away. An external-only identity-row
 writer is still a commit TERM and needs neither scratch nor marker, since the commit carries the `iterNext` slot.
 
 **Neutral writers.** A sort-neutral writer abstains from the vote (`writerVotes`), so a scratch it feeds, and every neutral base of
@@ -160,7 +162,7 @@ private structure GroupRewrite where
 annotation `agg`): the scratch declarations and per-writer replacements, and the one commit. `none`, leaving the
 group untouched, if ANY writer cannot be rewritten (the state is not a `tensor` / `typedTensor` / `predicate`,
 a rank mismatch, a scan slot other than `.iterNext`, an iteration slot placed differently from the first writer's,
-or a scratch that would not join the scan). -/
+or a writer that reads its iteration axis ahead, which keeps its `causalityViolation`). -/
 private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl : Decl) (nm : String)
     (agg : AggOp) (ws : List Stmt) : Option (GroupRewrite × Stmt) := do
   let axes ← scatterableAxes? decl
@@ -172,6 +174,9 @@ private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl 
     guard (ls.length == axes.length)
     guard (ls.map iterKey == key)
     guard (ls.all (fun | .iterAt .. => false | _ => true))
+    -- `finalizeScans` checks causality (`readsIterAhead`) on a state RECURRENCE only, never on a per-step intermediate, which
+    -- the rewritten writer becomes: a look-ahead writer is left as written so it still reports `causalityViolation`
+    guard (!(s.iterInfo.any fun it => readsIterAhead s it.axis.uid))
     if !s.needsStateScratch && isTermWriter axes ls rhs then
       acc := { acc with legs := acc.legs ++ [[]], terms := acc.terms ++ rhs.body.terms }
     else
@@ -196,8 +201,11 @@ private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl 
 `lowerArith`. -/
 def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   let dep := scanDependence rp.stmts
-  -- the scratch joins the scan only if the right-hand side reads something scan-dependent
-  let joinsScan (s : Stmt) : Bool := s.readNames.any (fun r => !(dep.getD r []).isEmpty)
+  -- the scratch joins THIS state's scan only if the right-hand side reads something that depends on the state's own iteration axes
+  -- (a read that depends on another scan only does not: the scratch is then marked, and spans two components)
+  let joinsScan (s : Stmt) : Bool :=
+    let own := s.iterInfo.map (·.axis.uid)
+    s.readNames.any (fun r => (dep.getD r []).any own.contains)
   let names := ((rp.stmts.filter Stmt.needsStateScratch).map Stmt.lhsName).eraseDups
   let mut used := programNames rp
   let mut decls := rp.decls

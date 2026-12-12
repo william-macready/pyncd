@@ -466,4 +466,54 @@ def diagGroup : TLProgram := tlprog!{
 #guard (scheduled diagGroup).any fun sp => commitReads sp == some ["Z__scatter", "Z"]
 #guard (scheduled diagGroup).any fun sp => (zWrites sp).length == 1
 
+/-- A scratch that reads only the capture of ANOTHER scan (`S` runs over `u`) and the external `U[p, t]`: it depends on `u`, not on this
+state's iteration axis `t`, so it is marked as depending on `t` too. Unmarked it would be emitted after the scans and `t` summed
+away; marked, it spans two scan components, which `finalizeScans` refuses loudly. -/
+def crossScan : TLProgram := tlprog!{
+  iter u = 3
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 S(p, u), A(p), Z(o, t), X(o), U(p, t)
+  S[p, 0] := A[p]
+  S[p, u +1] := S[p, u]
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := S[p, 2] · U[p, t]
+}
+#guard scanSeedNames crossScan == some ["Z__scatter"]
+#guard (scheduled crossScan).isNone
+
+/-- A look-ahead read (`U[j, t + 1]`, `Z[j, j, t + 1]`) is a `causalityViolation` that `finalizeScans` reports for a state recurrence only, never
+for a per-step intermediate; the rewrite turns the writer into an intermediate, so it must leave a look-ahead writer as written. -/
+def aheadDiag : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), U(j, t)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := U[j, t + 1]
+}
+def aheadMulti : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), U(p, t)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := U[p, t + 1]
+}
+def aheadState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := V[j] · Z[j, j, t + 1]
+}
+#guard (scheduled aheadDiag).isNone
+#guard (scheduled aheadMulti).isNone
+#guard (scheduled aheadState).isNone
+#guard scanSeedNames aheadDiag == some []
+
 end LeanNCD.StateScatterTest
