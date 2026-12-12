@@ -872,4 +872,120 @@ def grpExtNonlinCells : Array Float := #[1, 6, 6, 2, -6, -66, 3, -40, 122]
 #guard agreeOf "Z" grpExtNonlin [3, 3] grpExtNonlinCells (grpExtNonlinCells.map Float.toFloat32)
   (gsIn64 #[1, 2, 3] grpExtNonlinExtra) (gsIn32 #[1, 2, 3] grpExtNonlinExtra)
 
+/-! ### Scatter into a scan state, slice 3: the repeated-axis state row
+
+`Z[2*j, j, t +1] := V[j] · Z[2*j, j, t]` names the axis `j` in two slots, a diagonal placement. The reference has always
+admitted it; the plan refused it (`duplicateAxisInLhs` on the state row) although a SCRATCH scatter admits the diagonal.
+`desugarStateScatter` now rewrites it onto a scratch scatter plus a commit, like a multi-axis row. Every expected cell is computed
+BY HAND (all legs agree on a wrong merge or hoist): the cells off the diagonal image are the sort's `0_K` from step 1 on. -/
+
+/-- `Z(o = 4, d = 2, t)`, `X[o, d] = 2o + d + 1`, `V = [10, 100]`: only `(0, 0)` and `(2, 1)` are written. Step 1 =
+`10 * X[0,0]` = 10 and `100 * X[2,1]` = 600, step 2 = 100 and 60000; everything else is 0 from step 1 on. -/
+def diagStrided : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[2 * j, j, t +1] := V[j] · Z[2 * j, j, t]
+}
+def diagStridedExtra : List (String × List Nat × Array Float) :=
+  [("X", [4, 2], #[1, 2, 3, 4, 5, 6, 7, 8]), ("V", [2], #[10, 100])]
+def diagStridedCells : Array Float :=
+  #[1, 10, 100, 2, 0, 0, 3, 0, 0, 4, 0, 0, 5, 0, 0, 6, 600, 60000, 7, 0, 0, 8, 0, 0]
+#guard compErr diagStrided == none
+#guard agreeOf "Z" diagStrided [4, 2, 3] diagStridedCells (diagStridedCells.map Float.toFloat32)
+  (gsIn64 #[] diagStridedExtra) (gsIn32 #[] diagStridedExtra)
+
+/-- The plain diagonal `Z[j, j, t +1]` on `Z(o = 2, d = 2, t)`, `X = [[1, 2], [3, 4]]`, `V = [10, 100]`: step 1 diagonal
+= [10, 400], step 2 = [100, 40000]. -/
+def diagPlain : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := V[j] · Z[j, j, t]
+}
+def diagPlainExtra : List (String × List Nat × Array Float) :=
+  [("X", [2, 2], #[1, 2, 3, 4]), ("V", [2], #[10, 100])]
+def diagPlainCells : Array Float := #[1, 10, 100, 2, 0, 0, 3, 0, 0, 4, 400, 40000]
+#guard compErr diagPlain == none
+#guard agreeOf "Z" diagPlain [2, 2, 3] diagPlainCells (diagPlainCells.map Float.toFloat32)
+  (gsIn64 #[] diagPlainExtra) (gsIn32 #[] diagPlainExtra)
+
+/-- The same diagonal driven only by an EXTERNAL `U[j, t]` (the marker's case, on a repeated-axis row): `U = [[10, 20, 30],
+[100, 200, 300]]`, step 1 diagonal = [10, 100], step 2 = [20, 200]. -/
+def diagExt : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), U(j, t)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := U[j, t]
+}
+def diagExtExtra : List (String × List Nat × Array Float) :=
+  [("X", [2, 2], #[1, 2, 3, 4]), ("U", [2, 3], #[10, 20, 30, 100, 200, 300])]
+def diagExtCells : Array Float := #[1, 10, 20, 2, 0, 0, 3, 0, 0, 4, 100, 200]
+#guard compErr diagExt == none
+#guard agreeOf "Z" diagExt [2, 2, 3] diagExtCells (diagExtCells.map Float.toFloat32)
+  (gsIn64 #[] diagExtExtra) (gsIn32 #[] diagExtExtra)
+
+/-- A repeated-axis writer in a GROUP, beside an identity-row carry (a commit TERM): `Z1 = diag(V · Z0) + Z0`, so step 1 =
+[[11, 2], [3, 404]], step 2 = [[121, 2], [3, 40804]]. -/
+def diagGroup : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := V[j] · Z[j, j, t]
+  Z[o, d, t +1] := Z[o, d, t]
+}
+def diagGroupCells : Array Float := #[1, 11, 121, 2, 2, 2, 3, 3, 3, 4, 404, 40804]
+#guard compErr diagGroup == none
+#guard agreeOf "Z" diagGroup [2, 2, 3] diagGroupCells (diagGroupCells.map Float.toFloat32)
+  (gsIn64 #[] diagPlainExtra) (gsIn32 #[] diagPlainExtra)
+
+/-- Max-plus and min-plus: the off-diagonal cells are `-inf` / `+inf` from step 1 on (the sort's `0_K`), the diagonal adds `V`:
+`X = [[1, 2], [3, 4]]`, `V = [10, 100]`; step 1 diagonal = [11, 104], step 2 = [21, 204]. -/
+def diagMax : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := maxreduce(V[j] · Z[j, j, t])
+}
+def diagMaxCells : Array Float :=
+  #[1, 11, 21, 2, tsNegInf, tsNegInf, 3, tsNegInf, tsNegInf, 4, 104, 204]
+#guard compErr diagMax == none
+#guard agreeOf "Z" diagMax [2, 2, 3] diagMaxCells (diagMaxCells.map Float.toFloat32)
+  (gsIn64 #[] diagPlainExtra) (gsIn32 #[] diagPlainExtra)
+def diagMin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := minreduce(V[j] · Z[j, j, t])
+}
+def diagMinCells : Array Float :=
+  #[1, 11, 21, 2, tsPosInf, tsPosInf, 3, tsPosInf, tsPosInf, 4, 104, 204]
+#guard compErr diagMin == none
+#guard agreeOf "Z" diagMin [2, 2, 3] diagMinCells (diagMinCells.map Float.toFloat32)
+  (gsIn64 #[] diagPlainExtra) (gsIn32 #[] diagPlainExtra)
+
+-- A repeated-axis BASE row stays refused (the base is not rewritten; the plan's `duplicateAxisInLhs` on a base block). Out of scope.
+def diagBase : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), V(j)
+  Z[j, j, 0] := V[j]
+  Z[o, d, t +1] := Z[o, d, t]
+}
+#guard (planErr64 diagBase (gsIn64 #[] diagPlainExtra)).any (·.isSome)
+#guard (planErr32 diagBase (gsIn32 #[] diagPlainExtra)).any (·.isSome)
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

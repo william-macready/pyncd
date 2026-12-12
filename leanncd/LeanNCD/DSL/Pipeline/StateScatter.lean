@@ -39,14 +39,16 @@ the writers `Stmt.needsStateScratch` names (the multi-axis rows, the trigger) an
 row and a NONLINEAR writer (via a plain scratch; a nonlinearity would wrap the whole commit if it were a term).
 
 **Narrow trigger, so nothing admitted today moves.** A group is rewritten only if some writer
-`needsStateScratch`: an `.iterNext` slot AND an `.affine` slot that `scatterAffineClass` calls `.multiAxis`.
+`needsStateScratch`: an `.iterNext` slot AND either an `.affine` slot that `scatterAffineClass` calls `.multiAxis` or a
+REPEATED AXIS among the other slots (`Z[j, j, t +1]`, `Z[2 * j, j, t +1]`, slice 3: the reference admits such a diagonal row, the
+plan's `compileScan` refuses it as `duplicateAxisInLhs` on a state row, while a scratch scatter admits it).
 Groups of identity-row writers and state rows the native path already takes (free, strided single-axis, a lowered
-constant) keep it. The group is rewritten WHOLE or not at all (no half rewrite). It is left as written when:
+constant) keep it. A repeated-axis BASE row (`Z[j, j, 0]`) is not rewritten and stays refused by the plan. The group is rewritten WHOLE or not at all (no half rewrite). It is left as written when:
 the state is not a `tensor` / `typedTensor` / `predicate` declaration of matching rank (a `linear` declaration),
 a writer's slots are not the declaration's rank or place the iteration slot differently, a slot is a scan slot
 other than `.iterNext`, a writer of the name is not an `.assign` (hand-built `.scatter`, `recurMorphism`), the
 writers' votes conflict (`writerSort?` is `none`: a mixed sort keeps `scanStateAlgebraMismatch`, this phase must
-not second-guess it), or a scratch would not join the scan (below). The sort is `writerSort?` over EVERY writer
+not second-guess it), (a scratch that would not join the scan is MARKED, below, not refused). The sort is `writerSort?` over EVERY writer
 of the name, base and recurrence, the same vote `scanStateAlgebra` and `desugarMultiWriters` count (a
 `predicate` destination votes `bool` whatever the annotation, so a Boolean state with a `maxreduce`
 recurrence is rewritten).
@@ -70,14 +72,31 @@ equals no declared, written or read name of the program. -/
 
 namespace LeanNCD
 
+/-- The UIDs a row's placement slots name, the iteration slot aside: a `free` / `freeNorm` slot its axis, an `.affine` slot the
+axes with a nonzero net coefficient (`2 * j` names `j` once, `j - j` none). The plan's `scanPlacementUids` computes the same
+list for its `duplicateAxisInLhs` check. -/
+private def placementUids (ls : List LHSSlot) : List UID :=
+  ls.flatMap fun
+    | .affine e =>
+        let (_, cf) := idxAffineForm e
+        let us := (cf.map (·.2)).eraseDups
+        (us.zip (idxDensify cf us)).filterMap fun (u, c) => if c != 0 then some u else none
+    | .free a | .freeNorm a => [a.uid]
+    | _ => []
+
+/-- A row that places one axis in two slots (`Z[j, j, t +1]`, `Z[2 * j, j, t +1]`): a diagonal placement. -/
+private def hasRepeatedAxis (ls : List LHSSlot) : Bool :=
+  let us := placementUids ls
+  us.eraseDups.length != us.length
+
 /-- THE predicate "this state writer needs a scratch": a recurrence write into a state that the native state
-path cannot place (an `.iterNext` slot plus a multi-axis affine slot). It is the trigger of the rewrite and
-the reason a writer is never a commit term. Its sort is whatever its `agg` and destination say. (Slice 3
-widens it by the repeated-axis state row.) -/
+path cannot place: an `.iterNext` slot plus either a multi-axis affine slot or a repeated axis (a diagonal, slice 3).
+It is the trigger of the rewrite and the reason a writer is never a commit term. Its sort is whatever its `agg` and
+destination say. -/
 def Stmt.needsStateScratch : Stmt → Bool
   | .assign _ ls _ =>
       ls.any (fun | .iterNext _ => true | _ => false) &&
-      ls.any (fun | .affine e => scatterAffineClass e == .multiAxis | _ => false)
+      (ls.any (fun | .affine e => scatterAffineClass e == .multiAxis | _ => false) || hasRepeatedAxis ls)
   | _ => false
 
 /-- A declaration's axes when it is a `tensor` / `typedTensor` / `predicate` (the sorts a scratch scatter

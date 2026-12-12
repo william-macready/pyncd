@@ -403,4 +403,67 @@ def groupOtherAxis : TLProgram := tlprog!{
 }
 #guard (scheduled groupOtherAxis).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
 
+/-! ### The repeated-axis state row (slice 3)
+
+A state row whose slots (the iteration slot aside) repeat an axis, `Z[j, j, t +1]` or `Z[2 * j, j, t +1]`, is a diagonal
+placement the native state path cannot take, so it triggers the rewrite exactly like a multi-axis row. -/
+
+/-- A diagonal state row. -/
+def diagState : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := V[j] · Z[j, j, t]
+}
+#guard (scheduled diagState).any fun sp => ((recurOf sp).filter (isScatterTo "Z__scatter")).length == 1
+#guard (scheduled diagState).any fun sp => commitReads sp == some ["Z__scatter"]
+-- the scratch has the state's axes minus the iteration axis and keeps both repeated slots; the commit is over the state's own axes.
+#guard (scheduled diagState).any fun sp => axesOf sp "Z__scatter" == some ["o", "d"]
+#guard (scheduled diagState).any fun sp =>
+  (recurOf sp).any fun s => isScatterTo "Z__scatter" s && slotKinds s == ["free", "free"]
+#guard (scheduled diagState).any fun sp =>
+  (zWrites sp).all fun s => slotKinds s == ["free", "free", "iterNext"]
+-- it reads the state, so it needs no marker.
+#guard scanSeedNames diagState == some []
+
+/-- A strided-and-repeated row (`2 * j` beside `j`). -/
+def diagStrided : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[2 * j, j, t +1] := V[j] · Z[2 * j, j, t]
+}
+#guard (scheduled diagStrided).any fun sp =>
+  (recurOf sp).any fun s => isScatterTo "Z__scatter" s && slotKinds s == ["affine", "free"]
+#guard (scheduled diagStrided).any fun sp => commitReads sp == some ["Z__scatter"]
+
+/-- A diagonal row driven only by an external tensor: rewritten AND marked. -/
+def diagExt : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), U(j, t)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := U[j, t]
+}
+#guard scanSeedNames diagExt == some ["Z__scatter"]
+#guard (scheduled diagExt).any fun sp => commitReads sp == some ["Z__scatter"]
+
+/-- A diagonal writer beside an identity-row carry: the carry stays a commit TERM, the diagonal gets the scratch. -/
+def diagGroup : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[j, j, t +1] := V[j] · Z[j, j, t]
+  Z[o, d, t +1] := Z[o, d, t]
+}
+#guard (scheduled diagGroup).any fun sp => commitReads sp == some ["Z__scatter", "Z"]
+#guard (scheduled diagGroup).any fun sp => (zWrites sp).length == 1
+
 end LeanNCD.StateScatterTest

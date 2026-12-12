@@ -3060,3 +3060,35 @@ Direct path, one worktree, no plan document, no new mutation-manifest entry. Sli
 **Verification.** `StateScatterTest`: structural pins (scratch and commit shape, commit after the last writer, commit `agg` for sum / max / min, nonlinear never a term, plain-scratch slot, other-axis row not a term, all the whole-group refusals, no trigger = no move). `ScatterSurfaceTest`: value pins computed BY HAND, reference == plan64 == plan32, because every leg agrees on a wrong merge: sum overlap with a tail cell read past a strided image (`grpSum`), max-plus overlap where max differs from sum and an uncovered `-inf` cell (`grpMax`), min-plus (`grpMin`), a neutral writer in a max-plus group (`grpMaxNeutral`), external and contraction terms (`grpTerms`), a nonlinear writer beside a scatter (`grpNonlin`), the mixed-sort and external-only-scatter refusals. Ten hand mutants (commit `agg` dropped, nonlinearity check removed from the term test, `joinsScan` removed, neutral scratch agg removed, commit at the first writer, iteration-slot guard removed, sort vote replaced by real, term writers' terms dropped, one scratch name for all, any `.free` axis accepted as identity): 10/10 killed. JAX fixtures `state_scatter_group` / `state_scatter_group32` (three writers: multi-axis row, strided row overlapping its odd rows, carry; two scatter nodes plus one commit in the step) and `state_scatter_group_max` (max-plus, overlap and an uncovered tail), Lean == JAX eager and jit, plus independent numpy models with wrong-model gaps.
 
 **Parked.** Externally driven state scatter (scratch marker, section 37). Slice 3 (the repeated-axis state row `Z[2*j, j, t+1]`: refused by the plan, accepted by the reference). A group of identity-row writers alone still gives `duplicateStateResult` (nothing triggers; unchanged). Diagnostics of a refused rewritten group still name the synthetic scratch.
+
+## 40. Scatter into the scan state, the scan-dependence marker and slice 3: the repeated-axis state row (2026-12-11)
+
+Direct path, one worktree, two commits (marker, then slice 3), no plan document. Sections 37-39 parked both items.
+
+**The marker (externally driven state scatter).** Section 37's hoisting bug (`Z[2*p + k, t +1] := U[p, t]`, `U` external: the scratch reads no state,
+so `finalizeScans` hoists it and contracts `t`) was fixed by REFUSING the rewrite. The rewrite now MARKS such a scratch instead:
+`scanSeeds : List (String x List UID)` on `ResolvedProgram` and `LoweredProgram` records `(scratch name, the state's iteration-axis UIDs)`;
+`desugarStateScatter` records it for exactly the scratch whose right-hand side reads no scan-dependent name (`rewriteGroup`'s `seed`),
+`lowerArith` carries it, and `finalizeScans` seeds `scanDependence` with it (`scanDependence stmts (seeds := [])`). A scratch that already reads a scan-dependent name
+gets no marker, so every earlier program compiles identically. A general rule "an external read indexed by the iteration axis is dependent" is NOT used:
+`Tot[j] := X[j, t]` (a loop-invariant contraction) would be pulled into the scan. Design choice kept: seed only the scratches that fail the old
+`joinsScan` test (seeding every scratch would be equivalent in value but moves more).
+Hand pins (`ScatterSurfaceTest`, `X = [1, 2, 3, 4]`, `U = [[10, 20, 30], [100, 200, 300]]`): `extOnly` = `[1,10,20 | 2,10,20 | 3,100,200 | 4,100,200]`
+(the hoisted value is 60 in every later cell), `grpExtScatter` (a state-reading and an external-only scatter writer in ONE group, no half rewrite)
+`[1,101,301 | 2,514,3038 | 3,440,11080 | 4,0,0]`, `grpExtNonlin` (the first value pin for an external-only NONLINEAR writer beside a scatter writer: `relu` wraps `U` alone, the
+scatter values are negative so a relu around the whole commit would show) `[1,6,6 | 2,-6,-66 | 3,-40,122]`. Each on the reference, the binary64 plan and the binary32 plan.
+The old refusal pins (`extOnly`, `groupExtScatter`, `groupExtNonlin` in `StateScatterTest`, `extOnly`, `grpExtScatter` in `ScatterSurfaceTest`) flipped to the accepted behaviour on purpose.
+`test/Semantics/*` anonymous `ResolvedProgram` literals gained the fifth field. Hand mutants (all killed, restored byte-identical): restore the `joinsScan` guard; never record the seed;
+seed with no axes; `lowerArith` drops `scanSeeds`; `finalizeScans` ignores `lp.scanSeeds`.
+
+**Slice 3: the repeated-axis state row.** `Stmt.needsStateScratch` now also fires when the non-iteration slots name one axis twice (`placementUids`: a `free`/`freeNorm` slot its axis, an
+`.affine` slot its axes with a nonzero net coefficient, the same list as the plan's `scanPlacementUids`). `Z[j, j, t +1]` and `Z[2*j, j, t +1]` are then rewritten like a multi-axis row onto a diagonal scratch scatter
+(a scratch scatter admits the diagonal; the plan refused it only on a STATE row, `duplicateAxisInLhs`) plus a commit over the state's own axes. The reference accepted these rows already, with the same values.
+Hand pins, reference == plan64 == plan32 (`ScatterSurfaceTest`): `diagStrided` `Z[2*j, j, t +1] := V[j] · Z[2*j, j, t]` on `Z(4, 2, t)` (`X[o,d] = 2o+d+1`, `V = [10, 100]`: cells (0,0) and (2,1) written, the rest 0 from step 1:
+(0,0) `1,10,100`, (2,1) `6,600,60000`); `diagPlain` `Z[j, j, t +1]` on `Z(2, 2, t)`; `diagExt` (external-only diagonal, uses the marker); `diagGroup` (a diagonal writer beside an identity-row carry commit term);
+`diagMax` / `diagMin` (off-diagonal `-inf` / `+inf` from step 1). `diagBase` (`Z[j, j, 0]`) pins that a repeated-axis BASE row stays refused by both plans. Structural pins in `StateScatterTest`.
+JAX: two max-plus fixtures, `state_scatter_diag_max` and `state_scatter_ext_max` (`evalplan_maxplus_smoke.py`, an independent numpy model, one scatter node of dest shape (2, 2) over flat cells {0, 3};
+the external-only one must bind `t` per step). Hand mutants (all killed): trigger never fires on a repeated axis; affine slots name no axis; repeat test inverted; free slots name no axis; repeat needs three occurrences.
+Not covered by a mutant: the `c != 0` filter of `placementUids` (a zero net coefficient such as `j - j`), which no fixture spells.
+
+**Parked.** A repeated-axis BASE row (`Z[j, j, 0]`, refused as before). The source-free row `Z[0*j, t +1]` (needs a reference change). Colliding placements ACROSS steps stay refused. Diagnostics of a refused rewritten group still name the synthetic scratch.

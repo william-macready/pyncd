@@ -58,9 +58,10 @@ hand-written one.
 **Scan membership guard (added after review).** `finalizeScans` keeps a non-iteration statement in the
 recurrence only if it transitively reads a scan state. A scratch whose right-hand side reads none (only
 externals, e.g. `Z[2*p + k, t +1] := U[p, t]`) would be hoisted out and `t` contracted, a silent wrong
-value. So the rewrite also requires the right-hand side to read a scan-dependent name, using the same
-dependency computation as `finalizeScans` (`scanDependence`, extracted and shared). Externally driven state
-scatters stay refused and are parked (they need a marker on the scratch).
+value. SUPERSEDED (record section 40): such a scratch is now MARKED scan-dependent (`scanSeeds`, seeded into
+`scanDependence` by `finalizeScans`) instead of the rewrite being refused, so externally driven state scatters
+are accepted. The marker is explicit because "an external read indexed by the iteration axis is dependent" is
+unsafe in general (a legitimate loop-invariant `Tot[j] := X[j, t]`).
 
 **Rewrite.** For `S[s₁ … sₙ, iterNext] := rhs`:
 1. a fresh scratch `Tmp` declared as the state's declaration with the iteration dimension(s) removed
@@ -87,7 +88,7 @@ and the state's extent is refused by the existing extent agreement, exactly as f
 - The rewrite is a single reusable function. Slice 2 (several writers) LANDED 2026-12-11 (record section 39):
   the function now rewrites the group of recurrence writers of one state (one scratch per writer that is not a
   commit term, ONE commit after the last writer, in the state's own sort), slice 1 being a group of one. Slice 3
-  widens the trigger (`Stmt.needsStateScratch`). Neither re-implements placement.
+  (LANDED 2026-12-11, record section 40) widened the trigger (`Stmt.needsStateScratch`) by the repeated-axis state row. Neither re-implements placement.
 
 ## Non-goals and anti-goals
 
