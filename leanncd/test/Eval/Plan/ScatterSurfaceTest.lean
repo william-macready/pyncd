@@ -426,9 +426,9 @@ def predScanStridedBase : TLProgram := tlprog!{
 #guard (planErr64 predScanStridedBase).any (·.isSome)
 #guard (planErr32 predScanStridedBase).any (·.isSome)
 
--- `desugarStateScatter` only rewrites a statement whose scratch would JOIN the scan (its right-hand side reads a scan-dependent
--- name). `extOnly` reads only the external `U[p, t]`: rewritten, the scratch would be hoisted out of the scan and `t` contracted
--- (a silent wrong value: `Z[., 1]` = 10 + 20 + 30 instead of 10), so it stays as written and the plan refuses it as before.
+-- `desugarStateScatter` rewrites a state scatter whose right-hand side reads NO scan-dependent name too, and marks its scratch
+-- scan-dependent (`scanSeeds`). `extOnly` reads only the external `U[p, t]`: without the marker the scratch would be hoisted out of
+-- the scan and `t` contracted (a silent wrong value: `Z[., 1]` = 10 + 20 + 30 instead of 10). Pinned by hand below, after `extIn64`.
 def extOnly : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 4
@@ -438,8 +438,6 @@ def extOnly : TLProgram := tlprog!{
   Z[o, 0] := X[o]
   Z[2 * p + k, t +1] := U[p, t]
 }
-#guard compErr extOnly ==
-  some "preflight LeanNCD.Eval.Plan.CapabilityError.multiAxisScatterLhs \"Z: affine LHS slot\""
 -- The accept-neighbour: the same statement also reads the state, so the scratch is per-step and `t` is bound by the scan.
 -- By hand (X = [1, 2, 3, 4], U = [[10, 20, 30], [100, 200, 300]]): `Z[2p + k, t + 1] = U[p, t] · Z[2p, t]`, so
 -- step 1 = [10, 10, 300, 300], step 2 = [200, 200, 60000, 60000].
@@ -459,6 +457,11 @@ def extIn32 : NamedDenseEnv32 :=
 #guard compErr extState == none
 #guard agreeOf "Z" extState [4, 3] #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000]
   #[1, 10, 200, 2, 10, 200, 3, 300, 60000, 4, 300, 60000] extIn64 extIn32
+-- `extOnly` by hand: step t writes Z[2p + k, t + 1] = U[p, t], so step 1 = [10, 10, 100, 100] and step 2 = [20, 20, 200, 200]
+-- (the hoisted, `t`-contracted value would be 60 in every cell of every later step).
+#guard compErr extOnly == none
+#guard agreeOf "Z" extOnly [4, 3] #[1, 10, 20, 2, 10, 20, 3, 100, 200, 4, 100, 200]
+  #[1, 10, 20, 2, 10, 20, 3, 100, 200, 4, 100, 200] extIn64 extIn32
 
 /-! ### Scatter into a scan STATE in the max-plus, min-plus and Boolean sorts (slice 1b)
 
@@ -832,8 +835,10 @@ def grpMixed : TLProgram := tlprog!{
 #guard (compErr grpMixed).any (fun m => (m.splitOn "multiAxisScatterLhs").length > 1)
 #guard (refErr grpMixed (gsIn64 grpTermsX grpNonlinExtra)).any
   (fun m => (m.splitOn "scanStateAlgebraMismatch").length > 1)
--- An EXTERNAL-only scatter writer in a group is refused as `extOnly` is (its scratch would be hoisted out of the scan); the
--- state-reading scatter writer beside it is NOT half-rewritten.
+-- An EXTERNAL-only scatter writer in a group: its scratch is marked scan-dependent, so the group is rewritten whole.
+-- `A = [[1, 10], [2, 20]]`, `X = [1, 2, 3, 4]`, `V[p, k, t] = (2p + k + 1) * 100 * (t + 1)`. Step 1: A-scatter = [1, 14, 40, 0],
+-- V-scatter (cells p + k) = [100, 500, 400, 0]: Z1 = [101, 514, 440, 0]. Step 2: A-scatter = [101, 2038, 10280, 0],
+-- V-scatter = [200, 1000, 800, 0]: Z2 = [301, 3038, 11080, 0].
 def grpExtScatter : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 4
@@ -842,6 +847,29 @@ def grpExtScatter : TLProgram := tlprog!{
   Z[p + k, t +1] := A[p, k] · Z[p, t]
   Z[p + k, t +1] := V[p, k, t]
 }
-#guard (compErr grpExtScatter).any (fun m => (m.splitOn "multiAxisScatterLhs").length > 1)
+def grpExtExtra : List (String × List Nat × Array Float) :=
+  [("A", [2, 2], #[1, 10, 2, 20]),
+   ("V", [2, 2, 3], #[100, 200, 300, 200, 400, 600, 300, 600, 900, 400, 800, 1200])]
+def grpExtCells : Array Float := #[1, 101, 301, 2, 514, 3038, 3, 440, 11080, 4, 0, 0]
+#guard compErr grpExtScatter == none
+#guard agreeOf "Z" grpExtScatter [4, 3] grpExtCells (grpExtCells.map Float.toFloat32)
+  (gsIn64 #[1, 2, 3, 4] grpExtExtra) (gsIn32 #[1, 2, 3, 4] grpExtExtra)
+-- A NONLINEAR external-only identity-row writer beside a scatter writer: `relu` wraps `U` alone, never the commit. `A = [[1, -10], [2, -20]]`,
+-- `X = [1, 2, 3]`, `U[o, t]` rows `[5, -5, 7]`, `[-6, 6, -1]`, `[0, 2, -3]`. Step 1: scatter = [1, -6, -40], relu(U[., 0]) = [5, 0, 0]:
+-- Z1 = [6, -6, -40]. Step 2: scatter = [6, -72, 120], relu(U[., 1]) = [0, 6, 2]: Z2 = [6, -66, 122] (relu over the whole commit would clamp them).
+def grpExtNonlin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), A(p, k), U(o, t)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[o, t +1] := relu(U[o, t])
+}
+def grpExtNonlinExtra : List (String × List Nat × Array Float) :=
+  [("A", [2, 2], #[1, -10, 2, -20]), ("U", [3, 3], #[5, -5, 7, -6, 6, -1, 0, 2, -3])]
+def grpExtNonlinCells : Array Float := #[1, 6, 6, 2, -6, -66, 3, -40, 122]
+#guard compErr grpExtNonlin == none
+#guard agreeOf "Z" grpExtNonlin [3, 3] grpExtNonlinCells (grpExtNonlinCells.map Float.toFloat32)
+  (gsIn64 #[1, 2, 3] grpExtNonlinExtra) (gsIn32 #[1, 2, 3] grpExtNonlinExtra)
 
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

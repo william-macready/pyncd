@@ -144,7 +144,7 @@ private def otherI : AxisSpec := ⟨"i", 99, .nat⟩
 private def sameNameSnapshot : SourceSnapshot :=
   ⟨⟨[.axis i (some 2), .axis otherI (some 2),
       .typedTensor .f64 "A" [i], .typedTensor .f64 "Y" [otherI]],
-    [.assign "Y" [.free otherI] (rhs [[.read "A" [.axis i]]])], {}, ∅⟩,
+    [.assign "Y" [.free otherI] (rhs [[.read "A" [.axis i]]])], {}, ∅, []⟩,
     [⟨2, .input, [2]⟩, ⟨3, .output, [2]⟩], [⟨2, [2], [5, 9]⟩]⟩
 
 private def referenceOnlyIdentity : Bool :=
@@ -177,7 +177,7 @@ def D10 : Bool :=
 private def cyclicSnapshot : SourceSnapshot :=
   ⟨⟨[.typedTensor .f64 "A" [], .typedTensor .f64 "B" []],
     [.assign "A" [] (rhs [[.read "B" []]]),
-     .assign "B" [] (rhs [[.read "A" []]])], {}, ∅⟩,
+     .assign "B" [] (rhs [[.read "A" []]])], {}, ∅, []⟩,
     [⟨0, .defined, []⟩, ⟨1, .output, []⟩], []⟩
 
 def D11 : Bool :=

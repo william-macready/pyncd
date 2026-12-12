@@ -39,7 +39,7 @@ def B4_snapshot : SourceSnapshot :=
       [.read "A" [.axis i, .axis k]],
       [.read "C" [.axis i, .axis j]],
       [.read "A" [.axis i, .axis k], .read "C" [.axis i, .axis j]],
-      [.read "B" [.axis i]]])], {}, ∅⟩,
+      [.read "B" [.axis i]]])], {}, ∅, []⟩,
     specs ++ [⟨9, .input, [2, 4]⟩],
     inputs ++ [⟨9, [2, 4], [2, 4, 8, 16, 3, 9, 27, 81]⟩]⟩
 
@@ -101,7 +101,7 @@ def B5_snapshot : SourceSnapshot :=
       .tensor "A" [i, k], .tensor "W" [k, j], .tensor "Z" [i, j]],
     [.assign "Z" [.free i, .free j]
       (rhs [[.read "A" [.axis i, .axis k], .read "W" [.axis k, .axis j]]])],
-    {}, ∅⟩,
+    {}, ∅, []⟩,
     [⟨4, .input, [2, 3]⟩, ⟨5, .input, [3, 4]⟩, ⟨6, .output, [2, 4]⟩],
     [⟨4, [2, 3], [1, 2, 3, 4, 5, 6]⟩,
      ⟨5, [3, 4], [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]⟩]⟩
@@ -169,7 +169,7 @@ def B6_snapshot : SourceSnapshot :=
   ⟨⟨decls,
     [.assign "Diagonal" [.free i, .free i] (rhs [[]]),
      duplicate, duplicate,
-     .assign "Y" [.free i] (rhs [[.read "A" [.axis i, .axis k]]])], {}, ∅⟩,
+     .assign "Y" [.free i] (rhs [[.read "A" [.axis i, .axis k]]])], {}, ∅, []⟩,
     specs, inputs⟩
 
 private def reverse (source : AdmittedSource) : StatementPermutation source :=

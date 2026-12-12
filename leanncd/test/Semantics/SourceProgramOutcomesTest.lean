@@ -95,7 +95,7 @@ private def endpointIs (snapshot : SourceSnapshot) (fuel : Option Nat)
 
 private def cycle : SourceSnapshot :=
   ⟨⟨[.axis i (some 2), .axis e (some 0), .tensor "C" [i], .tensor "Empty" [e]],
-      [.assign "C" [.free i] (rhs [[.read "C" [.axis i]]])], {}, ∅⟩,
+      [.assign "C" [.free i] (rhs [[.read "C" [.axis i]]])], {}, ∅, []⟩,
     [⟨2, .output, [2]⟩, ⟨3, .input, [0]⟩], [⟨3, [0], []⟩]⟩
 
 private def cycleKeys : List KeyView :=
@@ -130,7 +130,7 @@ def P10 : Bool :=
 
 private def scalar : SourceSnapshot :=
   ⟨⟨[.axis e (some 0), .tensor "Input" [], .tensor "Empty" [e], .tensor "S" []],
-      [.assign "S" [] (rhs [[.read "Input" [], .read "Input" []]])], {}, ∅⟩,
+      [.assign "S" [] (rhs [[.read "Input" [], .read "Input" []]])], {}, ∅, []⟩,
     [⟨1, .input, []⟩, ⟨2, .input, [0]⟩, ⟨3, .output, []⟩],
     [⟨1, [], [3 / 2]⟩, ⟨2, [0], []⟩]⟩
 

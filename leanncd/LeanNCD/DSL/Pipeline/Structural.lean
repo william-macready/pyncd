@@ -1177,7 +1177,7 @@ def lowerArith (rp : ResolvedProgram) : FreshM LoweredProgram := do
         return (Stmt.scatter nm slots' rhs, ds)
     | .recurMorphism _ _ _ => return (s, []))   -- no affine LHS; passes through unchanged
   return { decls := rp.decls ++ (pairs.map (·.2)).flatten, stmts := pairs.map (·.1), env := rp.env,
-           extNames := rp.extNames }
+           extNames := rp.extNames, scanSeeds := rp.scanSeeds }
 
 /-! ## The `finalizeScans` phase (Phase 5 — recurrence → Scan nodes)
 
@@ -1228,8 +1228,10 @@ def Stmt.adoptBaseIterAxes (base step : Stmt) : Stmt :=
     EXTERNAL tensor adds nothing, even when it is indexed by an iteration axis. Shared by `finalizeScans`
     (which statements are per-step intermediates of a scan) and `desugarStateScatter` (whether a
     rewritten scratch would join the scan). -/
-def scanDependence (stmts : List Stmt) : HashMap String (List UID) := Id.run do
+def scanDependence (stmts : List Stmt) (seeds : List (String × List UID) := []) : HashMap String (List UID) := Id.run do
   let mut dep : HashMap String (List UID) := {}
+  for (n, us) in seeds do
+    dep := dep.insert n ((dep.getD n [] ++ us).eraseDups)
   for s in stmts do
     unless s.iterInfo.isEmpty do
       dep := dep.insert s.lhsName ((dep.getD s.lhsName [] ++ s.iterInfo.map (·.axis.uid)).eraseDups)
@@ -1277,7 +1279,7 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
   -- Q/K/V/S/…, recomputed from the layer state every step — and belongs in the recurrence body. A
   -- non-iter stmt with the empty set is genuinely loop-invariant and stays `.plain` (evaluated once,
   -- the original behaviour). Bounded fixpoint: `dep` grows monotonically, capped by #stmts passes.
-  let dep := scanDependence nonPre
+  let dep := scanDependence nonPre lp.scanSeeds
   -- CONNECTED COMPONENTS over iteration-axis UIDs: two iter-stmts are coupled iff their axis-sets
   -- share a UID (the §12.1 `G`/`H` coupled scan, and each axis of a genuine multi-axis scan). One
   -- `ScanStmt.scan` per component. Bounded union-find: repeated merge, capped by #stmts passes.

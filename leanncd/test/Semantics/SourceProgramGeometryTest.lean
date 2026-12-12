@@ -34,7 +34,7 @@ private def geometry : SourceSnapshot :=
       [.assign "Scalar" [] (rhs [[]]),
        .assign "Line" [.free k] (rhs [[.read "A" [.axis i, .axis k]]]),
        .assign "Grid" [.free i, .free k] (rhs [[.read "A" [.axis i, .axis k]]]),
-       .assign "Zero" [.free e] (rhs [[]])], {}, ∅⟩,
+       .assign "Zero" [.free e] (rhs [[]])], {}, ∅, []⟩,
     [⟨3, .input, [2, 3]⟩, ⟨4, .defined, []⟩, ⟨5, .output, [3]⟩,
      ⟨6, .output, [2, 3]⟩, ⟨7, .defined, [2]⟩, ⟨8, .output, [0]⟩],
     [⟨3, [2, 3], [1, 2, 3, 4, 5, 6]⟩]⟩
@@ -153,7 +153,7 @@ private def nested : SourceSnapshot :=
       .tensor "A" [i, k], .tensor "B" [i], .tensor "S" []],
       [.assign "S" []
         (rhs [[.read "A" [.axis i, .axis k], .read "B" [.axis i],
-          .read "A" [.axis i, .axis k]]])], {}, ∅⟩,
+          .read "A" [.axis i, .axis k]]])], {}, ∅, []⟩,
     [⟨3, .input, [2, 3]⟩, ⟨4, .input, [2]⟩, ⟨5, .output, []⟩],
     [⟨3, [2, 3], [1 / 3, 2 / 3, 5, 10, 25, 45]⟩, ⟨4, [2], [2, 7]⟩]⟩
 

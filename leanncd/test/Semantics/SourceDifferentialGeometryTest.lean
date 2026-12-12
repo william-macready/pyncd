@@ -125,7 +125,7 @@ def F4 : Bool :=
 
 private def zeroOutput : SourceSnapshot :=
   ⟨⟨[.axis k (some 0), .typedTensor .f64 "A" [k], .typedTensor .f64 "Y" [k]],
-    [.assign "Y" [.free k] (rhs [[.read "A" [.axis k]]])], {}, ∅⟩,
+    [.assign "Y" [.free k] (rhs [[.read "A" [.axis k]]])], {}, ∅, []⟩,
     [⟨1, .input, [0]⟩, ⟨2, .output, [0]⟩], [⟨1, [0], []⟩]⟩
 
 private def zeroOutputRun := compareSource zeroOutput (some [2])
@@ -171,7 +171,7 @@ def F5 : Bool :=
 #guard F5
 
 private def scalarIdentity : SourceSnapshot :=
-  ⟨⟨[.typedTensor .f64 "Y" []], [.assign "Y" [] (rhs [[]])], {}, ∅⟩,
+  ⟨⟨[.typedTensor .f64 "Y" []], [.assign "Y" [] (rhs [[]])], {}, ∅, []⟩,
     [⟨0, .output, []⟩], []⟩
 
 private def scalarIdentityRun := compareSource scalarIdentity (some [0])
