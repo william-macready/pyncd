@@ -377,7 +377,8 @@ def blStepZeroProg : TLProgram := tlprog!{
 
 /-- The step-dependent toy `S[j, l+1] := S[j, l] · [j ≤ l]` (Boolean scan, stacked include table):
     prepared, rendered and run through Lean's own `runDenseScan` in both precisions. -/
-def blScanFixture (name : String) (prog : TLProgram) (inputs : NamedDenseEnv) : IO String := do
+def blScanFixture (name : String) (prog : TLProgram) (inputs : NamedDenseEnv)
+    (produced : List (String × DenseTensor) := []) : IO String := do
   let mut fields := []
   for is32 in [false, true] do
     let s ← compile name (if is32 then retag32 prog else prog)
@@ -396,6 +397,11 @@ def blScanFixture (name : String) (prog : TLProgram) (inputs : NamedDenseEnv) : 
       dense sig.shape.toList (Array.replicate (sig.shape.foldl (· * ·) 1) 0)
     for b in p.bindings.requiredInputs.bindings do
       let some t := inputs[b.name]? | throw (IO.userError s!"{name}: missing input")
+      store := store.set! b.slot t
+    -- A tensor the program PRODUCES before the scan (a hoisted pre-node the scan reads) is not run here; the caller supplies its value.
+    for (pn, t) in produced do
+      let some b := p.bindings.materializedNames.toList.find? (·.name == pn)
+        | throw (IO.userError s!"{name}: produced tensor {pn} is not a materialized name")
       store := store.set! b.slot t
     let result ← if is32 then
       match runDenseScan32 c.sigs c (store.map fun t => ⟨t.shape, t.data.map Float.toFloat32⟩) with
@@ -709,6 +715,103 @@ def stateShiftGroupMaxEnv : NamedDenseEnv :=
 def stateScatterShiftGroup : IO String :=
   blScanFixture "state_scatter_shift_group_max" stateShiftGroupMaxProg stateShiftGroupMaxEnv
 
+/-! ### CTC forward, max-plus and Boolean, in two forms (`ctc_shift_{max,bool}`, `ctc_k_{max,bool}`, plus `_trap` variants)
+
+The CTC recurrence of the nonlinear driver's `ctc_shift` / `ctc_k` (record section 42; Lean pins `Eval/Plan/CtcExampleTest.lean`) in the max-plus and Boolean
+semirings. The scan holds the PRE-emission forward variable and the emission table `E[o, t]` (`log P` gathered per extended position, or an allowed-label
+table) is an INPUT (extent 6) copied to a produced `E` (a pre-node the scan reads, injected into the store as the Lean test does), so the plan is one scan node. The end-of-sequence readout
+`(Z[S-2] ⊕ Z[S-1]) · E[., 5]` is folded in numpy against `ctc_reference.py`. The `_trap` tables make a forbidden skip the winning path (max-plus: score -6 against
+-15; Boolean: reachable only through it), so only the skip mask passes them.
+* trigger form: `Z[o, t +1]`, `Z[1 * q + 1, t +1]`, `Z[1 * r + 2, t +1]`, three writers to one state (the group trigger);
+* k-axis form: `Z[s + k, t +1] := W[s, k] · E[s, t] · Z[s, t]` (the multi-axis trigger; the state has 9 rows). -/
+
+def tsNegInf : Float := -1.0 / 0.0
+
+def ctcEtMax : Array Float := #[-1.1041306053367284, -1.8881816024124847, -0.52797574385531, -1.7840726046861715, -2.1828554668787685, -0.6691488742256406, -0.6041306053367282, -1.1381816024124847, -2.02797574385531, -0.28407260468617146, -1.432855466878769, -2.4191488742256406, -1.1041306053367284, -1.8881816024124847, -0.52797574385531, -1.7840726046861715, -2.1828554668787685, -0.6691488742256406, -0.6041306053367282, -1.1381816024124847, -2.02797574385531, -0.28407260468617146, -1.432855466878769, -2.4191488742256406, -1.1041306053367284, -1.8881816024124847, -0.52797574385531, -1.7840726046861715, -2.1828554668787685, -0.6691488742256406, -2.1041306053367284, -0.6381816024124846, -1.2779757438553099, -2.5340726046861715, -0.4328554668787688, -0.9191488742256407, -1.1041306053367284, -1.8881816024124847, -0.52797574385531, -1.7840726046861715, -2.1828554668787685, -0.6691488742256406]
+def ctcEtMaxTrap : Array Float := #[-10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10]
+def ctcEtBool : Array Float := #[1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1]
+def ctcEtBoolTrap : Array Float := #[0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+def ctcSkT : Array Float := #[tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf]
+def ctcSkB : Array Float := #[0, 0, 0, 1, 0]
+def ctcWT : Array Float := #[0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, 0, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf]
+def ctcWB : Array Float := #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0]
+def ctcX7T : Array Float := #[0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf]
+def ctcX9T : Array Float := #[0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf]
+def ctcX7B : Array Float := #[1, 1, 0, 0, 0, 0, 0]
+def ctcX9B : Array Float := #[1, 1, 0, 0, 0, 0, 0, 0, 0]
+
+def ctcShiftMaxProg : TLProgram := tlprog!{
+  iter t = 6
+  axis o : ℕ = 7
+  axis q : ℕ = 6
+  axis r : ℕ = 5
+  tensor f64 Z(o, t), X(o), E(o, t), Et(o, t), Sk(r)
+  E[o, t] := maxreduce(Et[o, t])
+  Z[o, 0] := X[o]
+  Z[o, t +1] := maxreduce(E[o, t] · Z[o, t])
+  Z[1 * q + 1, t +1] := maxreduce(E[q, t] · Z[q, t])
+  Z[1 * r + 2, t +1] := maxreduce(Sk[r] · E[r, t] · Z[r, t])
+}
+
+def ctcKMaxProg : TLProgram := tlprog!{
+  iter t = 6
+  axis o : ℕ = 9
+  axis s : ℕ = 7
+  axis k : ℕ = 3
+  tensor f64 Z(o, t), X(o), E(s, t), Et(s, t), W(s, k)
+  E[s, t] := maxreduce(Et[s, t])
+  Z[o, 0] := X[o]
+  Z[s + k, t +1] := maxreduce(W[s, k] · E[s, t] · Z[s, t])
+}
+
+def ctcShiftBoolProg : TLProgram := tlprog!{
+  iter t = 6
+  axis o : ℕ = 7
+  axis q : ℕ = 6
+  axis r : ℕ = 5
+  predicate Z(o, t), X(o), E(o, t), Et(o, t), Sk(r)
+  tensor f64 Closed(o)
+  E[o, t] := Et[o, t]
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := E[q, t] · Z[q, t]
+  Z[1 * r + 2, t +1] := Sk[r] · E[r, t] · Z[r, t]
+  Closed[o] := Z[o, 5]
+}
+
+def ctcKBoolProg : TLProgram := tlprog!{
+  iter t = 6
+  axis o : ℕ = 9
+  axis s : ℕ = 7
+  axis k : ℕ = 3
+  predicate Z(o, t), X(o), E(s, t), Et(s, t), W(s, k)
+  tensor f64 Closed(o)
+  E[s, t] := Et[s, t]
+  Z[o, 0] := X[o]
+  Z[s + k, t +1] := W[s, k] · E[s, t] · Z[s, t]
+  Closed[o] := Z[o, 5]
+}
+
+def ctcShiftEnv (et x sk : Array Float) : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" (dense [7] x) |>.insert "Et" (dense [7, 6] et) |>.insert "Sk" (dense [5] sk)
+
+def ctcKEnv (et x wt : Array Float) : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" (dense [9] x) |>.insert "Et" (dense [7, 6] et) |>.insert "W" (dense [7, 3] wt)
+
+/-- The max-plus CTC fixtures (appended to `ADVERSARIAL`). -/
+def ctcMax : IO (List String) := do
+  return [← blScanFixture "ctc_shift_max" ctcShiftMaxProg (ctcShiftEnv ctcEtMax ctcX7T ctcSkT) (produced := [("E", dense [7, 6] ctcEtMax)]),
+          ← blScanFixture "ctc_k_max" ctcKMaxProg (ctcKEnv ctcEtMax ctcX9T ctcWT) (produced := [("E", dense [7, 6] ctcEtMax)]),
+          ← blScanFixture "ctc_shift_max_trap" ctcShiftMaxProg (ctcShiftEnv ctcEtMaxTrap ctcX7T ctcSkT) (produced := [("E", dense [7, 6] ctcEtMaxTrap)]),
+          ← blScanFixture "ctc_k_max_trap" ctcKMaxProg (ctcKEnv ctcEtMaxTrap ctcX9T ctcWT) (produced := [("E", dense [7, 6] ctcEtMaxTrap)])]
+
+/-- The Boolean CTC fixtures (appended to `BOOLEAN`). -/
+def ctcBool : IO (List String) := do
+  return [← blScanFixture "ctc_shift_bool" ctcShiftBoolProg (ctcShiftEnv ctcEtBool ctcX7B ctcSkB) (produced := [("E", dense [7, 6] ctcEtBool)]),
+          ← blScanFixture "ctc_k_bool" ctcKBoolProg (ctcKEnv ctcEtBool ctcX9B ctcWB) (produced := [("E", dense [7, 6] ctcEtBool)]),
+          ← blScanFixture "ctc_shift_bool_trap" ctcShiftBoolProg (ctcShiftEnv ctcEtBoolTrap ctcX7B ctcSkB) (produced := [("E", dense [7, 6] ctcEtBoolTrap)]),
+          ← blScanFixture "ctc_k_bool_trap" ctcKBoolProg (ctcKEnv ctcEtBoolTrap ctcX9B ctcWB) (produced := [("E", dense [7, 6] ctcEtBoolTrap)])]
+
 end JaxBridge.MaxPlusSmoke
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
@@ -722,8 +825,10 @@ def main (args : List String) : IO Unit := do
   let stGrp ← JaxBridge.MaxPlusSmoke.stateScatterGroup
   let stDiag ← JaxBridge.MaxPlusSmoke.stateScatterDiag
   let stShift ← JaxBridge.MaxPlusSmoke.stateScatterShiftGroup
-  let st := stTrop ++ [stGrp] ++ stDiag ++ [stShift]
+  let ctcM ← JaxBridge.MaxPlusSmoke.ctcMax
+  let ctcB ← JaxBridge.MaxPlusSmoke.ctcBool
+  let st := stTrop ++ [stGrp] ++ stDiag ++ [stShift] ++ ctcM
   let stb ← JaxBridge.MaxPlusSmoke.stateScatterBoolean
   IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx, zero] ++ iv ++ mn ++ st) ++ "\n]\n" ++
-    "BOOLEAN = [\n" ++ String.intercalate ",\n" (bl ++ [stb]) ++ "\n]\n")
-  IO.println s!"max-plus: generated {adv.length + 2 + iv.length} checked edge cases, {mn.length} min-plus cases, {st.length} state-scatter cases, {bl.length + 1} Boolean raw fixtures"
+    "BOOLEAN = [\n" ++ String.intercalate ",\n" (bl ++ [stb] ++ ctcB) ++ "\n]\n")
+  IO.println s!"max-plus: generated {adv.length + 2 + iv.length} checked edge cases, {mn.length} min-plus cases, {st.length} state-scatter cases, {bl.length + 1 + ctcB.length} Boolean raw fixtures"
