@@ -1007,4 +1007,169 @@ def zeroCoeffCells : Array Float := #[1, 10, 100, 2, 60, 1800, 3, 60, 1200, 4, 1
 #guard agreeOf "Z" zeroCoeffRow [2, 2, 3] zeroCoeffCells (zeroCoeffCells.map Float.toFloat32)
   (gsIn64 #[] zeroCoeffExtra) (gsIn32 #[] zeroCoeffExtra)
 
+/-! ### Several SINGLE-axis recurrence writers to one scan state (the group trigger)
+
+A carry plus shifted rows (`Z[1 * q + 1, t +1]`), or a nonlinear writer beside a strided one, was refused (`duplicateStateResult`) before
+the group trigger covered it. Every leg shares the one pipeline, so each pin is computed independently, by a plain numpy model of the
+recurrence (not the pipeline). Cells are `[o, t]` row-major. -/
+
+-- (G1) SUM, CTC-style: a carry `E[o, t] · Z[o, t]` and two shifted rows (shift 1 over `q < 4`, shift 2 over `r < 3`), o = 5.
+-- `Z0 = [1, 2, 3, 4, 5]`, `E[o, t]` as below, `M1 = [1, 10, 100, 1000]`, `M2 = [2, 20, 200]`. Step 1: carry = E[., 0] Z0 = [1, 4, 3, 12, 5];
+-- shift 1 adds M1[q] E[q+1, 0] Z0[q] at cell q+1 = [2, 20, 900, 4000] (cells 1..4); shift 2 adds M2[r] E[r+2, 0] Z0[r] at cell r+2 = [2, 120, 600]
+-- (cells 2..4): Z1 = [1, 6, 25, 1032, 4605]. Z2 = [2, 7, 87, 3652, 2083210] likewise. A dropped writer or a doubled carry changes every cell.
+def shiftSum : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f32 Z(o, t), X(o), E(o, t), M1(q), M2(r)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := M1[q] · E[1 * q + 1, t] · Z[q, t]
+  Z[1 * r + 2, t +1] := M2[r] · E[1 * r + 2, t] · Z[r, t]
+}
+def shiftSumExtra : List (String × List Nat × Array Float) :=
+  [("E", [5, 3], #[1, 2, 1, 2, 1, 1, 1, 1, 2, 3, 1, 1, 1, 2, 1]),
+   ("M1", [4], #[1, 10, 100, 1000]), ("M2", [3], #[2, 20, 200])]
+def shiftSumCells : Array Float := #[1, 1, 2, 2, 6, 7, 3, 25, 87, 4, 1032, 3652, 5, 4605, 2083210]
+#guard compErr shiftSum == none
+#guard agreeOf "Z" shiftSum [5, 3] shiftSumCells (shiftSumCells.map Float.toFloat32)
+  (gsIn64 #[1, 2, 3, 4, 5] shiftSumExtra) (gsIn32 #[1, 2, 3, 4, 5] shiftSumExtra)
+
+-- (G2) MAX-PLUS / MIN-PLUS, two shifted rows and NO carry, o = 6: `Z[q + 1] = max(M1[q] + Z[q])` (cells 1..3) and `Z[r + 3] = max(M2[r] + Z[r])` (cells
+-- 3..5). `Z0 = [0, 1, 2, 3, 4, 5]`, `M1 = [0.5, 2, 0.25]`, `M2 = [10, 20, 5]`. Cell 0 is covered by NEITHER writer (`-inf` / `+inf`, the sort's `0_K`, from
+-- step 1 on, not the base value) and cell 3 is an overlap (step 1: max(2.25, 10) = 10, min = 2.25; a sum would give 12.25).
+-- Z1 = [-inf, 0.5, 3, 10, 21, 7] (min: cell 3 = 2.25), Z2 = [-inf, -inf, 2.5, 3.25, 20.5, 8] (min: cell 3 = 3.25, the first two cells `+inf`).
+def shiftTrop2Max : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  tensor f32 Z(o, t), X(o), M1(q), M2(r)
+  Z[o, 0] := X[o]
+  Z[1 * q + 1, t +1] := maxreduce(M1[q] · Z[q, t])
+  Z[1 * r + 3, t +1] := maxreduce(M2[r] · Z[r, t])
+}
+def shiftTrop2Min : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  tensor f32 Z(o, t), X(o), M1(q), M2(r)
+  Z[o, 0] := X[o]
+  Z[1 * q + 1, t +1] := minreduce(M1[q] · Z[q, t])
+  Z[1 * r + 3, t +1] := minreduce(M2[r] · Z[r, t])
+}
+def shiftTrop2X : Array Float := #[0, 1, 2, 3, 4, 5]
+def shiftTrop2Extra : List (String × List Nat × Array Float) :=
+  [("M1", [3], #[0.5, 2, 0.25]), ("M2", [3], #[10, 20, 5])]
+def shiftTrop2MaxCells : Array Float :=
+  #[0, tsNegInf, tsNegInf, 1, 0.5, tsNegInf, 2, 3, 2.5, 3, 10, 3.25, 4, 21, 20.5, 5, 7, 8]
+def shiftTrop2MinCells : Array Float :=
+  #[0, tsPosInf, tsPosInf, 1, 0.5, tsPosInf, 2, 3, 2.5, 3, 2.25, 3.25, 4, 21, 20.5, 5, 7, 8]
+#guard compErr shiftTrop2Max == none
+#guard agreeOf "Z" shiftTrop2Max [6, 3] shiftTrop2MaxCells (shiftTrop2MaxCells.map Float.toFloat32)
+  (gsIn64 shiftTrop2X shiftTrop2Extra) (gsIn32 shiftTrop2X shiftTrop2Extra)
+#guard compErr shiftTrop2Min == none
+#guard agreeOf "Z" shiftTrop2Min [6, 3] shiftTrop2MinCells (shiftTrop2MinCells.map Float.toFloat32)
+  (gsIn64 shiftTrop2X shiftTrop2Extra) (gsIn32 shiftTrop2X shiftTrop2Extra)
+
+-- (G3) a NONLINEAR identity-row writer beside a strided one: `Z[o] = relu(Y[o, g] Z[g]) + B[q] Z[q]` placed at `2q + 1`. The relu wraps the
+-- contraction only, not the scatter. `Z0 = [1, 2, 3, 4, 5]`, `B = [10, 100]`. Step 1: `Y Z0 = [-1, -4, 3, 3, 5]`, relu = [0, 0, 3, 3, 5], scatter adds
+-- 10 * Z0[0] at cell 1 and 100 * Z0[1] at cell 3: Z1 = [0, 10, 3, 203, 5] (a missing relu would leave -1, -4). Step 2: `Y Z1 = [-10, 4, 3, 203, 5]`,
+-- relu = [0, 4, 3, 203, 5], scatter adds 10 * Z1[0] = 0 and 100 * Z1[1] = 1000: Z2 = [0, 4, 3, 1203, 5].
+-- Z[o, t]: o0 = [1, 0, 0], o1 = [2, 10, 4], o2 = [3, 3, 3], o3 = [4, 203, 1203], o4 = [5, 5, 5].
+def shiftNonlin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f32 Z(o, t), X(o), Y(o, g), B(q)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := relu(Y[o, g] · Z[g, t])
+  Z[2 * q + 1, t +1] := B[q] · Z[q, t]
+}
+def shiftNonlinExtra : List (String × List Nat × Array Float) :=
+  [("Y", [5, 5], #[1, -1, 0, 0, 0, 0, 1, -2, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1]),
+   ("B", [2], #[10, 100])]
+def shiftNonlinCells : Array Float := #[1, 0, 0, 2, 10, 4, 3, 3, 3, 4, 203, 1203, 5, 5, 5]
+#guard compErr shiftNonlin == none
+#guard agreeOf "Z" shiftNonlin [5, 3] shiftNonlinCells (shiftNonlinCells.map Float.toFloat32)
+  (gsIn64 #[1, 2, 3, 4, 5] shiftNonlinExtra) (gsIn32 #[1, 2, 3, 4, 5] shiftNonlinExtra)
+
+-- (G4) an EXTERNAL-only shifted writer beside a carry: `Z[q + 1] := U[q, t]` reads no state (the scan-dependence marker keeps it in the scan,
+-- else it would be hoisted and its `t` contracted). o = 4, `Z0 = [1, 2, 3, 4]`, `E[o, t]` as below, `U[q, t] = 100 * 10^q * (t + 1)`. Step 1 =
+-- carry [1, 4, 3, 4] + U[., 0] at cells 1..3 ([100, 1000, 10000]) = [1, 102 ..]: Z[o, t] cells o0 = [1, 1, 2], o1 = [2, 102, 302],
+-- o2 = [3, 1006, 3006], o3 = [4, 10004, 30004].
+def shiftExt : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f32 Z(o, t), X(o), E(o, t), U(q, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := U[q, t]
+}
+def shiftExtExtra : List (String × List Nat × Array Float) :=
+  [("E", [4, 3], #[1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1]),
+   ("U", [3, 3], #[100, 200, 300, 1000, 2000, 3000, 10000, 20000, 30000])]
+def shiftExtCells : Array Float := #[1, 1, 2, 2, 102, 302, 3, 1006, 3006, 4, 10004, 30004]
+#guard compErr shiftExt == none
+#guard agreeOf "Z" shiftExt [4, 3] shiftExtCells (shiftExtCells.map Float.toFloat32)
+  (gsIn64 #[1, 2, 3, 4] shiftExtExtra) (gsIn32 #[1, 2, 3, 4] shiftExtExtra)
+
+-- (G5) a sort-NEUTRAL shifted writer beside a max-plus carry: `Z[2q + 1] := Z[q]` (a bare read) must carry the state's `max` in its scratch, or its
+-- uncovered cells would pad `0` and beat the NEGATIVE carry values (`E` is below zero). o = 5, `q = 2`, `Z0 = [0, 1, 2, 3, 4]`, `E = -5` except
+-- `E[2, .] = -4`, `E[4, .] = -9`. Cell o: carry `E + Z` maxed with the copy at cells 1, 3. Z[o, t]: o0 = [0, -5, -10], o1 = [1, 0, -5],
+-- o2 = [2, -2, -6], o3 = [3, 1, 0], o4 = [4, -5, -14].
+def shiftNeutral : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  axis q : ℕ = 2
+  tensor f32 Z(o, t), X(o), E(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := maxreduce(E[o, t] · Z[o, t])
+  Z[2 * q + 1, t +1] := Z[q, t]
+}
+def shiftNeutralExtra : List (String × List Nat × Array Float) :=
+  [("E", [5, 3], #[-5, -5, -5, -5, -5, -5, -4, -4, -4, -5, -5, -5, -9, -9, -9])]
+def shiftNeutralCells : Array Float := #[0, -5, -10, 1, 0, -5, 2, -2, -6, 3, 1, 0, 4, -5, -14]
+#guard compErr shiftNeutral == none
+#guard agreeOf "Z" shiftNeutral [5, 3] shiftNeutralCells (shiftNeutralCells.map Float.toFloat32)
+  (gsIn64 #[0, 1, 2, 3, 4] shiftNeutralExtra) (gsIn32 #[0, 1, 2, 3, 4] shiftNeutralExtra)
+
+-- (G6) BOOLEAN: carry `E AND Z`, OR a shifted row `M1[q] AND Z[q]` at cell q + 1. `Z0 = [1, 0, 1, 0, 0]`, `E[o, t]` as below, `M1 = [1, 0, 1, 1]`.
+-- Step 1: carry E[., 0] AND Z0 = [1, 0, 0, 0, 0] OR shift cells 1 (1) and 3 (1): Z1 = [1, 1, 0, 1, 0]. Step 2: carry E[., 1] AND Z1 = [0, 1, 0, 1, 0]
+-- OR shift (M1[0] Z1[0] at cell 1, M1[2] Z1[2] = 0 at cell 3, M1[3] Z1[3] = 1 at cell 4): Z2 = [0, 1, 0, 1, 1]. Z[o, t]: o0 = [1, 1, 0],
+-- o1 = [0, 1, 1], o2 = [1, 0, 0], o3 = [0, 1, 1], o4 = [0, 0, 1].
+def shiftBool : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  predicate X(o), E(o, t), M1(q)
+  predicate Z(o, t)
+  tensor f32 Closed(o)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := M1[q] · Z[q, t]
+  Closed[o] := Z[o, 2]
+}
+def sbIn64 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[5], #[1, 0, 1, 0, 0]⟩
+    |>.insert "E" ⟨[5, 3], #[1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1]⟩ |>.insert "M1" ⟨[4], #[1, 0, 1, 1]⟩
+def sbIn32 : NamedDenseEnv32 :=
+  ({} : NamedDenseEnv32).insert "X" ⟨[5], #[1, 0, 1, 0, 0]⟩
+    |>.insert "E" ⟨[5, 3], #[1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1]⟩ |>.insert "M1" ⟨[4], #[1, 0, 1, 1]⟩
+def sbCells : Array Float := #[1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1]
+#guard compErr shiftBool == none
+#guard ((ref64 shiftBool sbIn64).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float.toBits),
+        (runDecl64 shiftBool sbIn64).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float.toBits),
+        (run32 shiftBool sbIn32).bind fun e => e["Z"]?.map fun t => (t.shape, t.data.map Float32.toBits)) ==
+  (some ([5, 3], sbCells.map Float.toBits), some ([5, 3], sbCells.map Float.toBits),
+   some ([5, 3], (sbCells.map Float.toFloat32).map Float32.toBits))
+
+-- The neighbour that must NOT move: a LONE shifted row stays native (no group, no scratch). `Z0 = [1, 2, 3, 4]`, `M1 = [10, 20, 30]`: Z1 = [0, 10, 40, 90],
+-- Z2 = [0, 0, 200, 1200] (cell 0 is never written: the sum's `0`).
+def shiftOne : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f32 Z(o, t), X(o), M1(q)
+  Z[o, 0] := X[o]
+  Z[1 * q + 1, t +1] := M1[q] · Z[q, t]
+}
+def shiftOneCells : Array Float := #[1, 0, 0, 2, 10, 0, 3, 40, 200, 4, 90, 1200]
+#guard compErr shiftOne == none
+#guard agreeOf "Z" shiftOne [4, 3] shiftOneCells (shiftOneCells.map Float.toFloat32)
+  (gsIn64 #[1, 2, 3, 4] [("M1", [3], #[10, 20, 30])]) (gsIn32 #[1, 2, 3, 4] [("M1", [3], #[10, 20, 30])])
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

@@ -206,7 +206,12 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   let joinsScan (s : Stmt) : Bool :=
     let own := s.iterInfo.map (·.axis.uid)
     s.readNames.any (fun r => (dep.getD r []).any own.contains)
-  let names := ((rp.stmts.filter Stmt.needsStateScratch).map Stmt.lhsName).eraseDups
+  let names := (rp.stmts.map Stmt.lhsName).eraseDups.filter fun nm =>
+    let ws := rp.stmts.filter (isStateRecurOf nm)
+    ws.any Stmt.needsStateScratch ||
+      (ws.length ≥ 2 && ws.any fun s => match s, rp.env[nm]?.bind scatterableAxes? with
+        | .assign _ ls rhs, some axes => !isTermWriter axes ls rhs
+        | _, _ => false)
   let mut used := programNames rp
   let mut decls := rp.decls
   let mut env := rp.env
