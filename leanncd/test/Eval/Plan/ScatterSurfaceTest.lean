@@ -1172,4 +1172,22 @@ def shiftOneCells : Array Float := #[1, 0, 0, 2, 10, 0, 3, 40, 200, 4, 90, 1200]
 #guard agreeOf "Z" shiftOne [4, 3] shiftOneCells (shiftOneCells.map Float.toFloat32)
   (gsIn64 #[1, 2, 3, 4] [("M1", [3], #[10, 20, 30])]) (gsIn32 #[1, 2, 3, 4] [("M1", [3], #[10, 20, 30])])
 
+-- Two identity-row TERM writers (no shifted, strided or nonlinear one) trigger nothing: the reference and both plans keep refusing the state with
+-- `duplicateStateResult` (the group trigger widens only for a writer that is not a commit term).
+def shiftTermsOnly : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f32 Z(o, t), X(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[o, t +1] := U[o, t]
+}
+def shiftTermsIn64 : NamedDenseEnv := gsIn64 #[1, 2, 3, 4] [("U", [4, 3], #[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])]
+def shiftTermsIn32 : NamedDenseEnv32 := gsIn32 #[1, 2, 3, 4] [("U", [4, 3], #[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])]
+#guard (refErr shiftTermsOnly shiftTermsIn64).any (·.startsWith "evalScan Z: recurrence statements 0 and 1 both produce")
+#guard (planErr64 shiftTermsOnly shiftTermsIn64).any
+  (fun c => match c with | some (.scan (.duplicateStateResult ..)) => true | _ => false)
+#guard (planErr32 shiftTermsOnly shiftTermsIn32).any
+  (fun c => match c with | some (.scan (.duplicateStateResult ..)) => true | _ => false)
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

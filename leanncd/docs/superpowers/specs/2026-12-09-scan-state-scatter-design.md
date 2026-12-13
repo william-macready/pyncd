@@ -88,7 +88,9 @@ and the state's extent is refused by the existing extent agreement, exactly as f
 - The rewrite is a single reusable function. Slice 2 (several writers) LANDED 2026-12-11 (record section 39):
   the function now rewrites the group of recurrence writers of one state (one scratch per writer that is not a
   commit term, ONE commit after the last writer, in the state's own sort), slice 1 being a group of one. Slice 3
-  (LANDED 2026-12-11, record section 40) widened the trigger (`Stmt.needsStateScratch`) by the repeated-axis state row. Neither re-implements placement.
+  (LANDED 2026-12-11, record section 40) widened the trigger (`Stmt.needsStateScratch`) by the repeated-axis state row. The group trigger
+  (LANDED 2026-12-13, record section 41) added a second, group-level condition: a state with at least two recurrence writers, one not a commit
+  term (a shifted/strided single-axis row or a nonlinear writer), is rewritten too (the CTC shape). None re-implements placement.
 
 ## Non-goals and anti-goals
 
