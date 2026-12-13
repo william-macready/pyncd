@@ -587,4 +587,142 @@ def zeroCoeff : TLProgram := tlprog!{
 #guard (scheduled zeroCoeff).any fun sp => (zWrites sp).any fun s => slotKinds s == ["affine", "free", "iterNext"]
 #guard scanSeedNames zeroCoeff == some []
 
+/-! ### Several SINGLE-axis recurrence writers to one state (the group trigger)
+
+A carry plus shifted (strided, constant) single-axis rows, or a nonlinear writer beside a strided one, has no multi-axis or
+repeated-axis row, yet both backends refuse a state with two recurrence writers (`duplicateStateResult`). The group
+is rewritten when it has at least TWO recurrence writers and one of them is not a commit term. A lone shifted row stays
+native (`stridedState`), and a group of identity-row term writers still triggers nothing (`groupNoTrigger`). -/
+
+/-- CTC-style: a carry and two shifted rows (shift 1 and 2) into one state. The carry is a commit term; each shifted row gets a scratch. -/
+def shiftGroup : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), E(o, t), M1(q), M2(r)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := M1[q] · E[1 * q + 1, t] · Z[q, t]
+  Z[1 * r + 2, t +1] := M2[r] · E[1 * r + 2, t] · Z[r, t]
+}
+#guard (scheduled shiftGroup).any fun sp => (declNames sp).filter (·.endsWith "__scatter") == ["Z__scatter"]
+#guard (scheduled shiftGroup).any fun sp => (declNames sp).contains "Z__scatter2" && !(declNames sp).contains "Z__scatter3"
+#guard (scheduled shiftGroup).any fun sp => (zWrites sp).length == 1
+#guard (scheduled shiftGroup).any fun sp =>
+  (zWrites sp).all fun s => slotKinds s == ["free", "iterNext"] && aggOf s == some .sum
+-- commit reads: the carry's terms first (writer order), then the two scratches
+#guard (scheduled shiftGroup).any fun sp => commitReads sp == some ["E", "Z", "Z__scatter", "Z__scatter2"]
+#guard (scheduled shiftGroup).any fun sp =>
+  match posOf sp (isScatterTo "Z__scatter"), posOf sp (isScatterTo "Z__scatter2"),
+        posOf sp (fun s => s.lhsName == "Z" && slotKinds s == ["free", "iterNext"]) with
+  | some a, some b, some c => a < b && b < c
+  | _, _, _ => false
+-- the shifted rows read the state, so they join the scan on their own: no marker
+#guard scanSeedNames shiftGroup == some []
+
+/-- Max-plus: carry plus a shifted row, the commit carrying `max`. -/
+def shiftGroupMax : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), E(o, t), M1(q)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := maxreduce(E[o, t] · Z[o, t])
+  Z[1 * q + 1, t +1] := maxreduce(M1[q] · Z[q, t])
+}
+#guard (scheduled shiftGroupMax).any fun sp => (zWrites sp).length == 1
+#guard (scheduled shiftGroupMax).any fun sp => (zWrites sp).all fun s => aggOf s == some .max
+#guard (scheduled shiftGroupMax).any fun sp => commitReads sp == some ["E", "Z", "Z__scatter"]
+#guard (scheduled shiftGroupMax).any fun sp =>
+  (recurOf sp).all fun s => !isScatterTo "Z__scatter" s || aggOf s == some .max
+
+/-- Min-plus. -/
+def shiftGroupMin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), E(o, t), M1(q)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := minreduce(E[o, t] · Z[o, t])
+  Z[1 * q + 1, t +1] := minreduce(M1[q] · Z[q, t])
+}
+#guard (scheduled shiftGroupMin).any fun sp => (zWrites sp).length == 1
+#guard (scheduled shiftGroupMin).any fun sp => (zWrites sp).all fun s => aggOf s == some .min
+
+/-- Boolean: both rows `predicate`, the scratch a `predicate` declaration. -/
+def shiftGroupBool : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  predicate Z(o, t), X(o), E(o, t), M1(q)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := M1[q] · Z[q, t]
+}
+#guard (scheduled shiftGroupBool).any fun sp => isPredicateDecl sp "Z__scatter"
+#guard (scheduled shiftGroupBool).any fun sp => (zWrites sp).length == 1
+#guard (scheduled shiftGroupBool).any fun sp => commitReads sp == some ["E", "Z", "Z__scatter"]
+
+/-- A nonlinear identity-row writer beside a strided one: both get a plain scratch, and the nonlinearity wraps the scratch only. -/
+def shiftNonlin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), Y(o, g), B(q)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := relu(Y[o, g] · Z[g, t])
+  Z[2 * q + 1, t +1] := B[q] · Z[q, t]
+}
+#guard (scheduled shiftNonlin).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
+#guard (scheduled shiftNonlin).any fun sp => (zWrites sp).length == 1
+#guard (scheduled shiftNonlin).any fun sp =>
+  (recurOf sp).any fun s => s.lhsName == "Z__scatter" && slotKinds s == ["free"] && s.nonlinOf != .identity
+#guard (scheduled shiftNonlin).any fun sp =>
+  (recurOf sp).any fun s => s.lhsName == "Z__scatter2" && slotKinds s == ["affine"] && s.nonlinOf == .identity
+
+/-- An EXTERNAL-only shifted writer in the group: its scratch reads no scan state, so it is marked scan-dependent (else it would be hoisted). -/
+def shiftExt : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), E(o, t), U(q, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := U[q, t]
+}
+#guard (scheduled shiftExt).any fun sp => commitReads sp == some ["E", "Z", "Z__scatter"]
+#guard (scheduled shiftExt).any fun sp => (zWrites sp).length == 1
+#guard scanSeedNames shiftExt == some ["Z__scatter"]
+
+/-- A sort-NEUTRAL shifted writer (a bare state read) in a max-plus group: its scratch must carry the state's `max` explicitly. -/
+def shiftNeutral : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 7
+  tensor f64 Z(o, t), X(o), E(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := maxreduce(E[o, t] · Z[o, t])
+  Z[2 * q + 1, t +1] := Z[q, t]
+}
+#guard (scheduled shiftNeutral).any fun sp => (zWrites sp).length == 1
+#guard (scheduled shiftNeutral).any fun sp => (zWrites sp).all fun s => aggOf s == some .max
+#guard (scheduled shiftNeutral).any fun sp =>
+  (recurOf sp).any fun s => s.lhsName == "Z__scatter" && aggOf s == some .max
+
+/-- A mixed-sort shift group (a max-plus shifted row and a SUM carry) is left as written, keeping `scanStateAlgebraMismatch`. -/
+def shiftMixed : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), E(o, t), M1(q)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := maxreduce(M1[q] · Z[q, t])
+}
+#guard (scheduled shiftMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled shiftMixed).any fun sp => (zWrites sp).length == 2
+
+/-- A group whose carry is a look-ahead writer is left as written (`causalityViolation`), not rewritten around. -/
+def shiftAhead : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 5
+  tensor f64 Z(o, t), X(o), E(o, t), M1(q)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := M1[q] · Z[q, t + 1]
+}
+#guard schedError shiftAhead == some "LeanNCD.CompileError.causalityViolation \"Z\""
+
 end LeanNCD.StateScatterTest

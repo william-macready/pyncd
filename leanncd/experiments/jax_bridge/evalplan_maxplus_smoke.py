@@ -205,7 +205,7 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 42, "19 max-plus/real fixtures, the 18 min-plus ones, then the 5 state-scatter ones (max, min, the max group, the diagonal row, the external-only diagonal)"
+    assert len(fixtures) == 43, "19 max-plus/real fixtures, the 18 min-plus ones, then the 6 state-scatter ones (max, min, the max group, the diagonal row, the external-only diagonal, the shift group)"
     bool_fixtures = checked_module.BOOLEAN
     assert len(bool_fixtures) == 20, "19 Boolean raw fixtures, then the state-scatter one"
     for f in fixtures + bool_fixtures:
@@ -306,6 +306,37 @@ def verify(precision, checked_path, logic_path=None):
             states = [a for a in outs if a.shape == (2, 2, 3)]
             assert len(states) == 1, (name, [a.shape for a in outs])
             assert np.array_equal(states[0], want), (name, jit, states[0], want)
+    # SEVERAL SINGLE-AXIS SHIFTED WRITERS to one max-plus STATE (the group trigger): `Z[q + 1]` over q < 3 and `Z[r + 3]` over r < 3 on o = 6 are two
+    # scratch scatters (destination allocated at the DECLARED extent 6, cells {1, 2, 3} and {3, 4, 5}) and ONE `maxreduce` commit; cell 0 is covered by
+    # neither (`-inf` from step 1 on) and cell 3 is an overlap. An independent numpy model that folds with `max` (a `sum` fold is rejected).
+    sx = np.asarray([0, 1, 2, 3, 4, 5], dtype=nd)
+    sm1 = np.asarray([0.5, 2, 0.25], dtype=nd)
+    sm2 = np.asarray([10, 20, 5], dtype=nd)
+
+    def shift_model(fold):
+        zs = [sx.copy()]
+        for _ in range(2):
+            z = zs[-1]
+            new = np.full(6, -np.inf, dtype=nd)
+            for q in range(3):
+                new[q + 1] = fold(new[q + 1], nd(sm1[q] + z[q]))
+            for r in range(3):
+                new[r + 3] = fold(new[r + 3], nd(sm2[r] + z[r]))
+            zs.append(new)
+        return np.stack(zs, axis=-1)
+
+    want_shift = shift_model(lambda a, b: nd(max(a, b)))
+    assert not np.array_equal(shift_model(lambda a, b: nd(a + b) if np.isfinite(a) else b), want_shift), "sum fold"
+    assert want_shift[0, 1] == -np.inf and want_shift[0, 2] == -np.inf and want_shift[3, 1] == 10, want_shift
+    f = by["state_scatter_shift_group_max"]
+    scatters = [n for n in f["scan" + suffix]["step"]["nodes"] if n.get("kind") == "scatter"]
+    assert len(scatters) == 2 and all(n["algebra"] == "max_plus" and list(n["dest_shape"]) == [6] for n in scatters), scatters
+    assert [sorted(int(v) for v in n["dest_flat_index"]) for n in scatters] == [[1, 2, 3], [3, 4, 5]], scatters
+    for jit in (False, True):
+        outs = [np.asarray(a) for a in run(f, jit)]
+        states = [a for a in outs if a.shape == (6, 3)]
+        assert len(states) == 1, [a.shape for a in outs]
+        assert np.array_equal(states[0], want_shift), (jit, states[0], want_shift)
     hoisted = diag_model("ext").copy()
     hoisted[0, 0, 1] = du[0].max()
     hoisted[1, 1, 1] = du[1].max()

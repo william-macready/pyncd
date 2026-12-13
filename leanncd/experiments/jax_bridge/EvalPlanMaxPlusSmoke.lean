@@ -686,6 +686,29 @@ def stateScatterDiag : IO (List String) := do
   return [← blScanFixture "state_scatter_diag_max" stateDiagMaxProg stateDiagMaxEnv,
           ← blScanFixture "state_scatter_ext_max" stateExtMaxProg stateExtMaxEnv]
 
+/-! ### Several SINGLE-axis shifted writers to one max-plus state (the group trigger)
+
+`state_scatter_shift_group_max`: `Z[1 * q + 1, t +1] := maxreduce(M1[q] · Z[q, t])` and `Z[1 * r + 3, t +1] := maxreduce(M2[r] · Z[r, t])` on `Z(o = 6, t)`
+(images {1, 2, 3} and {3, 4, 5}, overlap at 3, cell 0 covered by neither). Neither row is multi-axis or repeated, yet two recurrence writers to one state
+were refused until the group trigger covered a writer that is not a commit term. The Lean value pins live in `ScatterSurfaceTest` (`shiftTrop2Max`). -/
+
+def stateShiftGroupMaxProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 6
+  tensor f64 Z(o, t), X(o), M1(q), M2(r)
+  Z[o, 0] := X[o]
+  Z[1 * q + 1, t +1] := maxreduce(M1[q] · Z[q, t])
+  Z[1 * r + 3, t +1] := maxreduce(M2[r] · Z[r, t])
+}
+
+def stateShiftGroupMaxEnv : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" (dense [6] #[0, 1, 2, 3, 4, 5])
+    |>.insert "M1" (dense [3] #[0.5, 2, 0.25]) |>.insert "M2" (dense [3] #[10, 20, 5])
+
+/-- The max-plus shift-group fixture (appended to `ADVERSARIAL`). -/
+def stateScatterShiftGroup : IO String :=
+  blScanFixture "state_scatter_shift_group_max" stateShiftGroupMaxProg stateShiftGroupMaxEnv
+
 end JaxBridge.MaxPlusSmoke
 def main (args : List String) : IO Unit := do
   let [out] := args | throw (IO.userError "usage: MaxPlus OUTPUT.py")
@@ -698,7 +721,8 @@ def main (args : List String) : IO Unit := do
   let stTrop ← JaxBridge.MaxPlusSmoke.stateScatterTropical
   let stGrp ← JaxBridge.MaxPlusSmoke.stateScatterGroup
   let stDiag ← JaxBridge.MaxPlusSmoke.stateScatterDiag
-  let st := stTrop ++ [stGrp] ++ stDiag
+  let stShift ← JaxBridge.MaxPlusSmoke.stateScatterShiftGroup
+  let st := stTrop ++ [stGrp] ++ stDiag ++ [stShift]
   let stb ← JaxBridge.MaxPlusSmoke.stateScatterBoolean
   IO.FS.writeFile out ("ADVERSARIAL = [\n" ++ String.intercalate ",\n" (adv ++ [ctx, zero] ++ iv ++ mn ++ st) ++ "\n]\n" ++
     "BOOLEAN = [\n" ++ String.intercalate ",\n" (bl ++ [stb]) ++ "\n]\n")
