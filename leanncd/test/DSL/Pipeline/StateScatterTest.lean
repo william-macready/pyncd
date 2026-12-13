@@ -355,8 +355,9 @@ def groupExtNonlin : TLProgram := tlprog!{
 #guard (scheduled groupExtNonlin).any fun sp => (zWrites sp).length == 1
 #guard scanSeedNames groupExtNonlin == some ["Z__scatter2"]
 
-/-- Two identity-row writers and NO writer that needs a scratch: nothing triggers, so nothing moves
-(they keep today's `duplicateStateResult`). -/
+/-- Two identity-row TERM writers and NO writer that needs a scratch (a carry plus an external read): the group still triggers,
+since both backends refuse two recurrence writers to one state (`duplicateStateResult`) and top-level collection sums them. No scratch is
+needed (every writer is a commit term): the writers merge into ONE commit reading the carry's terms, then the external's, in writer order. -/
 def groupNoTrigger : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 3
@@ -366,7 +367,50 @@ def groupNoTrigger : TLProgram := tlprog!{
   Z[o, t +1] := U[o, t]
 }
 #guard (scheduled groupNoTrigger).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
-#guard (scheduled groupNoTrigger).any fun sp => (zWrites sp).length == 2
+#guard (scheduled groupNoTrigger).any fun sp => (zWrites sp).length == 1
+#guard (scheduled groupNoTrigger).any fun sp => commitReads sp == some ["Z", "U"]
+#guard (scheduled groupNoTrigger).any fun sp => (zWrites sp).all fun s => slotKinds s == ["free", "iterNext"] && aggOf s == some .sum
+-- the commit reads the state, so it joins the scan on its own: no marker
+#guard scanSeedNames groupNoTrigger == some []
+
+/-- A LONE identity-row writer is not a group: nothing about it moves (one write, no scratch). -/
+def loneTerm : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t] + U[o, t]
+}
+#guard (scheduled loneTerm).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled loneTerm).any fun sp => commitReads sp == some ["Z", "U"]
+
+/-- Terms-only groups fold in the state's own sort: two `maxreduce` writers merge into one `max` commit, two `minreduce` into one `min`. -/
+def groupTermsMax : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f64 Z(o, t), X(o), M1(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := maxreduce(M1[o] · Z[o, t])
+  Z[o, t +1] := maxreduce(U[o, t])
+}
+#guard (scheduled groupTermsMax).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled groupTermsMax).any fun sp => (zWrites sp).length == 1
+#guard (scheduled groupTermsMax).any fun sp => (zWrites sp).all fun s => aggOf s == some .max
+#guard (scheduled groupTermsMax).any fun sp => commitReads sp == some ["M1", "Z", "U"]
+
+/-- A mixed-sort identity-row pair (a SUM contraction and a `maxreduce` contraction, both voting) is not rewritten: the vote conflict keeps
+`scanStateAlgebraMismatch` (raised by the backends), as for every other mixed group. (A writer that reduces nothing, a plain carry or a `maxreduce` over no axis, is
+sort-NEUTRAL and abstains: carry + `maxreduce(U[o, t])` is a max group.) -/
+def groupTermsMixed : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f64 Z(o, t), X(o), Y(o, g), W(o, h)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Y[o, g] · Z[g, t]
+  Z[o, t +1] := maxreduce(W[o, h] · Z[h, t])
+}
+#guard (scheduled groupTermsMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled groupTermsMixed).any fun sp => (zWrites sp).length == 2
 
 /-- A Boolean group with a default-sum NON-neutral base: every writer votes `bool` (a `predicate` destination), so both
 scatters are rewritten onto `predicate` scratches and one commit. (A `maxreduce` into a `predicate` destination is
@@ -591,8 +635,8 @@ def zeroCoeff : TLProgram := tlprog!{
 
 A carry plus shifted (strided, constant) single-axis rows, or a nonlinear writer beside a strided one, has no multi-axis or
 repeated-axis row, yet both backends refuse a state with two recurrence writers (`duplicateStateResult`). The group
-is rewritten when it has at least TWO recurrence writers and one of them is not a commit term. A lone shifted row stays
-native (`stridedState`), and a group of identity-row term writers still triggers nothing (`groupNoTrigger`). -/
+is rewritten when it has at least TWO recurrence writers (a group of identity-row term writers alone, `groupNoTrigger`, merges into one commit
+with no scratch). A lone shifted row stays native (`stridedState`). -/
 
 /-- CTC-style: a carry and two shifted rows (shift 1 and 2) into one state. The carry is a commit term; each shifted row gets a scratch. -/
 def shiftGroup : TLProgram := tlprog!{

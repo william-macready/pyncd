@@ -1173,8 +1173,11 @@ def shiftOneCells : Array Float := #[1, 0, 0, 2, 10, 0, 3, 40, 200, 4, 90, 1200]
 #guard agreeOf "Z" shiftOne [4, 3] shiftOneCells (shiftOneCells.map Float.toFloat32)
   (gsIn64 #[1, 2, 3, 4] [("M1", [3], #[10, 20, 30])]) (gsIn32 #[1, 2, 3, 4] [("M1", [3], #[10, 20, 30])])
 
--- Two identity-row TERM writers (no shifted, strided or nonlinear one) trigger nothing: the reference and both plans keep refusing the state with
--- `duplicateStateResult` (the group trigger widens only for a writer that is not a commit term).
+-- Two identity-row TERM writers (no shifted, strided or nonlinear one): both backends refuse a state with two recurrence writers
+-- (`duplicateStateResult`), and top-level collection sums them, so the group is rewritten to ONE commit reading the writers' terms
+-- (no scratch). Pins are computed BY HAND from the recurrence (all legs share one pipeline).
+-- (T1) SUM: a carry and an external read. `Z0 = [1, 2, 3, 4]`, `U[o, t]` (o x t, row-major) = [10, 20, 30 | 1, 2, 3 | 0, 0, 0 | 100, 200, 300].
+-- Z1 = Z0 + U[., 0] = [11, 3, 3, 104], Z2 = Z1 + U[., 1] = [31, 5, 3, 304]. A dropped writer or a doubled carry changes every cell.
 def shiftTermsOnly : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 4
@@ -1183,12 +1186,76 @@ def shiftTermsOnly : TLProgram := tlprog!{
   Z[o, t +1] := Z[o, t]
   Z[o, t +1] := U[o, t]
 }
-def shiftTermsIn64 : NamedDenseEnv := gsIn64 #[1, 2, 3, 4] [("U", [4, 3], #[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])]
-def shiftTermsIn32 : NamedDenseEnv32 := gsIn32 #[1, 2, 3, 4] [("U", [4, 3], #[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])]
-#guard (refErr shiftTermsOnly shiftTermsIn64).any (·.startsWith "evalScan Z: recurrence statements 0 and 1 both produce")
-#guard (planErr64 shiftTermsOnly shiftTermsIn64).any
-  (fun c => match c with | some (.scan (.duplicateStateResult ..)) => true | _ => false)
-#guard (planErr32 shiftTermsOnly shiftTermsIn32).any
-  (fun c => match c with | some (.scan (.duplicateStateResult ..)) => true | _ => false)
+def shiftTermsExtra : List (String × List Nat × Array Float) :=
+  [("U", [4, 3], #[10, 20, 30, 1, 2, 3, 0, 0, 0, 100, 200, 300])]
+def shiftTermsCells : Array Float := #[1, 11, 31, 2, 3, 5, 3, 3, 3, 4, 104, 304]
+#guard compErr shiftTermsOnly == none
+#guard agreeOf "Z" shiftTermsOnly [4, 3] shiftTermsCells (shiftTermsCells.map Float.toFloat32)
+  (gsIn64 #[1, 2, 3, 4] shiftTermsExtra) (gsIn32 #[1, 2, 3, 4] shiftTermsExtra)
+
+-- (T2) MAX-PLUS / MIN-PLUS: `Z[o] = max(M1[o] + Z[o], U[o])` (`min` likewise). `Z0 = [0, 1, 2, 3]`, `M1 = [1, 0, -5, 10]`,
+-- `U[o, t]` = [5, -1, 0 | 0, 9, 0 | 7, 7, 0 | -100, 2, 0]. max: Z1 = [max(1, 5), max(1, 0), max(-3, 7), max(13, -100)] = [5, 1, 7, 13],
+-- Z2 = [max(6, -1), max(1, 9), max(2, 7), max(23, 2)] = [6, 9, 7, 23]. min: Z1 = [1, 0, -3, -100], Z2 = [-1, 0, -8, -90]. A sum would give 6 at cell 0 of step 1.
+def shiftTermsMax : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f32 Z(o, t), X(o), M1(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := maxreduce(M1[o] · Z[o, t])
+  Z[o, t +1] := maxreduce(U[o, t])
+}
+def shiftTermsMin : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f32 Z(o, t), X(o), M1(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := minreduce(M1[o] · Z[o, t])
+  Z[o, t +1] := minreduce(U[o, t])
+}
+def shiftTermsTropExtra : List (String × List Nat × Array Float) :=
+  [("M1", [4], #[1, 0, -5, 10]), ("U", [4, 3], #[5, -1, 0, 0, 9, 0, 7, 7, 0, -100, 2, 0])]
+def shiftTermsMaxCells : Array Float := #[0, 5, 6, 1, 1, 9, 2, 7, 7, 3, 13, 23]
+def shiftTermsMinCells : Array Float := #[0, 1, -1, 1, 0, 0, 2, -3, -8, 3, -100, -90]
+#guard compErr shiftTermsMax == none
+#guard agreeOf "Z" shiftTermsMax [4, 3] shiftTermsMaxCells (shiftTermsMaxCells.map Float.toFloat32)
+  (gsIn64 #[0, 1, 2, 3] shiftTermsTropExtra) (gsIn32 #[0, 1, 2, 3] shiftTermsTropExtra)
+#guard compErr shiftTermsMin == none
+#guard agreeOf "Z" shiftTermsMin [4, 3] shiftTermsMinCells (shiftTermsMinCells.map Float.toFloat32)
+  (gsIn64 #[0, 1, 2, 3] shiftTermsTropExtra) (gsIn32 #[0, 1, 2, 3] shiftTermsTropExtra)
+
+-- (T3) a CONTRACTION beside an external read (terms with different contraction axes merge into one commit): `Z[o] = Y[o, g] Z[g] + U[o]`.
+-- `Z0 = [1, 2, 3]`, `Y = [1, 0, 0 | 0, 2, 0 | 1, 1, 1]`, `U[o, t]` = [10, 20, 30 | 0, 0, 0 | 1, 1, 1]. Z1 = [1, 4, 6] + [10, 0, 1] = [11, 4, 7],
+-- Z2 = [11, 8, 22] + [20, 0, 1] = [31, 8, 23].
+def shiftTermsContract : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), Y(o, g), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Y[o, g] · Z[g, t]
+  Z[o, t +1] := U[o, t]
+}
+def shiftTermsContractExtra : List (String × List Nat × Array Float) :=
+  [("Y", [3, 3], #[1, 0, 0, 0, 2, 0, 1, 1, 1]), ("U", [3, 3], #[10, 20, 30, 0, 0, 0, 1, 1, 1])]
+def shiftTermsContractCells : Array Float := #[1, 11, 31, 2, 4, 8, 3, 7, 23]
+#guard compErr shiftTermsContract == none
+#guard agreeOf "Z" shiftTermsContract [3, 3] shiftTermsContractCells (shiftTermsContractCells.map Float.toFloat32)
+  (gsIn64 #[1, 2, 3] shiftTermsContractExtra) (gsIn32 #[1, 2, 3] shiftTermsContractExtra)
+
+-- (T4) a sort-NEUTRAL carry beside a `maxreduce` external takes the state's sort (max): `Z[o] = max(Z[o], U[o])`. `Z0 = [0, 1, 2, 3]`, `U` as in (T2).
+-- Z1 = [max(0, 5), max(1, 0), max(2, 7), max(3, -100)] = [5, 1, 7, 3], Z2 = [max(5, -1), max(1, 9), max(7, 7), max(3, 2)] = [5, 9, 7, 3]. A sum would give [5, 1, 9, -97] at step 1.
+def shiftTermsNeutral : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f32 Z(o, t), X(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[o, t +1] := maxreduce(U[o, t])
+}
+def shiftTermsNeutralExtra : List (String × List Nat × Array Float) :=
+  [("U", [4, 3], #[5, -1, 0, 0, 9, 0, 7, 7, 0, -100, 2, 0])]
+def shiftTermsNeutralCells : Array Float := #[0, 5, 5, 1, 1, 9, 2, 7, 7, 3, 3, 3]
+#guard compErr shiftTermsNeutral == none
+#guard agreeOf "Z" shiftTermsNeutral [4, 3] shiftTermsNeutralCells (shiftTermsNeutralCells.map Float.toFloat32)
+  (gsIn64 #[0, 1, 2, 3] shiftTermsNeutralExtra) (gsIn32 #[0, 1, 2, 3] shiftTermsNeutralExtra)
 
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

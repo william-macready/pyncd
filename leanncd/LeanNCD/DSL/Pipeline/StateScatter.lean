@@ -42,11 +42,11 @@ row and a NONLINEAR writer (via a plain scratch; a nonlinearity would wrap the w
 `needsStateScratch`: an `.iterNext` slot AND either an `.affine` slot that `scatterAffineClass` calls `.multiAxis` or a
 REPEATED AXIS among the other slots (`Z[j, j, t +1]`, `Z[2 * j, j, t +1]`, slice 3: the reference admits such a diagonal row, the
 plan's `compileScan` refuses it as `duplicateAxisInLhs` on a state row, while a scratch scatter admits it), OR (b) the state has at
-least TWO recurrence writers and one of them is not a commit term (`isTermWriter`: a strided, shifted or constant single-axis row, a `.free` slot
-over an axis other than the declared one, or a nonlinear writer; the CTC shape, a carry plus shifted rows). (b) cannot move a program accepted today: two recurrence writers to one state
-were always refused (`duplicateStateResult`).
-Groups of identity-row writers only, and state rows the native path already takes (a LONE free, strided single-axis or lowered
-constant row) keep it. A repeated-axis BASE row (`Z[j, j, 0]`) is not rewritten and stays refused by the plan. The group is rewritten WHOLE or not at all (no half rewrite). It is left as written when:
+least TWO recurrence writers, whatever their rows: a carry plus shifted or strided rows (the CTC shape), a nonlinear writer beside a
+strided one, or identity-row term writers only (a carry plus an external read, which merges into one commit with no scratch). (b) cannot move a
+program accepted today: two recurrence writers to one state were always refused (`duplicateStateResult`), and top-level collection sums
+several writers to one name, so the merge is the hand-written single row. A LONE writer is not a group: a state row the native path already takes
+(a free, strided single-axis or lowered constant row) keeps it. A repeated-axis BASE row (`Z[j, j, 0]`) is not rewritten and stays refused by the plan. The group is rewritten WHOLE or not at all (no half rewrite). It is left as written when:
 the state is not a `tensor` / `typedTensor` / `predicate` declaration of matching rank (a `linear` declaration),
 a writer's slots are not the declaration's rank or place the iteration slot differently, a slot is a scan slot
 other than `.iterNext`, a writer of the name is not an `.assign` (hand-built `.scatter`, `recurMorphism`), the
@@ -211,10 +211,7 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
     s.readNames.any (fun r => (dep.getD r []).any own.contains)
   let names := (rp.stmts.map Stmt.lhsName).eraseDups.filter fun nm =>
     let ws := rp.stmts.filter (isStateRecurOf nm)
-    ws.any Stmt.needsStateScratch ||
-      (ws.length ≥ 2 && ws.any fun s => match s, rp.env[nm]?.bind scatterableAxes? with
-        | .assign _ ls rhs, some axes => !isTermWriter axes ls rhs
-        | _, _ => false)
+    ws.any Stmt.needsStateScratch || ws.length ≥ 2
   let mut used := programNames rp
   let mut decls := rp.decls
   let mut env := rp.env
