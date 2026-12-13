@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Independent oracles for the CTC example (`ctc_shift` / `ctc_k`), NOT the pipeline.
+
+Two instances over the vocabulary {0 = blank, 1, 2}:
+
+  * MAIN    target [1, 1, 2] (a REPEATED label, so exactly one skip transition is forbidden), T = 6 frames, softmax of `LOGITS`.
+            l' = [0, 1, 0, 1, 0, 2, 0] (S = 7). The values are checked against `torch.nn.functional.ctc_loss`.
+  * DYADIC  target [1, 2, 1] (two allowed skips), T = 6, probabilities that are powers of two, so every product and sum is exact in binary32 and binary64:
+            a hand-checkable value pin that does not depend on summation order (the two program forms add in different orders).
+
+  * `alpha_*`  : the textbook CTC alpha recursion in three semirings (sum, max-plus / Viterbi, Boolean), independent of the model's
+                 pre-emission formulation; `brute_sum` sums over every length-T frame labelling that collapses to the target.
+  * torch      : `ctc_loss` value and the gradient with respect to the LOGITS through `log_softmax` (PyTorch's `ctc_loss` backward is
+                 defined for a `log_softmax` output, so the logits gradient is the comparable object).
+
+`python3 ctc_reference.py` asserts numpy == brute force == torch and prints the constants that the Lean pins and the JAX pins embed
+(`--lean` prints Lean array literals, `--frozen` prints the Python constants for `evalplan_nonlin_smoke.py`). It needs torch; nothing
+imports it at test time, except `evalplan_nonlin_smoke.py` for the numpy oracles (torch-free).
+"""
+import itertools
+import sys
+
+import numpy as np
+
+C = 3
+
+
+def extended(target):
+    return [0] + [x for t in target for x in (t, 0)]
+
+
+class Instance:
+    def __init__(self, target, P):
+        self.target, self.P = list(target), np.asarray(P, dtype=np.float64)
+        self.LP = extended(target)
+        self.S = len(self.LP)
+        self.T = self.P.shape[1]
+        assert self.P.shape[0] == C
+
+    def skip_ok(self, s):
+        """CTC: the skip s-2 -> s is allowed iff l'_s is not blank and differs from l'_{s-2}."""
+        return s >= 2 and self.LP[s] != 0 and self.LP[s] != self.LP[s - 2]
+
+    def skip_mask(self):
+        """Indexed by the SOURCE r of the skip r -> r+2 (what both program forms consume)."""
+        return [int(self.skip_ok(r + 2)) for r in range(self.S - 2)]
+
+    def alpha(self, table, plus, times, zero, one):
+        """Textbook alpha over the emission `table[c, t]`; returns alpha_{T-1}(S-1) (+) alpha_{T-1}(S-2)."""
+        a = self.alpha_vec(table, plus, times, zero, one)
+        return plus(a[self.S - 1], a[self.S - 2])
+
+    def alpha_vec(self, table, plus, times, zero, one):
+        """The whole last forward column alpha_{T-1}(s), s = 0 .. S-1."""
+        LP, S = self.LP, self.S
+        a = [zero] * S
+        a[0] = times(one, table[LP[0], 0])
+        a[1] = times(one, table[LP[1], 0])
+        for t in range(1, self.T):
+            n = [zero] * S
+            for s in range(S):
+                acc = a[s]
+                if s >= 1:
+                    acc = plus(acc, a[s - 1])
+                if self.skip_ok(s):
+                    acc = plus(acc, a[s - 2])
+                n[s] = times(acc, table[LP[s], t])
+            a = n
+        return a
+
+    def alpha_sum(self):
+        return self.alpha(self.P, lambda x, y: x + y, lambda x, y: x * y, 0.0, 1.0)
+
+    def alpha_max(self):
+        return self.alpha(np.log(self.P), max, lambda x, y: x + y, -np.inf, 0.0)
+
+    def alpha_bool(self, allow):
+        return self.alpha(np.asarray(allow, dtype=bool), lambda x, y: bool(x or y), lambda x, y: bool(x and y), False, True)
+
+    def accepting_bool(self, allow):
+        """The Boolean `Closed[o]` vector: the accepting end states (S-2, S-1) that are reachable; 0 elsewhere."""
+        a = self.alpha_vec(np.asarray(allow, dtype=bool), lambda x, y: bool(x or y), lambda x, y: bool(x and y), False, True)
+        return [int(a[o]) if o >= self.S - 2 else 0 for o in range(self.S)]
+
+    def brute_sum(self):
+        total = 0.0
+        for path in itertools.product(range(C), repeat=self.T):
+            out, prev = [], None
+            for c in path:
+                if c != prev and c != 0:
+                    out.append(c)
+                prev = c
+            if out == self.target:
+                total += float(np.prod([self.P[c, t] for t, c in enumerate(path)]))
+        return total
+
+    def table(self, M):
+        """The emission table gathered per extended position: E[o, t] = M[l'_o, t]."""
+        return np.asarray(M)[self.LP, :]
+
+
+LOGITS = np.array([[0.5, -0.25, 1.0, 0.0, -0.5, 0.75],
+                   [1.0, 0.5, -0.5, 1.5, 0.25, -1.0],
+                   [-0.5, 1.0, 0.25, -0.75, 1.25, 0.5]])
+
+
+def softmax(x):
+    e = np.exp(x - x.max(axis=0, keepdims=True))
+    return e / e.sum(axis=0, keepdims=True)
+
+
+MAIN = Instance([1, 1, 2], softmax(LOGITS))
+# Boolean: a frame may emit class c iff its probability exceeds 0.3 (MAIN); BLOCKED additionally forbids the label 2 in the last two frames,
+# so the target (which ends in 2) is unreachable.
+MAIN_ALLOW = MAIN.P > 0.3
+BLOCKED_ALLOW = MAIN_ALLOW.copy()
+BLOCKED_ALLOW[2, 4:] = False
+# ... and LASTONLY forbids the label 2 in the LAST frame only: the target can still end on a trailing blank (state S-1) but not on its last label (S-2).
+LASTONLY_ALLOW = MAIN_ALLOW.copy()
+LASTONLY_ALLOW[2, 5] = False
+DYADIC = Instance([1, 2, 1], [[0.5, 0.25, 0.5, 0.25, 0.125, 0.5],
+                              [0.25, 0.5, 0.125, 0.5, 0.5, 0.25],
+                              [0.25, 0.25, 0.25, 0.125, 0.25, 0.5]])
+# Every entry is a power of two, so every product and sum above is exact in binary32 and binary64, and `log2` of it is an integer.
+
+
+def torch_values(inst, logits):
+    import torch
+    import torch.nn.functional as F
+    lg = torch.tensor(np.asarray(logits).T[:, None, :], dtype=torch.float64, requires_grad=True)  # (T, N=1, C)
+    lp = F.log_softmax(lg, dim=2)
+    loss = F.ctc_loss(lp, torch.tensor([inst.target]), torch.tensor([inst.T]), torch.tensor([len(inst.target)]), blank=0,
+                      reduction="sum", zero_infinity=False)
+    loss.backward()
+    return float(loss.detach()), lg.grad[:, 0, :].numpy().T.copy()  # gradient as (C, T)
+
+
+def neg_log_prob_grad_fd(inst_target, logits, h=1e-6):
+    """Central differences of -log(alpha_sum) with respect to the logits (an independent check of torch's gradient)."""
+    fd = np.zeros_like(logits)
+    for i in range(C):
+        for j in range(logits.shape[1]):
+            d = np.zeros_like(logits)
+            d[i, j] = h
+            up, dn = Instance(inst_target, softmax(logits + d)), Instance(inst_target, softmax(logits - d))
+            fd[i, j] = (-np.log(up.alpha_sum()) + np.log(dn.alpha_sum())) / (2 * h)
+    return fd
+
+
+def lean_arr(a):
+    return "#[" + ", ".join(repr(float(x)) if float(x) != int(float(x)) else str(int(float(x))) for x in np.asarray(a).reshape(-1)) + "]"
+
+
+def main():
+    np.set_printoptions(precision=17, linewidth=140)
+    inst = MAIN
+    prob = inst.alpha_sum()
+    assert abs(prob - inst.brute_sum()) < 1e-15, (prob, inst.brute_sum())
+    best = inst.alpha_max()
+    reach, blocked = inst.alpha_bool(MAIN_ALLOW), inst.alpha_bool(BLOCKED_ALLOW)
+    assert reach is True and blocked is False, (reach, blocked)
+    d = DYADIC
+    assert d.alpha_sum() == d.brute_sum(), (d.alpha_sum(), d.brute_sum())
+    if "--lean" in sys.argv:
+        print("MAIN  Pr (C,T)   =", lean_arr(MAIN.P))
+        print("MAIN  Sel (S,C)  =", lean_arr(np.eye(C)[MAIN.LP]))
+        print("MAIN  skip mask  =", MAIN.skip_mask())
+        print("MAIN  E (S,T)    =", lean_arr(MAIN.table(MAIN.P)))
+        print("MAIN  logE (S,T) =", lean_arr(MAIN.table(np.log(MAIN.P))))
+        print("MAIN  allowE     =", lean_arr(MAIN.table(MAIN_ALLOW)))
+        print("BLOCK allowE     =", lean_arr(MAIN.table(BLOCKED_ALLOW)))
+        print("DYAD  Pr (C,T)   =", lean_arr(DYADIC.P), " E(S,T) =", lean_arr(DYADIC.table(DYADIC.P)), " skip =", DYADIC.skip_mask())
+        print("DYAD  sum =", repr(d.alpha_sum()), " max log =", repr(d.alpha_max()), " Sel =", lean_arr(np.eye(C)[DYADIC.LP]))
+        return
+    print("MAIN  l' =", inst.LP, " S =", inst.S, " skip mask (source r -> r+2) =", inst.skip_mask())
+    print("MAIN  sum prob =", repr(prob), " -log =", repr(-np.log(prob)))
+    print("MAIN  max-plus best log-score =", repr(best), " exp =", repr(float(np.exp(best))))
+    print("MAIN  Boolean reachable =", reach, " blocked variant =", blocked)
+    print("DYAD  l' =", d.LP, " sum prob =", repr(d.alpha_sum()), " skip mask =", d.skip_mask())
+    try:
+        tl, tg = torch_values(inst, LOGITS)
+    except ImportError:
+        sys.exit("torch is not installed here: the numpy values above are unchecked against ctc_loss")
+    assert abs(tl + np.log(prob)) < 1e-12, (tl, -np.log(prob))
+    fd = neg_log_prob_grad_fd(inst.target, LOGITS)
+    assert np.abs(fd - tg).max() < 1e-8, np.abs(fd - tg).max()
+    if "--frozen" in sys.argv:
+        print("TORCH_LOSS =", repr(tl))
+        print("TORCH_GRAD_LOGITS =", repr(tg.tolist()))
+    print("OK: torch ctc_loss == numpy alpha == brute-force path sum; torch logits gradient == numpy finite differences")
+
+
+if __name__ == "__main__":
+    main()
