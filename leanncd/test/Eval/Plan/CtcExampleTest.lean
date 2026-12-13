@@ -163,6 +163,16 @@ def ctcShiftBoolLastExtra : List (String × List Nat × Array Float) :=
   [("Et", [7, 6], #[1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1]),
    ("Sk", [5], #[0, 0, 0, 1, 0]),
    ("Fm", [7], #[0, 0, 0, 0, 0, 1, 1])]
+def ctcShiftMaxTrapX : Array Float := #[0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf]
+def ctcShiftMaxTrapExtra : List (String × List Nat × Array Float) :=
+  [("Et", [7, 6], #[-10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10]),
+   ("Sk", [5], #[tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf]),
+   ("Fm", [7], #[tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, 0])]
+def ctcShiftBoolTrapX : Array Float := #[1, 1, 0, 0, 0, 0, 0]
+def ctcShiftBoolTrapExtra : List (String × List Nat × Array Float) :=
+  [("Et", [7, 6], #[0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]),
+   ("Sk", [5], #[0, 0, 0, 1, 0]),
+   ("Fm", [7], #[0, 0, 0, 0, 0, 1, 1])]
 def ctcKSumMainX : Array Float := #[1, 1, 0, 0, 0, 0, 0, 0, 0]
 def ctcKSumMainExtra : List (String × List Nat × Array Float) :=
   [("Pr", [3, 6], #[0.3314989604240915, 0.1513467673652992, 0.5897976636568125, 0.16795274738848678, 0.11271920470830459, 0.5121442915433586, 0.5465493872661796, 0.320401109026613, 0.13160164714691433, 0.7527119923042312, 0.23862655824004825, 0.08899733315712388, 0.12195165230972885, 0.5282521236080877, 0.278600689196273, 0.07933526030728197, 0.6486542370516473, 0.3988583752995175]),
@@ -200,6 +210,16 @@ def ctcKBoolLastExtra : List (String × List Nat × Array Float) :=
   [("Et", [7, 6], #[1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1]),
    ("W", [7, 3], #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0]),
    ("Fm", [7], #[0, 0, 0, 0, 0, 1, 1])]
+def ctcKMaxTrapX : Array Float := #[0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf]
+def ctcKMaxTrapExtra : List (String × List Nat × Array Float) :=
+  [("Et", [7, 6], #[-10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10]),
+   ("W", [7, 3], #[0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, 0, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf]),
+   ("Fm", [7], #[tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, 0])]
+def ctcKBoolTrapX : Array Float := #[1, 1, 0, 0, 0, 0, 0, 0, 0]
+def ctcKBoolTrapExtra : List (String × List Nat × Array Float) :=
+  [("Et", [7, 6], #[0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0]),
+   ("W", [7, 3], #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0]),
+   ("Fm", [7], #[0, 0, 0, 0, 0, 1, 1])]
 
 /-- Oracle values (`experiments/jax_bridge/ctc_reference.py`: numpy alpha == brute force == `torch ctc_loss`). -/
 def oracleSumMain : Float := 0.1299952995174065
@@ -209,6 +229,8 @@ def oracleMaxDy : Float := -7.0
 /-- The accepting end states `Closed[o]` (`o = S-2, S-1`) of the Boolean oracle, for the three allowed-label tables. -/
 def oracleClosedMain : Array Float := #[0, 0, 0, 0, 0, 1, 1]
 def oracleClosedLast : Array Float := #[0, 0, 0, 0, 0, 0, 1]
+def oracleMaxTrap : Float := -15.0
+def oracleClosedTrap : Array Float := #[0, 0, 0, 0, 0, 0, 0]
 def oracleClosedBlocked : Array Float := #[0, 0, 0, 0, 0, 0, 0]
 
 /-! ### The pins -/
@@ -267,6 +289,14 @@ def closedIs (p : TLProgram) (xs : Array Float) (extra : List (String × List Na
 #guard scalarNear ctcKMax ctcKMaxDyX ctcKMaxDyExtra oracleMaxDy 0 0
 #guard scalarNear ctcShiftMax ctcShiftMaxMainX ctcShiftMaxMainExtra oracleMaxMain 1e-13 1e-5
 #guard scalarNear ctcKMax ctcKMaxMainX ctcKMaxMainExtra oracleMaxMain 1e-13 1e-5
+
+-- The TRAP instances: a FORBIDDEN skip (over the blank between the repeated label 1, 1) would win. Max-plus: the blank scores -10, the labels -1, so the
+-- valid best alignment pays one blank (-15), the forbidden skip would give -6. Boolean: no frame may emit the blank, so the target is unreachable
+-- (all zeros), reachable if the skip were wrongly allowed. A pin that only the skip mask can pass.
+#guard scalarNear ctcShiftMax ctcShiftMaxTrapX ctcShiftMaxTrapExtra oracleMaxTrap 0 0
+#guard scalarNear ctcKMax ctcKMaxTrapX ctcKMaxTrapExtra oracleMaxTrap 0 0
+#guard closedIs ctcShiftBool ctcShiftBoolTrapX ctcShiftBoolTrapExtra oracleClosedTrap
+#guard closedIs ctcKBool ctcKBoolTrapX ctcKBoolTrapExtra oracleClosedTrap
 
 -- BOOLEAN: under `P > 0.3` both accepting end states are reachable; forbidding the label 2 in the LAST frame keeps only the trailing blank
 -- (a pin that tells the two end states apart); forbidding it in the last two frames makes the target unreachable.

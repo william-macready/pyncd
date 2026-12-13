@@ -77,6 +77,10 @@ class Instance:
     def alpha_bool(self, allow):
         return self.alpha(np.asarray(allow, dtype=bool), lambda x, y: bool(x or y), lambda x, y: bool(x and y), False, True)
 
+    def alpha_score(self, scores):
+        """Max-plus alpha over an explicit additive score table `scores[c, t]` (not necessarily `log P`)."""
+        return self.alpha(np.asarray(scores, dtype=float), max, lambda x, y: x + y, -np.inf, 0.0)
+
     def accepting_bool(self, allow):
         """The Boolean `Closed[o]` vector: the accepting end states (S-2, S-1) that are reachable; 0 elsewhere."""
         a = self.alpha_vec(np.asarray(allow, dtype=bool), lambda x, y: bool(x or y), lambda x, y: bool(x and y), False, True)
@@ -118,6 +122,11 @@ BLOCKED_ALLOW[2, 4:] = False
 # ... and LASTONLY forbids the label 2 in the LAST frame only: the target can still end on a trailing blank (state S-1) but not on its last label (S-2).
 LASTONLY_ALLOW = MAIN_ALLOW.copy()
 LASTONLY_ALLOW[2, 5] = False
+# TRAP instances, built so that a FORBIDDEN skip (over the blank between the repeated label 1, 1) would win. Max-plus: the blank scores -10 and the
+# labels -1 in every frame, so the valid best path pays for one blank (-15 over six frames) while the forbidden skip avoids it (-6). Boolean: no frame
+# may emit the blank, so the target is unreachable, unless the repeated-label skip is wrongly allowed.
+TRAP_SCORES = np.array([[-10.0] * 6, [-1.0] * 6, [-1.0] * 6])
+TRAP_ALLOW = np.array([[False] * 6, [True] * 6, [True] * 6])
 DYADIC = Instance([1, 2, 1], [[0.5, 0.25, 0.5, 0.25, 0.125, 0.5],
                               [0.25, 0.5, 0.125, 0.5, 0.5, 0.25],
                               [0.25, 0.25, 0.25, 0.125, 0.25, 0.5]])
@@ -159,6 +168,11 @@ def main():
     best = inst.alpha_max()
     reach, blocked = inst.alpha_bool(MAIN_ALLOW), inst.alpha_bool(BLOCKED_ALLOW)
     assert reach is True and blocked is False, (reach, blocked)
+    assert MAIN.alpha_score(TRAP_SCORES) == -15.0 and MAIN.accepting_bool(TRAP_ALLOW) == [0] * 7
+    # with the forbidden skip allowed the trap values change: -6 and reachable (this is what the trap pins guard)
+    free = Instance(MAIN.target, MAIN.P)
+    free.skip_ok = lambda s: s >= 2 and free.LP[s] != 0
+    assert free.alpha_score(TRAP_SCORES) == -6.0 and free.accepting_bool(TRAP_ALLOW)[5:] == [1, 0]
     d = DYADIC
     assert d.alpha_sum() == d.brute_sum(), (d.alpha_sum(), d.brute_sum())
     if "--lean" in sys.argv:
