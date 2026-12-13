@@ -570,4 +570,21 @@ def handPost : TLProgram := tlprog!{
 }
 #guard schedError handPost == none
 
+/-! ### A zero coefficient names no axis
+
+`0 * j + k` is an `.affine` slot whose net coefficient on `j` is zero, so it places only `k`: `Z[0 * j + k, j, t +1]` does NOT repeat an axis
+(the slots place `k` and `j`). `placementUids` drops zero-coefficient axes, as the plan's `scanPlacementUids` does, so the row is
+no diagonal and keeps the native state path. Values are pinned in `ScatterSurfaceTest` (`zeroCoeffRow`). -/
+def zeroCoeff : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), V(j, k)
+  Z[o, d, 0] := X[o, d]
+  Z[0 * j + k, j, t +1] := V[j, k] · Z[k, j, t]
+}
+#guard (scheduled zeroCoeff).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled zeroCoeff).any fun sp => (zWrites sp).any fun s => slotKinds s == ["affine", "free", "iterNext"]
+#guard scanSeedNames zeroCoeff == some []
+
 end LeanNCD.StateScatterTest

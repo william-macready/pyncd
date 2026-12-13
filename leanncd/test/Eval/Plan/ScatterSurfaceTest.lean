@@ -988,4 +988,23 @@ def diagBase : TLProgram := tlprog!{
 #guard (planErr64 diagBase (gsIn64 #[] diagPlainExtra)).any (·.isSome)
 #guard (planErr32 diagBase (gsIn32 #[] diagPlainExtra)).any (·.isSome)
 
+
+-- A zero coefficient names no axis: `Z[0 * j + k, j, t +1]` places `k` and `j`, so it is not a diagonal and is NOT rewritten (see
+-- `StateScatterTest`, `zeroCoeff`); it is `Z'[o, d] = V[d, o] · Z[o, d]`. By hand (`X = [[1, 2], [3, 4]]`, `V[j, k] = [[10, 20], [30, 40]]`):
+-- step 1 = [[10, 60], [60, 160]], step 2 = [[100, 1800], [1200, 6400]].
+def zeroCoeffRow : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), V(j, k)
+  Z[o, d, 0] := X[o, d]
+  Z[0 * j + k, j, t +1] := V[j, k] · Z[k, j, t]
+}
+def zeroCoeffExtra : List (String × List Nat × Array Float) :=
+  [("X", [2, 2], #[1, 2, 3, 4]), ("V", [2, 2], #[10, 20, 30, 40])]
+def zeroCoeffCells : Array Float := #[1, 10, 100, 2, 60, 1800, 3, 60, 1200, 4, 160, 6400]
+#guard compErr zeroCoeffRow == none
+#guard agreeOf "Z" zeroCoeffRow [2, 2, 3] zeroCoeffCells (zeroCoeffCells.map Float.toFloat32)
+  (gsIn64 #[] zeroCoeffExtra) (gsIn32 #[] zeroCoeffExtra)
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

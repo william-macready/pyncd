@@ -3089,7 +3089,7 @@ Hand pins, reference == plan64 == plan32 (`ScatterSurfaceTest`): `diagStrided` `
 `diagMax` / `diagMin` (off-diagonal `-inf` / `+inf` from step 1). `diagBase` (`Z[j, j, 0]`) pins that a repeated-axis BASE row stays refused by both plans. Structural pins in `StateScatterTest`.
 JAX: two max-plus fixtures, `state_scatter_diag_max` and `state_scatter_ext_max` (`evalplan_maxplus_smoke.py`, an independent numpy model, one scatter node of dest shape (2, 2) over flat cells {0, 3};
 the external-only one must bind `t` per step). Hand mutants (all killed): trigger never fires on a repeated axis; affine slots name no axis; repeat test inverted; free slots name no axis; repeat needs three occurrences.
-Not covered by a mutant: the `c != 0` filter of `placementUids` (a zero net coefficient such as `j - j`), which no fixture spells.
+Not covered by a mutant at the time: the `c != 0` filter of `placementUids` (see the later addendum).
 
 **Review (one reader, no prior context) and its follow-ups.** The seed plumbing, the trigger, `placementUids` against the plan's `scanPlacementUids` and every hand pin were confirmed. Two real defects, both fixed test-first:
 (1) a scratch that depends only on ANOTHER scan (`Z[2*p + k, t +1] := S[p, 2] · U[p, t]`, `S` a scan over `u`) was not marked, because `joinsScan` asked for any scan dependence; it was emitted after the scans and its `t` summed away
@@ -3105,5 +3105,11 @@ pre-fix code is the mutant, both pins were red). (2) `finalizeScans` checks `rea
 `handPost`, a post-scan statement may read ahead). The `ahead*` and `crossScan` pins now compare the exact `CompileError` (`schedError`), so another failure can no longer satisfy them:
 `crossScan` is `shapeMismatch "Z__scatter: per-step intermediate spans multiple scan components" "a single scan component"`. Hand mutants, all killed: the intermediate check never throws; widened to every statement;
 the cross-component error text changed; `joinsScan` back to any scan dependence.
+
+### Addendum 2026-12-12 (later): the zero-coefficient filter is pinned
+
+`Z[0 * j + k, j, t +1] := V[j, k] · Z[k, j, t]` is spellable: its `.affine` slot has a zero net coefficient on `j`, so the row places `k` and `j` and is NOT a diagonal. It keeps the native state path (no scratch, slot kinds
+`affine, free, iterNext`; `StateScatterTest` `zeroCoeff`) and the plan accepts it natively: hand values `[1,10,100 | 2,60,1800 | 3,60,1200 | 4,160,6400]` on the reference and both plans (`ScatterSurfaceTest` `zeroCoeffRow`).
+Mutant: `placementUids` keeping zero-coefficient axes (the `c != 0` filter dropped) is killed by the structural pins only; the VALUES are unchanged by that mutant (a needless rewrite is value-equivalent), so the pin guards the path, not the numbers.
 
 **Parked.** A repeated-axis BASE row (`Z[j, j, 0]`, refused as before). The source-free row `Z[0*j, t +1]` (needs a reference change). Colliding placements ACROSS steps stay refused. Diagnostics of a refused rewritten group still name the synthetic scratch.
