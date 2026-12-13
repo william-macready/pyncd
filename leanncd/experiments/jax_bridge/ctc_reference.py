@@ -133,6 +133,14 @@ DYADIC = Instance([1, 2, 1], [[0.5, 0.25, 0.5, 0.25, 0.125, 0.5],
 # Every entry is a power of two, so every product and sum above is exact in binary32 and binary64, and `log2` of it is an integer.
 
 
+# FROZEN `torch.nn.functional.ctc_loss` results on MAIN (float64, reduction="sum"): the loss and its gradient with respect to the LOGITS through
+# `log_softmax`, shape (C, T). The JAX environment has no torch; `main()` re-derives them with torch (when installed) and asserts they still agree.
+TORCH_LOSS = 2.0402569867386666
+TORCH_GRAD_LOGITS = [[0.056088323083858686, -0.12131777090257265, -0.34550414504684246, 0.1272415350070365, 0.05297391526105879, 0.07092632439414523],
+                     [-0.17803997539358754, -0.40693435270551503, 0.06690345585056941, -0.20226740583241617, 0.08252850006103116, 0.08899733315712385],
+                     [0.12195165230972885, 0.5282521236080877, 0.278600689196273, 0.07502587082537968, -0.13550241532208993, -0.15992365755126908]]
+
+
 def torch_values(inst, logits):
     import torch
     import torch.nn.functional as F
@@ -196,6 +204,7 @@ def main():
     except ImportError:
         sys.exit("torch is not installed here: the numpy values above are unchecked against ctc_loss")
     assert abs(tl + np.log(prob)) < 1e-12, (tl, -np.log(prob))
+    assert abs(tl - TORCH_LOSS) < 1e-13 and np.abs(tg - np.asarray(TORCH_GRAD_LOGITS)).max() < 1e-13, "frozen torch constants are stale"
     fd = neg_log_prob_grad_fd(inst.target, LOGITS)
     assert np.abs(fd - tg).max() < 1e-8, np.abs(fd - tg).max()
     if "--frozen" in sys.argv:

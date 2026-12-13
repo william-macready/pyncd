@@ -32,6 +32,7 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
+import ctc_reference as ctc  # noqa: E402  (numpy oracles and the frozen torch `ctc_loss` constants; torch itself is not imported)
 
 # Chosen from the MEASURED differences below (see README): each is a stated margin over the worst
 # observed relative / absolute difference of any function, eager or jit, over this corpus.
@@ -68,6 +69,7 @@ TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "tran
                         "scan_scratch_collide", "scan_scratch_collide32", "scan_scratch_diag", "scan_scratch_diag32", "scan_scratch_stride", "scan_scratch_stride32",
                         "state_scatter_up", "state_scatter_up32", "state_scatter_up2d", "state_scatter_up2d32",
                         "state_scatter_group", "state_scatter_group32",
+                        "ctc_shift", "ctc_shift32", "ctc_k", "ctc_k32",
                         "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
                         "kv_cache", "kv_cache32", "time_layer", "time_layer32",
                         "kv_window", "kv_window32", "kv_lag", "kv_lag32",
@@ -4700,6 +4702,118 @@ def state_group_pins(by: dict, sfx: str) -> None:
     print(f"  {name} step kinds {kinds}; exports {exports}; wrong-model gaps: " + ", ".join(f"{w} {g:.3e}" for w, g in gaps.items()))
 
 
+def np_ctc(inp: dict, form: str, wrong: str | None = None) -> dict:
+    """Numpy loop model of `ctc_shift` / `ctc_k`, written from the transition definition (not from the program): the PRE-emission forward variable
+    `Z[o, t +1] += E[s, t] * Z[s, t]` over stay (s -> s), advance (s -> s + 1) and skip (s -> s + 2, weight = the mask), `E = Sel @ Pr`, and
+    `Prob = sum over the last two extended positions of Z[o, T-1] * E[o, T-1]`. `form == "k"` runs the sources over all `S` rows into a state with
+    two padding rows (`S + 2`), `form == "shift"` stops the advance and the skip at the declared extents of `q` and `r` (the destination stays below `S`).
+    `wrong` builds the non-vacuity models: "all-skips" allows every skip (the repeated-label skip is forbidden), "no-carry" drops the stay
+    transition, "dest-emission" multiplies the advance by the emission of the DESTINATION position."""
+    f = {n: np.asarray(a, dtype=np.float64) for n, a in inp.items()}
+    E = f["Sel"] @ f["Pr"]
+    S, T = E.shape
+    rows = S if form == "shift" else S + 2
+    skip = np.concatenate([f["Sk"], [0.0, 0.0]]) if form == "shift" else f["W"][:, 2].copy()
+    if wrong == "all-skips":
+        skip = np.ones_like(skip)
+    z = np.zeros((rows, T))
+    z[:, 0] = f["X"]
+    for t in range(T - 1):
+        for s in range(S):
+            src = E[s, t] * z[s, t]
+            if wrong != "no-carry":
+                z[s, t + 1] += src
+            adv = E[s + 1, t] * z[s, t] if wrong == "dest-emission" and s + 1 < S else src
+            if s + 1 < rows:
+                z[s + 1, t + 1] += adv
+            if s + 2 < rows:
+                z[s + 2, t + 1] += skip[s] * src
+    prob = sum(f["Fm"][o] * z[o, T - 1] * E[o, T - 1] for o in range(S))
+    return {"E": E, "Z": z, "Prob": np.asarray(prob)}
+
+
+def ctc_pins(by: dict, sfx: str) -> None:
+    """Pins of the CTC forward fixtures `ctc_shift` (three writers to one state: stay, advance, skip; the GROUP trigger) and `ctc_k` (one multi-axis
+    writer `Z[s + k, t +1] := W[s, k] * E[s, t] * Z[s, t]`; the multi-axis trigger). Per fixture: (a) the EMITTED step holds the scatter nodes the rewrite
+    predicts (two over a `[7]` slab, writing cells 1..6 and 2..6, for the shift form; one over a `[9]` slab with the 21 placements `s + k` for the k form);
+    (b) every export on Lean, eager and jit equals the explicit-loop model; (c) `Prob` equals the numpy / torch oracle value; (d) `jax.grad` of
+    `-log Prob` with respect to the LOGITS (through `softmax`, so the pipeline sees probabilities) equals the gradient of `torch ctc_loss` (frozen in
+    `ctc_reference.py`), eager and jit; (e) the forbidden-skip, no-carry and destination-emission models are rejected on the value AND on the gradient
+    (a finite-difference gradient of each wrong model differs from torch's); (f) the two forms differentiate alike."""
+    tol_val = {"float64": 1e-13, "float32": 1e-7}[_DT]
+    tol_grad = {"float64": 1e-13, "float32": 1e-6}[_DT]
+    want_prob = ctc.MAIN.alpha_sum()
+    want_grad = np.asarray(ctc.TORCH_GRAD_LOGITS)
+    logits = ctc.LOGITS.astype(NDT)
+    grads_by_form: dict = {}
+    for form, base, scatter_shape, flats in (
+            ("shift", "ctc_shift", [7], [list(range(1, 7)), list(range(2, 7))]),
+            ("k", "ctc_k", [9], [sorted(s + k for s in range(7) for k in range(3))])):
+        name = base + sfx
+        fx = by[name]
+        fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
+        kinds = scan_step_kinds(fx)
+        assert kinds.count("scatter") == len(flats), (name, kinds)
+        scan = next(n for n in fx["plan"]["nodes"] if n.get("kind") == "scan")
+        nodes = [n for n in scan["step"]["nodes"] if n.get("kind") == "scatter"]
+        assert all(list(n["dest_shape"]) == scatter_shape for n in nodes), (name, [n["dest_shape"] for n in nodes])
+        assert sorted(sorted(int(v) for v in n["dest_flat_index"]) for n in nodes) == sorted(flats), (name, [sorted(n["dest_flat_index"]) for n in nodes])
+        want = np_ctc(fin, form)
+        wrongs = {w: np_ctc(fin, form, w) for w in ("all-skips", "no-carry", "dest-emission")}
+        assert abs(float(want["Prob"]) - want_prob) < tol_val * max(1.0, want_prob), (name, float(want["Prob"]), want_prob)  # the loop model IS the oracle
+        views = conv_views(by, name)
+        exports = sorted(views["lean"])
+        assert "Prob" in exports and "Z" in exports, (name, exports)
+        for who, outs in views.items():
+            assert sorted(outs) == exports, (name, who, sorted(outs))
+            for n in exports:
+                check_np(name, who, n, np.asarray(outs[n]).reshape(want[n].shape), want[n])
+            got_prob = float(np.asarray(outs["Prob"]).reshape(()))
+            assert abs(got_prob - want_prob) < tol_val * max(1.0, want_prob), (name, who, "Prob vs oracle", got_prob, want_prob)
+        gaps = {w: abs(float(m["Prob"]) - want_prob) for w, m in wrongs.items()}
+        assert all(g > 1e-3 for g in gaps.values()), (name, "the transition structure is indistinguishable from a wrong model", gaps)
+
+        # (d) the gradient of -log Prob with respect to the logits, against torch's
+        def loss(lg, fx=fx):
+            inp = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+            inp["Pr"] = jax.nn.softmax(lg, axis=0)
+            prob = rt.run_named(fx["plan"], inp, JDT)["Prob"]
+            return -jnp.log(jnp.reshape(prob, ()))
+
+        lg = jnp.asarray(logits)
+        errs = {}
+        for who, fn in (("eager", jax.value_and_grad(loss)), ("jit", jax.jit(jax.value_and_grad(loss)))):
+            val, g = fn(lg)
+            g = np.asarray(g, dtype=np.float64)
+            assert g.shape == want_grad.shape and np.all(np.isfinite(g)), (name, who, g.shape)
+            err_g = float(np.max(np.abs(g - want_grad) / np.maximum(1.0, np.abs(want_grad))))
+            err_l = abs(float(val) - ctc.TORCH_LOSS) / max(1.0, ctc.TORCH_LOSS)
+            assert err_g < tol_grad and err_l < tol_val, (f"gradient pin: {name} {who} vs torch ctc_loss", err_g, err_l)
+            errs[who] = (err_g, err_l)
+            grads_by_form.setdefault(who, {})[form] = g
+        # tolerance self-test: a 1e-3 relative perturbation of the gradient is rejected
+        assert float(np.max(np.abs(want_grad * 1.001 - want_grad) / np.maximum(1.0, np.abs(want_grad)))) >= tol_grad, (name, "vacuous gradient tolerance")
+        # (e) the wrong models' gradients (central differences of the numpy wrong model) are far from torch's
+        grad_gaps = {}
+        for w in wrongs:
+            fd = np.zeros_like(ctc.LOGITS)
+            for i in range(ctc.LOGITS.shape[0]):
+                for j in range(ctc.LOGITS.shape[1]):
+                    d = np.zeros_like(ctc.LOGITS)
+                    d[i, j] = 1e-6
+                    up = dict(fin, Pr=ctc.softmax(ctc.LOGITS + d))
+                    dn = dict(fin, Pr=ctc.softmax(ctc.LOGITS - d))
+                    fd[i, j] = (-np.log(np_ctc(up, form, w)["Prob"]) + np.log(np_ctc(dn, form, w)["Prob"])) / 2e-6
+            grad_gaps[w] = float(np.max(np.abs(fd - want_grad)))
+        assert all(g > 1e-2 for g in grad_gaps.values()), (name, "gradient does not distinguish the wrong models", grad_gaps)
+        print_conv_stats(name)
+        print(f"  {name} step kinds {kinds}; gradient vs torch ctc_loss: eager {errs['eager'][0]:.3e} / jit {errs['jit'][0]:.3e} "
+              f"(tol {tol_grad:.0e}); loss {max(e[1] for e in errs.values()):.3e}; wrong-model gaps value "
+              + ", ".join(f"{w} {g:.2e}" for w, g in gaps.items()) + "; gradient " + ", ".join(f"{w} {g:.2e}" for w, g in grad_gaps.items()))
+    for who, gs in grads_by_form.items():
+        assert float(np.max(np.abs(gs["shift"] - gs["k"]))) < 2 * tol_grad, ("the two CTC forms differentiate differently", who)
+
+
 def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     """A MALFORMED scratch-scatter node in a scan step block is rejected by the Python runtime (eager and jit) with its own message: an
     out-of-range (== size) or negative destination index, a placement table shorter than the source, a `context_pos` other than `[0]`. Parked: a MISSING
@@ -6743,6 +6857,8 @@ def main() -> None:
     state_scatter_pins(by, sfx)
     # SEVERAL WRITERS TO ONE STATE (two scratch scatters plus one commit): see `state_group_pins`.
     state_group_pins(by, sfx)
+    # THE CTC FORWARD ALGORITHM in two forms (a carry plus shifted writers: the group trigger; one multi-axis writer): see `ctc_pins`.
+    ctc_pins(by, sfx)
     scan_scatter_node_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see
