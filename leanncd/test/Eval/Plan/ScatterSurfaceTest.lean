@@ -1091,7 +1091,8 @@ def shiftNonlinCells : Array Float := #[1, 0, 0, 2, 10, 4, 3, 3, 3, 4, 203, 1203
 
 -- (G4) an EXTERNAL-only shifted writer beside a carry: `Z[q + 1] := U[q, t]` reads no state (the scan-dependence marker keeps it in the scan,
 -- else it would be hoisted and its `t` contracted). o = 4, `Z0 = [1, 2, 3, 4]`, `E[o, t]` as below, `U[q, t] = 100 * 10^q * (t + 1)`. Step 1 =
--- carry [1, 4, 3, 4] + U[., 0] at cells 1..3 ([100, 1000, 10000]) = [1, 102 ..]: Z[o, t] cells o0 = [1, 1, 2], o1 = [2, 102, 302],
+-- carry E[., 0] Z0 = [1, 2, 6, 4] + U[., 0] at cells 1..3 ([100, 1000, 10000]) = Z1 = [1, 102, 1006, 10004] (a hoisted `t`-contracted U would give 602 at
+-- cell 1). Step 2 likewise. Z[o, t] cells o0 = [1, 1, 2], o1 = [2, 102, 302],
 -- o2 = [3, 1006, 3006], o3 = [4, 10004, 30004].
 def shiftExt : TLProgram := tlprog!{
   iter t = 3

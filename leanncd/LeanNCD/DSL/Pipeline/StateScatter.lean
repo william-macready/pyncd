@@ -42,8 +42,8 @@ row and a NONLINEAR writer (via a plain scratch; a nonlinearity would wrap the w
 `needsStateScratch`: an `.iterNext` slot AND either an `.affine` slot that `scatterAffineClass` calls `.multiAxis` or a
 REPEATED AXIS among the other slots (`Z[j, j, t +1]`, `Z[2 * j, j, t +1]`, slice 3: the reference admits such a diagonal row, the
 plan's `compileScan` refuses it as `duplicateAxisInLhs` on a state row, while a scratch scatter admits it), OR (b) the state has at
-least TWO recurrence writers and one of them is not a commit term (`isTermWriter`: a strided, shifted or constant single-axis row, or a
-nonlinear writer; the CTC shape, a carry plus shifted rows). (b) cannot move a program accepted today: two recurrence writers to one state
+least TWO recurrence writers and one of them is not a commit term (`isTermWriter`: a strided, shifted or constant single-axis row, a `.free` slot
+over an axis other than the declared one, or a nonlinear writer; the CTC shape, a carry plus shifted rows). (b) cannot move a program accepted today: two recurrence writers to one state
 were always refused (`duplicateStateResult`).
 Groups of identity-row writers only, and state rows the native path already takes (a LONE free, strided single-axis or lowered
 constant row) keep it. A repeated-axis BASE row (`Z[j, j, 0]`) is not rewritten and stays refused by the plan. The group is rewritten WHOLE or not at all (no half rewrite). It is left as written when:
@@ -96,7 +96,7 @@ private def hasRepeatedAxis (ls : List LHSSlot) : Bool :=
 
 /-- THE predicate "this state writer needs a scratch": a recurrence write into a state that the native state
 path cannot place: an `.iterNext` slot plus either a multi-axis affine slot or a repeated axis (a diagonal, slice 3).
-It is the trigger of the rewrite and the reason a writer is never a commit term. Its sort is whatever its `agg` and
+It is trigger (a) of the rewrite (see the module docstring for the group trigger (b)) and the reason a writer is never a commit term. Its sort is whatever its `agg` and
 destination say. -/
 def Stmt.needsStateScratch : Stmt → Bool
   | .assign _ ls _ =>
