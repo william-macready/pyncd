@@ -38,7 +38,7 @@ state's own declared axis in place (or the iteration slot) and its nonlinearity 
 the writers `Stmt.needsStateScratch` names (the multi-axis rows, the trigger) and also a strided or constant
 row and a NONLINEAR writer (via a plain scratch; a nonlinearity would wrap the whole commit if it were a term).
 
-**Narrow trigger, so nothing admitted today moves.** A group is rewritten only if (a) some writer
+**Trigger, chosen so nothing admitted today moves.** A group is rewritten only if (a) some writer
 `needsStateScratch`: an `.iterNext` slot AND either an `.affine` slot that `scatterAffineClass` calls `.multiAxis` or a
 REPEATED AXIS among the other slots (`Z[j, j, t +1]`, `Z[2 * j, j, t +1]`, slice 3: the reference admits such a diagonal row, the
 plan's `compileScan` refuses it as `duplicateAxisInLhs` on a state row, while a scratch scatter admits it), OR (b) the state has at

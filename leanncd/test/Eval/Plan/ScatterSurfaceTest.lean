@@ -1016,7 +1016,7 @@ recurrence (not the pipeline). Cells are `[o, t]` row-major. -/
 -- (G1) SUM, CTC-style: a carry `E[o, t] · Z[o, t]` and two shifted rows (shift 1 over `q < 4`, shift 2 over `r < 3`), o = 5.
 -- `Z0 = [1, 2, 3, 4, 5]`, `E[o, t]` as below, `M1 = [1, 10, 100, 1000]`, `M2 = [2, 20, 200]`. Step 1: carry = E[., 0] Z0 = [1, 4, 3, 12, 5];
 -- shift 1 adds M1[q] E[q+1, 0] Z0[q] at cell q+1 = [2, 20, 900, 4000] (cells 1..4); shift 2 adds M2[r] E[r+2, 0] Z0[r] at cell r+2 = [2, 120, 600]
--- (cells 2..4): Z1 = [1, 6, 25, 1032, 4605]. Z2 = [2, 7, 87, 3652, 2083210] likewise. A dropped writer or a doubled carry changes every cell.
+-- (cells 2..4): Z1 = [1, 6, 25, 1032, 4605]. Z2 = [2, 7, 87, 3652, 2083210] likewise. A dropped `U` writer changes every cell except row o2 (`U` is zero there) and t = 0; a doubled carry changes every t >= 1 cell.
 def shiftSum : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 5
@@ -1177,7 +1177,7 @@ def shiftOneCells : Array Float := #[1, 0, 0, 2, 10, 0, 3, 40, 200, 4, 90, 1200]
 -- (`duplicateStateResult`), and top-level collection sums them, so the group is rewritten to ONE commit reading the writers' terms
 -- (no scratch). Pins are computed BY HAND from the recurrence (all legs share one pipeline).
 -- (T1) SUM: a carry and an external read. `Z0 = [1, 2, 3, 4]`, `U[o, t]` (o x t, row-major) = [10, 20, 30 | 1, 2, 3 | 0, 0, 0 | 100, 200, 300].
--- Z1 = Z0 + U[., 0] = [11, 3, 3, 104], Z2 = Z1 + U[., 1] = [31, 5, 3, 304]. A dropped writer or a doubled carry changes every cell.
+-- Z1 = Z0 + U[., 0] = [11, 3, 3, 104], Z2 = Z1 + U[., 1] = [31, 5, 3, 304]. A dropped `U` writer changes every cell except row o2 (`U` is zero there) and t = 0; a doubled carry changes every t >= 1 cell.
 def shiftTermsOnly : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 4
@@ -1195,7 +1195,7 @@ def shiftTermsCells : Array Float := #[1, 11, 31, 2, 3, 5, 3, 3, 3, 4, 104, 304]
 
 -- (T2) MAX-PLUS / MIN-PLUS: `Z[o] = max(M1[o] + Z[o], U[o])` (`min` likewise). `Z0 = [0, 1, 2, 3]`, `M1 = [1, 0, -5, 10]`,
 -- `U[o, t]` = [5, -1, 0 | 0, 9, 0 | 7, 7, 0 | -100, 2, 0]. max: Z1 = [max(1, 5), max(1, 0), max(-3, 7), max(13, -100)] = [5, 1, 7, 13],
--- Z2 = [max(6, -1), max(1, 9), max(2, 7), max(23, 2)] = [6, 9, 7, 23]. min: Z1 = [1, 0, -3, -100], Z2 = [-1, 0, -8, -90]. A sum would give 6 at cell 0 of step 1.
+-- Z2 = [max(6, -1), max(1, 9), max(2, 7), max(23, 2)] = [6, 9, 7, 23]. min: Z1 = [1, 0, -3, -100], Z2 = [-1, 0, -8, -90]. A SUM-sort merge (`·` multiplies there) would give step 1 = [5, 0, -3, -70], so cells o1-o3 separate max and min from sum.
 def shiftTermsMax : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 4
