@@ -2385,6 +2385,87 @@ def stateGroupProg32 : TLProgram := tlprog!{
   Z[o, c, t +1] := Z[o, c, t]
 }
 
+/-! ### CTC forward, sum semiring, in two forms (`ctc_shift`, `ctc_k`)
+
+The connectionist-temporal-classification forward recurrence for the target `[1, 1, 2]` over three classes (blank, 1, 2), T = 6 frames, `S = 7` extended
+positions, `P` a softmax of fixed logits. The state holds the PRE-emission forward variable, so each step is `Z[., t +1] ⊕= E[s, t] · Z[s, t]` over the three
+transitions stay / advance / skip (the skip masked by `Sk`, forbidden over the repeated label); the result is `Prob = (Z[S-2] + Z[S-1]) · E` at the last frame,
+and `E[o, t] = P[l'_o, t]` is gathered by a one-hot `Sel` so `jax.grad` reaches `P`.
+* `ctc_shift` (trigger form): three writers to the one state, `Z[o, t +1]`, `Z[1 * q + 1, t +1]`, `Z[1 * r + 2, t +1]`; the group trigger rewrites them to two scratch scatters
+  and one commit (the stay writer is a commit term).
+* `ctc_k` (k-axis form): one writer `Z[s + k, t +1] := W[s, k] · E[s, t] · Z[s, t]` over `k = 0, 1, 2`; the multi-axis trigger gives one scratch scatter. The state has
+  `S + 2 = 9` rows (the last two are padding no source reads).
+Oracles: `ctc_reference.py` (numpy alpha, brute force, `torch ctc_loss`); the Lean pins are `Eval/Plan/CtcExampleTest.lean`. -/
+
+def ctcPr : Array Float := #[0.3314989604240915, 0.1513467673652992, 0.5897976636568125, 0.16795274738848678, 0.11271920470830459, 0.5121442915433586, 0.5465493872661796, 0.320401109026613, 0.13160164714691433, 0.7527119923042312, 0.23862655824004825, 0.08899733315712388, 0.12195165230972885, 0.5282521236080877, 0.278600689196273, 0.07933526030728197, 0.6486542370516473, 0.3988583752995175]      -- [c = 3, t = 6]
+def ctcSel : Array Float := #[1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0]      -- [o = 7, c = 3]
+def ctcSk : Array Float := #[0, 0, 0, 1, 0]      -- [r = 5]
+def ctcFm : Array Float := #[0, 0, 0, 0, 0, 1, 1]      -- [o = 7]
+def ctcX7 : Array Float := #[1, 1, 0, 0, 0, 0, 0]      -- [o = 7]
+def ctcX9 : Array Float := #[1, 1, 0, 0, 0, 0, 0, 0, 0]      -- [o = 9]
+def ctcW : Array Float := #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0]      -- [s = 7, k = 3]
+
+def ctcShiftEnv64 : HashMap String DenseTensor :=
+  env64 [("X", t64 [7] ctcX7), ("Pr", t64 [3, 6] ctcPr), ("Sel", t64 [7, 3] ctcSel), ("Sk", t64 [5] ctcSk), ("Fm", t64 [7] ctcFm)]
+def ctcShiftEnv32 : NamedDenseEnv32 :=
+  env32 [("X", t32 [7] ctcX7), ("Pr", t32 [3, 6] ctcPr), ("Sel", t32 [7, 3] ctcSel), ("Sk", t32 [5] ctcSk), ("Fm", t32 [7] ctcFm)]
+def ctcKEnv64 : HashMap String DenseTensor :=
+  env64 [("X", t64 [9] ctcX9), ("Pr", t64 [3, 6] ctcPr), ("Sel", t64 [7, 3] ctcSel), ("W", t64 [7, 3] ctcW), ("Fm", t64 [7] ctcFm)]
+def ctcKEnv32 : NamedDenseEnv32 :=
+  env32 [("X", t32 [9] ctcX9), ("Pr", t32 [3, 6] ctcPr), ("Sel", t32 [7, 3] ctcSel), ("W", t32 [7, 3] ctcW), ("Fm", t32 [7] ctcFm)]
+
+def ctcShiftProg : TLProgram := tlprog!{
+  iter t = 6
+  axis o : ℕ = 7
+  axis q : ℕ = 6
+  axis r : ℕ = 5
+  tensor f64 Z(o, t), X(o), E(o, t), Pr(c, t), Sel(o, c), Sk(r), Fm(o), Prob()
+  Prob[] := Fm[o] · Z[o, 5] · E[o, 5]
+  Z[o, 0] := X[o]
+  E[o, t] := Sel[o, c] · Pr[c, t]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := E[q, t] · Z[q, t]
+  Z[1 * r + 2, t +1] := Sk[r] · E[r, t] · Z[r, t]
+}
+
+def ctcShiftProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis o : ℕ = 7
+  axis q : ℕ = 6
+  axis r : ℕ = 5
+  tensor Z(o, t), X(o), E(o, t), Pr(c, t), Sel(o, c), Sk(r), Fm(o), Prob()
+  Prob[] := Fm[o] · Z[o, 5] · E[o, 5]
+  Z[o, 0] := X[o]
+  E[o, t] := Sel[o, c] · Pr[c, t]
+  Z[o, t +1] := E[o, t] · Z[o, t]
+  Z[1 * q + 1, t +1] := E[q, t] · Z[q, t]
+  Z[1 * r + 2, t +1] := Sk[r] · E[r, t] · Z[r, t]
+}
+
+def ctcKProg : TLProgram := tlprog!{
+  iter t = 6
+  axis o : ℕ = 9
+  axis s : ℕ = 7
+  axis k : ℕ = 3
+  tensor f64 Z(o, t), X(o), E(s, t), Pr(c, t), Sel(s, c), W(s, k), Fm(s), Prob()
+  Prob[] := Fm[s] · Z[s, 5] · E[s, 5]
+  Z[o, 0] := X[o]
+  E[s, t] := Sel[s, c] · Pr[c, t]
+  Z[s + k, t +1] := W[s, k] · E[s, t] · Z[s, t]
+}
+
+def ctcKProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis o : ℕ = 9
+  axis s : ℕ = 7
+  axis k : ℕ = 3
+  tensor Z(o, t), X(o), E(s, t), Pr(c, t), Sel(s, c), W(s, k), Fm(s), Prob()
+  Prob[] := Fm[s] · Z[s, 5] · E[s, 5]
+  Z[o, 0] := X[o]
+  E[s, t] := Sel[s, c] · Pr[c, t]
+  Z[s + k, t +1] := W[s, k] · E[s, t] · Z[s, t]
+}
+
 def collideScanProg32 : TLProgram := tlprog!{
   iter t = 3
   axis p : ℕ = 4
@@ -4364,6 +4445,10 @@ def corpus64 : IO (Array String) := do
     ← fixture64 "state_scatter_up" stateUpProg sUpEnv64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "state_scatter_up2d" stateUp2dProg sUp2Env64 1 0 (scans := 1) (scanScatters := 1),
     ← fixture64 "state_scatter_group" stateGroupProg sGrpEnv64 1 0 (scans := 1) (scanScatters := 2),
+    ← (fixture64 "ctc_shift" ctcShiftProg ctcShiftEnv64 0 0 none false (scans := 1) (scanScatters := 2)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture64 "ctc_k" ctcKProg ctcKEnv64 0 0 none false (scans := 1) (scanScatters := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← fixture64 "rnn_gru" rnnGruProg rnnGruEnv64 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture64 "rnn_lstm" rnnLstmProg rnnLstmEnv64 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture64 "rnn_bi" rnnBiProg rnnBiEnv64 2 1 (some (10, 2, 1)) true (scans := 1),
@@ -4499,6 +4584,10 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "state_scatter_up32" stateUpProg32 sUpEnv32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "state_scatter_up2d32" stateUp2dProg32 sUp2Env32 1 0 (scans := 1) (scanScatters := 1),
     ← fixture32 "state_scatter_group32" stateGroupProg32 sGrpEnv32 1 0 (scans := 1) (scanScatters := 2),
+    ← (fixture32 "ctc_shift32" ctcShiftProg32 ctcShiftEnv32 0 0 none false (scans := 1) (scanScatters := 2)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture32 "ctc_k32" ctcKProg32 ctcKEnv32 0 0 none false (scans := 1) (scanScatters := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← fixture32 "rnn_gru32" rnnGruProg32 rnnGruEnv32 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture32 "rnn_lstm32" rnnLstmProg32 rnnLstmEnv32 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture32 "rnn_bi32" rnnBiProg32 rnnBiEnv32 2 1 (some (10, 2, 1)) true (scans := 1),
