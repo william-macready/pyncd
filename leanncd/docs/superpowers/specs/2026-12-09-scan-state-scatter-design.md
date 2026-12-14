@@ -91,7 +91,9 @@ and the state's extent is refused by the existing extent agreement, exactly as f
   (LANDED 2026-12-11, record section 40) widened the trigger (`Stmt.needsStateScratch`) by the repeated-axis state row. The group trigger
   (LANDED 2026-12-13, record section 41) added a second, group-level condition: a state with at least two recurrence writers, one not a commit
   term (a shifted/strided single-axis row or a nonlinear writer), is rewritten too (the CTC shape); record section 43 (2026-12-13) dropped the
-  "one not a commit term" condition, so any two recurrence writers trigger it (identity-row-only groups merge into one commit). None re-implements placement.
+  "one not a commit term" condition, so any two recurrence writers trigger it (identity-row-only groups merge into one commit); record section 44
+  (2026-12-14) narrowed it: a group with a source-free affine row (`Z[0 * j, t +1]`, not the constant `[=n]`) is left as written, so the reference and the plans keep
+  refusing it consistently (`duplicateStateResult`). None re-implements placement.
 
 ## Non-goals and anti-goals
 

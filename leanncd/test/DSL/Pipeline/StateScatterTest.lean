@@ -769,4 +769,99 @@ def shiftAhead : TLProgram := tlprog!{
 }
 #guard schedError shiftAhead == some "LeanNCD.CompileError.causalityViolation \"Z\""
 
+/-! ### A SOURCE-FREE affine slot leaves the whole group as written (`rewriteGroup`'s guard)
+
+`Z[0 * j, t +1]` / `Z[0 * j + 2, t +1]` / `Z[0 * j + 0 * k, t +1]` is an `.affine` slot, not a constant `[=n]`, whose net coefficients are all zero: it names no source axis.
+The reference refuses such a row (`names no source axis`) and the plan refuses it (`scanWriteRowNotAdmitted`), so a group holding one is LEFT
+AS WRITTEN (no scratch, both recurrence writers kept) and both backends refuse it as `duplicateStateResult`, as before the group trigger.
+Rewriting it made the plans accept a program the reference refuses. A constant row `Z[=0, t +1]` is a different slot (`.affine (.const 0)`,
+class `.constant`) and still merges. Values in `ScatterSurfaceTest`. -/
+
+/-- A carry plus a source-free `0 * j` row: left whole. -/
+def srcFreeZero : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), V(j)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[0 * j, t +1] := V[j]
+}
+#guard (scheduled srcFreeZero).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled srcFreeZero).any fun sp => (zWrites sp).length == 2
+
+/-- The same with a bias, `0 * j + 2` (an `.affine` slot with a constant offset but still no axis, so NOT the constant slot `[=n]`). -/
+def srcFreeBias : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), V(j)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[0 * j + 2, t +1] := V[j]
+}
+#guard (scheduled srcFreeBias).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled srcFreeBias).any fun sp => (zWrites sp).length == 2
+
+/-- Several axes, every coefficient zero (`0 * j + 0 * k`): ALL net coefficients must be zero, not only the first axis's. -/
+def srcFreeTwo : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), V(j, k)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[0 * j + 0 * k, t +1] := V[j, k]
+}
+#guard (scheduled srcFreeTwo).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled srcFreeTwo).any fun sp => (zWrites sp).length == 2
+
+/-- The source-free writer is the FIRST of the group (the guard must look at every writer, not only the first). -/
+def srcFreeFirst : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), V(j)
+  Z[o, 0] := X[o]
+  Z[0 * j, t +1] := V[j]
+  Z[o, t +1] := Z[o, t]
+}
+#guard (scheduled srcFreeFirst).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled srcFreeFirst).any fun sp => (zWrites sp).length == 2
+
+/-- A multi-axis writer (which would be rewritten alone) beside a source-free one: the group is left WHOLE, so the multi-axis writer
+keeps its (refused) native form too. -/
+def srcFreeMulti : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f64 Z(o, t), X(o), A(p, k), V(j)
+  Z[o, 0] := X[o]
+  Z[p + k, t +1] := A[p, k] · Z[p, t]
+  Z[0 * j, t +1] := V[j]
+}
+#guard (scheduled srcFreeMulti).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled srcFreeMulti).any fun sp => (zWrites sp).length == 2
+
+/-- A source-free slot in a row that needs a scratch for another reason (a multi-axis slot beside it): the group is still left whole. -/
+def srcFreeBeside : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis d : ℕ = 2
+  tensor f64 Z(o, d, t), X(o, d), A(p, k), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[p + k, 0 * j, t +1] := A[p, k] · V[j]
+}
+#guard (scheduled srcFreeBeside).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
+#guard (scheduled srcFreeBeside).any fun sp => (zWrites sp).length == 1
+
+/-- The neighbour that must NOT move: a CONSTANT row `Z[=0, t +1]` beside a carry is a different slot and still merges
+(one scratch for the constant row, one commit). -/
+def constRowGroup : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), V(j)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[=0, t +1] := V[j]
+}
+#guard (scheduled constRowGroup).any fun sp => (declNames sp).filter (·.endsWith "__scatter") == ["Z__scatter"]
+#guard (scheduled constRowGroup).any fun sp => (zWrites sp).length == 1
+
+
 end LeanNCD.StateScatterTest
