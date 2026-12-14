@@ -4741,6 +4741,7 @@ def ctc_pins(by: dict, sfx: str) -> None:
     `ctc_reference.py`), eager and jit; (e) the forbidden-skip, no-carry and destination-emission models are rejected on the value AND on the gradient
     (a finite-difference gradient of each wrong model differs from torch's); (f) the two forms differentiate alike."""
     tol_val = {"float64": 1e-13, "float32": 1e-7}[_DT]
+    tol_loss = {"float64": 1e-13, "float32": 1e-6}[_DT]  # one binary32 ulp of the loss 2.04 is 2.4e-7
     tol_grad = {"float64": 1e-13, "float32": 1e-6}[_DT]
     want_prob = ctc.MAIN.alpha_sum()
     want_grad = np.asarray(ctc.TORCH_GRAD_LOGITS)
@@ -4788,7 +4789,7 @@ def ctc_pins(by: dict, sfx: str) -> None:
             assert g.shape == want_grad.shape and np.all(np.isfinite(g)), (name, who, g.shape)
             err_g = float(np.max(np.abs(g - want_grad) / np.maximum(1.0, np.abs(want_grad))))
             err_l = abs(float(val) - ctc.TORCH_LOSS) / max(1.0, ctc.TORCH_LOSS)
-            assert err_g < tol_grad and err_l < tol_val, (f"gradient pin: {name} {who} vs torch ctc_loss", err_g, err_l)
+            assert err_g < tol_grad and err_l < tol_loss, (f"gradient pin: {name} {who} vs torch ctc_loss", err_g, err_l)
             errs[who] = (err_g, err_l)
             grads_by_form.setdefault(who, {})[form] = g
         # tolerance self-test: a 1e-3 relative perturbation of the gradient is rejected

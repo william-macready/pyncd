@@ -793,10 +793,10 @@ from Lean's extent-one programs and reference execution. The old zero-step refus
 not multi-step records with only `step_count` changed. The max-plus runner now prints **142 checked views,
 80 refusals, 56 source views, 5 gradient input points, 20 point-forward views, 20 gradient views,
 8 min-plus gradient views** per precision; the generator emits **19 max-plus/real, 18 min-plus,
-10 state-scatter (the four `ctc_{shift,k}_max[_trap]` CTC forward fixtures, section 42, then max-plus and min-plus, `state_scatter_trop_max` / `state_scatter_trop_min`, the two-writer max-plus group
+10 state-scatter (max-plus and min-plus, `state_scatter_trop_max` / `state_scatter_trop_min`, the two-writer max-plus group
 `state_scatter_group_max`, slice 2, see the record's section 39, and the diagonal row `state_scatter_diag_max` plus its externally driven
 twin `state_scatter_ext_max`, slice 3 and the scan-dependence marker, section 40, and the two single-axis shifted writers
-`state_scatter_shift_group_max`, the group trigger, section 41),
+`state_scatter_shift_group_max`, the group trigger, section 41, and the four `ctc_{shift,k}_max[_trap]` CTC forward fixtures, section 42),
 24 Boolean** fixtures (the Boolean ones are `state_scatter_bool`, slice 1b, see the record's section 38, and the four `ctc_{shift,k}_bool[_trap]` CTC forward fixtures, section 42).
 
 `kv_nat_zero` / `kv_nat_zero32` retain exactly the same zero-step outputs and empty tables, with a

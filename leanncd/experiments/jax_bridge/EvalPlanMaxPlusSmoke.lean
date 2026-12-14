@@ -719,7 +719,7 @@ def stateScatterShiftGroup : IO String :=
 
 The CTC recurrence of the nonlinear driver's `ctc_shift` / `ctc_k` (record section 42; Lean pins `Eval/Plan/CtcExampleTest.lean`) in the max-plus and Boolean
 semirings. The scan holds the PRE-emission forward variable and the emission table `E[o, t]` (`log P` gathered per extended position, or an allowed-label
-table) is an INPUT (extent 6) copied to a produced `E` (a pre-node the scan reads, injected into the store as the Lean test does), so the plan is one scan node. The end-of-sequence readout
+table) is an INPUT copied to a produced `E` (a read `E[q, t]` of an INPUT table would tie `q` to the table's own axis `o`, 6 vs 7; a pre-node the scan reads, injected into the store as the Lean test does), so the plan is one scan node. The end-of-sequence readout
 `(Z[S-2] ⊕ Z[S-1]) · E[., 5]` is folded in numpy against `ctc_reference.py`. The `_trap` tables make a forbidden skip the winning path (max-plus: score -6 against
 -15; Boolean: reachable only through it), so only the skip mask passes them.
 * trigger form: `Z[o, t +1]`, `Z[1 * q + 1, t +1]`, `Z[1 * r + 2, t +1]`, three writers to one state (the group trigger);

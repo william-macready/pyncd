@@ -15,7 +15,7 @@ Two instances over the vocabulary {0 = blank, 1, 2}:
 
 `python3 ctc_reference.py` asserts numpy == brute force == torch and prints the constants that the Lean pins and the JAX pins embed
 (`--lean` prints Lean array literals, `--frozen` prints the Python constants for `evalplan_nonlin_smoke.py`). It needs torch; nothing
-imports it at test time, except `evalplan_nonlin_smoke.py` for the numpy oracles (torch-free).
+imports it at test time, except `evalplan_nonlin_smoke.py` and `evalplan_maxplus_smoke.py` for the numpy oracles (torch-free).
 """
 import itertools
 import sys

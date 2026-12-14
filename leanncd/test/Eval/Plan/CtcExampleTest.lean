@@ -9,12 +9,12 @@ sequence `l'` (the target with a blank around every label, `S = 2L + 1` position
 This module writes that recurrence two ways in `tlprog!` and pins both against independent oracles, in three semirings:
 
 * **sum** (the CTC probability), **max-plus** (the Viterbi / best-alignment score, in log or any additive score) and **Boolean** (is the
-  target reachable under a per-frame allowed-label table), each with the SAME program shape, only the declarations and `maxreduce` differ;
+  target reachable under a per-frame allowed-label table), each with the same recurrence (the declarations, `maxreduce`, the emission copy `E := Et` and the readout differ);
 * **trigger form** (`ctcShift*`): the three transitions are three writers to the one state, `Z[o, t +1]` (stay), `Z[1 * q + 1, t +1]`
   (advance) and `Z[1 * r + 2, t +1]` (skip, masked by `Sk[r]`). Neither shifted row has a multi-axis slot, so it is the GROUP trigger of
   `desugarStateScatter` (record section 41) that rewrites them, one scratch per shifted writer and ONE commit;
 * **k-axis form** (`ctcK*`): one writer `Z[s + k, t +1] := W[s, k] · E[s, t] · Z[s, t]` over a transition axis `k = 0, 1, 2` with a
-  weight matrix `W[s, k]` (stay and advance always 1, skip = `Sk[s]`, zero past the last source). The row `s + k` names two axes, so it
+  weight matrix `W[s, k]` (stay and advance always 1, skip = `Sk[s]`, zero for the last two sources). The row `s + k` names two axes, so it
   is the multi-axis trigger (one scratch scatter, one commit). Its destination must hold `s + k ≤ S + 1`, so the state has `S + 2` rows and
   the last two are padding that no source reads.
 
@@ -124,7 +124,7 @@ def ctcKBool : TLProgram := tlprog!{
   Z[s + k, t +1] := W[s, k] · E[s, t] · Z[s, t]
 }
 
-/-! ### The data (generated from `ctc_reference.py`) -/
+/-! ### The data (the values of `ctc_reference.py`) -/
 
 def ctcShiftSumMainX : Array Float := #[1, 1, 0, 0, 0, 0, 0]
 def ctcShiftSumMainExtra : List (String × List Nat × Array Float) :=
