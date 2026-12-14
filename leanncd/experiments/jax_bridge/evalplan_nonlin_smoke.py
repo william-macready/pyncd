@@ -4705,7 +4705,7 @@ def state_group_pins(by: dict, sfx: str) -> None:
 def np_ctc(inp: dict, form: str, wrong: str | None = None) -> dict:
     """Numpy loop model of `ctc_shift` / `ctc_k`, written from the transition definition (not from the program): the PRE-emission forward variable
     `Z[o, t +1] += E[s, t] * Z[s, t]` over stay (s -> s), advance (s -> s + 1) and skip (s -> s + 2, weight = the mask), `E = Sel @ Pr`, and
-    `Prob = sum over the last two extended positions of Z[o, T-1] * E[o, T-1]`. `form == "k"` runs the sources over all `S` rows into a state with
+    `Prob = sum over o, t of Fm[o] * Gt[t] * Z[o, t] * E[o, t]` (`Fm` the last two extended positions, `Gt` one-hot at the last frame unless the inputs carry their own readout gate, as the ragged batches do). `form == "k"` runs the sources over all `S` rows into a state with
     two padding rows (`S + 2`), `form == "shift"` stops the advance and the skip at the declared extents of `q` and `r` (the destination stays below `S`).
     `wrong` builds the non-vacuity models: "all-skips" allows every skip (the repeated-label skip is forbidden), "no-carry" drops the stay
     transition, "dest-emission" multiplies the advance by the emission of the DESTINATION position."""
@@ -4766,7 +4766,7 @@ def ctc_pins(by: dict, sfx: str) -> None:
         name = base + sfx
         is_batch = case is batched
         # the batched slab flattens (b, cell) to b * rows + cell
-        flats = [sorted(b * rows + c for b in range(2 if is_batch else 1) for c in cs) for cs in cells]
+        flats = [sorted(b * rows + c for b in range(case["logits"].shape[0]) for c in cs) for cs in cells]
         model, want_prob, want_grad, want_loss, logits = case["model"], case["prob"], case["grad"], case["loss"], case["logits"].astype(NDT)
         fx = by[name]
         fin = {n: lean_array(e) for n, e in fx["inputs"].items()}
@@ -4788,7 +4788,7 @@ def ctc_pins(by: dict, sfx: str) -> None:
                 check_np(name, who, n, np.asarray(outs[n]).reshape(want[n].shape), want[n])
             got_prob = np.asarray(outs["Prob"]).reshape(want_prob.shape)
             assert np.max(np.abs(got_prob - want_prob)) < tol_val * max(1.0, float(np.max(want_prob))), (name, who, "Prob vs oracle", got_prob, want_prob)
-        gaps = {w: float(np.max(np.abs(m["Prob"] - want_prob))) for w, m in wrongs.items()}
+        gaps = {w: float(np.min(np.abs(m["Prob"] - want_prob))) for w, m in wrongs.items()}  # the smallest gap over the sequences: EVERY sequence must reject a wrong model
         assert all(g > 1e-3 for g in gaps.values()), (name, "the transition structure is indistinguishable from a wrong model", gaps)
 
         # (d) the gradient of -log Prob (summed over the batch) with respect to the logits, against torch's
@@ -4825,7 +4825,7 @@ def ctc_pins(by: dict, sfx: str) -> None:
                 up = dict(fin, Pr=pr_of(case["logits"] + d))
                 dn = dict(fin, Pr=pr_of(case["logits"] - d))
                 fd[idx] = (-np.sum(np.log(model(up, form, w)["Prob"])) + np.sum(np.log(model(dn, form, w)["Prob"]))) / 2e-6
-            grad_gaps[w] = float(np.max(np.abs(fd - want_grad)))
+            grad_gaps[w] = float(np.min(np.max(np.abs(fd - want_grad), axis=(-2, -1))))  # per sequence, then the smallest
         assert all(g > 1e-2 for g in grad_gaps.values()), (name, "gradient does not distinguish the wrong models", grad_gaps)
         print_conv_stats(name)
         print(f"  {name} step kinds {kinds}; gradient vs torch ctc_loss: eager {errs['eager'][0]:.3e} / jit {errs['jit'][0]:.3e} "

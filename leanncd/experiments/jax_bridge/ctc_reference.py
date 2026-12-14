@@ -139,7 +139,7 @@ class Batch:
     (so its own `S_b = 2 L_b + 1` extended positions) and its own input length `T_b`. Every per-sequence quantity is computed by the SAME `Instance`
     methods the single-sequence programs use; this class only stacks and pads them. Padding: extended positions past `S_b` are blank, unreachable
     as sources of an accepted path and never read (`Fm`), the skip mask is 0 there, and the frames past `T_b` are never read (the readout gate `Gt`
-    is one-hot at `T_b - 1`), so their content is arbitrary: the logits carry a fixed junk column there to prove it."""
+    is one-hot at `T_b - 1`), so their content is arbitrary (finite: 0 * inf is NaN): the logits carry a fixed junk column there to prove it."""
 
     def __init__(self, targets, P, logits=None):
         self.P = np.asarray(P, dtype=np.float64)  # (B, C, T); the columns past T_b are junk
@@ -201,9 +201,17 @@ BATCH = Batch.from_logits([[1, 1, 2], [2, 1]], np.stack([LOGITS, LOGITS_B])).wit
 # MAIN as a batch of one: the max-plus / Boolean JAX pins run ONE code path over `SINGLE` and `BATCH`.
 SINGLE = Batch([MAIN.target], MAIN.P[None])
 BATCH_ALLOW = BATCH.P > 0.3
-# TRAP for the batch: sequence 0 takes the single-sequence trap tables (the forbidden skip would win), sequence 1 the ordinary scores / allowed table.
-BATCH_TRAP_SCORES = np.stack([TRAP_SCORES, np.log(BATCH.P[1])])
-BATCH_TRAP_ALLOW = np.stack([TRAP_ALLOW, BATCH_ALLOW[1]])
+# Sequence 1's junk frame (column 5) allows NOTHING: a Boolean readout taken at that frame instead of at frame 4 reads the zero vector, and an ungated readout
+# (an OR over every frame) reads a different one (`[0,0,0,1,1]` against the gated `[0,0,0,0,1]`).
+BATCH_ALLOW[1, :, 5] = False
+# TRAP for the batch, one per direction of the skip mask. Sequence 0 takes the single-sequence trap tables: the FORBIDDEN skip (over the repeated label 1, 1) would win
+# (max-plus -6 against -15; Boolean reachable only through it). Sequence 1 (target [2, 1], no repeated label) takes the same tables over five frames: its ALLOWED skip
+# 2 -> 1 across the blank is the winning path and the only one (max-plus -5 against -14 without the skip; Boolean `[0,0,0,1,0]` against all zeros), so a mask that
+# forbids too much is caught on sequence 1 and one that allows too much on sequence 0.
+BATCH_TRAP_SCORES = np.stack([TRAP_SCORES, TRAP_SCORES])
+_trap1 = TRAP_ALLOW.copy()
+_trap1[:, 5] = False
+BATCH_TRAP_ALLOW = np.stack([TRAP_ALLOW, _trap1])
 # DYADIC batch: powers of two (exact in both precisions); sequence 1 is ragged like BATCH.
 DYADIC_B_P = np.array([[0.5, 0.25, 0.5, 0.25, 0.5, 0.25],
                        [0.25, 0.5, 0.25, 0.5, 0.25, 0.5],
@@ -282,6 +290,19 @@ def main():
         assert abs(ib.alpha_sum() - ib.brute_sum()) < 1e-15, (b, ib.alpha_sum(), ib.brute_sum())
     for bd in range(BATCH_DY.B):
         assert BATCH_DY.inst(bd).alpha_sum() == BATCH_DY.inst(bd).brute_sum(), bd
+    # the batched traps: sequence 0 needs the mask to forbid, sequence 1 needs it to allow (its one allowed skip is the only path / the best path)
+    for b, (best, free_best) in enumerate(((-15.0, -6.0), (-5.0, -14.0))):
+        ib = bt.inst(b)
+        assert ib.alpha_score(BATCH_TRAP_SCORES[b][:, :bt.lengths[b]]) == best, (b, ib.alpha_score(BATCH_TRAP_SCORES[b][:, :bt.lengths[b]]))
+        no_skip, all_skip = Instance(ib.target, ib.P), Instance(ib.target, ib.P)
+        no_skip.skip_ok = lambda s: False
+        all_skip.skip_ok = lambda s, i=all_skip: s >= 2 and i.LP[s] != 0
+        assert (no_skip if b else all_skip).alpha_score(BATCH_TRAP_SCORES[b][:, :bt.lengths[b]]) == free_best, b
+    assert bt.inst(0).accepting_bool(BATCH_TRAP_ALLOW[0][:, :6]) == [0] * 7
+    assert bt.inst(1).accepting_bool(BATCH_TRAP_ALLOW[1][:, :5]) == [0, 0, 0, 1, 0]
+    no_skip1 = Instance(bt.targets[1], bt.inst(1).P)
+    no_skip1.skip_ok = lambda s: False
+    assert no_skip1.accepting_bool(BATCH_TRAP_ALLOW[1][:, :5]) == [0] * 5
     if "--lean" in sys.argv:
         print("MAIN  Pr (C,T)   =", lean_arr(MAIN.P))
         print("MAIN  Sel (S,C)  =", lean_arr(np.eye(C)[MAIN.LP]))
@@ -292,6 +313,12 @@ def main():
         print("BLOCK allowE     =", lean_arr(MAIN.table(BLOCKED_ALLOW)))
         print("DYAD  Pr (C,T)   =", lean_arr(DYADIC.P), " E(S,T) =", lean_arr(DYADIC.table(DYADIC.P)), " skip =", DYADIC.skip_mask())
         print("DYAD  sum =", repr(d.alpha_sum()), " max log =", repr(d.alpha_max()), " Sel =", lean_arr(np.eye(C)[DYADIC.LP]))
+        for label, bb in (("BATCH", BATCH), ("BATCH_DY", BATCH_DY)):
+            print(f"{label}  Pr (B,C,T) =", lean_arr(bb.P), " Sel (B,S,C) =", lean_arr(bb.sel()), " skip (B,S-2) =", lean_arr(bb.skip_mask()),
+                  " Fm (B,S) =", lean_arr(bb.fm()), " Gt (B,T) =", lean_arr(bb.gt()), " X (B,S) =", lean_arr(bb.x0()))
+        print("BATCH logE =", lean_arr(BATCH.table(np.log(BATCH.P))), " allowE =", lean_arr(BATCH.table(BATCH_ALLOW.astype(float))),
+              " trapScoresE =", lean_arr(BATCH.table(BATCH_TRAP_SCORES)), " trapAllowE =", lean_arr(BATCH.table(BATCH_TRAP_ALLOW.astype(float))))
+        print("BATCH_DY log2E =", lean_arr(BATCH_DY.table(np.log2(BATCH_DY.P))))
         return
     print("MAIN  l' =", inst.LP, " S =", inst.S, " skip mask (source r -> r+2) =", inst.skip_mask())
     print("MAIN  sum prob =", repr(prob), " -log =", repr(-np.log(prob)))
@@ -315,8 +342,7 @@ def main():
     for b in range(bt.B):  # the batched gradient is the stack of the single-sequence gradients (finite differences)
         fdb = neg_log_prob_grad_fd(bt.targets[b], bt.logits[b][:, :bt.lengths[b]])
         assert np.abs(fdb - btg[b][:, :bt.lengths[b]]).max() < 1e-8, (b, np.abs(fdb - btg[b][:, :bt.lengths[b]]).max())
-    if TORCH_LOSS_BATCH is not None:
-        assert abs(btl - TORCH_LOSS_BATCH) < 1e-13 and np.abs(btg - np.asarray(TORCH_GRAD_LOGITS_BATCH)).max() < 1e-13, "frozen batched torch constants are stale"
+    assert abs(btl - TORCH_LOSS_BATCH) < 1e-13 and np.abs(btg - np.asarray(TORCH_GRAD_LOGITS_BATCH)).max() < 1e-13, "frozen batched torch constants are stale"
     if "--frozen" in sys.argv:
         print("TORCH_LOSS_BATCH =", repr(btl))
         print("TORCH_GRAD_LOGITS_BATCH =", repr(btg.tolist()))

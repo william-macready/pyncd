@@ -453,19 +453,19 @@ def ctcBShiftMaxDyExtra : List (String × List Nat × Array Float) :=
    ("Gt", [2, 6], #[tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf]),
    ("X", [2, 7], #[0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf])]
 def ctcBShiftMaxTrapExtra : List (String × List Nat × Array Float) :=
-  [("Et", [2, 7, 6], #[-10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833, -0.6941121864019142, -2.02797574385531, -1.6286273355187022, -0.7252781960613616, -1.8881816024124847, -3.050945763522998, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833, -2.1941121864019144, -1.2779757438553099, -0.3786273355187019, -1.9752781960613615, -0.6381816024124846, -6.050945763522998, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833]),
+  [("Et", [2, 7, 6], #[-10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10]),
    ("Sk", [2, 5], #[tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf, tsNegInf, 0, tsNegInf, tsNegInf, tsNegInf]),
    ("Fm", [2, 7], #[tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, 0, tsNegInf, tsNegInf, tsNegInf, 0, 0, tsNegInf, tsNegInf]),
    ("Gt", [2, 6], #[tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf]),
    ("X", [2, 7], #[0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf])]
 def ctcBShiftBoolMainExtra : List (String × List Nat × Array Float) :=
-  [("Et", [2, 7, 6], #[1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1]),
+  [("Et", [2, 7, 6], #[1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0]),
    ("Sk", [2, 5], #[0, 0, 0, 1, 0, 0, 1, 0, 0, 0]),
    ("Fm", [2, 7], #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]),
    ("Gt", [2, 6], #[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]),
    ("X", [2, 7], #[1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0])]
 def ctcBShiftBoolTrapExtra : List (String × List Nat × Array Float) :=
-  [("Et", [2, 7, 6], #[0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1]),
+  [("Et", [2, 7, 6], #[0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
    ("Sk", [2, 5], #[0, 0, 0, 1, 0, 0, 1, 0, 0, 0]),
    ("Fm", [2, 7], #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]),
    ("Gt", [2, 6], #[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]),
@@ -497,19 +497,19 @@ def ctcBKMaxDyExtra : List (String × List Nat × Array Float) :=
    ("Gt", [2, 6], #[tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf]),
    ("X", [2, 9], #[0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf])]
 def ctcBKMaxTrapExtra : List (String × List Nat × Array Float) :=
-  [("Et", [2, 7, 6], #[-10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833, -0.6941121864019142, -2.02797574385531, -1.6286273355187022, -0.7252781960613616, -1.8881816024124847, -3.050945763522998, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833, -2.1941121864019144, -1.2779757438553099, -0.3786273355187019, -1.9752781960613615, -0.6381816024124846, -6.050945763522998, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833, -0.9441121864019141, -0.52797574385531, -2.128627335518702, -0.9752781960613615, -1.1381816024124847, -0.05094576352299833]),
+  [("Et", [2, 7, 6], #[-10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -1, -1, -1, -1, -1, -1, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10, -10]),
    ("W", [2, 7, 3], #[0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, 0, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, 0, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf, 0, 0, tsNegInf]),
    ("Fm", [2, 7], #[tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, 0, tsNegInf, tsNegInf, tsNegInf, 0, 0, tsNegInf, tsNegInf]),
    ("Gt", [2, 6], #[tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, tsNegInf]),
    ("X", [2, 9], #[0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, 0, 0, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf, tsNegInf])]
 def ctcBKBoolMainExtra : List (String × List Nat × Array Float) :=
-  [("Et", [2, 7, 6], #[1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1]),
+  [("Et", [2, 7, 6], #[1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0]),
    ("W", [2, 7, 3], #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0]),
    ("Fm", [2, 7], #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]),
    ("Gt", [2, 6], #[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]),
    ("X", [2, 9], #[1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0])]
 def ctcBKBoolTrapExtra : List (String × List Nat × Array Float) :=
-  [("Et", [2, 7, 6], #[0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1]),
+  [("Et", [2, 7, 6], #[0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
    ("W", [2, 7, 3], #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0]),
    ("Fm", [2, 7], #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]),
    ("Gt", [2, 6], #[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]),
@@ -519,9 +519,9 @@ def oracleBSumMain : Array Float := #[0.1299952995174065, 0.15338894409247267]
 def oracleBSumDy : Array Float := #[0.083984375, 0.15234375]
 def oracleBMaxMain : Array Float := #[-3.656364897395104, -3.7141750642497726]
 def oracleBMaxDy : Array Float := #[-7, -6]
-def oracleBMaxTrap : Array Float := #[-15, -3.7141750642497726]
+def oracleBMaxTrap : Array Float := #[-15, -5]
 def oracleBClosedMain : Array Float := #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0]
-def oracleBClosedTrap : Array Float := #[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]
+def oracleBClosedTrap : Array Float := #[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
 
 #guard compErr ctcBShiftSum == none
 #guard compErr ctcBKSum == none
@@ -530,9 +530,10 @@ def oracleBClosedTrap : Array Float := #[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 
 #guard compErr ctcBShiftBool == none
 #guard compErr ctcBKBool == none
 
--- Per-sequence values in every leg, both forms. SUM: DYADIC exact, MAIN against torch / brute force. MAX-PLUS likewise, plus the TRAP batch (sequence 0 wins only
--- through the forbidden skip). BOOLEAN: the accepting end states per sequence, and the trap batch (sequence 0 unreachable, sequence 1 reachable: a mask
--- bug that is per-sequence cannot hide in the other row).
+-- Per-sequence values in every leg, both forms. SUM: DYADIC exact, MAIN against torch / brute force. MAX-PLUS likewise, plus the TRAP batch: sequence 0 wins only
+-- through the FORBIDDEN skip, sequence 1 only through its ALLOWED one, so a mask that allows too much is caught on sequence 0 and one that forbids too much on
+-- sequence 1. BOOLEAN: the accepting end states per sequence (sequence 1's junk frame allows nothing, so a readout at that frame reads zeros), and the same trap
+-- batch (sequence 0 unreachable, sequence 1 reachable only through its allowed skip).
 #guard vecNear ctcBShiftSum #[] ctcBShiftSumDyExtra oracleBSumDy 0 0
 #guard vecNear ctcBKSum #[] ctcBKSumDyExtra oracleBSumDy 0 0
 #guard vecNear ctcBShiftSum #[] ctcBShiftSumMainExtra oracleBSumMain 1e-13 1e-6

@@ -350,7 +350,7 @@ def verify(precision, checked_path, logic_path=None):
                 "ctc_b": (ctc.BATCH, ctc.BATCH_TRAP_SCORES, ctc.BATCH_ALLOW, ctc.BATCH_TRAP_ALLOW)}
 
     def ctc_model(form, kind, bt, b, tab, wrong=None):
-        """numpy loop model of sequence b's CTC state, rows x 6 (the six frames; five steps) (`kind` max: (+) = max, (x) = +, 0_K = -inf; Boolean: (+) = max, (x) = product, 0_K = 0)."""
+        """numpy loop model of sequence b's CTC state, rows x T (T - 1 steps) (`kind` max: (+) = max, (x) = +, 0_K = -inf; Boolean: (+) = max, (x) = product, 0_K = 0)."""
         trop = kind == "max"
         S_ = bt.S
         zero = nd(-np.inf if trop else 0)
@@ -358,6 +358,8 @@ def verify(precision, checked_path, logic_path=None):
         skm = list(bt.skip_mask()[b])
         if wrong == "all-skips":
             skm = [1] * len(skm)
+        if wrong == "no-skips":
+            skm = [0] * len(skm)
         skm = [nd(0 if v else -np.inf) if trop else nd(v) for v in skm]
         one = nd(0 if trop else 1)
         rows = S_ if form == "shift" else S_ + 2
@@ -392,13 +394,12 @@ def verify(precision, checked_path, logic_path=None):
                   "bool_trap": [float(bt.inst(b).alpha_bool(trap_allow[b][:, :bt.lengths[b]])) for b in range(bt.B)]}
         batch_shape = [bt.B] if prefix == "ctc_b" else []
         for form in ("shift", "k"):
-            fname = {"shift": "shift", "k": "k"}[form]
             for case in ("max", "max_trap", "bool", "bool_trap"):
                 kind = case.split("_")[0]
-                f = (by if kind == "max" else bool_by)[f"{prefix}{fname}_{case}"]
+                f = (by if kind == "max" else bool_by)[f"{prefix}{form}_{case}"]
                 algebra = "max_plus" if kind == "max" else "boolean"
                 rows = bt.S if form == "shift" else bt.S + 2
-                cells = [list(range(1, 7)), list(range(2, 7))] if form == "shift" else [sorted(s + k for s in range(7) for k in range(3))]
+                cells = [list(range(1, bt.S)), list(range(2, bt.S))] if form == "shift" else [sorted(s + k for s in range(bt.S) for k in range(3))]
                 flats = [sorted(q * rows + c for q in range(bt.B) for c in cs) for cs in cells]
                 scatters = [n for n in f["scan" + suffix]["step"]["nodes"] if n.get("kind") == "scatter"]
                 assert len(scatters) == len(flats) and all(n["algebra"] == algebra and list(n["dest_shape"]) == batch_shape + [rows] for n in scatters), (f["name"], scatters)
@@ -414,8 +415,15 @@ def verify(precision, checked_path, logic_path=None):
                         got = ctc_read(states[0][b] if batch_shape else states[0], kind, bt, b, tables[case][b])
                         assert abs(got - oracle[case][b]) < 1e-5, (f["name"], jit, b, got, oracle[case][b])
                 if case.endswith("trap"):
-                    wrong = [ctc_read(ctc_model(form, kind, bt, b, tables[case][b], "all-skips"), kind, bt, b, tables[case][b]) for b in range(bt.B)]
-                    assert abs(wrong[0] - oracle[case][0]) > 0.5, (f["name"], "the forbidden skip is not the winning path", wrong, oracle[case])
+                    # sequence 0 wins only through a FORBIDDEN skip (the all-skips model reads another value there), every sequence needs its ALLOWED skips (the no-skips
+                    # model reads another value on each): a mask that allows too much is caught on sequence 0, one that forbids too much on every sequence
+                    reads = {w: [ctc_read(ctc_model(form, kind, bt, b, tables[case][b], w), kind, bt, b, tables[case][b]) for b in range(bt.B)] for w in ("all-skips", "no-skips")}
+                    assert abs(reads["all-skips"][0] - oracle[case][0]) > 0.5, (f["name"], "the forbidden skip is not the winning path", reads, oracle[case])
+                    gaps_ns = [abs(reads["no-skips"][b] - oracle[case][b]) > 0.5 for b in range(bt.B)]
+                    if kind == "max":
+                        assert all(gaps_ns), (f["name"], "an allowed skip is not required", reads, oracle[case])
+                    elif bt.B > 1:  # Boolean: sequence 0 is unreachable with or without the skips, only a sequence whose path needs an allowed skip tells
+                        assert any(gaps_ns), (f["name"], "no allowed skip is required", reads, oracle[case])
     hoisted = diag_model("ext").copy()
     hoisted[0, 0, 1] = du[0].max()
     hoisted[1, 1, 1] = du[1].max()
