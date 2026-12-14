@@ -51,7 +51,10 @@ the state is not a `tensor` / `typedTensor` / `predicate` declaration of matchin
 a writer's slots are not the declaration's rank or place the iteration slot differently, a slot is a scan slot
 other than `.iterNext`, a writer of the name is not an `.assign` (hand-built `.scatter`, `recurMorphism`), the
 writers' votes conflict (`writerSort?` is `none`: a mixed sort keeps `scanStateAlgebraMismatch`, this phase must
-not second-guess it), (a scratch that would not join the scan is MARKED, below, not refused). The sort is `writerSort?` over EVERY writer
+not second-guess it), or a writer has a SOURCE-FREE affine slot (`Z[0 * j, t +1]`, `Z[0 * j + 2, t +1]`, `Z[0 * j + 0 * k, t +1]`: an `.affine` slot, not the
+constant `[=n]`, whose net coefficients are all zero; the reference and the plan refuse such a row, so a group holding one stays whole and a
+carry-plus-row group keeps its `duplicateStateResult` on both backends, where a rewrite would have made the plans accept a scratch the reference
+refuses). (A scratch that would not join the scan is MARKED, below, not refused). The sort is `writerSort?` over EVERY writer
 of the name, base and recurrence, the same vote `scanStateAlgebra` and `desugarMultiWriters` count (a
 `predicate` destination votes `bool` whatever the annotation, so a Boolean state with a `maxreduce`
 recurrence is rewritten).
@@ -93,6 +96,15 @@ private def placementUids (ls : List LHSSlot) : List UID :=
 private def hasRepeatedAxis (ls : List LHSSlot) : Bool :=
   let us := placementUids ls
   us.eraseDups.length != us.length
+
+/-- A SOURCE-FREE row: an `.affine` slot that is not the constant slot `[=n]` (`.affine (.const n)`, class `.constant`, which the
+backends place as a unit-axis row) yet names no source axis, every net coefficient being zero (`0 * j`, `0 * j + 2`,
+`0 * j + 0 * k`). The reference refuses it (`affineWithoutSource`, "names no source axis") and the plan refuses it
+(`scanWriteRowNotAdmitted`). -/
+private def hasSourceFreeSlot (ls : List LHSSlot) : Bool :=
+  ls.any fun
+    | .affine e => scatterAffineClass e != .constant && (placementUids [.affine e]).isEmpty
+    | _ => false
 
 /-- THE predicate "this state writer needs a scratch": a recurrence write into a state that the native state
 path cannot place: an `.iterNext` slot plus either a multi-axis affine slot or a repeated axis (a diagonal, slice 3).
@@ -165,7 +177,8 @@ private structure GroupRewrite where
 annotation `agg`): the scratch declarations and per-writer replacements, and the one commit. `none`, leaving the
 group untouched, if ANY writer cannot be rewritten (the state is not a `tensor` / `typedTensor` / `predicate`,
 a rank mismatch, a scan slot other than `.iterNext`, an iteration slot placed differently from the first writer's,
-or a writer that reads its iteration axis ahead, which keeps its `causalityViolation`). -/
+a writer with a source-free affine slot (`hasSourceFreeSlot`), or a writer that reads its iteration axis ahead, which keeps its
+`causalityViolation`). -/
 private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl : Decl) (nm : String)
     (agg : AggOp) (ws : List Stmt) : Option (GroupRewrite × Stmt) := do
   let axes ← scatterableAxes? decl
@@ -177,6 +190,9 @@ private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl 
     guard (ls.length == axes.length)
     guard (ls.map iterKey == key)
     guard (ls.all (fun | .iterAt .. => false | _ => true))
+    -- a source-free row (`Z[0 * j, t +1]`) is refused by the reference and the plan alike (and its scratch would be ACCEPTED by the
+    -- plan, which places a scratch scatter the reference then refuses): leave the group as written so both keep `duplicateStateResult`
+    guard (!hasSourceFreeSlot ls)
     -- `finalizeScans` checks causality (`readsIterAhead`) on a state RECURRENCE only, never on a per-step intermediate, which
     -- the rewritten writer becomes: a look-ahead writer is left as written so it still reports `causalityViolation`
     guard (!(s.iterInfo.any fun it => readsIterAhead s it.axis.uid))

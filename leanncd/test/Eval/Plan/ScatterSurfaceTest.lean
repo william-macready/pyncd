@@ -1258,4 +1258,106 @@ def shiftTermsNeutralCells : Array Float := #[0, 5, 5, 1, 1, 9, 2, 7, 7, 3, 3, 3
 #guard agreeOf "Z" shiftTermsNeutral [4, 3] shiftTermsNeutralCells (shiftTermsNeutralCells.map Float.toFloat32)
   (gsIn64 #[0, 1, 2, 3] shiftTermsNeutralExtra) (gsIn32 #[0, 1, 2, 3] shiftTermsNeutralExtra)
 
+/-! ### A source-free row in a group: refused consistently (`rewriteGroup` leaves the group as written)
+
+`Z[0 * j, t +1]` is an `.affine` slot that names no source axis. Alone, the reference (`names no source axis`) and the plans
+(`scanWriteRowNotAdmitted`) both refuse it. Beside a carry, the group trigger used to rewrite it to a scratch whose slot the plans
+ACCEPTED (values equal to the constant row `Z[=0, t +1]`) while the reference still refused: a reference/plan disagreement. The group is now
+left as written, so all three legs refuse it with `duplicateStateResult`, as before the trigger. The constant row `Z[=0, t +1]` is NOT
+source-free (a different slot) and keeps merging. Z(o = 3, t = 3), `V = [5, 7]` (sum 12), `X = [1, 2, 3]`. -/
+
+private def isDupResult : Option (Option PlanCompileCause) → Bool
+  | some (some (.scan (.duplicateStateResult ..))) => true
+  | _ => false
+
+private def isRowNotAdmitted : Option (Option PlanCompileCause) → Bool
+  | some (some (.scan (.scanWriteRowNotAdmitted ..))) => true
+  | _ => false
+
+def sfExtra : List (String × List Nat × Array Float) := [("V", [2], #[5, 7])]
+def sfX : Array Float := #[1, 2, 3]
+
+def srcFreeZero : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), V(j)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[0 * j, t +1] := V[j]
+}
+#guard (refErr srcFreeZero (gsIn64 sfX sfExtra)).any (·.startsWith "evalScan Z: recurrence statements 0 and 1 both produce")
+#guard isDupResult (planErr64 srcFreeZero (gsIn64 sfX sfExtra))
+#guard isDupResult (planErr32 srcFreeZero (gsIn32 sfX sfExtra))
+
+-- The source-free writer FIRST, with a bias (`0 * j + 2`): the same refusal on every leg.
+def srcFreeBias : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), V(j)
+  Z[o, 0] := X[o]
+  Z[0 * j + 2, t +1] := V[j]
+  Z[o, t +1] := Z[o, t]
+}
+#guard (refErr srcFreeBias (gsIn64 sfX sfExtra)).any (·.startsWith "evalScan Z: recurrence statements 0 and 1 both produce")
+#guard isDupResult (planErr64 srcFreeBias (gsIn64 sfX sfExtra))
+#guard isDupResult (planErr32 srcFreeBias (gsIn32 sfX sfExtra))
+
+-- Several axes, every coefficient zero (`0 * j + 0 * k`), the second writer: the same refusal.
+def srcFreeTwo : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), V(j, k)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[0 * j + 0 * k, t +1] := V[j, k]
+}
+def sfTwoExtra : List (String × List Nat × Array Float) := [("V", [2, 2], #[1, 2, 3, 4])]
+#guard (refErr srcFreeTwo (gsIn64 sfX sfTwoExtra)).any (·.startsWith "evalScan Z: recurrence statements 0 and 1 both produce")
+#guard isDupResult (planErr64 srcFreeTwo (gsIn64 sfX sfTwoExtra))
+#guard isDupResult (planErr32 srcFreeTwo (gsIn32 sfX sfTwoExtra))
+
+-- The twin that must NOT move: the CONSTANT row `Z[=0, t +1]` beside a carry merges and runs, equal on all three legs.
+-- Cell 0 = 1, 1 + 12 = 13, 13 + 12 = 25 (carry plus the sum of `V`); rows 1 and 2 only carry: [1, 13, 25 | 2, 2, 2 | 3, 3, 3].
+def constRowGroup : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), V(j)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[=0, t +1] := V[j]
+}
+def constRowGroupCells : Array Float := #[1, 13, 25, 2, 2, 2, 3, 3, 3]
+#guard compErr constRowGroup == none
+#guard agreeOf "Z" constRowGroup [3, 3] constRowGroupCells (constRowGroupCells.map Float.toFloat32)
+  (gsIn64 sfX sfExtra) (gsIn32 sfX sfExtra)
+
+-- A source-free slot in a row that ALSO needs a scratch (the multi-axis `p + k`): left as written, so every leg refuses it (the reference as a
+-- source-free row; the plans refuse it too, pinned only as `isSome` since their cause here is not the group's `duplicateStateResult`).
+def srcFreeBeside : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis d : ℕ = 2
+  tensor f32 Z(o, d, t), X(o, d), A(p, k), V(j)
+  Z[o, d, 0] := X[o, d]
+  Z[p + k, 0 * j, t +1] := A[p, k] · V[j]
+}
+def sfBesideExtra : List (String × List Nat × Array Float) :=
+  [("A", [2, 2], #[1, 2, 3, 4]), ("V", [2], #[5, 7]), ("X", [4, 2], #[1, 2, 3, 4, 5, 6, 7, 8])]
+#guard (refErr srcFreeBeside (gsIn64 #[] sfBesideExtra)).any (fun m => (m.splitOn "names no source axis").length > 1)
+#guard (planErr64 srcFreeBeside (gsIn64 #[] sfBesideExtra)).any (·.isSome)
+#guard (planErr32 srcFreeBeside (gsIn32 #[] sfBesideExtra)).any (·.isSome)
+
+-- A LONE source-free writer was already refused by both backends (no group): pinned so the guard is not credited with it.
+def srcFreeLone : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f32 Z(o, t), X(o), V(j)
+  Z[o, 0] := X[o]
+  Z[0 * j, t +1] := V[j] · Z[j, t]
+}
+#guard (refErr srcFreeLone (gsIn64 sfX sfExtra)).any (fun m => (m.splitOn "names no source axis").length > 1)
+#guard isRowNotAdmitted (planErr64 srcFreeLone (gsIn64 sfX sfExtra))
+#guard isRowNotAdmitted (planErr32 srcFreeLone (gsIn32 sfX sfExtra))
+
+
 end LeanNCD.Eval.Plan.ScatterSurfaceTest
