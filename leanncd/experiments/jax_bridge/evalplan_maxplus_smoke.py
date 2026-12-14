@@ -207,9 +207,9 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 47, "19 max-plus/real fixtures, the 18 min-plus ones, then the 6 state-scatter ones (max, min, the max group, the diagonal row, the external-only diagonal, the shift group), then the 4 max-plus CTC ones"
+    assert len(fixtures) == 51, "19 max-plus/real fixtures, the 18 min-plus ones, then the 6 state-scatter ones (max, min, the max group, the diagonal row, the external-only diagonal, the shift group), then the 4 max-plus CTC ones and the 4 batched ones"
     bool_fixtures = checked_module.BOOLEAN
-    assert len(bool_fixtures) == 24, "19 Boolean raw fixtures, then the state-scatter one, then the 4 Boolean CTC ones"
+    assert len(bool_fixtures) == 28, "19 Boolean raw fixtures, then the state-scatter one, then the 4 Boolean CTC ones and the 4 batched ones"
     for f in fixtures + bool_fixtures:
         for jit in (False, True):
             output = run(f, jit)
@@ -339,22 +339,23 @@ def verify(precision, checked_path, logic_path=None):
         states = [a for a in outs if a.shape == (6, 3)]
         assert len(states) == 1, [a.shape for a in outs]
         assert np.array_equal(states[0], want_shift), (jit, states[0], want_shift)
-    # CTC forward (record section 42): the connectionist-temporal-classification recurrence in the max-plus and Boolean semirings, in the trigger form (three
+    # CTC forward (record sections 42 and 43): the connectionist-temporal-classification recurrence in the max-plus and Boolean semirings, in the trigger form (three
     # single-axis writers to one state: stay, advance, skip; the group trigger) and the k-axis form (`Z[s + k, t +1] := W[s, k] * Et[s, t] * Z[s, t]`; the
-    # multi-axis trigger). The state is the PRE-emission forward variable. Every state equals an independent numpy loop model built from `ctc_reference.py`'s data
-    # (bit for bit, eager and jit), the readout `(Z[S-2] (+) Z[S-1]) (x) Et[., 5]` equals the textbook alpha of `ctc_reference.py`, and in the `_trap` instances (the
+    # multi-axis trigger), and BATCHED (`ctc_bshift`, `ctc_bk`: a leading batch axis over two ragged sequences). One loop for all of them: the single-sequence
+    # fixtures are a batch of one (`ctc_reference.SINGLE`), so the model, the oracle and the readout are the same code on one or two sequences. The state is the
+    # PRE-emission forward variable. Every state equals an independent numpy loop model built from `ctc_reference.py`'s data (bit for bit, eager and jit), the readout
+    # `(+)_{o, t} Fm[o] (x) Gt[t] (x) Z[o, t] (x) Et[o, t]` of each sequence equals the textbook alpha of `ctc_reference.py`, and in the `_trap` instances (the
     # best path, or the only one, uses a skip the mask forbids) the model that allows every skip reads a different value, so a missing mask cannot pass.
-    inst = ctc.MAIN
-    S_ = inst.S
-    ctc_tables = {"max": inst.table(np.log(inst.P)), "max_trap": inst.table(ctc.TRAP_SCORES),
-                  "bool": inst.table(ctc.MAIN_ALLOW.astype(float)), "bool_trap": inst.table(ctc.TRAP_ALLOW.astype(float))}
+    ctc_sets = {"ctc_": (ctc.SINGLE, ctc.TRAP_SCORES[None], ctc.MAIN_ALLOW[None], ctc.TRAP_ALLOW[None]),
+                "ctc_b": (ctc.BATCH, ctc.BATCH_TRAP_SCORES, ctc.BATCH_ALLOW, ctc.BATCH_TRAP_ALLOW)}
 
-    def ctc_model(form, kind, tab, wrong=None):
-        """numpy loop model of the CTC state, rows x 6 (the six frames; five steps) (`kind` max: (+) = max, (x) = +, 0_K = -inf; Boolean: (+) = max, (x) = product, 0_K = 0)."""
+    def ctc_model(form, kind, bt, b, tab, wrong=None):
+        """numpy loop model of sequence b's CTC state, rows x 6 (the six frames; five steps) (`kind` max: (+) = max, (x) = +, 0_K = -inf; Boolean: (+) = max, (x) = product, 0_K = 0)."""
         trop = kind == "max"
+        S_ = bt.S
         zero = nd(-np.inf if trop else 0)
         times = (lambda a, b: nd(a + b)) if trop else (lambda a, b: nd(a * b))
-        skm = list(inst.skip_mask())
+        skm = list(bt.skip_mask()[b])
         if wrong == "all-skips":
             skm = [1] * len(skm)
         skm = [nd(0 if v else -np.inf) if trop else nd(v) for v in skm]
@@ -363,7 +364,7 @@ def verify(precision, checked_path, logic_path=None):
         z = np.full(rows, zero, dtype=nd)
         z[:2] = one
         zs = [z]
-        for t in range(5):
+        for t in range(bt.T - 1):
             new = np.full(rows, zero, dtype=nd)
             for src in range(S_):
                 v = times(nd(tab[src, t]), z[src])
@@ -376,38 +377,45 @@ def verify(precision, checked_path, logic_path=None):
             zs.append(z)
         return np.stack(zs, axis=-1)
 
-    def ctc_read(states, kind, tab):
+    def ctc_read(states, kind, bt, b, tab):
         times = (lambda a, b: a + b) if kind == "max" else (lambda a, b: a * b)
-        return max(float(times(states[o, 5], nd(tab[o, 5]))) for o in (S_ - 2, S_ - 1))
+        fm, gt = bt.fm()[b], bt.gt()[b]
+        return max(float(times(states[o, t], nd(tab[o, t]))) for o in range(bt.S) for t in range(bt.T) if fm[o] and gt[t])
 
     bool_by = {f["name"]: f for f in bool_fixtures}
-    ctc_oracle = {"max": inst.alpha_max(), "max_trap": inst.alpha_score(ctc.TRAP_SCORES),
-                  "bool": float(inst.alpha_bool(ctc.MAIN_ALLOW)), "bool_trap": float(inst.alpha_bool(ctc.TRAP_ALLOW))}
-    for form in ("shift", "k"):
-        for case in ("max", "max_trap", "bool", "bool_trap"):
-            kind = case.split("_")[0]
-            f = (by if kind == "max" else bool_by)[f"ctc_{form}_{case}"]
-            tab = ctc_tables[case]
-            algebra = "max_plus" if kind == "max" else "boolean"
-            scatters = [n for n in f["scan" + suffix]["step"]["nodes"] if n.get("kind") == "scatter"]
-            if form == "shift":
-                assert len(scatters) == 2 and all(n["algebra"] == algebra and list(n["dest_shape"]) == [7] for n in scatters), (f["name"], scatters)
-                assert sorted(sorted(int(v) for v in n["dest_flat_index"]) for n in scatters) == [list(range(1, 7)), list(range(2, 7))], f["name"]
-            else:
-                assert len(scatters) == 1 and scatters[0]["algebra"] == algebra and list(scatters[0]["dest_shape"]) == [9], (f["name"], scatters)
-                assert sorted(int(v) for v in scatters[0]["dest_flat_index"]) == sorted(s + k for s in range(7) for k in range(3)), f["name"]
-            want = ctc_model(form, kind, tab)
-            rows = want.shape[0]
-            for jit in (False, True):
-                outs = [np.asarray(a) for a in run(f, jit)]
-                states = [a for a in outs if a.shape == (rows, 6)]
-                assert len(states) == 1, (f["name"], [a.shape for a in outs])
-                assert np.array_equal(states[0], want), (f["name"], jit, states[0], want)
-                got = ctc_read(states[0], kind, tab)
-                assert abs(got - ctc_oracle[case]) < 1e-5, (f["name"], jit, got, ctc_oracle[case])
-            wrong = ctc_read(ctc_model(form, kind, tab, "all-skips"), kind, tab)
-            if case.endswith("trap"):
-                assert abs(wrong - ctc_oracle[case]) > 0.5, (f["name"], "the forbidden skip is not the winning path", wrong, ctc_oracle[case])
+    for prefix, (bt, trap_scores, allow, trap_allow) in ctc_sets.items():
+        tables = {"max": bt.table(np.log(bt.P)), "max_trap": bt.table(trap_scores),
+                  "bool": bt.table(allow.astype(float)), "bool_trap": bt.table(trap_allow.astype(float))}
+        oracle = {"max": [bt.inst(b).alpha_max() for b in range(bt.B)],
+                  "max_trap": [bt.inst(b).alpha_score(trap_scores[b][:, :bt.lengths[b]]) for b in range(bt.B)],
+                  "bool": [float(bt.inst(b).alpha_bool(allow[b][:, :bt.lengths[b]])) for b in range(bt.B)],
+                  "bool_trap": [float(bt.inst(b).alpha_bool(trap_allow[b][:, :bt.lengths[b]])) for b in range(bt.B)]}
+        batch_shape = [bt.B] if prefix == "ctc_b" else []
+        for form in ("shift", "k"):
+            fname = {"shift": "shift", "k": "k"}[form]
+            for case in ("max", "max_trap", "bool", "bool_trap"):
+                kind = case.split("_")[0]
+                f = (by if kind == "max" else bool_by)[f"{prefix}{fname}_{case}"]
+                algebra = "max_plus" if kind == "max" else "boolean"
+                rows = bt.S if form == "shift" else bt.S + 2
+                cells = [list(range(1, 7)), list(range(2, 7))] if form == "shift" else [sorted(s + k for s in range(7) for k in range(3))]
+                flats = [sorted(q * rows + c for q in range(bt.B) for c in cs) for cs in cells]
+                scatters = [n for n in f["scan" + suffix]["step"]["nodes"] if n.get("kind") == "scatter"]
+                assert len(scatters) == len(flats) and all(n["algebra"] == algebra and list(n["dest_shape"]) == batch_shape + [rows] for n in scatters), (f["name"], scatters)
+                assert sorted(sorted(int(v) for v in n["dest_flat_index"]) for n in scatters) == sorted(flats), f["name"]
+                wants = [ctc_model(form, kind, bt, b, tables[case][b]) for b in range(bt.B)]
+                want = np.stack(wants) if batch_shape else wants[0]
+                for jit in (False, True):
+                    outs = [np.asarray(a) for a in run(f, jit)]
+                    states = [a for a in outs if a.shape == tuple(batch_shape) + (rows, bt.T)]
+                    assert len(states) == 1, (f["name"], [a.shape for a in outs])
+                    assert np.array_equal(states[0], want), (f["name"], jit, states[0], want)
+                    for b in range(bt.B):
+                        got = ctc_read(states[0][b] if batch_shape else states[0], kind, bt, b, tables[case][b])
+                        assert abs(got - oracle[case][b]) < 1e-5, (f["name"], jit, b, got, oracle[case][b])
+                if case.endswith("trap"):
+                    wrong = [ctc_read(ctc_model(form, kind, bt, b, tables[case][b], "all-skips"), kind, bt, b, tables[case][b]) for b in range(bt.B)]
+                    assert abs(wrong[0] - oracle[case][0]) > 0.5, (f["name"], "the forbidden skip is not the winning path", wrong, oracle[case])
     hoisted = diag_model("ext").copy()
     hoisted[0, 0, 1] = du[0].max()
     hoisted[1, 1, 1] = du[1].max()

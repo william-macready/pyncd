@@ -109,8 +109,9 @@ LOGITS = np.array([[0.5, -0.25, 1.0, 0.0, -0.5, 0.75],
 
 
 def softmax(x):
-    e = np.exp(x - x.max(axis=0, keepdims=True))
-    return e / e.sum(axis=0, keepdims=True)
+    """Over the class axis: axis 0 of a (C, T) array, and the same axis (-2) of a batched (B, C, T) one."""
+    e = np.exp(x - x.max(axis=-2, keepdims=True))
+    return e / e.sum(axis=-2, keepdims=True)
 
 
 MAIN = Instance([1, 1, 2], softmax(LOGITS))
@@ -197,6 +198,8 @@ LOGITS_B = np.array([[0.25, 1.0, -0.5, 0.75, 0.0, 3.0],
                      [-1.0, 0.25, 1.25, -0.25, 0.5, -3.0],
                      [0.5, -0.5, 0.0, 1.0, -0.75, 0.0]])
 BATCH = Batch.from_logits([[1, 1, 2], [2, 1]], np.stack([LOGITS, LOGITS_B])).with_lengths([6, 5])
+# MAIN as a batch of one: the max-plus / Boolean JAX pins run ONE code path over `SINGLE` and `BATCH`.
+SINGLE = Batch([MAIN.target], MAIN.P[None])
 BATCH_ALLOW = BATCH.P > 0.3
 # TRAP for the batch: sequence 0 takes the single-sequence trap tables (the forbidden skip would win), sequence 1 the ordinary scores / allowed table.
 BATCH_TRAP_SCORES = np.stack([TRAP_SCORES, np.log(BATCH.P[1])])
