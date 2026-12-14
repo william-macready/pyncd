@@ -51,9 +51,10 @@ the state is not a `tensor` / `typedTensor` / `predicate` declaration of matchin
 a writer's slots are not the declaration's rank or place the iteration slot differently, a slot is a scan slot
 other than `.iterNext`, a writer of the name is not an `.assign` (hand-built `.scatter`, `recurMorphism`), the
 writers' votes conflict (`writerSort?` is `none`: a mixed sort keeps `scanStateAlgebraMismatch`, this phase must
-not second-guess it), a writer has a SOURCE-FREE affine slot (`Z[0 * j, t +1]`, `Z[0 * j + 2, t +1]`, `Z[0 * j + 0 * k, t +1]`: an `.affine` slot, not the
-constant `[=n]`, whose net coefficients are all zero; the reference and the plan refuse such a row, so a group holding one stays whole and both
-keep refusing it as `duplicateStateResult`, where a rewrite would have made the plans accept a scratch the reference refuses), (a scratch that would not join the scan is MARKED, below, not refused). The sort is `writerSort?` over EVERY writer
+not second-guess it), or a writer has a SOURCE-FREE affine slot (`Z[0 * j, t +1]`, `Z[0 * j + 2, t +1]`, `Z[0 * j + 0 * k, t +1]`: an `.affine` slot, not the
+constant `[=n]`, whose net coefficients are all zero; the reference and the plan refuse such a row, so a group holding one stays whole and a
+carry-plus-row group keeps its `duplicateStateResult` on both backends, where a rewrite would have made the plans accept a scratch the reference
+refuses). (A scratch that would not join the scan is MARKED, below, not refused). The sort is `writerSort?` over EVERY writer
 of the name, base and recurrence, the same vote `scanStateAlgebra` and `desugarMultiWriters` count (a
 `predicate` destination votes `bool` whatever the annotation, so a Boolean state with a `maxreduce`
 recurrence is rewritten).

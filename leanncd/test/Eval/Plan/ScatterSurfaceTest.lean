@@ -1332,7 +1332,7 @@ def constRowGroupCells : Array Float := #[1, 13, 25, 2, 2, 2, 3, 3, 3]
   (gsIn64 sfX sfExtra) (gsIn32 sfX sfExtra)
 
 -- A source-free slot in a row that ALSO needs a scratch (the multi-axis `p + k`): left as written, so every leg refuses it (the reference as a
--- source-free row, the plans as the surviving multi-axis state row).
+-- source-free row; the plans refuse it too, pinned only as `isSome` since their cause here is not the group's `duplicateStateResult`).
 def srcFreeBeside : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 4

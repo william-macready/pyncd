@@ -850,6 +850,19 @@ def srcFreeBeside : TLProgram := tlprog!{
 #guard (scheduled srcFreeBeside).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
 #guard (scheduled srcFreeBeside).any fun sp => (zWrites sp).length == 1
 
+/-- A PARTLY-zero slot is not source-free: `0 * j + k` still names `k`, so a carry beside it is rewritten as any shifted group (the
+guard needs ALL net coefficients zero, not any). -/
+def srcFreePartial : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 3
+  tensor f64 Z(o, t), X(o), V(j, k)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t]
+  Z[0 * j + k, t +1] := V[j, k] · Z[k, t]
+}
+#guard (scheduled srcFreePartial).any fun sp => (declNames sp).filter (·.endsWith "__scatter") == ["Z__scatter"]
+#guard (scheduled srcFreePartial).any fun sp => (zWrites sp).length == 1
+
 /-- The neighbour that must NOT move: a CONSTANT row `Z[=0, t +1]` beside a carry is a different slot and still merges
 (one scratch for the constant row, one commit). -/
 def constRowGroup : TLProgram := tlprog!{
