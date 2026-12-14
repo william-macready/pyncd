@@ -2466,6 +2466,81 @@ def ctcKProg32 : TLProgram := tlprog!{
   Z[s + k, t +1] := W[s, k] · E[s, t] · Z[s, t]
 }
 
+/-! ### Batched CTC forward, sum semiring (`ctc_bshift`, `ctc_bk`)
+
+The CTC programs of `ctc_shift` / `ctc_k` with a leading batch axis `b` over two RAGGED sequences (record section 44; the same program text and data as
+`Eval/Plan/CtcExampleTest.lean`'s batched block): sequence 0 is MAIN (target `[1, 1, 2]`, six frames), sequence 1 has target `[2, 1]` (padded to the same 7 extended
+positions) and five frames. The readout is gated per sequence (`Gt[b, t]` one-hot at `T_b - 1`), so the junk sixth frame of sequence 1 cannot reach the value.
+Oracle: `ctc_reference.BATCH` (per-sequence alpha, brute force, batched `torch ctc_loss`). -/
+
+def ctcBShiftProg : TLProgram := tlprog!{
+  iter t = 6
+  axis b : ℕ = 2
+  axis o : ℕ = 7
+  axis q : ℕ = 6
+  axis r : ℕ = 5
+  tensor f64 Z(b, o, t), X(b, o), E(b, o, t), Pr(b, c, t), Sel(b, o, c), Sk(b, r), Fm(b, o), Gt(b, t), Prob(b)
+  Prob[b] := Fm[b, o] · Gt[b, t] · Z[b, o, t] · E[b, o, t]
+  Z[b, o, 0] := X[b, o]
+  E[b, o, t] := Sel[b, o, c] · Pr[b, c, t]
+  Z[b, o, t +1] := E[b, o, t] · Z[b, o, t]
+  Z[b, 1 * q + 1, t +1] := E[b, q, t] · Z[b, q, t]
+  Z[b, 1 * r + 2, t +1] := Sk[b, r] · E[b, r, t] · Z[b, r, t]
+}
+
+def ctcBShiftProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis b : ℕ = 2
+  axis o : ℕ = 7
+  axis q : ℕ = 6
+  axis r : ℕ = 5
+  tensor Z(b, o, t), X(b, o), E(b, o, t), Pr(b, c, t), Sel(b, o, c), Sk(b, r), Fm(b, o), Gt(b, t), Prob(b)
+  Prob[b] := Fm[b, o] · Gt[b, t] · Z[b, o, t] · E[b, o, t]
+  Z[b, o, 0] := X[b, o]
+  E[b, o, t] := Sel[b, o, c] · Pr[b, c, t]
+  Z[b, o, t +1] := E[b, o, t] · Z[b, o, t]
+  Z[b, 1 * q + 1, t +1] := E[b, q, t] · Z[b, q, t]
+  Z[b, 1 * r + 2, t +1] := Sk[b, r] · E[b, r, t] · Z[b, r, t]
+}
+
+def ctcBKProg : TLProgram := tlprog!{
+  iter t = 6
+  axis b : ℕ = 2
+  axis o : ℕ = 9
+  axis s : ℕ = 7
+  axis k : ℕ = 3
+  tensor f64 Z(b, o, t), X(b, o), E(b, s, t), Pr(b, c, t), Sel(b, s, c), W(b, s, k), Fm(b, s), Gt(b, t), Prob(b)
+  Prob[b] := Fm[b, s] · Gt[b, t] · Z[b, s, t] · E[b, s, t]
+  Z[b, o, 0] := X[b, o]
+  E[b, s, t] := Sel[b, s, c] · Pr[b, c, t]
+  Z[b, s + k, t +1] := W[b, s, k] · E[b, s, t] · Z[b, s, t]
+}
+
+def ctcBKProg32 : TLProgram := tlprog!{
+  iter t = 6
+  axis b : ℕ = 2
+  axis o : ℕ = 9
+  axis s : ℕ = 7
+  axis k : ℕ = 3
+  tensor Z(b, o, t), X(b, o), E(b, s, t), Pr(b, c, t), Sel(b, s, c), W(b, s, k), Fm(b, s), Gt(b, t), Prob(b)
+  Prob[b] := Fm[b, s] · Gt[b, t] · Z[b, s, t] · E[b, s, t]
+  Z[b, o, 0] := X[b, o]
+  E[b, s, t] := Sel[b, s, c] · Pr[b, c, t]
+  Z[b, s + k, t +1] := W[b, s, k] · E[b, s, t] · Z[b, s, t]
+}
+
+def ctcBShiftEnv64 : HashMap String DenseTensor :=
+  env64 [("Pr", t64 [2, 3, 6] #[0.3314989604240915, 0.1513467673652992, 0.5897976636568125, 0.16795274738848678, 0.11271920470830459, 0.5121442915433586, 0.5465493872661796, 0.320401109026613, 0.13160164714691433, 0.7527119923042312, 0.23862655824004825, 0.08899733315712388, 0.12195165230972885, 0.5282521236080877, 0.278600689196273, 0.07933526030728197, 0.6486542370516473, 0.3988583752995175, 0.38902479913658233, 0.5897976636568125, 0.11900052959305522, 0.3770874347306996, 0.320401109026613, 0.9503302116973794, 0.11145747105020276, 0.278600689196273, 0.6848007660422947, 0.1387227147615025, 0.5282521236080877, 0.0023556330807966807, 0.499517729813215, 0.13160164714691433, 0.19619870436465017, 0.48418985050779806, 0.1513467673652992, 0.04731415522182405]), ("Sel", t64 [2, 7, 3] #[1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0]), ("Sk", t64 [2, 5] #[0, 0, 0, 1, 0, 0, 1, 0, 0, 0]), ("Fm", t64 [2, 7] #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]), ("Gt", t64 [2, 6] #[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), ("X", t64 [2, 7] #[1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0])]
+
+def ctcBShiftEnv32 : NamedDenseEnv32 :=
+  env32 [("Pr", t32 [2, 3, 6] #[0.3314989604240915, 0.1513467673652992, 0.5897976636568125, 0.16795274738848678, 0.11271920470830459, 0.5121442915433586, 0.5465493872661796, 0.320401109026613, 0.13160164714691433, 0.7527119923042312, 0.23862655824004825, 0.08899733315712388, 0.12195165230972885, 0.5282521236080877, 0.278600689196273, 0.07933526030728197, 0.6486542370516473, 0.3988583752995175, 0.38902479913658233, 0.5897976636568125, 0.11900052959305522, 0.3770874347306996, 0.320401109026613, 0.9503302116973794, 0.11145747105020276, 0.278600689196273, 0.6848007660422947, 0.1387227147615025, 0.5282521236080877, 0.0023556330807966807, 0.499517729813215, 0.13160164714691433, 0.19619870436465017, 0.48418985050779806, 0.1513467673652992, 0.04731415522182405]), ("Sel", t32 [2, 7, 3] #[1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0]), ("Sk", t32 [2, 5] #[0, 0, 0, 1, 0, 0, 1, 0, 0, 0]), ("Fm", t32 [2, 7] #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]), ("Gt", t32 [2, 6] #[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), ("X", t32 [2, 7] #[1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0])]
+
+def ctcBKEnv64 : HashMap String DenseTensor :=
+  env64 [("Pr", t64 [2, 3, 6] #[0.3314989604240915, 0.1513467673652992, 0.5897976636568125, 0.16795274738848678, 0.11271920470830459, 0.5121442915433586, 0.5465493872661796, 0.320401109026613, 0.13160164714691433, 0.7527119923042312, 0.23862655824004825, 0.08899733315712388, 0.12195165230972885, 0.5282521236080877, 0.278600689196273, 0.07933526030728197, 0.6486542370516473, 0.3988583752995175, 0.38902479913658233, 0.5897976636568125, 0.11900052959305522, 0.3770874347306996, 0.320401109026613, 0.9503302116973794, 0.11145747105020276, 0.278600689196273, 0.6848007660422947, 0.1387227147615025, 0.5282521236080877, 0.0023556330807966807, 0.499517729813215, 0.13160164714691433, 0.19619870436465017, 0.48418985050779806, 0.1513467673652992, 0.04731415522182405]), ("Sel", t64 [2, 7, 3] #[1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0]), ("W", t64 [2, 7, 3] #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0]), ("Fm", t64 [2, 7] #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]), ("Gt", t64 [2, 6] #[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), ("X", t64 [2, 9] #[1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0])]
+
+def ctcBKEnv32 : NamedDenseEnv32 :=
+  env32 [("Pr", t32 [2, 3, 6] #[0.3314989604240915, 0.1513467673652992, 0.5897976636568125, 0.16795274738848678, 0.11271920470830459, 0.5121442915433586, 0.5465493872661796, 0.320401109026613, 0.13160164714691433, 0.7527119923042312, 0.23862655824004825, 0.08899733315712388, 0.12195165230972885, 0.5282521236080877, 0.278600689196273, 0.07933526030728197, 0.6486542370516473, 0.3988583752995175, 0.38902479913658233, 0.5897976636568125, 0.11900052959305522, 0.3770874347306996, 0.320401109026613, 0.9503302116973794, 0.11145747105020276, 0.278600689196273, 0.6848007660422947, 0.1387227147615025, 0.5282521236080877, 0.0023556330807966807, 0.499517729813215, 0.13160164714691433, 0.19619870436465017, 0.48418985050779806, 0.1513467673652992, 0.04731415522182405]), ("Sel", t32 [2, 7, 3] #[1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0]), ("W", t32 [2, 7, 3] #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0]), ("Fm", t32 [2, 7] #[0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0]), ("Gt", t32 [2, 6] #[0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]), ("X", t32 [2, 9] #[1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0])]
+
 def collideScanProg32 : TLProgram := tlprog!{
   iter t = 3
   axis p : ℕ = 4
@@ -4449,6 +4524,10 @@ def corpus64 : IO (Array String) := do
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture64 "ctc_k" ctcKProg ctcKEnv64 0 0 none false (scans := 1) (scanScatters := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture64 "ctc_bshift" ctcBShiftProg ctcBShiftEnv64 0 0 none false (scans := 1) (scanScatters := 2)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture64 "ctc_bk" ctcBKProg ctcBKEnv64 0 0 none false (scans := 1) (scanScatters := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← fixture64 "rnn_gru" rnnGruProg rnnGruEnv64 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture64 "rnn_lstm" rnnLstmProg rnnLstmEnv64 5 0 (some (17, 5, 0)) true (scans := 1),
     ← fixture64 "rnn_bi" rnnBiProg rnnBiEnv64 2 1 (some (10, 2, 1)) true (scans := 1),
@@ -4587,6 +4666,10 @@ def corpus32 : IO (Array String) := do
     ← (fixture32 "ctc_shift32" ctcShiftProg32 ctcShiftEnv32 0 0 none false (scans := 1) (scanScatters := 2)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← (fixture32 "ctc_k32" ctcKProg32 ctcKEnv32 0 0 none false (scans := 1) (scanScatters := 1)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture32 "ctc_bshift32" ctcBShiftProg32 ctcBShiftEnv32 0 0 none false (scans := 1) (scanScatters := 2)).map
+        (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
+    ← (fixture32 "ctc_bk32" ctcBKProg32 ctcBKEnv32 0 0 none false (scans := 1) (scanScatters := 1)).map
         (·.replace "\"kind\": \"named\"" "\"kind\": \"named\", \"linear_ok\": True"),
     ← fixture32 "rnn_gru32" rnnGruProg32 rnnGruEnv32 3 1 (some (13, 3, 1)) true (scans := 1),
     ← fixture32 "rnn_lstm32" rnnLstmProg32 rnnLstmEnv32 5 0 (some (17, 5, 0)) true (scans := 1),
