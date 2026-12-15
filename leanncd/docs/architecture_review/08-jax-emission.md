@@ -349,15 +349,15 @@ Fixture-validation errors (`missingFixtureInput`, `fixtureShapeMismatch`, `fixtu
 ## 6. Open questions and unverified claims
 
 **Open questions for the owner**
-1. Is the evidence path (`lowerCheckPlanToCandidate` → `JaxExecutable`) intended to become the *production* emission route (P2-b(i)), or is it a finished validator experiment? Its value today is an evidence label that never reaches an artifact.
+1. Is the evidence path (`lowerCheckPlanToCandidate` → `JaxExecutable`) intended to become the *production* emission route (P2-b(i)), or is it a finished validator experiment? Its value today is an evidence label that never reaches an artifact. **Decided 2026-12-14 (`../refactor_program.md` section 3): D6: JAX emission is production but gated.**
 2. Should `affineReference` data be treated as a backend-neutral "static plan data" format (and the `Jax` prefix dropped from the gates and tables), given that a PyTorch runtime could consume it unchanged?
-3. Can the mutation manifests be migrated by script (file path and line rewrite), or are the historical `*_post.json` files frozen evidence that must keep pointing at the old locations? This decides whether P1-a and P1-b need a migration commit or an archive note.
-4. Should the 1870 lines of generator tests run in a default-build target? Today they run only under `lake build JaxExperiment`, so a production change that breaks a codegen guard is caught only when someone builds the experiment.
+3. Can the mutation manifests be migrated by script (file path and line rewrite), or are the historical `*_post.json` files frozen evidence that must keep pointing at the old locations? This decides whether P1-a and P1-b need a migration commit or an archive note. **Decided 2026-12-14 (`../refactor_program.md` section 3): D8: triage; live manifests re-anchor, the rest move to `history/`.**
+4. Should the 1870 lines of generator tests run in a default-build target? Today they run only under `lake build JaxExperiment`, so a production change that breaks a codegen guard is caught only when someone builds the experiment. **Decided 2026-12-14 (`../refactor_program.md` section 3): D6: gated, not in the default build; `full-build.sh` covers it.**
 5. Is einsum mode still wanted beyond `EvalPlanSmoke`? It is about 200 lines plus its own validators (`validateEinsum`, `einsumTermRenderable`) for one driver.
 
 **Not verified**
 - I did not run any build or driver. The byte-identity claims about the proposed design rely on reading the `++` chains, not on a diff.
-- Exact Python consumer tolerance for key order: I assumed the runtime and fixtures need exact bytes because the manifests compare output. I did not read `evalplan_affine_runtime.py` to see whether it parses dicts (and is therefore order-insensitive) or compares text.
+- Exact Python consumer tolerance for key order: I assumed the runtime and fixtures need exact bytes because the manifests compare output. I did not read `evalplan_affine_runtime.py` to see whether it parses dicts (and is therefore order-insensitive) or compares text. **[A0 probe P-11: the runtime reads records by dict key, so key order is not significant.]**
 - The count of stale manifest anchors (about 5) comes from substring matching on the first line of `old`. Multi-line anchors may be miscounted.
 - Whether sharing the per-coordinate offset helper with `Dense.gatherFactorWith` is performance-neutral.
 - Smoke drivers were skimmed for structure only. `EvalPlanMaxPlusSmoke`, `EvalPlanLogicSmoke` and `EvalPlanAffineCorpus` internals were not read beyond helper names. The three `Scan*Test` modules were read only for their imports, guard counts and `renderScanBlockNodes` usage.

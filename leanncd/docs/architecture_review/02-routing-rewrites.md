@@ -248,14 +248,14 @@ The real unifying move is placement: **rewrites about scan structure run on `Sca
 ## 6. Open questions and unverified claims
 
 **Questions for the owner**
-- **Q1.** Is `ThreadedComposed` still a product goal (for example faithful diagram/acset export to pyncd/tsncd), or only a well-typedness certificate for the categorical story? The answer decides P3-a A versus B, and whether P2-f's L2 law should pin erasure or a future payload.
+- **Q1.** Is `ThreadedComposed` still a product goal (for example faithful diagram/acset export to pyncd/tsncd), or only a well-typedness certificate for the categorical story? The answer decides P3-a A versus B, and whether P2-f's L2 law should pin erasure or a future payload. **Decided 2026-12-14 (`../refactor_program.md` section 3): D1: historical, a well-typedness certificate; quarantine. A0 probe P-7 also confirmed `route` drops the sum/product and unary/bare distinctions.**
 - **Q2.** Should `tl!`/`compile` accept exactly what `validateScheduled` accepts? Today the two diverge both ways (B5 groups, the sort-cast rules), and Portfolio's `assertCompileError` uses `compile` as its oracle. Is the hand-built-`ScheduledProgram`-to-`route` surface still wanted?
-- **Q3.** With P2-a, the cross-scan scratch (`… := S[p,2]·U[p,t]`) probably becomes accepted, where today it is refused loudly. Is that a desired widening, or should it stay an explicit refusal?
+- **Q3.** With P2-a, the cross-scan scratch (`… := S[p,2]·U[p,t]`) probably becomes accepted, where today it is refused loudly. Is that a desired widening, or should it stay an explicit refusal? **Still open (D12, Stage E).**
 - **Q4.** Should the pipeline itself raise `duplicateStateResult` for a group it leaves whole, instead of relying on both backends to refuse it? That would remove the rewrite's dependence on backend refusal rules (F7).
 
 **Claims I could not verify**
-- That `idxDensify`-based and `SizeSolve.normalizeCoeffs`-based net coefficients agree on every surface slot (F7).
-- That diagnostics on a state-scatter scratch name `Z__scatter` (F8).
+- That `idxDensify`-based and `SizeSolve.normalizeCoeffs`-based net coefficients agree on every surface slot (F7). **[A0 probe P-5: they agree on all 18,124 expressions tried; only axis list order differs.]**
+- That diagnostics on a state-scatter scratch name `Z__scatter` (F8). **[A0 probe P-6: confirmed in the front end, the plan and the reference; the strings are pinned by existing tests.]**
 - That `Agreement.compile_eq_physical_route` survives P1-a without proof edits.
 - That `Base/Br` interprets wire fan-out soundly (gs-monoidal). This belongs to the Base reviewer.
 
