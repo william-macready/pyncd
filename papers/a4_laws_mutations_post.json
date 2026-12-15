@@ -1,0 +1,93 @@
+[
+ {
+  "label": "A4-L1 (external port index depends on the tensor's name)",
+  "task": "a4",
+  "file": "LeanNCD/DSL/Pipeline/Lowering.lean",
+  "old": "        (m.insert nm cnt, cnt + 1)",
+  "new": "        (m.insert nm (if nm.startsWith \"q_\" then 0 else cnt), cnt + 1)",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L1 alpha-compile VIOLATED"
+  ]
+ },
+ {
+  "label": "A4-L2a (mask propagation: the already-guarded check dropped)",
+  "task": "a4",
+  "file": "LeanNCD/DSL/Pipeline/MaskPropagation.lean",
+  "old": "  if hasIverson || !readsState || unaryState then t",
+  "new": "  if !readsState || unaryState then t",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L2 propagateStepMasks idempotent VIOLATED"
+  ]
+ },
+ {
+  "label": "A4-L2b (state-scatter commit keeps the written slots, so it re-triggers the rewrite)",
+  "task": "a4",
+  "file": "LeanNCD/DSL/Pipeline/StateScatter.lean",
+  "old": "  let commitSlots := (first.slots.zip axes).map (fun (sl, ax) => if isIterNext sl then sl else .free ax)",
+  "new": "  let commitSlots := first.slots",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L2 desugarStateScatter idempotent VIOLATED"
+  ]
+ },
+ {
+  "label": "A4-L3 (reference advances only the first scan axis)",
+  "task": "a4",
+  "file": "LeanNCD/Eval/Scan.lean",
+  "old": "      let ranges := Ls.map (fun L => List.range (L - 1))",
+  "new": "      let ranges := Ls.zipIdx.map (fun (L, i) => if i == 0 then List.range (L - 1) else [0])",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L3 axis order (admitted multi-axis scans) VIOLATED"
+  ]
+ },
+ {
+  "label": "A4-L4 (plan admits any state read: the causality check bypassed)",
+  "task": "a4",
+  "file": "LeanNCD/Eval/Plan/Compile.lean",
+  "old": "            unless stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f",
+  "new": "            unless true || stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L4 admission (non-causal state reads are refused) VIOLATED"
+  ]
+ },
+ {
+  "label": "A4-L5 (reference drops scan writes whose leading coordinate is 1)",
+  "task": "a4",
+  "file": "LeanNCD/Eval/Scan.lean",
+  "old": "      pure (cur.set! oc (if prev.toBits == c.unit0.toBits then v else c.combine prev v))",
+  "new": "      pure (if oc.head? == some 1 && oc.length > 1 then cur else cur.set! oc (if prev.toBits == c.unit0.toBits then v else c.combine prev v))",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L5 batch lift VIOLATED"
+  ]
+ },
+ {
+  "label": "A4-L6 (a scan's states all take the first state's initial value)",
+  "task": "a4",
+  "file": "LeanNCD/Eval/Plan/Compile.lean",
+  "old": "    , initValue := stateInitOf si })",
+  "new": "    , initValue := stateInitOf 0 })",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L6 scan split VIOLATED"
+  ]
+ }
+]

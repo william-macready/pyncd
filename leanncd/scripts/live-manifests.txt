@@ -31,3 +31,6 @@ papers/semantics/jax_nonlin_mutations_python.json | jax
 papers/semantics/jax_scan_mutations_post.json | jax
 papers/semantics/jax_scan_mutations_python.json | jax
 papers/semantics/jax_scatter_mutations_post.json | jax
+# A4 law mutants: run with `python3 leanncd/scripts/laws-mutants.py` (NOT mutation-manifest.sh: LawsTest imports the existing
+# tests, so a mutant they also catch stops the build before the law runs).
+papers/a4_laws_mutations_post.json | laws

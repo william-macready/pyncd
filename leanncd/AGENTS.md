@@ -106,6 +106,12 @@ other `papers/**/*mutations*.json` is history (frozen evidence of a closed slice
 that edits text a live manifest anchors on re-anchors that entry in the same commit. `--check` and the gate verify
 anchors, not that a mutant is still killed: re-run an entry (`mutation-manifest.sh`) after re-anchoring it.
 
+**Law tests (A4).** `test/Laws/LawsTest.lean` holds six cross-cutting laws (α-invariance of `compile`, idempotence of `desugarStateScatter` and
+`propagateStepMasks`, scan-axis-order invariance, non-causal refusal, batch-lift commutation, scan split); each throws on a violation or
+when it checked fewer cases than its floor. Their mutants (`papers/a4_laws_mutations_post.json`, live) are run with
+`python3 leanncd/scripts/laws-mutants.py [A4-L1 ...]`, not `mutation-manifest.sh`: `LawsTest` imports the existing tests, so a mutant
+they also catch fails that module first and never reaches the law. A refactor that changes what a law pins edits the law in the same commit.
+
 The controlling session should invoke mutation cycles directly rather than delegating the shell
 command to a subagent: subagent permission scope is loaded from the creator session's worktree,
 which may predate these allow rules even when the target implementation worktree contains them.

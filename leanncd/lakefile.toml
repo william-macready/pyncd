@@ -128,7 +128,8 @@ globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
          "Semantics.SourceDifferentialIdentityTest", "Semantics.SourceDifferentialNumericalTest",
          "Semantics.SourceDifferentialPolicyTest", "Semantics.SourceDifferentialScatterTest",
          "Semantics.SourceDifferentialCorpusTest",
-         "Semantics.SourceDifferentialTest"]
+         "Semantics.SourceDifferentialTest",
+         "Laws.Syntax", "Laws.LawsTest"]
 
 # Non-default experimental JAX-bridge codegen library. Deliberately absent from
 # `defaultTargets`: it only builds when explicitly requested (`lake build JaxExperiment`, as the
