@@ -1,0 +1,76 @@
+import LeanNCD.DSL.Compile
+import LeanNCD.Eval.Plan.Adapter
+import LeanNCD.Eval.Entry
+
+/-! P-6 (claim 02 F8): a diagnostic raised on a state-scatter (desugared by `desugarStateScatter`)
+names the generated scratch (`Z__scatter`) rather than the user's state `Z`. Three refused programs,
+one per layer: front end (`crossScan`, from `test/DSL/Pipeline/StateScatterTest.lean`), reference and
+checked plan (`scanMultiStep`, from `test/Eval/Plan/ScatterSurfaceTest.lean`, retagged f64). -/
+
+namespace Probe6
+open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
+
+def renderCause : PlanCompileCause → String
+  | .inputSignature c => s!"inputSignature: {repr c}"
+  | .capability c     => s!"capability: {repr c}"
+  | .shape c          => s!"shape: {c}"
+  | .scan c           => s!"scan: {repr c}"
+  | .invalidPlan c    => s!"invalidPlan: {repr c}"
+  | .bindings c       => s!"bindings: {repr c}"
+  | .nonlin c         => s!"nonlin: {repr c}"
+  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
+
+def run (label : String) (p : TLProgram) (inputs : HashMap String DenseTensor) : IO Unit := do
+  IO.println s!"=== {label}"
+  match p.compileToScheduled.run 0 with
+  | .error e _ => IO.println s!"  compileToScheduled: ERROR {repr e}"
+  | .ok sched _ =>
+    IO.println s!"  compileToScheduled: ok; decls = {sched.decls.map Decl.name}"
+    match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
+    | .error f => IO.println s!"  prepareEvalPlan: REFUSED {renderCause f.cause}"
+    | .ok _ => IO.println "  prepareEvalPlan: ok"
+    match evalScheduled sched inputs with
+    | .ok _ => IO.println "  evalScheduled: ok"
+    | .error e => IO.println s!"  evalScheduled: ERROR {e}"
+
+/-- verbatim from StateScatterTest.crossScan -/
+def crossScan : TLProgram := tlprog!{
+  iter u = 3
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 S(p, u), A(p), Z(o, t), X(o), U(p, t)
+  S[p, 0] := A[p]
+  S[p, u +1] := S[p, u]
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := S[p, 2] · U[p, t]
+}
+/-- ScatterSurfaceTest.scanMultiStep, retagged f64: the state-scatter image has 4 rows, G is 3 wide. -/
+def scanMultiStep : TLProgram := tlprog!{
+  iter l = 3
+  tensor f64 G(j, l), X(j), W(j, k)
+  G[j, 0] := X[j]
+  G[j + k, l +1] := G[j, l] · W[j, k]
+}
+/-- The hand-written two-statement twin (user names the scratch `S`) for comparison. -/
+def scanMultiStepTwin : TLProgram := tlprog!{
+  iter l = 3
+  tensor f64 G(j, l), S(j), X(j), W(j, k)
+  G[j, 0] := X[j]
+  S[j + k] := G[j, l] · W[j, k]
+  G[j, l +1] := S[j]
+}
+
+def A : DenseTensor := ⟨[2], #[1.0, 2.0]⟩
+def X4 : DenseTensor := ⟨[4], #[1.0, 2.0, 3.0, 4.0]⟩
+def U : DenseTensor := ⟨[2, 3], #[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]⟩
+def X3 : DenseTensor := ⟨[3], #[1.0, 2.0, 3.0]⟩
+def W : DenseTensor := ⟨[3, 2], #[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]⟩
+
+#eval do
+  run "crossScan (front-end refusal)" crossScan (HashMap.ofList [("A", A), ("X", X4), ("U", U)])
+  run "scanMultiStep (state scatter, image wider than state)" scanMultiStep (HashMap.ofList [("X", X3), ("W", W)])
+  run "scanMultiStepTwin (user-named scratch S)" scanMultiStepTwin (HashMap.ofList [("X", X3), ("W", W)])
+
+end Probe6

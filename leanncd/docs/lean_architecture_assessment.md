@@ -3,7 +3,7 @@
 Reviewed against commit `097db840` (14 December 2026). Written as the basis for future framing and refactoring slices.
 
 This is an **independent** second review. It was produced without reading the earlier GPT review
-(`lean_architecture_review.md`, in worktree `code-refactor-category-theory`) until the nine section reviews were
+([`lean_architecture_review_gpt.md`](lean_architecture_review_gpt.md)) until the nine section reviews were
 finished; §6 compares the two. Nothing in this review was built or executed (builds were forbidden for the
 reviewers). Every finding carries a verification tag in its appendix report: **[verified]** means the reviewer
 read the code and checked, **[suspected]** means inference. I re-checked the headline counts myself (§0).
@@ -70,6 +70,8 @@ re-recognised three times ([04 F1-F4]). The `RawScanPlan` IR itself is already t
 be rebuilt.
 
 ### Verdict on the GPT principle
+
+The principle, quoted from the [GPT review](lean_architecture_review_gpt.md):
 
 > *Keep the explicit, inspectable languages. Introduce a few useful checked intermediate views, separate construction from
 > interpretation, and make scope, publication, placement, and state-transition boundaries explicit. Use categorical laws to
@@ -284,7 +286,7 @@ parallelising scans or reassociating floating-point folds.
 
 ## 6. Comparison with the GPT review
 
-I read the GPT review only after the nine reports were complete. Overlap is high where the code is unambiguous; the differences are in emphasis and in the
+I read the [GPT review](lean_architecture_review_gpt.md) only after the nine reports were complete. Overlap is high where the code is unambiguous; the differences are in emphasis and in the
 two "parallel world" blocks.
 
 **Agreement (independent convergence strengthens these):**
@@ -310,7 +312,7 @@ permissive `realizeSBr`; stale `SORRY_INVENTORY`/`eval_ir` prose; tests organise
 | Tests/build | verification suggestions | adds measured gaps: no build-coverage mechanism, 34/87 manifests failing, 622 print-only axiom lines, scaffolding copies | GPT excluded most of this |
 | Docs | repair opportunistically | concrete drift lists per section and a restructure of root `AGENTS.md` (§11) | the owner asked for it |
 
-**GPT findings I did not independently verify and carry forward as open items** (see §9): the `isAffine` scan classifier checks iteration-axis count and outer
+**[GPT review](lean_architecture_review_gpt.md) findings I did not independently verify and carry forward as open items** (see §9): the `isAffine` scan classifier checks iteration-axis count and outer
 nonlinearity but does not establish that the recurrence is affine in state (its operation tag may mislead a future optimiser); a scatter whose destination
 has only affine slots (`O[2*i] := X[i]; Y[j] := O[j]`) may route with a different rank than its consumer needs; `Realize` selects "the last step's outputs"
 as the boundary rather than an explicit interface; the `Core/Graded` action law and `Weave` uniqueness statements. My routing and categorical reviewers corroborate the
@@ -408,12 +410,29 @@ decisions.
 | P-4 | Two orphan scan bases with the same `""` placeholder axis | [01 F2] coupling through the shared UID |
 | P-5 | Grid test: `idxDensify` vs `SizeSolve.normalizeCoeffs` on the slot grammar | [02 F7] whether the two net-coefficient normalisers agree |
 | P-6 | Diagnostics on a state-scatter scratch | [02 F8] whether errors name `Z__scatter` instead of `Z` |
-| P-7 | GPT's scatter-then-reader fixture and a sum-vs-product / unary-vs-bare pair through `route` | scatter routing rank; pins what the skeleton drops |
+| P-7 | [GPT's](lean_architecture_review_gpt.md) scatter-then-reader fixture and a sum-vs-product / unary-vs-bare pair through `route` | scatter routing rank; pins what the skeleton drops |
 | P-8 | Targeted build of `Base/SizeExpr` without `import Mathlib` | [06 P2-c] |
 | P-9 | Time `Dense.lean` with a prototype `Carrier α` instance | [05 P1-2] elaboration cost |
 | P-10 | `lake build IndexedExecutionExperiment` at current main | whether the frozen experiment still builds |
 | P-11 | Check `evalplan_affine_runtime.py` for order sensitivity of record keys | [08 F2] whether byte-compatibility needs exact key order or only parse-compatibility |
-| P-12 | Whether the `.scan`/`isAffine` classifier is relied on for an affine-specific optimisation anywhere | GPT 3.2 |
+| P-12 | Whether the `.scan`/`isAffine` classifier is relied on for an affine-specific optimisation anywhere | [GPT §3.2](lean_architecture_review_gpt.md) |
+
+### A0 results (2026-12-14, main `2c890f1f`; reports `architecture_review/11-*.md`, `12-*.md`, fixtures `architecture_review/probes/`)
+
+| # | Outcome | Evidence and consequence |
+|---|---|---|
+| P-1 | **No divergence on admitted programs**; mechanism confirmed | 47 scan fixtures (4 multi-axis): plan = reference bit for bit, snapshot = in-place, iteration order irrelevant. Hand-built non-causal programs (`S[j,l+1] := S[j,2*l]` and variants) are accepted by the reference, order/snapshot-dependent in some cases, and refused by the plan every time (`stateReadNotCausal`). The causality checker never admitted an order-dependent program. The checker is conservative: a 2-D read of `(r+1,c)` that is legal in both iteration orders is refused. D5: keep values independent, nothing to share |
+| P-2 | **Confirmed: `AxisKind` is dead** for surface programs | `axis m : ℕ`, `axis m : ℝ = 3` and no declaration give byte-identical plans. The two readers (`Structural.lean:968,970`) fire only for hand-built specs. D3: delete the checks |
+| P-3 | **Confirmed**, narrower than feared | `Z[o, 2*t - t + 1]` passes the front end; the plan refuses it for a state read. For an *external* read `U[o, 2*t - t + 1]` nothing refuses it and plan and reference agree (read-ahead of an input), while the merged form `U[o, t+1]` is refused by the front end: an inconsistent policy, not a wrong value. Normalising before the check is a deliberate behaviour change (⚑) |
+| P-4 | **Confirmed** coupling, diagnostic only | Two orphan bases share placeholder UID 4 and land in one scan node; both backends refuse (`noAdvancingAxis "Z"`), naming only the first |
+| P-5 | **Falsified on values** | 18,124 index expressions: the two normalisers agree on coefficients, bias, source-free and multi-axis classification. Only axis list order differs (first-seen vs sorted by uid), 6,160 cases; latent float-summation-order risk, not a bug |
+| P-6 | **Confirmed** in all three layers | Diagnostics name `Z__scatter` / `G__scatter`, not the user's `Z` / `G`. Existing `#guard`s pin these strings (`StateScatterTest.lean:536-537`, `ScatterSurfaceTest.lean:303-306`), so renaming is a ⚑ change |
+| P-7 | **Confirmed** | `route` drops semantics: `A + B` and `A · B` route to equal values; `A` and `exp(A)` route equal; the scatter step's routed output is rank 0. Supports D1 (route is a shape certificate, historical) |
+| P-8 | **Partial** | `Base/SizeExpr.lean` compiles standalone with `import Lean` in place of `import Mathlib`. Whether the DSL modules that reach Mathlib only through it still build is untested (needs a targeted rebuild; B6) |
+| P-9 | **Not run** | A `Carrier` timing prototype needs a quiet machine; prerequisite of D7 (Stage D) |
+| P-10 | **Builds** | `lake build IndexedExecutionExperiment` completes (8,731 jobs) at current main; D7 frozen is cheap to keep |
+| P-11 | **Not sensitive** | The Python runtime reads plan records by dict key; its only order-dependent code is a first-match lookup over fixed tables. Parse-compatible output suffices for correctness; byte-identity stays the stricter refactor gate |
+| P-12 | **Route-only** | `isAffine` only selects `BrOp.scanAffine` vs `.scan` at routing; consumers are the routing code, the ACSet codec and routing tests. Goes with the D1 quarantine |
 
 ## 10. Register of things that look redundant and must not be changed
 

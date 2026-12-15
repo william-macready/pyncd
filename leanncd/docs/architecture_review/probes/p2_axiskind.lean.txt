@@ -1,0 +1,64 @@
+import LeanNCD.DSL.Elab
+import LeanNCD.Eval.Entry
+import LeanNCD.Eval.Plan.Compile
+import LeanNCD.Eval.Plan.Signature
+import Std.Data.HashMap
+
+/-! P-2: is `AxisKind` ever consulted? Same program under three axis-kind declarations. -/
+namespace Probe2
+open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
+
+private def natProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  axis m : ℕ = 3
+  tensor f64 X(i, m), S(i, m)
+  S[i, m.] := softmax(X[i, m])
+}
+private def realProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  axis m : ℝ = 3
+  tensor f64 X(i, m), S(i, m)
+  S[i, m.] := softmax(X[i, m])
+}
+private def noKindProg : TLProgram := tlprog!{
+  tensor f64 X(i, m), S(i, m)
+  S[i, m.] := softmax(X[i, m])
+}
+-- mixed: i is real-declared, m is nat; iter slot on a real-declared axis (no `iter` decl)
+private def realIterProg : TLProgram := tlprog!{
+  axis l : ℝ = 3
+  tensor f64 G(l), X(l)
+  G[0] := X[0]
+  G[l + 1] := G[l]
+}
+
+def inputs : HashMap String DenseTensor :=
+  ({} : HashMap String DenseTensor).insert "X" ⟨[2, 3], #[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]⟩
+
+def run (name : String) (p : TLProgram) : IO String := do
+  match p.compileToScheduled.run 0 with
+  | .error e _ => return s!"{name}: compileToScheduled REFUSED {repr e}"
+  | .ok sched _ =>
+    match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
+    | .error _ => return s!"{name}: compileToScheduled ok, prepareEvalPlan REFUSED"
+    | .ok pp => return s!"{name}: ok; plan = {reprStr pp.plan.raw}"
+
+def summ (s : String) : String := if s.contains '=' then (s.splitOn "; plan =").head! ++ s!" [plan text length {s.length}, hash {hash s}]" else s
+
+#eval show IO Unit from do
+  let a ← run "nat " natProg
+  let b ← run "real" realProg
+  let c ← run "none" noKindProg
+  IO.println (summ a)
+  IO.println (summ b)
+  IO.println (summ c)
+  IO.println s!"plan text nat==real: {a.drop 5 == b.drop 5}; nat==none: {a.drop 5 == c.drop 5}"
+  IO.println (← run "realIter" realIterProg)
+  -- the decls differ (kind recorded) while the compiled plan is the same:
+  match natProg.compileToScheduled.run 0, realProg.compileToScheduled.run 0 with
+  | .ok s1 _, .ok s2 _ =>
+    IO.println s!"scheduled decls equal: {s1.decls == s2.decls}"
+    IO.println s!"nat decls: {repr s1.decls}"
+    IO.println s!"real decls: {repr s2.decls}"
+  | _, _ => IO.println "scheduled failed"
+end Probe2

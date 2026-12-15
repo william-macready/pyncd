@@ -1,0 +1,354 @@
+import Eval.Plan.DifferentialTest
+import Eval.Plan.CtcExampleTest
+import Eval.Plan.ScanJaxGateTest
+
+/-! P-1 (claim 04 F8): the reference evaluator updates scan state IN PLACE within a step
+(`Eval/Scan.lean` `work := updated; stepEnv := stepEnv.insert nm updated`), the checked plan reads an
+immutable pre-step snapshot. They agree only if every state read is causal. And for a multi-axis scan,
+an admitted program should not depend on which axis iterates fastest.
+
+Probe-local copies of `evalScan`/`evalScheduled` (no production edit) with two switches:
+* `inPlace`      : true = production behaviour; false = a later statement in the same step reads the
+                   PRE-STEP state (the plan's `immutablePreStep`).
+* `lastFastest`  : false = production `cartesianList` (axis 0 fastest); true = last axis fastest.
+The copy with (true, false) must reproduce `evalScheduled` bit for bit; that is checked per fixture. -/
+
+namespace Probe1
+open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
+
+/-- Copy of `LeanNCD.Eval.evalScan` (Eval/Scan.lean:423-507) with the two switches. -/
+def evalScanV (inPlace lastFastest : Bool) (decls : List Decl) (env : HashMap String DenseTensor)
+    (sizes : HashMap UID Nat) : ScanStmt → Except EvalError (List (String × DenseTensor))
+  | .plain _      => .error (.invalidScanNode .plainNotHandledHere)
+  | .scanPre nm _ _ => .error (.unsupportedRecurMorphism .evalScanNode nm)
+  | .scan scanName axes base recur _ => do
+      rejectUnsupportedStorage decls ((base ++ recur).flatMap stmtStorageNames)
+      let denv : DeclEnv ← match buildDeclEnv decls with
+        | .ok e    => pure e
+        | .error e => throw (.compile e)
+      let (base, recur) := scanStateStmts denv base recur
+      if axes.isEmpty then .error (.invalidScanNode .noIterationAxis) else
+      let axUids := axes.map (·.uid)
+      let Ls ← axes.mapM (fun a =>
+        match sizes[a.uid]? with
+        | some n => pure n
+        | none   => throw (.shape (.unsizedAxis a.uid (.scanIteration a.name))))
+      let stateNames := (base.map Stmt.lhsName).eraseDups
+      checkScanStructure scanName axes sizes denv stateNames base recur
+      let stateCombine : String → Combine := fun nm =>
+        combineFor decls nm (scanStateAlgebra denv (base ++ recur) nm).stateAgg
+      let mut work := env
+      for s in base do
+        match s with
+        | .assign nm slots _ | .scatter nm slots _ =>
+            let stateShape ← scanStateShape sizes slots
+            let zeroK := (stateCombine nm).unit0
+            work := work.insert nm ⟨stateShape, Array.replicate (DenseTensor.sizeOf stateShape) zeroK⟩
+        | _ => throw (.invalidScanNode .baseMustBeAssign)
+      for s in base do
+        let seed : HashMap UID Int := ((s.slots).filterMap (fun
+            | .iterAt a n => some (a.uid, n) | _ => none)).foldl (fun m (u, n) => m.insert u n) {}
+        let (nm, slice) ← evalStmtSliceSeeded decls work sizes seed s
+        let priorState := (work[nm]?).getD (DenseTensor.zeros [])
+        work := work.insert nm (← writeScanStmtSlice (stateCombine nm) nm priorState seed s slice)
+      let ranges := Ls.map (fun L => List.range (L - 1))
+      -- VARIANT: iteration order
+      let tuples := if lastFastest then (cartesianList ranges.reverse).map List.reverse
+                    else cartesianList ranges
+      for tup in tuples do
+        let seed : HashMap UID Int := (axUids.zip tup).foldl (fun m (u, v) => m.insert u (Int.ofNat v)) {}
+        let mut stepEnv := work
+        for s in recur do
+          let (nm, slice) ← evalStmtSliceSeeded decls stepEnv sizes seed s (maskContext := seed)
+          if stateNames.contains nm then
+            let updated ← writeScanStmtSlice (stateCombine nm) nm
+              ((work[nm]?).getD (DenseTensor.zeros [])) seed s slice
+            work := work.insert nm updated
+            -- VARIANT: in place (production) vs frozen pre-step snapshot (plan semantics)
+            if inPlace then stepEnv := stepEnv.insert nm updated
+          else match s with
+            | .scatter _ slots _ =>
+                let c := stateCombine nm
+                let shape ← scanStateShape sizes slots
+                let shape := scratchImageLimit denv[nm]? sizes shape
+                let fresh : DenseTensor := ⟨shape, Array.replicate (DenseTensor.sizeOf shape) c.unit0⟩
+                stepEnv := stepEnv.insert nm (← writeScanStmtSlice c nm fresh seed s slice)
+            | _ => stepEnv := stepEnv.insert nm slice
+      return stateNames.filterMap (fun nm => (work[nm]?).map (fun t => (nm, t)))
+
+/-- Copy of `LeanNCD.Eval.evalScheduled` (Eval/Eval.lean:130-188) calling `evalScanV`. -/
+def evalScheduledV (inPlace lastFastest : Bool) (sched : ScheduledProgram)
+    (inputs : HashMap String DenseTensor) : Except EvalFailure EvalReport :=
+  match validateScheduled sched with
+  | .error e => .error { error := .compile e, warnings := [] }
+  | .ok checked =>
+  let sched := checked.program
+  match scheduleFloat32Name? checked.declEnv sched.stmts with
+  | some nm =>
+      let shown := if checked.privateNames.contains nm then collectorOwner nm else nm
+      .error { error := .unsupportedDtype shown, warnings := [] }
+  | none =>
+  match (sched.stmts.flatMap ScanStmt.writes).find? inputs.contains with
+  | some nm => .error { error := .inputIsDefined nm, warnings := [] }
+  | none =>
+  let padded := boxedScratchNames checked.shapeObligations
+  let allStmts : List Stmt := sched.stmts.flatMap (fun
+    | .plain s => [sizingView padded s]
+    | .scan _ _ base recur _ =>
+        (base ++ recur).map (fun
+          | .scatter nm slots rhs => .assign nm slots rhs
+          | s => s)
+    | .scanPre .. => [])
+  match inferAxisSizes checked.explicitSizes inputs allStmts with
+  | .error failure => .error failure
+  | .ok (sizes, warnings) =>
+      let execution : Except EvalError (HashMap String DenseTensor) := do
+        match checkCollectorShapes checked.shapeObligations sizes with
+        | .ok () => pure ()
+        | .error e => throw (.shape e)
+        let mut env := inputs
+        let mut stateAdv : HashMap String (List Nat) := {}
+        for sc in sched.stmts do
+          match sc with
+          | .plain s =>
+              checkPlainStateReads stateAdv env s
+              let (nm, t) ← evalPlain sched.decls env sizes s
+              env := env.insert nm t
+          | .scan _ _ base recur _ =>
+              for s in base ++ recur do checkPlainStateReads stateAdv env s
+              let outs ← evalScanV inPlace lastFastest sched.decls env sizes sc
+              for (nm, t) in outs do env := env.insert nm t
+              for (nm, adv) in scanStateAdvancingDims (outs.map (·.1)) recur do
+                stateAdv := stateAdv.insert nm adv
+          | .scanPre nm _ _ => throw (.unsupportedRecurMorphism .evalScheduled nm)
+        return env
+      match execution with
+      | .ok env => .ok { env := checked.privateNames.foldl (·.erase ·) env, warnings }
+      | .error error => .error { error, warnings }
+
+/-! ## Comparison helpers -/
+
+def renderCause : PlanCompileCause → String
+  | .inputSignature c => s!"inputSignature: {repr c}"
+  | .capability c     => s!"capability: {repr c}"
+  | .shape c          => s!"shape: {c}"
+  | .scan c           => s!"scan: {repr c}"
+  | .invalidPlan c    => s!"invalidPlan: {repr c}"
+  | .bindings c       => s!"bindings: {repr c}"
+  | .nonlin c         => s!"nonlin: {repr c}"
+  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
+
+/-- Bitwise env equality: same key set, same shape, same bits. -/
+def envBitEq (a b : HashMap String DenseTensor) : Bool :=
+  a.size == b.size && a.toList.all fun (k, t) => match b[k]? with
+    | some u => t.shape == u.shape && t.data.size == u.data.size &&
+        (t.data.zip u.data).all (fun (x, y) => x.toBits == y.toBits)
+    | none => false
+
+def resEq : Except String (HashMap String DenseTensor) → Except String (HashMap String DenseTensor) → Bool
+  | .ok a, .ok b => envBitEq a b
+  | .error x, .error y => x == y
+  | _, _ => false
+
+def showRes (names : List String) : Except String (HashMap String DenseTensor) → String
+  | .error e => s!"ERROR {e}"
+  | .ok env => String.intercalate "; " (names.map fun nm => match env[nm]? with
+      | some t => s!"{nm}={t.shape}:{t.data.toList}"
+      | none => s!"{nm}=<absent>")
+
+def maxScanAxes (s : ScheduledProgram) : Nat :=
+  s.stmts.foldl (fun m sc => match sc with | .scan _ axes _ _ _ => max m axes.length | _ => m) 0
+
+def stateNamesOf (s : ScheduledProgram) : List String :=
+  s.stmts.flatMap fun | .scan _ _ base _ _ => (base.map Stmt.lhsName).eraseDups | _ => []
+
+structure Row where
+  name : String
+  planAdmitted : Bool
+  nAxes : Nat
+  copyFaithful : Bool      -- probe copy (inPlace, axis0-fastest) == evalScheduled
+  planEqRef : Option Bool  -- none when the plan refused
+  snapEqInPlace : Bool     -- reference, axis0-fastest: frozen snapshot == in place
+  orderInv : Bool          -- in place: axis0-fastest == last-fastest; and snapshot likewise
+  snapEqPlan : Option Bool
+  detail : String
+
+def errRow (nm msg : String) : Row :=
+  ⟨nm, false, 0, false, none, false, false, none, msg⟩
+
+def check (name : String) (sched : ScheduledProgram) (inputs : HashMap String DenseTensor)
+    (sig : InputSignature) (verbose : Bool := false) : Row :=
+  let toS (r : Except EvalFailure EvalReport) : Except String (HashMap String DenseTensor) :=
+    match r with | .ok x => .ok x.env | .error e => .error (toString e)
+  let ref0 := toS (evalScheduled sched inputs)
+  let ipA := toS (evalScheduledV true false sched inputs)
+  let snA := toS (evalScheduledV false false sched inputs)
+  let ipL := toS (evalScheduledV true true sched inputs)
+  let snL := toS (evalScheduledV false true sched inputs)
+  let (admitted, plan, planMsg) : Bool × Except String (HashMap String DenseTensor) × String :=
+    match prepareEvalPlan sched sig with
+    | .error f => (false, .error "refused", s!"plan REFUSED: {renderCause f.cause}")
+    | .ok pp => match runPreparedDense pp inputs with
+      | .ok r => (true, .ok r.env, "plan ok")
+      | .error e => (true, .error s!"runPreparedDense error ({e.warnings.length} warnings)", "plan run error")
+  let names := stateNamesOf sched
+  let detail := if verbose then
+      s!"{planMsg}\n    plan        : {showRes names plan}\n    ref in-place: {showRes names ipA}\n\
+    ref snapshot: {showRes names snA}\n    ref inplace, last-axis-fastest: {showRes names ipL}\n\
+    ref snapshot, last-axis-fastest: {showRes names snL}"
+    else planMsg
+  { name, planAdmitted := admitted, nAxes := maxScanAxes sched
+  , copyFaithful := resEq ref0 ipA
+  , planEqRef := if admitted then some (resEq plan ref0) else none
+  , snapEqInPlace := resEq snA ipA
+  , orderInv := resEq ipA ipL && resEq snA snL
+  , snapEqPlan := if admitted then some (resEq plan snA) else none
+  , detail }
+
+def rowStr (r : Row) : String :=
+  s!"{r.name} | axes={r.nAxes} | planAdmitted={r.planAdmitted} | copyFaithful={r.copyFaithful} | \
+plan==ref={r.planEqRef} | snapshot==inPlace={r.snapEqInPlace} | orderInvariant={r.orderInv} | \
+plan==refSnapshot={r.snapEqPlan} | {r.detail}"
+
+/-! ## Corpus -/
+
+open LeanNCD.Eval.Plan.ScanCompileTest in
+def diffScanFixtures : List (String × ScheduledProgram × HashMap String DenseTensor) :=
+  [ ("A/selfRecur", selfRecurSched, selfRecurInputs)
+  , ("B/coupled", coupledSched, coupledInputs)
+  , ("C/scratch", scratchSched, scratchInputs)
+  , ("D-E/contract", contractSched, contractInputs)
+  , ("F/deepHistory", deepHistorySched, deepHistoryInputs)
+  , ("G/extentOne", extentOneSched, deepHistoryInputs)
+  , ("H/axisPos", axisPosSched, axisPosInputs)
+  , ("I-J/multiBase", multiBaseSched, multiBaseInputs)
+  , ("K-L/twoScans", twoScanSched, twoScanInputs)
+  , ("M/scanWarnings", AdapterTest.scanWarnSched, AdapterTest.scanWarnInputs)
+  , ("group1/leadingPointwiseScratch", leadingPointwiseScratch, leadingPointwiseScratchInputs)
+  , ("group2/interleavedAxiswise", interleavedAxiswise, interleavedAxiswiseInputs)
+  , ("group3/persistentNonlinRecur", persistentNonlinRecur, persistentNonlinRecurInputs)
+  , ("group4/nonlinearBase", nonlinearBase, nonlinearBaseInputs)
+  , ("group5/scratchToScratchToState", scratchToScratchToState, scratchToScratchToStateInputs)
+  , ("group6/coupledScan", coupledScan, coupledScanInputs) ]
+
+def corpusRows : List Row := Id.run do
+  let mut rows : List Row := []
+  for (nm, s0, inp) in diffScanFixtures do
+    let s := ScanCompileTest.explicitF64Sched s0
+    rows := rows ++ [check nm s inp (InputSignature.ofDenseInputs inp)]
+  for (c, i) in PropertyOracle.enumScanCases.zipIdx do
+    match c.prog.explicitF64.compileToScheduled.run 0 with
+    | .ok s _ => rows := rows ++ [check s!"enumScanCase {i}" s c.inputs (InputSignature.ofDenseInputs c.inputs)]
+    | .error e _ => rows := rows ++ [errRow s!"enumScanCase {i}" s!"COMPILE ERROR {repr e}"]
+  for (nm, p, inp, _) in DifferentialTest.scanScatterPrograms do
+    match p.explicitF64.compileToScheduled.run 0 with
+    | .ok s _ => rows := rows ++ [check s!"scanScatter/{nm}" s inp (InputSignature.ofDenseInputs inp)]
+    | .error e _ => rows := rows ++ [errRow s!"scanScatter/{nm}" s!"COMPILE ERROR {repr e}"]
+  return rows
+
+open LeanNCD.Eval.Plan.CtcExampleTest LeanNCD.Eval.Plan.ScatterSurfaceTest LeanNCD.Eval.Plan.B5NativeTest in
+def ctcFixtures : List (String × TLProgram × HashMap String DenseTensor) :=
+  [ ("ctcShiftSum", ctcShiftSum, gsIn64 ctcShiftSumMainX ctcShiftSumMainExtra)
+  , ("ctcKSum", ctcKSum, gsIn64 ctcKSumMainX ctcKSumMainExtra)
+  , ("ctcShiftMax", ctcShiftMax, gsIn64 ctcShiftMaxMainX ctcShiftMaxMainExtra)
+  , ("ctcKMax", ctcKMax, gsIn64 ctcKMaxMainX ctcKMaxMainExtra)
+  , ("ctcShiftBool", ctcShiftBool, gsIn64 ctcShiftBoolMainX ctcShiftBoolMainExtra)
+  , ("ctcKBool", ctcKBool, gsIn64 ctcKBoolMainX ctcKBoolMainExtra)
+  , ("reachProg (bool reachability scan)", ScanJaxGateTest.reachProg,
+      HashMap.ofList [("Edge", ⟨[6, 6], (Array.range 36).map fun k =>
+        if k / 6 + 1 == k % 6 then 1.0 else 0.0⟩)]) ]
+
+open LeanNCD.Eval.Plan.B5NativeTest in
+def surfaceRows (fx : List (String × TLProgram × HashMap String DenseTensor)) (verbose : Bool) : List Row :=
+  fx.map fun (nm, p, inp) =>
+    match (as64 p).compileToScheduled.run 0 with
+    | .error e _ => errRow nm s!"COMPILE ERROR {repr e}"
+    | .ok s _ => match InputSignature.ofDenseInputsForDecls s.decls inp with
+      | .error _ => errRow nm "signature error"
+      | .ok sig => check nm s inp sig verbose
+
+/-! ## Constructed programs -/
+
+/-- Plan/AGENTS: "still accepted by the reference": `S[j,l+1] := S[j,2*l]`. -/
+def c1 : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 S(j, l), X(j)
+  S[j, 0] := X[j]
+  S[j, l +1] := S[j, 2*l]
+}
+/-- Same-step read of a state written earlier in the step, through `2*l`. -/
+def c2 : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 A(j, l), B(j, l), X(j)
+  A[j, 0] := X[j]
+  B[j, 0] := X[j]
+  A[j, l +1] := A[j, l] + X[j]
+  B[j, l +1] := A[j, 2*l]
+}
+/-- Same, through the F15 unmerged look-ahead `2*l - l + 1` (= l+1). -/
+def c3 : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 A(j, l), B(j, l), X(j)
+  A[j, 0] := X[j]
+  B[j, 0] := X[j]
+  A[j, l +1] := A[j, l] + X[j]
+  B[j, l +1] := A[j, 2*l - l + 1]
+}
+/-- 2-D, NON-causal: cell (r+1,c+1) reads (r+2, c), written by step (r+1, c-1): computed before step
+    (r,c) only if axis r iterates fastest. -/
+def c4 : TLProgram := tlprog!{
+  iter r = 4
+  iter c = 4
+  axis j : ℕ = 1
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, 2*r - r + 2, c] + X[j]
+}
+/-- 2-D, causal but read through an unmerged form: (r+1, c) is written by step (r, c-1). -/
+def c5 : TLProgram := tlprog!{
+  iter r = 4
+  iter c = 4
+  axis j : ℕ = 1
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, 2*r - r + 1, c] + X[j]
+}
+/-- 2-D, the mirror of c4 on the other axis: reads (r, c+2), written by step (r-1, c+1). -/
+def c6 : TLProgram := tlprog!{
+  iter r = 4
+  iter c = 4
+  axis j : ℕ = 1
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, r, 2*c - c + 2] + X[j]
+}
+
+def X2 : DenseTensor := ⟨[2], #[1.0, 10.0]⟩
+def X1 : DenseTensor := ⟨[1], #[1.0]⟩
+
+def constructed : List (String × TLProgram × HashMap String DenseTensor) :=
+  [ ("C1 S[j,l+1] := S[j,2*l]", c1, HashMap.ofList [("X", X2)])
+  , ("C2 B[j,l+1] := A[j,2*l] (A written earlier in step)", c2, HashMap.ofList [("X", X2)])
+  , ("C3 B[j,l+1] := A[j,2*l-l+1]", c3, HashMap.ofList [("X", X2)])
+  , ("C4 2-D non-causal G[r+2,c] (unmerged)", c4, HashMap.ofList [("X", X1)])
+  , ("C5 2-D causal G[r+1,c] (unmerged)", c5, HashMap.ofList [("X", X1)])
+  , ("C6 2-D non-causal G[r,c+2] (unmerged)", c6, HashMap.ofList [("X", X1)]) ]
+
+#eval do
+  IO.println "#### Corpus (DifferentialTest scan fixtures + nonlinear groups + enumScanCases + scanScatterPrograms)"
+  let rows : List Row := corpusRows ++ surfaceRows ctcFixtures false
+  for r in rows do IO.println (rowStr r)
+  let admitted := rows.filter (fun (r : Row) => r.planAdmitted)
+  IO.println s!"SUMMARY corpus: total={rows.length} planAdmitted={admitted.length} \
+multiAxis={(rows.filter (fun (r : Row) => r.nAxes > 1)).length} \
+copyUnfaithful={(rows.filter (fun (r : Row) => !r.copyFaithful)).length} \
+planDisagreesRef={(admitted.filter (fun (r : Row) => r.planEqRef != some true)).length} \
+snapshotDiffersInPlace={(rows.filter (fun (r : Row) => !r.snapEqInPlace)).length} \
+orderDependent={(rows.filter (fun (r : Row) => !r.orderInv)).length}"
+  IO.println "#### Constructed programs"
+  for r in surfaceRows constructed true do IO.println (rowStr r)
+
+end Probe1

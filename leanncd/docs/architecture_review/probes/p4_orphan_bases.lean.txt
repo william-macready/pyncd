@@ -1,0 +1,104 @@
+import LeanNCD.DSL.Compile
+import LeanNCD.Eval.Plan.Adapter
+import LeanNCD.Eval.Entry
+
+/-! P-4 (claim 01 F2): a scan base slot `n` elaborates to `.iterAt (scanAxis "") n`. `assignUIDs`
+mints one UID per distinct axis name, so every base gets the SAME UID for `""` until
+`finalizeScans` adopts the step's axis. Two ORPHAN bases (no same-name step) would keep the shared
+UID and be grouped into one connected component. Does compile couple them? -/
+
+namespace Probe4
+open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
+
+def renderCause : PlanCompileCause → String
+  | .inputSignature c => s!"inputSignature: {repr c}"
+  | .capability c     => s!"capability: {repr c}"
+  | .shape c          => s!"shape: {c}"
+  | .scan c           => s!"scan: {repr c}"
+  | .invalidPlan c    => s!"invalidPlan: {repr c}"
+  | .bindings c       => s!"bindings: {repr c}"
+  | .nonlin c         => s!"nonlin: {repr c}"
+  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
+
+def showEnv (env : HashMap String DenseTensor) (names : List String) : String :=
+  String.intercalate "; " (names.map fun nm => match env[nm]? with
+    | some t => s!"{nm}={t.shape}:{t.data.toList}"
+    | none => s!"{nm}=<absent>")
+
+def describe (sched : ScheduledProgram) : List String :=
+  sched.stmts.map fun
+    | .plain s => s!"plain {s.lhsName}"
+    | .scan nm axes base recur _ =>
+        s!"scan {nm} axes={axes.map (fun a => (a.name, a.uid))} base={base.map Stmt.lhsName} \
+base-iter-uids={base.map (fun s => s.iterInfo.map (fun it => (it.axis.name, it.axis.uid)))} \
+recur={recur.map Stmt.lhsName}"
+    | .scanPre nm _ _ => s!"scanPre {nm}"
+
+def run (label : String) (p : TLProgram) (inputs : HashMap String DenseTensor) (outs : List String) : IO Unit := do
+  IO.println s!"=== {label}"
+  -- the UIDs right after assignUIDs (before finalizeScans re-derives anything)
+  match (assignUIDs p).run 0 with
+  | .ok p' _ =>
+      let slots := p'.stmts.filterMap fun
+        | .assign nm ls _ | .scatter nm ls _ => some (nm, ls.filterMap fun
+            | .iterAt a n => some (a.name, a.uid, n) | _ => none)
+        | _ => none
+      IO.println s!"  after assignUIDs, iterAt slots per stmt: {slots}"
+  | .error e _ => IO.println s!"  assignUIDs: ERROR {repr e}"
+  match p.compileToScheduled.run 0 with
+  | .error e _ => IO.println s!"  compileToScheduled: ERROR {repr e}"
+  | .ok sched _ =>
+    IO.println s!"  compileToScheduled: ok; nodes = {describe sched}"
+    match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
+    | .error f => IO.println s!"  prepareEvalPlan: REFUSED {renderCause f.cause}"
+    | .ok prep =>
+        match runPreparedDense prep inputs with
+        | .ok r => IO.println s!"  plan: ok; {showEnv r.env outs}"
+        | .error _ => IO.println "  runPreparedDense: error"
+    match evalScheduled sched inputs with
+    | .ok r => IO.println s!"  evalScheduled: ok; {showEnv r.env outs}"
+    | .error e => IO.println s!"  evalScheduled: ERROR {e}"
+
+-- (i) two orphan bases, no recurrence anywhere
+def twoOrphans : TLProgram := tlprog!{
+  axis o : ℕ = 2
+  tensor f64 Z(o, n), W(o, m), X(o), Y(o)
+  Z[o, 0] := X[o]
+  W[o, 0] := Y[o]
+}
+-- (ii) one orphan base
+def oneOrphan : TLProgram := tlprog!{
+  axis o : ℕ = 2
+  tensor f64 Z(o, n), X(o)
+  Z[o, 0] := X[o]
+}
+-- (iii) two orphan bases beside a genuine scan
+def orphansBesideScan : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 2
+  tensor f64 S(o, t), Z(o, n), W(o, m), X(o), Y(o)
+  S[o, 0] := X[o]
+  S[o, t +1] := S[o, t]
+  Z[o, 0] := X[o]
+  W[o, 0] := Y[o]
+}
+-- (iv) orphan bases with explicit iter extents declared for their second dims
+def twoOrphansSized : TLProgram := tlprog!{
+  iter n = 3
+  iter m = 2
+  axis o : ℕ = 2
+  tensor f64 Z(o, n), W(o, m), X(o), Y(o)
+  Z[o, 0] := X[o]
+  W[o, 0] := Y[o]
+}
+
+def X : DenseTensor := ⟨[2], #[1.0, 2.0]⟩
+def Y : DenseTensor := ⟨[2], #[10.0, 20.0]⟩
+
+#eval do
+  run "(i) two orphan bases" twoOrphans (HashMap.ofList [("X", X), ("Y", Y)]) ["Z", "W"]
+  run "(ii) one orphan base" oneOrphan (HashMap.ofList [("X", X)]) ["Z"]
+  run "(iii) two orphans beside a real scan" orphansBesideScan (HashMap.ofList [("X", X), ("Y", Y)]) ["S", "Z", "W"]
+  run "(iv) two orphans, iter extents declared" twoOrphansSized (HashMap.ofList [("X", X), ("Y", Y)]) ["Z", "W"]
+
+end Probe4
