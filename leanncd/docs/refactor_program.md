@@ -1,6 +1,6 @@
 # leanncd refactor program
 
-Status: **decisions D8, D13, D6, D7, D1, D4 taken 2026-12-14; no stage started.** Remaining decisions (D2, D5, D3, D9-D12) are taken when their stage is next (section 3).
+Status: **decisions D8, D13, D6, D7, D1, D4, D2 taken 2026-12-14; no stage started.** Remaining decisions (D5, D3, D9-D12) are taken when their stage is next (section 3).
 
 This is the ordered work program that follows from [`lean_architecture_assessment.md`](lean_architecture_assessment.md) (the *assessment*). It says
 what is done in what order, why that order, what gates every step, and which stages need which decision. It is a roadmap, not a plan: each stage gets
@@ -47,14 +47,17 @@ So the first step is **Stage A0: run the probes**, then Stage A (D8/D13 are deci
 | D1 | `route` → `Br` → `Bridge` → ACSet/CSV is **historical**: quarantine into a nondefault library, keep `compile_wellFormed`, stop describing `realize` as the semantics | B6 does the quarantine (the full gate must still build it); the Stage E `route`/`ThreadedComposed` items are dropped unless a consumer appears |
 | D4 | **Remove** `recurMorphism`/`scanPre` (125 mentions) | B8 deletes them after a grep shows no test or fixture relies on them; if one does, stop and ask. `Ast` then stops importing `Target` |
 
+| D2 | The semantics tower is a **spec and differential oracle, frozen at the einsum fragment** (not translation validation, not a verified compiler). Revisit translation validation after Stage D2 splits `compileScan` | B5 goes ahead as written (harness out of the library, Spike retired); D9 stays a small proof cleanup (prove Theorem 31.3 once, merge `admitAffineWrite`); no Stage E item depends on a validator |
+
 ### Still open (taken when the stage is next)
 
 Defaults are the assessment's; taking the default is a valid answer.
 
 | Needed before | Decisions | Default | If undecided |
 |---|---|---|---|
-| B5 and D9 | **D2** semantics tower: spec + oracle, or verified compiler; **D5** independent structural refusals (before Stage E) | spec + oracle; keep values independent | B5 proceeds on the default; D9 and E-items wait |
-| Stage E only | D3, D9, D10, D11, D12 | per assessment section 8 | Stage E waits |
+| After probe P-1 (before C3 or Stage E) | **D5** must the reference evaluator's structural refusals stay independent of the plan's? | keep values independent; share refusal functions only if P-1 shows divergence | C3 proceeds without sharing |
+| After probe P-2 | **D3** are axis kinds semantic? | resolve from declarations if yes, delete the two checks if no | front-end metadata stage waits |
+| Stage E only | D9, D10 (needs a probe), D11 (largely answered by D1), D12 | per assessment section 8 | Stage E waits |
 
 ## 4. Stages
 
