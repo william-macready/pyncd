@@ -3,7 +3,7 @@
 Reviewed against commit `097db840` (14 December 2026). Written as the basis for future framing and refactoring slices.
 
 This is an **independent** second review. It was produced without reading the earlier GPT review
-(`lean_architecture_review.md`, in worktree `code-refactor-category-theory`) until the nine section reviews were
+([`lean_architecture_review_gpt.md`](lean_architecture_review_gpt.md)) until the nine section reviews were
 finished; §6 compares the two. Nothing in this review was built or executed (builds were forbidden for the
 reviewers). Every finding carries a verification tag in its appendix report: **[verified]** means the reviewer
 read the code and checked, **[suspected]** means inference. I re-checked the headline counts myself (§0).
@@ -70,6 +70,8 @@ re-recognised three times ([04 F1-F4]). The `RawScanPlan` IR itself is already t
 be rebuilt.
 
 ### Verdict on the GPT principle
+
+The principle, quoted from the [GPT review](lean_architecture_review_gpt.md):
 
 > *Keep the explicit, inspectable languages. Introduce a few useful checked intermediate views, separate construction from
 > interpretation, and make scope, publication, placement, and state-transition boundaries explicit. Use categorical laws to
@@ -284,7 +286,7 @@ parallelising scans or reassociating floating-point folds.
 
 ## 6. Comparison with the GPT review
 
-I read the GPT review only after the nine reports were complete. Overlap is high where the code is unambiguous; the differences are in emphasis and in the
+I read the [GPT review](lean_architecture_review_gpt.md) only after the nine reports were complete. Overlap is high where the code is unambiguous; the differences are in emphasis and in the
 two "parallel world" blocks.
 
 **Agreement (independent convergence strengthens these):**
@@ -310,7 +312,7 @@ permissive `realizeSBr`; stale `SORRY_INVENTORY`/`eval_ir` prose; tests organise
 | Tests/build | verification suggestions | adds measured gaps: no build-coverage mechanism, 34/87 manifests failing, 622 print-only axiom lines, scaffolding copies | GPT excluded most of this |
 | Docs | repair opportunistically | concrete drift lists per section and a restructure of root `AGENTS.md` (§11) | the owner asked for it |
 
-**GPT findings I did not independently verify and carry forward as open items** (see §9): the `isAffine` scan classifier checks iteration-axis count and outer
+**[GPT review](lean_architecture_review_gpt.md) findings I did not independently verify and carry forward as open items** (see §9): the `isAffine` scan classifier checks iteration-axis count and outer
 nonlinearity but does not establish that the recurrence is affine in state (its operation tag may mislead a future optimiser); a scatter whose destination
 has only affine slots (`O[2*i] := X[i]; Y[j] := O[j]`) may route with a different rank than its consumer needs; `Realize` selects "the last step's outputs"
 as the boundary rather than an explicit interface; the `Core/Graded` action law and `Weave` uniqueness statements. My routing and categorical reviewers corroborate the
@@ -408,12 +410,12 @@ decisions.
 | P-4 | Two orphan scan bases with the same `""` placeholder axis | [01 F2] coupling through the shared UID |
 | P-5 | Grid test: `idxDensify` vs `SizeSolve.normalizeCoeffs` on the slot grammar | [02 F7] whether the two net-coefficient normalisers agree |
 | P-6 | Diagnostics on a state-scatter scratch | [02 F8] whether errors name `Z__scatter` instead of `Z` |
-| P-7 | GPT's scatter-then-reader fixture and a sum-vs-product / unary-vs-bare pair through `route` | scatter routing rank; pins what the skeleton drops |
+| P-7 | [GPT's](lean_architecture_review_gpt.md) scatter-then-reader fixture and a sum-vs-product / unary-vs-bare pair through `route` | scatter routing rank; pins what the skeleton drops |
 | P-8 | Targeted build of `Base/SizeExpr` without `import Mathlib` | [06 P2-c] |
 | P-9 | Time `Dense.lean` with a prototype `Carrier α` instance | [05 P1-2] elaboration cost |
 | P-10 | `lake build IndexedExecutionExperiment` at current main | whether the frozen experiment still builds |
 | P-11 | Check `evalplan_affine_runtime.py` for order sensitivity of record keys | [08 F2] whether byte-compatibility needs exact key order or only parse-compatibility |
-| P-12 | Whether the `.scan`/`isAffine` classifier is relied on for an affine-specific optimisation anywhere | GPT 3.2 |
+| P-12 | Whether the `.scan`/`isAffine` classifier is relied on for an affine-specific optimisation anywhere | [GPT §3.2](lean_architecture_review_gpt.md) |
 
 ## 10. Register of things that look redundant and must not be changed
 
