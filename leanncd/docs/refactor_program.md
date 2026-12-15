@@ -1,6 +1,6 @@
 # leanncd refactor program
 
-Status: **proposed, not started** (written 2026-12-14 at main `2c890f1f`). Owner decisions in section 3 are not yet taken.
+Status: **decisions D8, D13, D6, D7, D1, D4 taken 2026-12-14; no stage started.** Remaining decisions (D2, D5, D3, D9-D12) are taken when their stage is next (section 3).
 
 This is the ordered work program that follows from [`lean_architecture_assessment.md`](lean_architecture_assessment.md) (the *assessment*). It says
 what is done in what order, why that order, what gates every step, and which stages need which decision. It is a roadmap, not a plan: each stage gets
@@ -15,12 +15,12 @@ No. The P1 refactors are Waves 1-2, and three things have to come before scoping
    it cannot: no byte-identity capture of plans/errors/JAX outputs exists, there is no single full-build command, 34 of 87 mutation manifests already fail
    `--check`, and 24 manifest entries on the scan code and 48 on the JAX generator anchor on exact source text. Without the net, every refactor stage
    either re-derives its own safety check or ships on trust.
-2. **Two owner decisions (D8, D13) and a batch of cheap probes.** D8 (which manifests stay live) decides the per-stage cost of every later step; D13 (a
+2. **Owner decisions (D8, D13 taken) and a batch of cheap probes.** D8 (which manifests stay live) decides the per-stage cost of every later step; D13 (a
    full-gate hook) decides whether the net is enforced. Probes P-2..P-12 turn the review's unverified claims into facts before any stage relies on them.
 3. **Scoping each stage just in time.** P1 items are many, small and mostly independent; scoping all of them now would produce a plan that is stale by
    Stage C. Each stage below is scoped when it is next in line.
 
-So the first step is **Stage A0: decide D8/D13 and run the probes**, then Stage A. P1 scoping begins at Stage B.
+So the first step is **Stage A0: run the probes**, then Stage A (D8/D13 are decided). P1 scoping begins at Stage B.
 
 ## 2. Ground rules for every stage
 
@@ -31,22 +31,30 @@ So the first step is **Stage A0: decide D8/D13 and run the probes**, then Stage 
 - **Scope gate (Rule 14).** Side issues found mid-stage are parked in the register in section 7 with a one-line cost, not started.
 - **Documentation travels with the code.** Each stage's commit updates the AGENTS node(s) it touches and removes the matching entry from the assessment's drift tables; history goes to the `papers/` record, not into AGENTS.
 - **Build discipline.** Targeted builds while iterating, the full gate once per stage boundary (owner feedback: minimise build time; one mutation-manifest entry per mutant, full suites once per task boundary).
-- **Mutation manifests.** Anchors on moved or rewritten text break. Until D8 is decided, treat scan, state-scatter, CTC and JAX manifests as live; every stage that touches their anchors ends with a re-anchor pass and `mutation-manifest.sh --check` on the live set.
+- **Mutation manifests.** Anchors on moved or rewritten text break. Under D8 (triage) scan, state-scatter, CTC and JAX manifests are live; every stage that touches their anchors ends with a re-anchor pass and `mutation-manifest.sh --check` on the live set.
 - **Do not change what section 10 of the assessment lists** (looks redundant, is not).
 
-## 3. Owner decisions: when each is needed
+## 3. Owner decisions
 
-Defaults are the ones the assessment proposes; taking the default is a valid answer. Decisions not listed for a stage do not block it.
+### Taken (2026-12-14)
+
+| # | Decision | Consequence for the program |
+|---|---|---|
+| D8 | **Triage** the 87 mutation manifests: scan, state-scatter, CTC and JAX stay *live* (re-anchored each stage, gated by `--check`); the rest move to `history/` and are not gated | A3 does the sort and edits `mutation-impact.py:161`, `buffer-fixture-probes.py:177` and `.claude/skills/slice-plan/*` |
+| D13 | **Local hook** with two modes: fast on merge to `main` (build-coverage check + default targets), full (`full-build.sh`, all four targets) run at each stage boundary | A1 writes the script; the hook is installed after A1 is green on main |
+| D6 | JAX emission is **production, gated but not in the default build**: rename `JaxExperiment` (e.g. `JaxEmit`), keep out of `defaultTargets`, include in the full gate | B7 renames; the directory move rides with B7 or later; update paths cited in docs/scripts/comments |
+| D7 | `experiments/indexed_execution` is **frozen**: kept, built only in the full gate, own AGENTS node (done) | P-10 (does it build?) in A0; if not, ask before fixing or archiving; its two `IndexedRankedWitness*Audit` modules outside the globs remain an owner question |
+| D1 | `route` → `Br` → `Bridge` → ACSet/CSV is **historical**: quarantine into a nondefault library, keep `compile_wellFormed`, stop describing `realize` as the semantics | B6 does the quarantine (the full gate must still build it); the Stage E `route`/`ThreadedComposed` items are dropped unless a consumer appears |
+| D4 | **Remove** `recurMorphism`/`scanPre` (125 mentions) | B8 deletes them after a grep shows no test or fixture relies on them; if one does, stop and ask. `Ast` then stops importing `Target` |
+
+### Still open (taken when the stage is next)
+
+Defaults are the assessment's; taking the default is a valid answer.
 
 | Needed before | Decisions | Default | If undecided |
 |---|---|---|---|
-| Stage A3 | **D8** live vs history manifests; **D13** full-gate hook | triage: scan/state-scatter/CTC/JAX live, rest history; yes, a local hook | A3 and the hook wait; A1, A2, A4 and all of Stage B except B4 proceed |
-| B3, B5 | **D6** is JAX emission production; **D7** indexed_execution status | yes (promote and rename the target); frozen | B3/B5 relocation proceeds, rename waits |
-| B4 | **D1** role of `route`/`Br`/`Bridge`/ACSet; **D4** `recurMorphism` | historical/certificate, quarantine; remove | B4 and B8 wait |
-| B5 (D2) and D9 | **D2** semantics tower: spec + oracle, or verified compiler; **D5** independent structural refusals (before Stage E) | spec + oracle; keep values independent | B5 proceeds on the default; D9 and E-items wait |
+| B5 and D9 | **D2** semantics tower: spec + oracle, or verified compiler; **D5** independent structural refusals (before Stage E) | spec + oracle; keep values independent | B5 proceeds on the default; D9 and E-items wait |
 | Stage E only | D3, D9, D10, D11, D12 | per assessment section 8 | Stage E waits |
-
-A single ten-minute decision pass covering D8, D13, D6, D7, D1, D4 unblocks Stages A and B entirely and is the recommended first action.
 
 ## 4. Stages
 
@@ -59,7 +67,7 @@ Sizes: S ≈ one dispatch or less, M ≈ one slice, L ≈ several. Findings in b
 | A0 | **Probes P-2..P-12** (assessment section 9), read-only; P-1 (snapshot vs in-place, both axis orders) is the one that can change a later stage, run it first. Record results as a table in the assessment | S-M | each probe has a one-line outcome; any that falsifies a review finding strikes that finding; P-1 outcome decides whether a ⚑ behaviour-fix item enters Stage C |
 | A1 | `scripts/check-build-coverage.py` (every `.lean` is in a lib, transitively imported, or allow-listed with a reason) and `scripts/full-build.sh` running `LeanNCD Tests JaxExperiment IndexedExecutionExperiment`, `check-lean-drivers.sh` and the coverage check [09 P1] | S | one command produces a single pass/fail; run once on main and record the baseline (including whether IndexedExecutionExperiment builds, P-10) |
 | A2 | **Golden capture** for byte-identity: `repr` of every `RawScanPlan`, `RawEvalPlan` and error value from `ScanCompileTest`, `ScanTest`, `DifferentialTest` and the JAX manifest fixtures, plus a `sha256` of each of the 8 JAX driver outputs [04 §4] [08 §4] | M | `scripts/golden.sh capture` and `golden.sh check`; check on unchanged main reports an empty diff; a deliberate one-token mutation in `Compile.lean` makes it fail |
-| A3 | Manifest triage into `live/` and `history/`, `--check` gating only `live/`; update the readers (`scripts/mutation-impact.py:161` glob, `scripts/buffer-fixture-probes.py:177` hard-coded paths, `.claude/skills/slice-plan/*`) in the same commit [09 P2] ⟂ D8 | S-M | `--check` on `live/` is green; the impact selector still sees every live manifest |
+| A3 | Manifest triage into `live/` and `history/`, `--check` gating only `live/`; update the readers (`scripts/mutation-impact.py:161` glob, `scripts/buffer-fixture-probes.py:177` hard-coded paths, `.claude/skills/slice-plan/*`) in the same commit [09 P2] (D8: triage) | S-M | `--check` on `live/` is green; the impact selector still sees every live manifest |
 | A4 | Law tests that guard what is about to move: snapshot-vs-in-place, axis-order permutation, batch-lift, scan-split, idempotence of both source rewrites, α-invariance of `compile` [04 P2-d] [06 P1-c] [02 P2-f] | M | tests added to the default `Tests` target, each proven able to fail by a hand mutation |
 
 Stage A ends when `golden.sh check` and `full-build.sh` both run clean on main. Nothing later starts before that.
@@ -75,9 +83,9 @@ These are ordered so each removes a coupling the next stage would otherwise carr
 | B3 | Accessors declared once: scan/`Decl` accessors, delete `routeWrites/Outputs/Reads` and their 4 drift theorems, move `idxToRow` into `Ast`, drop `Eval/Plan/Compile`'s import of `Lowering` [01 P1-2] [02 P1/b/c] | S-M | Plan build no longer depends on `Lowering` (check import graph) |
 | B4 | Delete the unconsumed collector-proof block (`Structural.lean:83-341, 374-568`) and the `Eval.Contract` import [01 P1-1] ⟂ the file's "DO NOT retire" note, so ask the author-of-record via git blame before deleting | S | proof block confirmed unconsumed by `lake build` of every target |
 | B5 | Semantics: move the 2,250-line differential harness out of the `LeanNCD` library into the test tree; retire the Spike after inlining its one witness; snapshot builder for Semantics tests [07 P1] | M | `LeanNCD` library no longer imports the harness; `Semantics.AxiomAudit` still green |
-| B6 | Quarantine the uninstantiated categorical tower in a nondefault library ⟂ D1; drop `import Mathlib` from `Base/SizeExpr` after probe P-8 [06 P1-a] [06 P2-c] | S-M | default build time measured before and after |
+| B6 | Quarantine the uninstantiated categorical tower and the `route`/`Bridge`/ACSet path in a nondefault library (D1: historical; the full gate still builds it); drop `import Mathlib` from `Base/SizeExpr` after probe P-8 [06 P1-a] [06 P2-c] | S-M | default build time measured before and after |
 | B7 | JAX: move the 1,870 test lines and the 7 driver fixtures out of `EvalPlanCodegen.lean`; make `renderScanBlockNodes` private again [08 P1-a] | M | JAX driver `sha256`s identical; the 48 JAX manifest anchors re-anchored |
-| B8 | Delete the 622 print-only axiom lines; extend `#audit_axioms` with an allow-listed sorry ledger so `SORRY_INVENTORY.md` becomes a checked artifact [09 P2] [07 P2-7]; remove `recurMorphism`/`scanPre` if D4 says no [01 P3] | S-M | audit fails if a new `sorry` appears off the ledger |
+| B8 | Delete the 622 print-only axiom lines; extend `#audit_axioms` with an allow-listed sorry ledger so `SORRY_INVENTORY.md` becomes a checked artifact [09 P2] [07 P2-7]; remove `recurMorphism`/`scanPre` (D4: remove; grep for dependent tests first) [01 P3] | S-M | audit fails if a new `sorry` appears off the ledger |
 
 Documentation tail for B (cheap, same branch): code-comment drift from the appendices that B touches anyway; archive/delete `papers/` machine artifacts only after A3 (list in `architecture_review/10-docs-inventory.md`).
 
@@ -122,7 +130,7 @@ The sessions are units of attention, not calendar promises; stop at any stage bo
 
 | Session | Work | Stops when |
 |---|---|---|
-| 1 | Decision pass (D8, D13, D6, D7, D1, D4); A0 probes; A1 | `full-build.sh` baseline recorded |
+| 1 | A0 probes; A1 | `full-build.sh` baseline recorded |
 | 2 | A2 golden capture; A3 triage; A4 law tests | `golden.sh check` and live-manifest `--check` both green |
 | 3 | B1-B3 (pure deletion/relocation inside DSL and Eval) | one merge |
 | 4 | B4-B6 (proof block, Semantics harness, tower quarantine) | one merge |
@@ -162,6 +170,6 @@ Baselines come from the assessment and are re-measured at the end of each stage.
 ## 8. Review points and risks
 
 - **Largest risk: byte-identity is only as strong as the captured fixtures.** A2 must include error values and warnings text, and the mutation check in its exit criterion must be run, or a refactor can pass while changing an unpinned behaviour.
-- **Second: manifest line anchors.** Comment-only and relocation edits shift them; budget a re-anchor pass per stage that touches scan or JAX text (decided by D8).
+- **Second: manifest line anchors.** Comment-only and relocation edits shift them; budget a re-anchor pass per stage that touches scan or JAX text (D8: triage; live manifests only).
 - **Third: D2.** If the owner wants a verified compiler, Stage D9 and Stage E change character (translation validation becomes the goal and the harness-relocation in B5 should wait). If spec + oracle, B5 is as written.
 - **Unverified review claims** are the probes in A0; a stage that depends on one (C3 on P-1, C7 on P-5, D7 on P-9, B6 on P-8) must not start before that probe has an outcome.
