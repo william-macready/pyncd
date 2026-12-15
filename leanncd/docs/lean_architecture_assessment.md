@@ -318,6 +318,8 @@ scatter routing and last-step-boundary concerns from the code side but did not e
 
 ## 7. Recommended roadmap
 
+> The ordered, gated work program derived from this roadmap (stages A-E, owner-decision timing, metrics) is [`refactor_program.md`](refactor_program.md).
+
 Sizes: S ≈ one dispatch or less, M ≈ one slice, L ≈ several slices. **Every behaviour-preserving step is gated by the byte-identity capture
 of Wave 0**; mutation manifests anchor on exact source text (24 entries on the scan code, 48 on the JAX generator), so each stage needs a re-anchor pass or the
 manifests must be declared history first (D8). Items marked ⟂ require an owner decision (§8).
