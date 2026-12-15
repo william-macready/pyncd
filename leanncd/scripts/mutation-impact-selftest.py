@@ -81,6 +81,14 @@ def main() -> int:
         lines = run("leanncd/Core/Leaf.lean", "leanncd/scripts/runner.sh")
         assert lines[-1].endswith("unmatched 1") and "UNMATCHED leanncd/Core/Leaf.lean" not in lines, lines
         print("unmatched files: reported, docs/config/manifests/covered files are not")
+        # D8: with a live-manifest registry, an unlisted manifest is history and is never selected.
+        reg = repo / "leanncd/scripts/live-manifests.txt"
+        reg.parent.mkdir(parents=True, exist_ok=True)
+        reg.write_text("papers/test_mutations_python.json | jax\n")
+        lines = run("leanncd/Core/Leaf.lean", "leanncd/experiments/jax_bridge/evalplan_affine_runtime.py")
+        assert not any("test_mutations.json" in x for x in lines), ("history manifest selected", lines)
+        assert "IMPACTED python papers/test_mutations_python.json python" in lines, lines
+        print("live registry: unlisted (history) manifests are not selected")
     print("mutation-impact selftest: PASSED")
     return 0
 

@@ -95,13 +95,13 @@
   "label": "JS-L-e3 (step-block context_pos check #[0] -> #[1])",
   "task": "scan",
   "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
-  "old": "unless a.plan.terms[ti].contextPos == #[0] do",
-  "new": "unless a.plan.terms[ti].contextPos == #[1] do",
+  "old": "unless a.terms[ti].contextPos == #[0] do",
+  "new": "unless a.terms[ti].contextPos == #[1] do",
   "targets": [
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2643:0: Expression"
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2774:0: Expression"
   ]
  },
  {

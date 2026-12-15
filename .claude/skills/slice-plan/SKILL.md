@@ -79,6 +79,8 @@ Cost is turns × context per turn; reviews are cheap, implementers are not.
 - Mutation cycles ship as `papers/<plan>_mutations.json` (code that exists) and
   `papers/<plan>_mutations_post.json` (code a task adds), with `expect` strings copied from observed
   failures, run by `leanncd/scripts/mutation-manifest.sh`; nobody hand-writes a cycle during execution.
+  A manifest for machinery a later stage will still edit is registered in `leanncd/scripts/live-manifests.txt`
+  (gated by `check-live-manifests.py`); every other manifest is history once its slice closes.
 - The live plan holds only what execution needs (~800 lines); records go in `papers/<plan>_record.md`.
 - Documentation sweeps are written as commands; they don't get a heavyweight dispatch.
 - A task expected past ~60 implementer turns runs as two dispatches (production commit, then

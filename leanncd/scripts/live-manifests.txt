@@ -1,0 +1,33 @@
+# LIVE mutation manifests (refactor program D8): still expected to run against evolving machinery, so
+# `check-live-manifests.py` (part of full-build.sh) must keep them anchored and `mutation-impact.py` selects
+# among them. Every other papers/**/*mutations*.json is HISTORY (frozen evidence of a closed slice).
+# A new slice's manifests are added here only if they target machinery a later stage will still edit.
+# PARKED (history until re-anchored; the Python runtime was refactored under them and re-anchoring needs the
+# JAX venv, `experiments/jax_bridge/setup-python.sh`): papers/tropical_scatter_mutations_python.json,
+# papers/semantics/jax_{boolean_reach,maxplus,scatter}_mutations_python.json (9 stale entries in all).
+# Format: path | family. Python manifests (*_python.json) are listed beside their Lean twin.
+papers/guarded_causality_mutations_post.json | scan
+papers/step_mask_mutations_post.json | scan
+papers/ref_align_mutations.json | scan
+papers/f32c_mutations.json | scan
+papers/f32c_mutations_post.json | scan
+papers/explicit_empty_base_mutations_post.json | scan
+papers/explicit_empty_base_mutations_python.json | scan
+papers/f32_jax_mutations_post.json | jax
+papers/jax_iverson_lift_mutations_post.json | jax
+papers/jax_iverson_lift_mutations_python.json | jax
+papers/jax_step_mask_mutations_post.json | jax
+papers/jax_step_mask_mutations_python.json | jax
+papers/min_plus_jax_mutations_post.json | jax
+papers/min_plus_jax_mutations_python.json | jax
+papers/boolean_dest_jax_mutations.json | jax
+papers/boolean_dest_jax_mutations_python.json | jax
+papers/tropical_scatter_mutations.json | jax
+papers/semantics/jax_boolean_reach_mutations_post.json | jax
+papers/semantics/jax_maxplus_mutations_post.json | jax
+papers/semantics/jax_maxplus_grad_mutations_python.json | jax
+papers/semantics/jax_nonlin_mutations_post.json | jax
+papers/semantics/jax_nonlin_mutations_python.json | jax
+papers/semantics/jax_scan_mutations_post.json | jax
+papers/semantics/jax_scan_mutations_python.json | jax
+papers/semantics/jax_scatter_mutations_post.json | jax
