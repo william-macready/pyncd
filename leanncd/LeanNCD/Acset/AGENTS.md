@@ -23,7 +23,7 @@ Does not own: the interesting round-trip proofs — `../Bridge/AcsetCodec.lean` 
 | Export | Used By | Change Impact |
 |---|---|---|
 | `SBrInstance`, `ArrayRow`, `ArrayAxisRow`, `SampleRow`, `EquationRow`, `OpTag`, `DataTag` | `Bridge/AcsetCodec.lean`, `Bridge/SBr.lean`, `test/Acset/*`, `test/Bridge/AcsetCodecTest.lean` | field-order changes must be mirrored in `Io.lean`'s row builders (hand-paired, not schema-driven — same caveat as Python's `csv_io.py`) |
-| `writeSBr : SBrInstance → List (String × String)` | `test/Acset/IoTest.lean` | five `(filename, csv-text)` pairs, Python-identical column headers |
+| `writeSBr : SBrInstance → Except CsvError (List (String × String))` | `test/Acset/IoTest.lean` | five `(filename, csv-text)` pairs, Python-identical column headers |
 | `readSBr : List (String × String) → Except CsvError SBrInstance` | `test/Acset/IoTest.lean` | inverse of `writeSBr`; errors on missing file / malformed field |
 
 ### Core Types

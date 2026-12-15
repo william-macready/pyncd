@@ -1,5 +1,9 @@
 # Tensor-Logic DSL Test Portfolio
 
+> **Staleness note (2026-12-14):** §17-§19 are working notes from the portfolio's authoring (Dec 2026 and earlier). Items there that
+> describe "deferred" or "needs fixing" work (including min-plus in §19.2) may have since landed; check the status line of each item and
+> `papers/jax_scan_record.md` / `papers/semantics/` records before acting on them. §1-§16 (the catalog) is current.
+
 **Status:** Implemented — this is the *catalog* of example programs backing the Lean test
 cases under `leanncd/test/Eval/Portfolio/`.
 

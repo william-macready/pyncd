@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns: the seam between the noncomputable math tower (`../Base/Br`, `../Base/St`) and the computable pipeline (`../DSL/Target`'s `ThreadedComposed`, `../Acset/SBrInstance`'s CSV twin). Answers three questions: what `Br` morphism does a compiled DAG *mean* (`Realize.lean`), what does it look like as flat relational tables and can we get it back losslessly (`AcsetCodec.lean`), and do the DSL-compiled path and the CSV-round-trip path agree (`Agreement.lean`). `SBr.lean` composes decode+realize into one entry point.
-Does not own: the routing/compile proofs themselves (`../DSL/Pipeline/RouteSpec.lean`) — Bridge only *consumes* them. Nothing else in the tree depends on Bridge/ (it's a terminal consumer, verified via `grep -rl "LeanNCD\.Bridge"` — only `LeanNCD.lean` matches).
+Does not own: the routing/compile proofs themselves (`../DSL/Pipeline/RouteSpec.lean`) — Bridge only *consumes* them. Production `Eval`/`DSL` do not depend on Bridge/ (consumers: `LeanNCD.lean`, `Semantics/TensorLogicSemanticCoreSpike.lean`, `test/Bridge/*`, `test/DSL/Pipeline/RouteFragmentCorpusTest.lean`) (it's a terminal consumer, verified via `grep -rl "LeanNCD\.Bridge"`).
 
 ## Code Map
 

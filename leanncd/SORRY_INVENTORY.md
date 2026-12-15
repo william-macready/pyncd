@@ -1,5 +1,20 @@
 # Milestone A — intentional `sorry` inventory
 
+> **Current census (verified 2026-12-14, code state 097db840).** The body below is a milestone-by-milestone history
+> (Milestones A-I) and is **historical**; where it disagrees with this box, this box wins. Non-comment `sorry`s in `LeanNCD/`:
+>
+> | Where | Count | What |
+> |---|---|---|
+> | `Instances/StBr.lean:15-24` | 10 | the `St`/`Br` actegory structure fields: `act, δ, δ0, υ, α, sh_act, act_unit_assoc, υ_nat, dist_coh, broadcast_gen` |
+> | `Base/St.lean:269-270` | 2 | `swap_hexagon_fwd/rev` for `StMat` |
+> | `Base/Br.lean:307` | 1 | `brCancelPoint` (true; needs a cospan model, see `Base/AGENTS.md`) |
+> | `Core/Weave.lean:32` | 1 | `weave_unique` (gated on `Elemental` + `broadcast_gen`) |
+>
+> Total 14. `realize`, `compile_wellFormed` (`Bridge/Agreement.lean`) and the executable pipeline are sorry-free. `Numeric` is
+> `MvPolynomial String ℕ`-based per `Base/AGENTS.md`; later statements here that Bridge is "signatures + sorry" are obsolete.
+> `spikes/BrNF.lean` (not in the default build) carries its own open sorries and is not counted.
+
+
 > NOTE (Spike 1g): `St.lean` retains `swap_hexagon_fwd/rev` sorries; `spikes/BrNF.lean` (parked out of the default build)
 > carries further open sorries. A complete census is Spike 7's job — this note only
 > corrects the previously-false "St.lean fully sorry-free" statements.

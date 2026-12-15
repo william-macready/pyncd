@@ -1,5 +1,10 @@
 # Backend Eval IR for LeanNCD JAX and PyTorch Execution
 
+> **Status (2026-12-14):** Part I is the design that `Eval/Plan` and `experiments/jax_bridge` follow (what is actually built: `LeanNCD/Eval/Plan/AGENTS.md`). Part II's
+> "not adopted" candidates are exactly that: none was built unless the corresponding record in `papers/semantics/` or `papers/jax_*_record.md` says so.
+> For the current architecture assessment and which of these ideas are worth reviving, see `leanncd/docs/lean_architecture_assessment.md`.
+
+
 ## Table of contents
 
 - [Executive summary](#executive-summary)
