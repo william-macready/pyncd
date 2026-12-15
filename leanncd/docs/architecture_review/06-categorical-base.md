@@ -223,6 +223,9 @@ TLProgram.compileToScheduled ──► Eval / Eval.Plan / JAX codegen    (the re
 - *Acceptance:* `AcsetCodec.lean` imports neither `Bridge.Realize` nor any `Base.Br`/`Base.St`, and does not import Mathlib beyond `Nat.Pairing`.
 
 **P2-c. Drop `import Mathlib` from `Base/SizeExpr.lean`.** (S, medium risk: modules may rely on transitive Mathlib)
+
+> **A0 outcome (P-8, 2026-12-14):** partly settled. `Base/SizeExpr.lean` compiles standalone with `import Lean` in place of `import Mathlib`; whether the DSL modules that reach Mathlib only through it still build was not tested. See `../lean_architecture_assessment.md` (section 9, "A0 results") and `12-a0-probe-report-frontend.md`.
+
 - The deriving handlers are in core. Expect a few downstream modules to need targeted Mathlib imports, as `Semantics/*` already does.
 - *Acceptance:* `DSL/Ast`, `DSL/Target` and `Exec/*` no longer transitively import `Mathlib`. Measure with `lake exe graph` or by build time of `LeanNCD.DSL.Ast` from a clean `.lake/build` for that module.
 

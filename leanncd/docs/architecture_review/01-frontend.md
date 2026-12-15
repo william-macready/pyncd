@@ -42,6 +42,9 @@ copies of `ScanStmt` accessors that `Collect` uses (F5). `Lowering.schedule`/`ro
 
 **F1. Axis metadata (`AxisKind`) is stored per occurrence and never unified. Its only reader checks placeholders, so
 `iterAxisNotNat`/`normAxisNotReal` cannot fire from surface syntax.** [verified code path; surface fixture not run]
+
+> **A0 outcome (P-2, 2026-12-14):** confirmed. `axis m : ℕ`, `axis m : ℝ = 3` and no declaration give byte-identical plans; the two readers fire only for hand-built specs, so `AxisKind` is dead for surface programs. See `../lean_architecture_assessment.md` (section 9, "A0 results") and `12-a0-probe-report-frontend.md`.
+
 - The elaborator gives every use-site axis `kind := .real` (`Elab.lean:54,110`) and every base slot `.nat` (`:115`).
   Declarations carry the declared kind (`:73-80`).
 - `assignUIDs` rewrites only `uid`, and the proof `AxisSpec.mapUID_metadata` (`Traverse.lean:11-13`) shows `kind` is
@@ -55,6 +58,8 @@ copies of `ScanStmt` accessors that `Collect` uses (F5). `Lowering.schedule`/`ro
   that nothing produces.
 
 **F2. Identity is set up with sentinels and then re-derived.** [verified]
+> **A0 outcome (P-4, 2026-12-14):** confirmed, harm limited. Two orphan bases do share one placeholder UID and one scan node, but both backends refuse the program (`noAdvancingAxis "Z"`); the cost is a diagnostic naming only the first tensor. See `../lean_architecture_assessment.md` (section 9, "A0 results") and `11-a0-probe-report-scan.md`.
+
 - `uid := 0` means "unassigned" (`freshNonZero`, `Structural.lean:576-578`, spends a mint to avoid 0).
 - The scan-base axis is named `""` (`Elab.lean:289`). Every base slot in the program therefore gets the same UID for `""`, and
   `finalizeScans` re-derives the real axis by slot position from a same-named step (`adoptBaseIterAxes`, `:1201-1222,1260-1267`).
@@ -167,6 +172,9 @@ recompute.** [verified]
 each explaining why a definition lives there and not somewhere else (`:248-270`, `:420-423`, `:439-446`, `:457-466`).
 
 **F15. `IdxExpr` has five constructors for one affine form, and two front-end checks depend on which constructor is used.**
+
+> **A0 outcome (P-3, 2026-12-14):** confirmed, narrower than stated. `Z[o, 2*t - t + 1]` passes the front end but the checked plan refuses it for a state read. For an external read `U[o, 2*t - t + 1]` nothing refuses it and plan and reference agree; the merged form `U[o, t+1]` is refused by the front end, so the policy is inconsistent, not the value wrong. See `../lean_architecture_assessment.md` (section 9, "A0 results") and `11-a0-probe-report-scan.md`.
+
 - [verified] `reclassifyLHSSlot` matches only `.affine (.shift a 1)`; `1*l+1` is not reclassified, as documented at `:788-793`.
 - [suspected] `readsIterAhead` matches only `.shift a n` (`:1196-1199`). A read such as `Z[j, 2*t - t + 1]` elaborates to
   `.affine 1 [(2,t),(-1,t)]` because terms are not merged, so it escapes the front-end causality check. The checked plan's

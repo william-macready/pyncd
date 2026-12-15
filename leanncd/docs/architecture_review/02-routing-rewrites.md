@@ -85,6 +85,8 @@ So there is no hidden *second semantic* lowering. There is a second, *shape-only
 - **History.** The guards accreted as review follow-ups: 16 commits to this file between 2026-12-10 and 12-14 (`git log`). They include "cross-scan marker, look-ahead causality" and "source-free guard".
 
 ### F7. The rewrites' refusal channel is "leave as written and let a later phase or backend fail" [verified]
+> **A0 outcome (P-5, 2026-12-14):** the two net-coefficient normalisers (`idxDensify`, `SizeSolve.normalizeCoeffs`) were compared on 18,124 index expressions and agree on coefficients, bias and classification; only axis list order differs (first-seen vs sorted by uid, 6,160 cases). See `../lean_architecture_assessment.md` (section 9, "A0 results") and `12-a0-probe-report-frontend.md`.
+
 - **How the refusal works.** `rewriteGroup` returns `none` on any failed `guard`, and the caller does `| none => pure ()` (l.257). Correctness of that `none` depends on *backend* refusals. The source-free guard (l.193-195) exists so that "both [backends] keep `duplicateStateResult`". The rewrite therefore encodes knowledge of what `Eval/Scan.lean` and `Eval/Plan/Compile.lean` refuse.
 - **The same predicate in three places:**
   - `StateScatter.hasSourceFreeSlot` (l.104), via `placementUids` and `idxDensify`;
@@ -104,6 +106,9 @@ So there is no hidden *second semantic* lowering. There is a second, *shape-only
   - `<state>__scatter[n]` plus `_`-suffixing (`freshName`, fuel-bounded, unproved).
 
   Only one has a proof. Scratch names have no owner map, so a diagnostic raised on a scratch probably names `Z__scatter` rather than `Z` [suspected, not tested].
+
+> **A0 outcome (P-6, 2026-12-14):** confirmed in the front end, the plan and the reference: diagnostics name `Z__scatter` / `G__scatter`. Existing `#guard`s pin those strings (`StateScatterTest.lean:536-537`, `ScatterSurfaceTest.lean:303-306`), so renaming is a behaviour change. See `../lean_architecture_assessment.md` (section 9, "A0 results") and `11-a0-probe-report-scan.md`.
+
 - **Phase-order invariants live in comments.** Examples: "`.freeNorm` degradation is safe only by phase order" (AGENTS l.98, 116); `hasSourceFreeSlot` excludes `.constant` because it runs before `lowerConstSlots`.
 
 ### F9. Dead or regression-only code in production modules [verified]

@@ -58,6 +58,8 @@ Measured costs:
 - Tests can only observe bytes. The embedded tests and `ScanAffineEmitTest` pin output with `splitOn`/substring counts (36 such pins in the generator's tests and 28 across the three Scan test modules). For example, lines 2571-2576 pin `(t.splitOn "\"dest_flat_index\": [0, 2]").length == 2`. A test that wants to know "the factor's mask is X" has to search text for it.
 
 ### F2. Layout and semantic decisions are made while printing, via ad-hoc optional keys [verified]
+> **A0 outcome (P-11, 2026-12-14):** `experiments/jax_bridge/evalplan_affine_runtime.py` reads plan records by dict key; its only order-dependent code is a first-match lookup over fixed tables, so key order is not significant to the runtime (byte-identity remains the stricter refactor gate). See `../lean_architecture_assessment.md` (section 9, "A0 results") and `12-a0-probe-report-frontend.md`.
+
 Eight sites add a key only when some condition holds, so that older fixtures stay byte-identical:
 
 | Site | Condition | Keys |

@@ -15,7 +15,7 @@ read the code and checked, **[suspected]** means inference. I re-checked the hea
 Nine reviewers (seven on Opus, two on Sonnet) each took one section of the Lean code under a shared brief
 ([`architecture_review/00-method.md`](architecture_review/00-method.md)). Each read the code rather than the docs, measured
 duplication with grep/wc, and wrote a report with: map, what is wrong, category-theoretic restructuring,
-prioritised improvements, a "leave alone" list, docs drift and open questions. The reports are preserved verbatim as
+prioritised improvements, a "leave alone" list, docs drift and open questions. The reports are preserved verbatim (apart from short, dated "A0 outcome" notes under the findings that the Stage A0 probes tested) as
 evidence appendices (file:line references are valid at `097db840` only):
 
 | # | Section | Appendix |
