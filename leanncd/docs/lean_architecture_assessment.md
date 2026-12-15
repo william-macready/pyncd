@@ -6,8 +6,8 @@ Reviewed against commit `097db840` (14 December 2026). Written as the basis for 
 
 This is an **independent** second review. It was produced without reading the earlier GPT review
 ([`lean_architecture_review_gpt.md`](lean_architecture_review_gpt.md)) until the nine section reviews were
-finished; [§6](#6-comparison-with-the-gpt-review) compares the two. Nothing in this review was built or executed (builds were forbidden for the
-reviewers). Every finding carries a verification tag in its appendix report: **[verified]** means the reviewer
+finished; [§6](#6-comparison-with-the-gpt-review) compares the two. Nothing in the review itself was built or executed (builds were forbidden for the
+reviewers); the probes of [§9](#9-probes-run-in-stage-a0-each-settled-an-unverified-claim) were run afterwards, in Stage A0, and corrections are marked below. Every finding carries a verification tag in its appendix report: **[verified]** means the reviewer
 read the code and checked, **[suspected]** means inference. I re-checked the headline counts myself ([§0](#0-how-this-was-produced-and-how-far-to-trust-it)).
 
 ## 0. How this was produced, and how far to trust it
@@ -36,8 +36,8 @@ A tenth reviewer (documentation inventory of `papers/` and the per-directory AGE
 `compileScan` is one function spanning `Compile.lean:922-1512` (~590 lines); `AxisSpec.kind` has exactly two
 production readers (`Structural.lean:968,970`); `recurMorphism`/`scanPre` have 125 mentions in `LeanNCD/` and
 `experiments/`; nothing under `LeanNCD/` outside `Semantics/` imports `LeanNCD.Semantics`; no file in `Eval/` or `DSL/`
-imports `Base.Br`, `Base.St` or `Bridge.*`. **Not run by anyone:** any build, any test, any divergence between the
-reference evaluator and the plan worker ([§9](#9-probes-to-run-before-refactoring-cheap-each-settles-an-unverified-claim) lists the probes to run before refactoring).
+imports `Base.Br`, `Base.St` or `Bridge.*`. **Not run during the review:** any build, any test, any divergence between the
+reference evaluator and the plan worker. Stage A0 later ran the probes ([§9](#9-probes-run-in-stage-a0-each-settled-an-unverified-claim)): `AxisKind` is confirmed dead, and no divergence between the reference and the plan exists on any admitted scan.
 
 ## 1. Verdict
 
@@ -181,9 +181,9 @@ created in a single month ([\[09 F1\]](architecture_review/09-tests-build.md)). 
 - **Scope by `Nat`:** outer slot, block-local slot and state index are all `Nat`; capture order relies on `inputSlot == i` in the
   compiler and a lookup in the worker ([\[04 §1.1\]](architecture_review/04-scans.md#11-scan-concept-inventory-how-each-concept-is-represented)).
 - **Axis metadata:** identity is unified (name → UID) but `AxisKind` is stored on every occurrence and never copied from the
-  declaration, so `iterAxisNotNat` and `normAxisNotReal` cannot fire from surface syntax ([\[01 F1\]](architecture_review/01-frontend.md)).
+  declaration, so `iterAxisNotNat` and `normAxisNotReal` cannot fire from surface syntax ([\[01 F1\]](architecture_review/01-frontend.md); **confirmed by probe P-2**: `ℕ`, `ℝ` and no declaration compile to byte-identical plans).
 - **Placeholders:** `uid := 0` means "unassigned"; every scan-base axis is named `""` and re-adopted by position in
-  `finalizeScans` ([\[01 F2\]](architecture_review/01-frontend.md)).
+  `finalizeScans` ([\[01 F2\]](architecture_review/01-frontend.md); **probe P-4**: two orphan bases do share one UID and one scan node, but both backends refuse the program, so the cost is a diagnostic naming only the first tensor, not a wrong result).
 
 ### T5. Import-tower inversions
 
@@ -283,7 +283,7 @@ a monoid for sort votes; a "Test monad" or category of tests; a generic `Backend
 **Scan semantics, stated once.** A state is a complete history `H : P × B → K` over the box `P = ∏[0,Nᵢ)`; the scan denotes the unique `H` with
 `H = 0_K ◁ base-faces ◁ {(q+1) ↦ F(q, H|≤q, X)}`. A causal `F` is a contractive map in the presentation topos on `P`, so the fixpoint is unique and *any
 linear extension of `P` computes it*. That gives two cheap, discriminating tests of the causality checker's soundness (snapshot run equals in-place run;
-axis-0-fastest equals last-axis-fastest on every admitted program), independent of any hand-written oracle ([\[04 §3\]](architecture_review/04-scans.md#3-what-the-scan-is-mathematically-and-what-that-buys)). It does **not** license
+axis-0-fastest equals last-axis-fastest on every admitted program), independent of any hand-written oracle (probe P-1 ran both variants over 47 admitted scan fixtures and found no order or snapshot dependence; the law tests are feasible as written) ([\[04 §3\]](architecture_review/04-scans.md#3-what-the-scan-is-mathematically-and-what-that-buys)). It does **not** license
 parallelising scans or reassociating floating-point folds.
 
 ## 6. Comparison with the GPT review
@@ -309,12 +309,12 @@ permissive `realizeSBr`; stale `SORRY_INVENTORY`/`eval_ir` prose; tests organise
 | `indexed_execution` | consolidate transport/uniqueness/simulation kernels downward ([§9.1-9.6](lean_architecture_review_gpt.md)) | frozen since 2026-11-14, no importers, coupled to production but built by no default target; **decide D7 before consolidating** | avoids polishing a possibly-frozen subtree |
 | Carrier abstraction | lower priority; broad typeclass could hurt readability | **Rule 7 conflict is real (5 mechanisms)**; first publish the kind-parametric cores (no typeclass); `Carrier α` only after a timed prototype | consistent with GPT's sequencing, adds the evidence that the choice was never made |
 | `PlanStep`/`BlockStep` | keep separate; share local helpers | agree: P3 only, after the shared emitter and located errors | blocks deliberately cannot contain scans |
-| Reference evaluator state update | lists immutable pre-step snapshots as semantics to preserve | reference updates **in place** within a step (`Eval/Scan.lean:488-491`) while the plan reads a snapshot; they agree only on causal programs and only the plan checks causality ([\[04 F8\]](architecture_review/04-scans.md), **unverified**, see [§9](#9-probes-to-run-before-refactoring-cheap-each-settles-an-unverified-claim)) | GPT did not examine the reference side of this |
+| Reference evaluator state update | lists immutable pre-step snapshots as semantics to preserve | reference updates **in place** within a step (`Eval/Scan.lean:488-491`) while the plan reads a snapshot; they agree only on causal programs and only the plan checks causality ([\[04 F8\]](architecture_review/04-scans.md), **probe P-1**: mechanism confirmed, but on all 47 admitted fixtures the two agree bit for bit and every non-causal hand-built program is refused by the plan, so there is no observable divergence) | GPT did not examine the reference side of this |
 | Duplicated refusals | not emphasised | the same rule in up to 4 modules; 8 error constructors mirrored by name | strongest single quantitative scan finding |
 | Tests/build | verification suggestions | adds measured gaps: no build-coverage mechanism, 34/87 manifests failing, 622 print-only axiom lines, scaffolding copies | GPT excluded most of this |
 | Docs | repair opportunistically | concrete drift lists per section and a restructure of root `AGENTS.md` ([§11](#11-documentation-plan)) | the owner asked for it |
 
-**[GPT review](lean_architecture_review_gpt.md) findings I did not independently verify and carry forward as open items** (see [§9](#9-probes-to-run-before-refactoring-cheap-each-settles-an-unverified-claim)): the `isAffine` scan classifier checks iteration-axis count and outer
+**[GPT review](lean_architecture_review_gpt.md) findings I did not independently verify and carried forward as open items** (probes P-7 and P-12 have since run, see [§9](#9-probes-run-in-stage-a0-each-settled-an-unverified-claim); P-12: `isAffine` only selects the routing tag `BrOp.scanAffine`, so the optimiser worry does not apply to the executable path; P-7: confirmed that `route` drops the sum/product and unary/bare distinctions and that a scatter step's routed output is rank 0, which supports quarantining it): the `isAffine` scan classifier checks iteration-axis count and outer
 nonlinearity but does not establish that the recurrence is affine in state (its operation tag may mislead a future optimiser); a scatter whose destination
 has only affine slots (`O[2*i] := X[i]; Y[j] := O[j]`) may route with a different rank than its consumer needs; `Realize` selects "the last step's outputs"
 as the boundary rather than an explicit interface; the `Core/Graded` action law and `Weave` uniqueness statements. My routing and categorical reviewers corroborate the
@@ -357,7 +357,9 @@ manifests must be declared history first (D8). Items marked ⟂ require an owner
 - `sizeSchedule` shared by reference and plan; one tensor-vs-signature validation helper ([\[03 P1-4\]](architecture_review/03-backend-ir.md), [\[05 P2-1/2\]](architecture_review/05-interpreters.md)).
 - Publish kind-parametric checker cores and replace the 11 `match storageKind` dispatches ([\[05 P1-1\]](architecture_review/05-interpreters.md)).
 - Promote target-neutral geometry (`buildFactorTable`, `rowProjectionTarget`, scatter/scan write indices) to production and delete `Executable.lean`'s mirrors ([\[08 P1-b\]](architecture_review/08-jax-emission.md)).
-- One source-level `SlotPlacement`/`LHSSlot.view` classifier with a pin test on the two coefficient normalisers; delete `BaseDim` and the three source-free implementations ([\[04 P2-c\]](architecture_review/04-scans.md), [\[02 P2-c\]](architecture_review/02-routing-rewrites.md)).
+- ⚑ Behaviour changes found by A0, each its own pinned change, never mixed into a refactor: normalise index expressions before the front end's look-ahead check so `U[o, 2*t - t + 1]` and `U[o, t+1]` are treated alike (probe P-3); name the user's tensor, not the generated scratch (`Z__scatter`), in diagnostics, which changes strings pinned at `StateScatterTest.lean:536-537` and `ScatterSurfaceTest.lean:303-306` (probe P-6, [\[02 F8\]](architecture_review/02-routing-rewrites.md)).
+- Delete the `AxisKind` checks `iterAxisNotNat`/`normAxisNotReal` and the metadata they read once the front end is next touched (D3, probe P-2).
+- One source-level `SlotPlacement`/`LHSSlot.view` classifier with a pin test that the two coefficient normalisers list axes in the same order (probe P-5: they agree on every value, only the order differs); delete `BaseDim` and the three source-free implementations ([\[04 P2-c\]](architecture_review/04-scans.md), [\[02 P2-c\]](architecture_review/02-routing-rewrites.md)).
 
 ### Wave 3, structure (M-L, each preceded by its Wave 0 law tests)
 - `ScanNode` record, then `finalizeScans` as analysis → ordered checks → assembly with stored roles ([\[01 P2-6\]](architecture_review/01-frontend.md)).
@@ -392,9 +394,9 @@ decisions.
 |---|---|---|---|
 | D1 | Is `route` → `Br` → `Bridge` → ACSet/CSV a product goal, or a historical milestone? | historical/certificate: quarantine `Base/Br`-side tower; keep `compile_wellFormed`; stop describing `realize` as meaning | Wave 1 quarantine; Wave 4 `route` role |
 | D2 | Is the semantics tower (a) spec + differential oracle, frozen at the einsum fragment, or (b) the start of a verified/translation-validated compiler? | (a) unless verified compilation is an explicit goal | `ScanHistory`/Plan investment; translation validation |
-| D3 | Are axis kinds (ℕ vs ℝ) meant to be semantic? | write the surface fixture first; resolve from declarations if yes, delete the two checks if no | front-end metadata stage |
+| D3 | Are axis kinds (ℕ vs ℝ) meant to be semantic? | write the surface fixture first; resolve from declarations if yes, delete the two checks if no | front-end metadata stage. **Taken (default) after probe P-2: delete** |
 | D4 | Will `recurMorphism`/`scanPre` ever be supported? | no; remove (125 mentions) | `Ast` no longer imports `Target` |
-| D5 | Must the reference evaluator's *structural refusals* stay independently implemented, or only its value semantics? Should it adopt snapshot semantics or gain the causality check? | keep values independent; share structural refusal functions only after a probe shows divergence | scan shared error family |
+| D5 | Must the reference evaluator's *structural refusals* stay independently implemented, or only its value semantics? Should it adopt snapshot semantics or gain the causality check? | keep values independent; share structural refusal functions only after a probe shows divergence | scan shared error family. **Taken (default) after probe P-1: keep independent, no divergence found** |
 | D6 | Is JAX emission production? | yes: promote `EvalPlanCodegen` + 3 `Scan*Test` to a default or gated target; rename `JaxExperiment` | gating, rename |
 | D7 | Is `experiments/indexed_execution` alive, frozen or archived? | frozen; own AGENTS.md; built only in the full gate | whether to consolidate its transport kernels |
 | D8 | Mutation manifests: live (re-anchor each stage) or history? | triage: live for scan/state-scatter/CTC/JAX; rest history | per-stage cost of every refactor |
@@ -404,9 +406,9 @@ decisions.
 | D12 | Is accepting the cross-scan scratch case (`Z[2p+k,t+1] := S[p,2]·U[p,t]`) a desired widening? | decide per use case | move of `desugarStateScatter` |
 | D13 | Wanted: CI / pre-merge hook running the full gate? | yes, at least a local hook | Wave 0 |
 
-## 9. Probes to run before refactoring (cheap; each settles an unverified claim)
+## 9. Probes (run in Stage A0; each settled an unverified claim)
 
-> Stage A0 of [`refactor_program.md`](refactor_program.md) ran these; the outcomes are in the "A0 results" table at the end of this section.
+> The first table is the original probe list, as written before anything was run. Stage A0 of [`refactor_program.md`](refactor_program.md) ran them; the outcomes are in the "A0 results" table at the end of this section, and the body of this document was corrected where they changed a claim.
 
 | # | Probe | Settles |
 |---|---|---|
@@ -491,7 +493,7 @@ the AGENTS node alone. Stale claims are bugs.
 
 ## 12. What is not covered by this review
 
-No builds, tests or drivers were run. Not read in depth: `RouteSpec` proof bodies, `AcsetCodec` proof bodies (outline only), `St` proofs, `Plan/{Memory,Run,Batch}`,
+No builds, tests or drivers were run during the review itself (the A0 probes of [§9](#9-probes-run-in-stage-a0-each-settled-an-unverified-claim) ran fixtures and two builds afterwards). Not read in depth: `RouteSpec` proof bodies, `AcsetCodec` proof bodies (outline only), `St` proofs, `Plan/{Memory,Run,Batch}`,
 several `ScanHistory`/`Source` files, the interior of `experiments/indexed_execution`, test bodies (judged from headers and names), the Python runtime and generated Python, and `papers/` beyond filenames.
 Counts of "producer-less" constructors, mirrored constructors and mutation-anchor staleness come from grep and may include doc mentions; each appendix says what it did not read. The three
-largest unverified claims are P-1, P-3 and P-8 in [§9](#9-probes-to-run-before-refactoring-cheap-each-settles-an-unverified-claim).
+largest unverified claims at the time of writing were P-1, P-3 and P-8; P-1 and P-3 are now settled and P-8 is partly settled (the file compiles with `import Lean`, downstream modules untested). Still untested: P-9 (the `Carrier` timing prototype), the staleness of the mutation-manifest anchors beyond the 34 of 87 that fail `--check`, and everything in the "Not read in depth" list above.
