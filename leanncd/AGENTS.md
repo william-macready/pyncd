@@ -221,7 +221,7 @@ Small directories without their own node: `Core/` (`Graded`, `Weave`), `Mixins/`
 
 **Build targets** (`lakefile.toml`): default = `LeanNCD` + `Tests`. Nondefault: `JaxExperiment`, `IndexedExecutionExperiment`, and `SemanticCoreSpike`
 (which `test/Semantics/ContractTest.lean` nevertheless imports, so the default build compiles it). **A green default build says nothing about
-JAX emission**: also run `bash leanncd/experiments/jax_bridge/check-lean-drivers.sh` and build `JaxExperiment`. There is no CI.
+JAX emission**: the one-command gate is `bash leanncd/scripts/full-build.sh` (builds all four libraries, runs `check-lean-drivers.sh`, and runs `python3 leanncd/scripts/check-build-coverage.py`, which proves every tracked `.lean` file is built, imported, a driver, or in `scripts/build-coverage.allow` with a reason). There is no CI.
 
 ### What is and is not proved
 - Proved and load-bearing: `compile_wellFormed` (every routed DAG is well-typed); the private-constructor evidence discipline in `Eval/Plan/`; the `Semantics` Source/Plan results *about their own languages*.
@@ -258,6 +258,7 @@ JAX emission**: also run `bash leanncd/experiments/jax_bridge/check-lean-drivers
 | The `realize` bridge problem | `realize.md` (partly historical: its `sorry` status lines are out of date; see `Bridge/AGENTS.md`) |
 | Design history and past decisions | `docs/superpowers/plans/`, `docs/superpowers/specs/`; slice records in `../papers/` |
 | Build the project | `bash leanncd/scripts/lake-build.sh <checkout>/leanncd` (see "Invoking Lake" and the Mathlib cold-build pitfall above) |
+| Run the full gate (all libraries + drivers + coverage) | `bash leanncd/scripts/full-build.sh [leanncd-dir]`; the coverage check alone is `python3 leanncd/scripts/check-build-coverage.py` |
 | Run the test suite | the same command: `Tests` is a default target and elaboration fires every `#guard`/`example`/`#print axioms` |
 | Experimental/scratch work | `spikes/`: gitignored (`spikes/*`) except thirteen tracked files, all off every target: `BrNF.lean` (parked) and twelve pre-Scatter audit probes with captured `.output.txt` (evidence for `../papers/pre_scatter_backend_audit.md`; they can rot silently). The ignore pattern must stay `spikes/*`, not `spikes/`, or the `!` negations stop working for untracked paths |
 

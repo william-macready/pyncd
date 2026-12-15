@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# The full gate: one command, one pass/fail. Runs every step even if an earlier one fails, then prints
+# a summary and exits non-zero if any step failed.
+#
+#   1. build-coverage   every tracked .lean file is built, imported, a driver, or allow-listed
+#   2. lake build       LeanNCD Tests JaxExperiment IndexedExecutionExperiment (explicit targets; a bare
+#                       `lake build` would build only the defaults and miss the gated libraries)
+#   3. lean drivers     experiments/jax_bridge/check-lean-drivers.sh (runs the eight generators)
+#
+# Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
+# --fast = the merge gate (used by the pre-merge-commit hook): step 1 plus `lake build` of the DEFAULT
+# targets (LeanNCD, Tests) only. Without it this is the stage-boundary gate (all four libraries + drivers).
+
+set -uo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+FAST=0
+if [[ "${1:-}" == "--fast" ]]; then FAST=1; shift; fi
+ROOT=$(cd "${1:-$HERE/..}" && pwd)
+LAKE="${LAKE:-$HOME/.elan/bin/lake}"
+[[ -x "$LAKE" ]] || { echo "Lake not found at $LAKE; set LAKE to the executable path." >&2; exit 2; }
+[[ -f "$ROOT/lakefile.toml" ]] || { echo "$ROOT is not a leanncd directory" >&2; exit 2; }
+
+LOG=$(mktemp -d "${TMPDIR:-/tmp}/full-build.XXXXXX")
+cd "$ROOT" || exit 2
+
+names=(); results=(); secs=()
+step() {
+  local name=$1; shift
+  local t0=$SECONDS
+  echo "== $name"
+  if "$@" >"$LOG/$name.log" 2>&1; then
+    results+=(PASS)
+  else
+    results+=("FAIL (exit $?)")
+    tail -n 40 "$LOG/$name.log"
+  fi
+  names+=("$name"); secs+=($((SECONDS - t0)))
+}
+
+step build-coverage python3 "$HERE/check-build-coverage.py" "$ROOT"
+if [[ $FAST -eq 1 ]]; then
+  step lake-build "$LAKE" build LeanNCD Tests
+else
+  step lake-build "$LAKE" build LeanNCD Tests JaxExperiment IndexedExecutionExperiment
+  step lean-drivers bash "$ROOT/experiments/jax_bridge/check-lean-drivers.sh"
+fi
+
+echo
+echo "full-build summary ($ROOT; logs in $LOG)"
+status=0
+for i in "${!names[@]}"; do
+  printf '  %-16s %-14s %4ss\n' "${names[$i]}" "${results[$i]}" "${secs[$i]}"
+  [[ "${results[$i]}" == PASS ]] || status=1
+done
+[[ $status -eq 0 ]] && echo "ALL GREEN" || echo "RED"
+exit $status

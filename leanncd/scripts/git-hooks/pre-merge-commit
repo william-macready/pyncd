@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# D13 fast gate: a merge INTO main that touches leanncd Lean sources or the lakefile must pass
+# `full-build.sh --fast` (build-coverage check + default-target build). A failing gate aborts the merge
+# commit (the merge stays in progress: fix it, or `git merge --abort`). Docs-only merges skip the gate.
+# Bypass once with `git merge --no-verify`. Fast-forward merges create no merge commit and are not gated.
+# Install with: bash leanncd/scripts/install-git-hooks.sh
+set -uo pipefail
+[[ "$(git symbolic-ref --short HEAD 2>/dev/null)" == main ]] || exit 0
+top=$(git rev-parse --show-toplevel)
+if ! git diff --cached --name-only HEAD | grep -Eq '^leanncd/(.*\.lean|lakefile\.toml|lean-toolchain|lake-manifest\.json|scripts/(check-build-coverage|build-coverage|full-build))'; then
+  echo "pre-merge-commit: no leanncd build input changed; gate skipped"
+  exit 0
+fi
+echo "pre-merge-commit: running full-build.sh --fast (D13)"
+exec bash "$top/leanncd/scripts/full-build.sh" --fast "$top/leanncd"
