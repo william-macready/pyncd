@@ -1,0 +1,167 @@
+# leanncd refactor program
+
+Status: **proposed, not started** (written 2026-12-14 at main `2c890f1f`). Owner decisions in section 3 are not yet taken.
+
+This is the ordered work program that follows from [`lean_architecture_assessment.md`](lean_architecture_assessment.md) (the *assessment*). It says
+what is done in what order, why that order, what gates every step, and which stages need which decision. It is a roadmap, not a plan: each stage gets
+its own plan (or goes down the Direct path) **only when the previous stage has landed** (root `CLAUDE.md` Rule 13). Finding IDs like `[04 P1-b]` point
+into the appendices under [`architecture_review/`](architecture_review/); wave numbers match assessment section 7.
+
+## 1. Is the first step to scope the P1 refactors?
+
+No. The P1 refactors are Waves 1-2, and three things have to come before scoping them:
+
+1. **A safety net (Stage A).** The assessment's behaviour-preserving steps are only safe if "unchanged" can be checked mechanically. Today
+   it cannot: no byte-identity capture of plans/errors/JAX outputs exists, there is no single full-build command, 34 of 87 mutation manifests already fail
+   `--check`, and 24 manifest entries on the scan code and 48 on the JAX generator anchor on exact source text. Without the net, every refactor stage
+   either re-derives its own safety check or ships on trust.
+2. **Two owner decisions (D8, D13) and a batch of cheap probes.** D8 (which manifests stay live) decides the per-stage cost of every later step; D13 (a
+   full-gate hook) decides whether the net is enforced. Probes P-2..P-12 turn the review's unverified claims into facts before any stage relies on them.
+3. **Scoping each stage just in time.** P1 items are many, small and mostly independent; scoping all of them now would produce a plan that is stale by
+   Stage C. Each stage below is scoped when it is next in line.
+
+So the first step is **Stage A0: decide D8/D13 and run the probes**, then Stage A. P1 scoping begins at Stage B.
+
+## 2. Ground rules for every stage
+
+- **One stage = one worktree = one branch = one merge to local `main`.** Never push (Rule 13). Merge only with full `lake build` green and a whole-branch review clean or adjudicated.
+- **Process weight is chosen up front** (`slice-plan` section 0): *Direct* = localized, ~6 items or fewer, no new soundness surface (one test-first implementer, hand-mutation check, one review). *Full* = plan document,
+  per-task patches, review. The stage table marks the default.
+- **Behaviour-preserving stages must show an empty golden diff** (Stage A2) plus full build green. A stage that changes behaviour deliberately (marked ⚑) says so in its plan, adds a pinning fixture first, and is never mixed with a pure refactor.
+- **Scope gate (Rule 14).** Side issues found mid-stage are parked in the register in section 7 with a one-line cost, not started.
+- **Documentation travels with the code.** Each stage's commit updates the AGENTS node(s) it touches and removes the matching entry from the assessment's drift tables; history goes to the `papers/` record, not into AGENTS.
+- **Build discipline.** Targeted builds while iterating, the full gate once per stage boundary (owner feedback: minimise build time; one mutation-manifest entry per mutant, full suites once per task boundary).
+- **Mutation manifests.** Anchors on moved or rewritten text break. Until D8 is decided, treat scan, state-scatter, CTC and JAX manifests as live; every stage that touches their anchors ends with a re-anchor pass and `mutation-manifest.sh --check` on the live set.
+- **Do not change what section 10 of the assessment lists** (looks redundant, is not).
+
+## 3. Owner decisions: when each is needed
+
+Defaults are the ones the assessment proposes; taking the default is a valid answer. Decisions not listed for a stage do not block it.
+
+| Needed before | Decisions | Default | If undecided |
+|---|---|---|---|
+| Stage A3 | **D8** live vs history manifests; **D13** full-gate hook | triage: scan/state-scatter/CTC/JAX live, rest history; yes, a local hook | A3 and the hook wait; A1, A2, A4 and all of Stage B except B4 proceed |
+| B3, B5 | **D6** is JAX emission production; **D7** indexed_execution status | yes (promote and rename the target); frozen | B3/B5 relocation proceeds, rename waits |
+| B4 | **D1** role of `route`/`Br`/`Bridge`/ACSet; **D4** `recurMorphism` | historical/certificate, quarantine; remove | B4 and B8 wait |
+| B5 (D2) and D9 | **D2** semantics tower: spec + oracle, or verified compiler; **D5** independent structural refusals (before Stage E) | spec + oracle; keep values independent | B5 proceeds on the default; D9 and E-items wait |
+| Stage E only | D3, D9, D10, D11, D12 | per assessment section 8 | Stage E waits |
+
+A single ten-minute decision pass covering D8, D13, D6, D7, D1, D4 unblocks Stages A and B entirely and is the recommended first action.
+
+## 4. Stages
+
+Sizes: S ≈ one dispatch or less, M ≈ one slice, L ≈ several. Findings in brackets are the evidence; read them before scoping the stage.
+
+### Stage A: safety net (Wave 0). Direct path for each item.
+
+| # | Item | Size | Exit criterion |
+|---|---|---|---|
+| A0 | **Probes P-2..P-12** (assessment section 9), read-only; P-1 (snapshot vs in-place, both axis orders) is the one that can change a later stage, run it first. Record results as a table in the assessment | S-M | each probe has a one-line outcome; any that falsifies a review finding strikes that finding; P-1 outcome decides whether a ⚑ behaviour-fix item enters Stage C |
+| A1 | `scripts/check-build-coverage.py` (every `.lean` is in a lib, transitively imported, or allow-listed with a reason) and `scripts/full-build.sh` running `LeanNCD Tests JaxExperiment IndexedExecutionExperiment`, `check-lean-drivers.sh` and the coverage check [09 P1] | S | one command produces a single pass/fail; run once on main and record the baseline (including whether IndexedExecutionExperiment builds, P-10) |
+| A2 | **Golden capture** for byte-identity: `repr` of every `RawScanPlan`, `RawEvalPlan` and error value from `ScanCompileTest`, `ScanTest`, `DifferentialTest` and the JAX manifest fixtures, plus a `sha256` of each of the 8 JAX driver outputs [04 §4] [08 §4] | M | `scripts/golden.sh capture` and `golden.sh check`; check on unchanged main reports an empty diff; a deliberate one-token mutation in `Compile.lean` makes it fail |
+| A3 | Manifest triage into `live/` and `history/`, `--check` gating only `live/`; update the readers (`scripts/mutation-impact.py:161` glob, `scripts/buffer-fixture-probes.py:177` hard-coded paths, `.claude/skills/slice-plan/*`) in the same commit [09 P2] ⟂ D8 | S-M | `--check` on `live/` is green; the impact selector still sees every live manifest |
+| A4 | Law tests that guard what is about to move: snapshot-vs-in-place, axis-order permutation, batch-lift, scan-split, idempotence of both source rewrites, α-invariance of `compile` [04 P2-d] [06 P1-c] [02 P2-f] | M | tests added to the default `Tests` target, each proven able to fail by a hand mutation |
+
+Stage A ends when `golden.sh check` and `full-build.sh` both run clean on main. Nothing later starts before that.
+
+### Stage B: subtract and relocate (Wave 1). Direct path; behaviour-preserving; golden diff empty.
+
+These are ordered so each removes a coupling the next stage would otherwise carry. B1-B3 are independent and can be done in any order or in one sitting.
+
+| # | Item | Size | Gate / note |
+|---|---|---|---|
+| B1 | Delete dead code: `checkPredicateOutputs` (fix its 5 citations), `linearWeightAmbiguous`, `readPosAxis`, the 4 no-op preflight checks, 4 uncalled nonlinearity wrappers [01 P1-4] [03 P1-5] [05 P2-3]; move regression-only `splitStmt/splitScan/splitNonlins` and `LinearProgram` to tests [02 P2-d] | S-M | grep shows zero callers before each deletion; re-anchor pass on touched manifests |
+| B2 | `deriving Repr` on the four error types and `PlanCompileCause`, delete the hand renderers [03 P1-1]; `compile := compileToScheduled >=> route` with named prefixes reused by tests, one `Except → FreshM` lift [02 P1-a] [01 P1-3] | S-M | golden diff empty; error rendering text pinned by an existing test or a new one first |
+| B3 | Accessors declared once: scan/`Decl` accessors, delete `routeWrites/Outputs/Reads` and their 4 drift theorems, move `idxToRow` into `Ast`, drop `Eval/Plan/Compile`'s import of `Lowering` [01 P1-2] [02 P1/b/c] | S-M | Plan build no longer depends on `Lowering` (check import graph) |
+| B4 | Delete the unconsumed collector-proof block (`Structural.lean:83-341, 374-568`) and the `Eval.Contract` import [01 P1-1] ⟂ the file's "DO NOT retire" note, so ask the author-of-record via git blame before deleting | S | proof block confirmed unconsumed by `lake build` of every target |
+| B5 | Semantics: move the 2,250-line differential harness out of the `LeanNCD` library into the test tree; retire the Spike after inlining its one witness; snapshot builder for Semantics tests [07 P1] | M | `LeanNCD` library no longer imports the harness; `Semantics.AxiomAudit` still green |
+| B6 | Quarantine the uninstantiated categorical tower in a nondefault library ⟂ D1; drop `import Mathlib` from `Base/SizeExpr` after probe P-8 [06 P1-a] [06 P2-c] | S-M | default build time measured before and after |
+| B7 | JAX: move the 1,870 test lines and the 7 driver fixtures out of `EvalPlanCodegen.lean`; make `renderScanBlockNodes` private again [08 P1-a] | M | JAX driver `sha256`s identical; the 48 JAX manifest anchors re-anchored |
+| B8 | Delete the 622 print-only axiom lines; extend `#audit_axioms` with an allow-listed sorry ledger so `SORRY_INVENTORY.md` becomes a checked artifact [09 P2] [07 P2-7]; remove `recurMorphism`/`scanPre` if D4 says no [01 P3] | S-M | audit fails if a new `sorry` appears off the ledger |
+
+Documentation tail for B (cheap, same branch): code-comment drift from the appendices that B touches anyway; archive/delete `papers/` machine artifacts only after A3 (list in `architecture_review/10-docs-inventory.md`).
+
+### Stage C: one owner per decision (Wave 2). Direct path per item; byte-identical.
+
+Biggest quantitative defect in the review is *decision duplication* (a rule re-derived at several sites). These items are small, ordered by how much later code they shrink.
+
+| # | Item | Size | Note |
+|---|---|---|---|
+| C1 | `SortAlgebra.toAlgebra/combine/zeroK` + law `#guard`s; `residualizeAssignment` selects its algebra (14 → ≤8 parameters); `combineFor` and `Stmt.algebra` share one priority [03 P1-2] [05 P1-3] [04 P1-e] | M | the parameter-count and priority claims are measured targets |
+| C2 | Warnings wrapped once at the boundary (33/75 sites → fewer than 10) [03 P1-3] [04 P1-a] | M | shrinks `compileScan` mechanically before Stage D |
+| C3 | `StateInfo` record replacing 4 parallel arrays; one causality loop (`stepCausalityViolation`) and one mask derivation; one extent rule (`scanStateShape`, `firstExtentMismatch`) [04 P1-b/c/d] | M | ⚑ if P-1 found reference/plan divergence: fix as its own pinned change after this item, never inside it |
+| C4 | `sizeSchedule` shared by reference and plan; one tensor-vs-signature validation helper [03 P1-4] [05 P2-1/2] | S-M | |
+| C5 | Publish kind-parametric checker cores; replace the 11 `match storageKind` dispatches [05 P1-1] | M | |
+| C6 | Promote target-neutral geometry (`buildFactorTable`, `rowProjectionTarget`, scatter/scan write indices) to production; delete `Executable.lean`'s mirrors [08 P1-b] | M | |
+| C7 | One source-level `SlotPlacement`/`LHSSlot.view` classifier with a pin test on the two coefficient normalisers (P-5); delete `BaseDim` and the three source-free implementations [04 P2-c] [02 P2-c] | M | |
+
+### Stage D: structure (Wave 3). Full path per item (new types, soundness surface); each preceded by its Stage A4 law tests.
+
+This is where the original concern ("the scan code is ugly") is resolved, and it is much smaller after B-C: `compileScan` (~590 lines today, `Compile.lean:922-1512`) is the target of D2.
+
+| # | Item | Size | Depends on |
+|---|---|---|---|
+| D1 | `ScanNode` record, then `finalizeScans` as analysis → ordered checks → assembly with stored roles [01 P2-6] | L | C2, C3 |
+| D2 | `analyzeScan` (pure), then `compileScan` = analysis + `emitBase`/`emitStep`/`assemble`; target ≤ 250 lines [04 P2-b] | L | D1 |
+| D3 | One shared `emitStmt` in a lowering state monad for top level, scan base and scan step; fold `stepMaskOf/stepAssignPlans` into one per-step record [03 P2-8] [04 P1-f] | L | D2 |
+| D4 | Checker parses write geometry into typed `CheckedWrite`s stored in `CheckedScanPlan` (`RawScanPlan` unchanged) [04 P2-a] | M | D2 |
+| D5 | Preflight returns `AdmittedStmt`; evidence records its context; close the `PreparedPlan` constructor, record `publishedSlots` at compile time [03 P2-9/10/11] | M | |
+| D6 | JAX: `PyLit` + `PlanRec`; fallible `lower`, total `encode/print`, built bottom-up with the byte-identity check at every step [08 P1-c] | L | B7 |
+| D7 | `Carrier α` class and one `runXOf` core per door, **only after** the P-9 timing prototype shows acceptable elaboration cost [05 P1-2] | M | C5 |
+| D8 | Collect: build the writer index once; `WriterGroup` record [01 P2-7] | M | |
+| D9 | Admission: merge `admitAffineWrite`; prove Theorem 31.3 once [07 P2] | M | D2 decision |
+| D10 | Test layout: `test/Common/`, sub-libraries `TestsCore/TestsPlan/TestsSemantics/TestsEmit`, scan-test contract matrix last [09 P2/P3] | L | after D1-D4 |
+
+### Stage E: decision-gated (Wave 4). Scoped only after its decision.
+
+Role of `route`/routed `Br` (D1); `desugarStateScatter` after `finalizeScans` (D12, after item D1 above); shared structural-refusal family (D5); fuse assign + nonlinearity (D10); `PlanStep := local | scan`, `Located` errors, `Decl` record, typed binding stage (D4); `EvalPlan → Semantics.Plan` translation validation (D2). Detail in assessment section 7.
+
+## 5. Suggested sequencing over several working sessions
+
+The sessions are units of attention, not calendar promises; stop at any stage boundary, since each leaves `main` green.
+
+| Session | Work | Stops when |
+|---|---|---|
+| 1 | Decision pass (D8, D13, D6, D7, D1, D4); A0 probes; A1 | `full-build.sh` baseline recorded |
+| 2 | A2 golden capture; A3 triage; A4 law tests | `golden.sh check` and live-manifest `--check` both green |
+| 3 | B1-B3 (pure deletion/relocation inside DSL and Eval) | one merge |
+| 4 | B4-B6 (proof block, Semantics harness, tower quarantine) | one merge |
+| 5 | B7-B8 plus docs tail; archive `papers/` machine artifacts | Stage B merged; re-measure the baseline metrics |
+| 6-7 | C1-C4 | metrics below have moved |
+| 8+ | C5-C7, then D1 (plan written from the then-current code) | |
+
+Stages A-C are expected to fit in the first ~7 sessions; D and E are scoped after C lands and measured against the metrics.
+
+## 6. How we know it worked
+
+Baselines come from the assessment and are re-measured at the end of each stage. A stage that moves none of its metrics is not finished.
+
+| Metric | Baseline | Target |
+|---|---|---|
+| `compileScan` length | ~590 lines (`Compile.lean:922-1512`) | ≤ 250 |
+| `scanErr warnings` / `warnings` sites | 33 / ~75 | < 10 |
+| `residualizeAssignment` parameters | 14 | ≤ 8 |
+| `match storageKind` dispatches | 11 | 1 per checker core |
+| Hand-written error renderers | 6 named copies | 0 (derived `Repr`) |
+| Print-only `#print axioms` lines | 622 | 0, replaced by one allow-listed audit |
+| Differential harness inside `LeanNCD` | 2,250 lines | 0 |
+| Manifests failing `--check` | 34 of 87 | 0 of the live set |
+| Golden byte-identity | not available | empty diff gating every behaviour-preserving stage |
+| Dead code named in the review | see B1 | deleted |
+
+## 7. Parked register (not part of the stages until the owner says so)
+
+| Item | Cost | Why parked |
+|---|---|---|
+| Archive/delete `papers/` machine artifacts (~40 MB logs, 6 MB patches, 9 MB PDFs) | S, after A3 | readers listed in `architecture_review/10-docs-inventory.md`; manifests must not move first |
+| Archive `docs/superpowers`, index the ~340 semantics records, split `jax_scan_record.md` (3.2k lines) | M | ~19 Lean comments cite `docs/superpowers` by bare path; two trees exist |
+| Rewrite `SORRY_INVENTORY.md` / `realize.md` bodies, new AGENTS nodes for `DSL/Pipeline`, `Semantics/Source`, `Plan/ScanHistory`, trim cells over 1,500 chars, restructure the `jax_bridge` README | M | banners and corrections are done; the rewrite rides with the stages that touch those areas |
+| Naperian docs describing Lean files that do not exist; `papers/code_walkthrough.md` refresh or retire; two `IndexedRankedWitness*Audit` modules outside lakefile globs; `papers/course/lean/MiniTensorLogic.lean` in no target | S each | owner questions |
+| GPT-review findings carried forward unverified (assessment section 6) | S each | verify through A0 before use |
+
+## 8. Review points and risks
+
+- **Largest risk: byte-identity is only as strong as the captured fixtures.** A2 must include error values and warnings text, and the mutation check in its exit criterion must be run, or a refactor can pass while changing an unpinned behaviour.
+- **Second: manifest line anchors.** Comment-only and relocation edits shift them; budget a re-anchor pass per stage that touches scan or JAX text (decided by D8).
+- **Third: D2.** If the owner wants a verified compiler, Stage D9 and Stage E change character (translation validation becomes the goal and the harness-relocation in B5 should wait). If spec + oracle, B5 is as written.
+- **Unverified review claims** are the probes in A0; a stage that depends on one (C3 on P-1, C7 on P-5, D7 on P-9, B6 on P-8) must not start before that probe has an outcome.
