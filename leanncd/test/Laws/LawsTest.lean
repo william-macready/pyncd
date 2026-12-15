@@ -286,7 +286,12 @@ end NonCausal
 /-- `none` when the checked plan refuses; otherwise the plan's output environment. -/
 def planRun (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
     Option (HashMap String DenseTensor) :=
-  match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
+  -- declaration-aware signature where it exists: an external PREDICATE input is rejected under the all-`f64` one
+  -- (DifferentialTest `declAware`); a schedule whose decls it cannot type keeps the all-`f64` signature
+  let sig := match InputSignature.ofDenseInputsForDecls sched.decls inputs with
+    | .ok sg => sg
+    | .error _ => InputSignature.ofDenseInputs inputs
+  match prepareEvalPlan sched sig with
   | .error _ => none
   | .ok pp => match runPreparedDense pp inputs with
       | .ok r => some r.env
@@ -356,11 +361,103 @@ def diag35w : TLProgram := tlprog!{
   G[j, r +1, c +1] := G[j, r, c] + G[j, r, c - 1] + X[j]
 }
 
+/-- A max-plus 2-D scan (contraction over `j2`), unequal extents. -/
+def diagMax : TLProgram := tlprog!{
+  iter r = 3
+  iter c = 4
+  axis j : ℕ = 2
+  axis j2 : ℕ = 2
+  tensor f64 G(j, r, c), X(j), W(j2, j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := maxreduce(G[j2, r, c] · W[j2, j])
+}
+/-- A min-plus 2-D scan, other extents. -/
+def diagMin : TLProgram := tlprog!{
+  iter r = 2
+  iter c = 5
+  axis j : ℕ = 2
+  axis j2 : ℕ = 2
+  tensor f64 G(j, r, c), X(j), W(j2, j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := minreduce(G[j2, r, c] · W[j2, j])
+}
+/-- A Boolean (predicate) 2-D reachability scan. -/
+def diagBool : TLProgram := tlprog!{
+  iter r = 3
+  iter c = 4
+  axis j : ℕ = 2
+  axis j2 : ℕ = 2
+  predicate G(j, r, c), X(j), W(j2, j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := W[j2, j] · G[j2, r, c]
+}
+/-- THREE iteration axes, three extents. -/
+def diag3 : TLProgram := tlprog!{
+  iter r = 2
+  iter c = 3
+  iter d = 4
+  axis j : ℕ = 2
+  tensor f64 G(j, r, c, d), X(j), A(j)
+  G[j, 0, 0, 0] := X[j]
+  G[j, r +1, c +1, d +1] := G[j, r, c, d] · A[j] + X[j]
+}
+/-- Two states of a 2-D scan, the second reading the first. -/
+def diagTwo : TLProgram := tlprog!{
+  iter r = 3
+  iter c = 4
+  axis j : ℕ = 2
+  tensor f64 G(j, r, c), H(j, r, c), X(j), A(j)
+  G[j, 0, 0] := X[j]
+  H[j, 0, 0] := A[j]
+  G[j, r +1, c +1] := G[j, r, c] + X[j]
+  H[j, r +1, c +1] := H[j, r, c] · G[j, r, c]
+}
+/-- Reads one step back on `r` (a window along the first axis). -/
+def diagWinR : TLProgram := tlprog!{
+  iter r = 4
+  iter c = 3
+  axis j : ℕ = 2
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, r - 1, c] + X[j]
+}
+/-- Reads one step back on both axes. -/
+def diagWinRC : TLProgram := tlprog!{
+  iter r = 4
+  iter c = 3
+  axis j : ℕ = 2
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, r - 1, c - 1] · X[j]
+}
+
+def orderExtra : List (String × TLProgram × HashMap String DenseTensor) :=
+  let x2 : DenseTensor := ⟨[2], #[1.0, 2.0]⟩
+  let w22 : DenseTensor := ⟨[2, 2], #[0.5, -2.0, 1.0, 4.0]⟩
+  let x01 : DenseTensor := ⟨[2], #[1.0, 0.0]⟩
+  let w01 : DenseTensor := ⟨[2, 2], #[1.0, 0.0, 1.0, 1.0]⟩
+  [ ("diag35", diag35, HashMap.ofList [("X", x2)])
+  , ("diag35w", diag35w, HashMap.ofList [("X", x2)])
+  , ("diagMax", diagMax, HashMap.ofList [("X", x2), ("W", w22)])
+  , ("diagMin", diagMin, HashMap.ofList [("X", x2), ("W", w22)])
+  , ("diagBool", diagBool, HashMap.ofList [("X", x01), ("W", w01)])
+  , ("diag3", diag3, HashMap.ofList [("X", x2), ("A", ⟨[2], #[2.0, -1.5]⟩)])
+  , ("diagTwo", diagTwo, HashMap.ofList [("X", x2), ("A", ⟨[2], #[2.0, -1.5]⟩)])
+  , ("diagWinR", diagWinR, HashMap.ofList [("X", x2)])
+  , ("diagWinRC", diagWinRC, HashMap.ofList [("X", x2)]) ]
+
 def orderCorpus : List (String × ScheduledProgram × HashMap String DenseTensor) :=
   (handScheds.map fun (n, s, i) => (n, ScanCompileTest.explicitF64Sched s, i))
   ++ ((valueCorpus ++ NonCausal.all).filterMap fun (n, p, i) => (schedOf p).map (n, ·, i))
-  ++ ([("diag35", diag35), ("diag35w", diag35w)].filterMap fun (n, p) =>
-      (schedOf p).map (n, ·, HashMap.ofList [("X", ⟨[2], #[1.0, 2.0]⟩)]))
+  ++ (orderExtra.filterMap fun (n, p, i) => (schedOf p).map (n, ·, i))
+
+-- The programs of `orderExtra` are meant to be ADMITTED; one the plan refuses would silently drop out of L3.
+run_cmd do
+  let dropped := orderExtra.filterMap fun (n, p, i) =>
+    match schedOf p with
+    | some sch => match planRun sch i with | some _ => none | none => some s!"{n}: the plan refuses or fails"
+    | none => some s!"{n}: does not compile"
+  requireLaw "L3 extra programs are admitted" 5 orderExtra.length dropped
 
 /-- `some true`: admitted and invariant; `some false`: admitted and NOT invariant; `none`: not a
     multi-axis program or refused by the plan. -/
@@ -378,7 +475,7 @@ def axisOrderInvariant (c : String × ScheduledProgram × HashMap String DenseTe
 
 run_cmd do
   let r := orderCorpus.filterMap fun c => (axisOrderInvariant c).map (c.1, ·)
-  requireLaw "L3 axis order (admitted multi-axis scans)" 6 r.length (r.filterMap fun (n, ok) => if ok then none else some n)
+  requireLaw "L3 axis order (admitted multi-axis scans)" 13 r.length (r.filterMap fun (n, ok) => if ok then none else some n)
 
 
 /-! ## L5: batch lift (a leading batch axis commutes with evaluation) -/

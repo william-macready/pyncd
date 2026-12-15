@@ -128,5 +128,18 @@
   "expect": [
    "LAW L6 scan split VIOLATED"
   ]
+ },
+ {
+  "label": "A4-L3b (plan runs only as many steps as the first scan axis has)",
+  "task": "a4",
+  "file": "LeanNCD/Eval/Plan/Scan.lean",
+  "old": "  let domainSize := mixedRadixDomainSize c.stepExtents",
+  "new": "  let domainSize := c.stepExtents.getD 0 1",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L3 axis order (admitted multi-axis scans) VIOLATED"
+  ]
  }
 ]
