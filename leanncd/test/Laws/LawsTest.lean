@@ -1,0 +1,493 @@
+import Laws.Syntax
+import Eval.Plan.DifferentialTest
+import Eval.Plan.CtcExampleTest
+import Eval.Plan.ScanJaxGateTest
+import Eval.PropertyOracle.ScanGen
+import DSL.Pipeline.MaskPropagationTest
+import DSL.Pipeline.StateScatterTest
+
+/-!
+# Law tests (refactor program, Stage A4)
+
+Metamorphic laws that guard what Stages B-D are about to move. Each is checked over a corpus and FAILS THE
+BUILD with a counterexample; each is proven able to fail by a seeded mutant (`papers/a4_laws_mutations_post.json`).
+
+| Law | Statement | Guards |
+|---|---|---|
+| L1 α-invariance | renaming every tensor name leaves `compile` (and every value) unchanged | the name-keyed maps in the front end, `route`, collection |
+| L2 idempotence | `desugarStateScatter` and `propagateStepMasks` applied twice = applied once; the first is the identity off its precondition | the two source rewrites (C-stage rewrites of them) |
+| L3 axis order | permuting a scan's iteration axes leaves every admitted program's results unchanged | the checked plan's iteration order and causality admission |
+| L4 admission | a non-causal state read is refused by the plan | the causality checker |
+| L5 batch lift | a leading batch axis commutes with evaluation (vmap law) | position-dependent code in scan state geometry and scatter commit |
+| L6 scan split | independent states in one scan evolve as in separate scans | per-state bookkeeping in `compileScan` |
+
+The single-statement scan-unroll law and the plan-versus-reference differential already exist
+(`PropertyOracle/ScanOracle.lean`, `Eval/Plan/DifferentialTest.lean`) and are not repeated here.
+-/
+namespace LeanNCD.Laws
+open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std Lean Elab Command
+
+/-! ## Corpus -/
+
+abbrev ValueCase := String × TLProgram × HashMap String DenseTensor
+
+open LeanNCD.Eval.Plan.CtcExampleTest LeanNCD.Eval.Plan.ScatterSurfaceTest LeanNCD.Eval.Plan.B5NativeTest in
+def surfaceCases : List ValueCase :=
+  [ ("ctcShiftSum", ctcShiftSum, gsIn64 ctcShiftSumMainX ctcShiftSumMainExtra)
+  , ("ctcKSum", ctcKSum, gsIn64 ctcKSumMainX ctcKSumMainExtra)
+  , ("ctcShiftMax", ctcShiftMax, gsIn64 ctcShiftMaxMainX ctcShiftMaxMainExtra)
+  , ("ctcKMax", ctcKMax, gsIn64 ctcKMaxMainX ctcKMaxMainExtra)
+  , ("ctcShiftBool", ctcShiftBool, gsIn64 ctcShiftBoolMainX ctcShiftBoolMainExtra)
+  , ("ctcKBool", ctcKBool, gsIn64 ctcKBoolMainX ctcKBoolMainExtra)
+  , ("reachProg", ScanJaxGateTest.reachProg,
+      HashMap.ofList [("Edge", ⟨[6, 6], (Array.range 36).map fun k =>
+        if k / 6 + 1 == k % 6 then 1.0 else 0.0⟩)]) ]
+
+def valueCorpus : List ValueCase :=
+  (PropertyOracle.enumScanCases.zipIdx.map fun (c, i) => (s!"enumScanCase/{i}", c.prog, c.inputs))
+  ++ DifferentialTest.scanScatterPrograms.map (fun (n, p, i, _) => (s!"scanScatter/{n}", p, i))
+  ++ surfaceCases
+
+open LeanNCD.MaskPropagationTest LeanNCD.StateScatterTest in
+def rewriteCorpus : List (String × TLProgram) :=
+  [ ("kvGuarded", kvGuarded), ("kvUnguarded", kvUnguarded), ("kvWindowed", kvWindowed)
+  , ("kvNoWhere", kvNoWhere), ("kvOtherTuple", kvOtherTuple), ("kvNoStateRead", kvNoStateRead)
+  , ("kvUnaryState", kvUnaryState), ("kvTwoWriters", kvTwoWriters), ("wholeSequence", wholeSequence)
+  , ("upState", upState), ("stridedState", stridedState), ("upStateMax", upStateMax)
+  , ("upStateBool", upStateBool), ("upStateMixed", upStateMixed), ("upStateClash", upStateClash)
+  , ("extOnly", extOnly), ("groupCarry", groupCarry), ("groupMax", groupMax), ("groupMin", groupMin)
+  , ("groupNonlin", groupNonlin), ("groupTerms", groupTerms), ("groupMixed", groupMixed)
+  , ("groupExtScatter", groupExtScatter), ("groupExtNonlin", groupExtNonlin)
+  , ("groupNoTrigger", groupNoTrigger), ("loneTerm", loneTerm), ("groupTermsMax", groupTermsMax)
+  , ("groupTermsMixed", groupTermsMixed), ("groupBool", groupBool), ("groupSwapped", groupSwapped)
+  , ("groupOtherAxis", groupOtherAxis), ("diagState", diagState), ("diagStrided", diagStrided)
+  , ("diagExt", diagExt), ("diagGroup", diagGroup), ("crossScan", crossScan), ("aheadDiag", aheadDiag)
+  , ("aheadMulti", aheadMulti), ("aheadState", aheadState), ("handAheadExt", handAheadExt)
+  , ("handAheadState", handAheadState), ("handNow", handNow), ("handPost", handPost)
+  , ("zeroCoeff", zeroCoeff), ("shiftGroup", shiftGroup), ("shiftGroupMax", shiftGroupMax)
+  , ("shiftGroupMin", shiftGroupMin), ("shiftGroupBool", shiftGroupBool), ("shiftNonlin", shiftNonlin)
+  , ("shiftExt", shiftExt), ("shiftNeutral", shiftNeutral), ("shiftMixed", shiftMixed)
+  , ("shiftAhead", shiftAhead), ("srcFreeZero", srcFreeZero), ("srcFreeBias", srcFreeBias)
+  , ("srcFreeTwo", srcFreeTwo), ("srcFreeFirst", srcFreeFirst), ("srcFreeMulti", srcFreeMulti)
+  , ("srcFreeBeside", srcFreeBeside), ("srcFreePartial", srcFreePartial)
+  , ("constRowGroup", constRowGroup) ]
+  ++ valueCorpus.map (fun (n, p, _) => (n, p))
+
+/-- Report a law: throw with every counterexample, and refuse a vacuous corpus. -/
+def requireLaw (law : String) (minChecked : Nat) (checked : Nat) (bad : List String) : CommandElabM Unit := do
+  unless bad.isEmpty do
+    throwError s!"LAW {law} VIOLATED on {bad.length} case(s):\n{String.intercalate "\n" (bad.take 60)}"
+  logInfo s!"law {law}: {checked} case(s) checked"
+  unless checked ≥ minChecked do
+    throwError s!"LAW {law} is vacuous: it checked {checked} case(s), expected at least {minChecked}"
+
+/-! ## L1: α-invariance -/
+
+def prefixed (n : String) : String := "q_" ++ n
+
+/-- The routed morphism names its external ports after the tensors (`X0_0`, ...), so `compile` COMMUTES with
+    renaming rather than being unchanged: undoing the prefix on the renamed program's output gives the original. -/
+def reprStr {α} [Repr α] (a : α) : String := (repr a).pretty 1000000
+
+/-- `compile` is invariant under renaming; a program that fails to compile must still fail after renaming. -/
+def alphaCompile (p : TLProgram) : Option Bool :=
+  match p.compile.run 0, (renameTensors prefixed p).compile.run 0 with
+  | .ok a _, .ok b _ => some (reprStr a == (reprStr b).replace "q_" "")
+  | .error _ _, .error _ _ => none
+  | _, _ => some false
+
+def alphaValues (c : ValueCase) : Option Bool :=
+  let (_, p, inp) := c
+  match TLProgram.eval p.explicitF64 inp, TLProgram.eval (renameTensors prefixed p).explicitF64 (renameEnv prefixed inp) with
+  | .ok a, .ok b => some (a.env.toList.all fun (k, t) => match b.env[prefixed k]? with
+      | some u => bitEq t u | none => false)
+  | .error _, .error _ => none
+  | _, _ => some false
+
+run_cmd do
+  let src := rewriteCorpus.filterMap fun (n, p) => (alphaCompile p).map (n, ·)
+  requireLaw "L1 alpha-compile" 40 src.length (src.filterMap fun (n, ok) => if ok then none else some n)
+  let val := valueCorpus.filterMap fun c => (alphaValues c).map (c.1, ·)
+  requireLaw "L1 alpha-values" 20 val.length (val.filterMap fun (n, ok) => if ok then none else some n)
+
+/-! ## L2: idempotence of the two source rewrites -/
+
+def toResolved : TLProgram → FreshM ResolvedProgram :=
+  assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=> checkScatterNonlin
+
+def desugarIdempotent (p : TLProgram) : Option Bool :=
+  match ((do let b ← toResolved p; let d1 ← desugarStateScatter b; let d2 ← desugarStateScatter d1
+             pure (d1, d2)) : FreshM (ResolvedProgram × ResolvedProgram)).run 0 with
+  | .ok (d1, d2) _ => some (d1.decls == d2.decls && d1.stmts == d2.stmts && d1.scanSeeds == d2.scanSeeds)
+  | .error _ _ => none
+
+/-- A statement can trigger the rewrite only if it is a `scatter` or writes through an affine LHS slot. -/
+def mayScatter : Stmt → Bool
+  | .scatter .. => true
+  | .assign _ slots _ => slots.any (fun | .affine _ => true | _ => false)
+  | _ => false
+
+/-- Off its precondition (no scatter, no affine LHS slot anywhere) `desugarStateScatter` changes nothing. -/
+def desugarIdentityOff (p : TLProgram) : Option Bool :=
+  if p.stmts.any mayScatter then none else
+  match ((do let b ← toResolved p; let d ← desugarStateScatter b; pure (b, d)) :
+      FreshM (ResolvedProgram × ResolvedProgram)).run 0 with
+  | .ok (b, d) _ => some (b.decls == d.decls && b.stmts == d.stmts && d.scanSeeds.isEmpty)
+  | .error _ _ => none
+
+def scanStmtEq : ScanStmt → ScanStmt → Bool
+  | .plain a, .plain b => a == b
+  | .scan n ax b r f, .scan n' ax' b' r' f' => n == n' && ax == ax' && b == b' && r == r' && f == f'
+  | .scanPre n ax tc, .scanPre n' ax' tc' => n == n' && ax == ax' && tc == tc'
+  | _, _ => false
+
+def toScanProgram : TLProgram → FreshM ScanProgram :=
+  toResolved >=> desugarStateScatter >=> lowerArith >=> finalizeScans
+
+def masksIdempotent (p : TLProgram) : Option Bool :=
+  match (toScanProgram p).run 0 with
+  | .ok sp _ =>
+    let a := propagateStepMasks sp
+    let b := propagateStepMasks a
+    some (a.stmts.length == b.stmts.length && (a.stmts.zip b.stmts).all fun (x, y) => scanStmtEq x y)
+  | .error _ _ => none
+
+run_cmd do
+  let ds := rewriteCorpus.filterMap fun (n, p) => (desugarIdempotent p).map (n, ·)
+  requireLaw "L2 desugarStateScatter idempotent" 40 ds.length (ds.filterMap fun (n, ok) => if ok then none else some n)
+  let id := rewriteCorpus.filterMap fun (n, p) => (desugarIdentityOff p).map (n, ·)
+  requireLaw "L2 desugarStateScatter identity off precondition" 10 id.length (id.filterMap fun (n, ok) => if ok then none else some n)
+  let ms := rewriteCorpus.filterMap fun (n, p) => (masksIdempotent p).map (n, ·)
+  requireLaw "L2 propagateStepMasks idempotent" 40 ms.length (ms.filterMap fun (n, ok) => if ok then none else some n)
+
+
+/-! ## Non-causal programs (verbatim from the A0 probes P-1 and P-3) -/
+
+namespace NonCausal
+/-- Plan/AGENTS: "still accepted by the reference": `S[j,l+1] := S[j,2*l]`. -/
+def c1 : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 S(j, l), X(j)
+  S[j, 0] := X[j]
+  S[j, l +1] := S[j, 2*l]
+}
+/-- Same-step read of a state written earlier in the step, through `2*l`. -/
+def c2 : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 A(j, l), B(j, l), X(j)
+  A[j, 0] := X[j]
+  B[j, 0] := X[j]
+  A[j, l +1] := A[j, l] + X[j]
+  B[j, l +1] := A[j, 2*l]
+}
+/-- Same, through the F15 unmerged look-ahead `2*l - l + 1` (= l+1). -/
+def c3 : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 A(j, l), B(j, l), X(j)
+  A[j, 0] := X[j]
+  B[j, 0] := X[j]
+  A[j, l +1] := A[j, l] + X[j]
+  B[j, l +1] := A[j, 2*l - l + 1]
+}
+/-- 2-D, NON-causal: cell (r+1,c+1) reads (r+2, c), written by step (r+1, c-1): computed before step
+    (r,c) only if axis r iterates fastest. -/
+def c4 : TLProgram := tlprog!{
+  iter r = 4
+  iter c = 4
+  axis j : ℕ = 1
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, 2*r - r + 2, c] + X[j]
+}
+/-- 2-D, causal but read through an unmerged form: (r+1, c) is written by step (r, c-1). -/
+def c5 : TLProgram := tlprog!{
+  iter r = 4
+  iter c = 4
+  axis j : ℕ = 1
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, 2*r - r + 1, c] + X[j]
+}
+/-- 2-D, the mirror of c4 on the other axis: reads (r, c+2), written by step (r-1, c+1). -/
+def c6 : TLProgram := tlprog!{
+  iter r = 4
+  iter c = 4
+  axis j : ℕ = 1
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, r, 2*c - c + 2] + X[j]
+}
+
+def X2 : DenseTensor := ⟨[2], #[1.0, 10.0]⟩
+def X1 : DenseTensor := ⟨[1], #[1.0]⟩
+
+-- (a) STATE look-ahead, unmerged form.
+def stateAheadUnmerged : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, 2*t - t + 1]
+}
+-- (a') control: the same read written as a shift.
+def stateAheadShift : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t + 1]
+}
+-- (b) EXTERNAL look-ahead, unmerged form.
+def extAheadUnmerged : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t] + U[o, 2*t - t + 1]
+}
+-- (b') control: shift form.
+def extAheadShift : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t] + U[o, t + 1]
+}
+-- (c) two-statement coupled state look-ahead, unmerged: B reads A's slot t+1 written earlier in the step.
+def coupledAheadUnmerged : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 A(o, t), B(o, t), X(o)
+  A[o, 0] := X[o]
+  B[o, 0] := X[o]
+  A[o, t +1] := A[o, t] + X[o]
+  B[o, t +1] := A[o, 2*t - t + 1]
+}
+
+
+def Xp : DenseTensor := ⟨[2], #[1.0, 10.0]⟩
+
+/-- Every program here reads a scan state at a coordinate its own step has not yet produced. -/
+def all : List ValueCase :=
+  [ ("C1 S[j,l+1] := S[j,2*l]", c1, HashMap.ofList [("X", X2)])
+  , ("C2 B reads A[j,2*l] written earlier in the step", c2, HashMap.ofList [("X", X2)])
+  , ("C3 B reads A[j,2*l-l+1]", c3, HashMap.ofList [("X", X2)])
+  , ("C4 2-D G[r+2,c]", c4, HashMap.ofList [("X", X1)])
+  , ("C6 2-D G[r,c+2]", c6, HashMap.ofList [("X", X1)])
+  , ("P3a Z[o,2*t-t+1]", stateAheadUnmerged, HashMap.ofList [("X", Xp)])
+  , ("P3c coupled A[o,2*t-t+1]", coupledAheadUnmerged, HashMap.ofList [("X", Xp)]) ]
+end NonCausal
+
+/-! ## Plan and reference helpers -/
+
+/-- `none` when the checked plan refuses; otherwise the plan's output environment. -/
+def planRun (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
+    Option (HashMap String DenseTensor) :=
+  match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
+  | .error _ => none
+  | .ok pp => match runPreparedDense pp inputs with
+      | .ok r => some r.env
+      | .error _ => none
+
+def refRun (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
+    Option (HashMap String DenseTensor) :=
+  (evalScheduled sched inputs).toOption.map (·.env)
+
+def envBitEq (a b : HashMap String DenseTensor) : Bool :=
+  a.size == b.size && a.toList.all fun (k, t) => match b[k]? with | some u => bitEq t u | none => false
+
+def schedOf (p : TLProgram) : Option ScheduledProgram :=
+  match p.explicitF64.compileToScheduled.run 0 with | .ok s _ => some s | .error _ _ => none
+
+/-! ## L4: a non-causal state read is refused by the plan -/
+
+def refusedNonCausal (c : ValueCase) : Option Bool :=
+  let (_, p, inp) := c
+  match schedOf p with
+  | none => none
+  | some sched => match prepareEvalPlan sched (InputSignature.ofDenseInputs inp) with
+      | .error f => some (match f.cause with | .scan (.stateReadNotCausal ..) => true | _ => false)
+      | .ok _ => some false
+
+run_cmd do
+  let r := NonCausal.all.filterMap fun c => (refusedNonCausal c).map (c.1, ·)
+  requireLaw "L4 admission (non-causal state reads are refused)" 7 r.length (r.filterMap fun (n, ok) => if ok then none else some n)
+
+/-! ## L3: permuting a scan's iteration axes leaves admitted results unchanged -/
+
+def permuteAxes (sched : ScheduledProgram) : ScheduledProgram :=
+  { sched with stmts := sched.stmts.map fun
+      | .scan nm axes base recur aff => .scan nm axes.reverse base recur aff
+      | s => s }
+
+def maxAxes (sched : ScheduledProgram) : Nat :=
+  sched.stmts.foldl (fun m s => match s with | .scan _ ax .. => max m ax.length | _ => m) 0
+
+open LeanNCD.Eval.Plan.ScanCompileTest in
+def handScheds : List (String × ScheduledProgram × HashMap String DenseTensor) :=
+  [ ("coupled", coupledSched, coupledInputs), ("contract", contractSched, contractInputs)
+  , ("deepHistory", deepHistorySched, deepHistoryInputs), ("axisPos", axisPosSched, axisPosInputs)
+  , ("multiBase", multiBaseSched, multiBaseInputs), ("twoScans", twoScanSched, twoScanInputs)
+  , ("coupledScan", coupledScan, coupledScanInputs)
+  , ("interleavedAxiswise", interleavedAxiswise, interleavedAxiswiseInputs)
+  , ("scratchToScratchToState", scratchToScratchToState, scratchToScratchToStateInputs) ]
+
+/-- 2-D, admitted, UNEQUAL extents: the diagonal recurrence makes every cell depend on the step before it on BOTH axes,
+    so any iteration order that is lexicographic in the (permuted) axes gives the same values, and a wrong direction on
+    any one axis does not (the extents differ, so swapping the axes cannot hide it). -/
+def diag35 : TLProgram := tlprog!{
+  iter r = 3
+  iter c = 5
+  axis j : ℕ = 2
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, r, c] · X[j] + X[j]
+}
+/-- Same shape with the contraction replaced by a window read (offset -1 on `c`). -/
+def diag35w : TLProgram := tlprog!{
+  iter r = 3
+  iter c = 5
+  axis j : ℕ = 2
+  tensor f64 G(j, r, c), X(j)
+  G[j, 0, 0] := X[j]
+  G[j, r +1, c +1] := G[j, r, c] + G[j, r, c - 1] + X[j]
+}
+
+def orderCorpus : List (String × ScheduledProgram × HashMap String DenseTensor) :=
+  (handScheds.map fun (n, s, i) => (n, ScanCompileTest.explicitF64Sched s, i))
+  ++ ((valueCorpus ++ NonCausal.all).filterMap fun (n, p, i) => (schedOf p).map (n, ·, i))
+  ++ ([("diag35", diag35), ("diag35w", diag35w)].filterMap fun (n, p) =>
+      (schedOf p).map (n, ·, HashMap.ofList [("X", ⟨[2], #[1.0, 2.0]⟩)]))
+
+/-- `some true`: admitted and invariant; `some false`: admitted and NOT invariant; `none`: not a
+    multi-axis program or refused by the plan. -/
+def axisOrderInvariant (c : String × ScheduledProgram × HashMap String DenseTensor) : Option Bool :=
+  let (_, s, i) := c
+  if maxAxes s < 2 then none else
+  match planRun s i with
+  | none => none
+  | some r0 =>
+    let s' := permuteAxes s
+    let planOk := match planRun s' i with | some r1 => envBitEq r0 r1 | none => false
+    let refOk := match refRun s i, refRun s' i with
+      | some a, some b => envBitEq a b | _, _ => false
+    some (planOk && refOk)
+
+run_cmd do
+  let r := orderCorpus.filterMap fun c => (axisOrderInvariant c).map (c.1, ·)
+  requireLaw "L3 axis order (admitted multi-axis scans)" 6 r.length (r.filterMap fun (n, ok) => if ok then none else some n)
+
+
+/-! ## L5: batch lift (a leading batch axis commutes with evaluation) -/
+
+def batchedInputs (inp : HashMap String DenseTensor) : HashMap String DenseTensor × HashMap String DenseTensor :=
+  let rev := inp.fold (fun m k t => m.insert k (reversed t)) {}
+  (rev, inp.fold (fun m k t => m.insert k (stack [t, rev.getD k t])) {})
+
+/-- `none`: not liftable, or the single program does not evaluate. `some false`: batch `b` of the lifted
+    run differs from the run on batch `b`'s inputs, or the lifted program fails to evaluate. -/
+def batchLiftCommutes (c : ValueCase) : Option Bool :=
+  let (_, p, inp) := c
+  let pe := p.explicitF64
+  match batchLift 2 pe with
+  | none => none
+  | some lp =>
+    let (inp1, stacked) := batchedInputs inp
+    match TLProgram.eval pe inp, TLProgram.eval pe inp1 with
+    | .ok r0, .ok r1 =>
+      match TLProgram.eval lp stacked with
+      | .error _ => some false
+      | .ok rb => some (r0.env.toList.all fun (k, t0) =>
+          inp.contains k ||
+          match r1.env[k]?, rb.env[k]? with
+          | some t1, some tb => bitEq (unstack 0 tb) t0 && bitEq (unstack 1 tb) t1
+          | _, _ => false)
+    | _, _ => none
+
+run_cmd do
+  let r := valueCorpus.filterMap fun c => (batchLiftCommutes c).map (c.1, ·)
+  requireLaw "L5 batch lift" 10 r.length (r.filterMap fun (n, ok) => if ok then none else some n)
+
+/-! ## L6: independent states in one scan evolve as in separate scans -/
+
+def splitBoth : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 S(j, l), U(j, l), X(j), Y(j), A(j), B(j)
+  S[j, 0] := X[j]
+  S[j, l +1] := S[j, l] · A[j]
+  U[j, 0] := Y[j]
+  U[j, l +1] := relu(U[j, l] · B[j])
+}
+def splitS : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 S(j, l), X(j), A(j)
+  S[j, 0] := X[j]
+  S[j, l +1] := S[j, l] · A[j]
+}
+def splitU : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 U(j, l), Y(j), B(j)
+  U[j, 0] := Y[j]
+  U[j, l +1] := relu(U[j, l] · B[j])
+}
+def splitIn : HashMap String DenseTensor :=
+  HashMap.ofList [("X", ⟨[2], #[1.0, 2.0]⟩), ("Y", ⟨[2], #[-1.0, 3.0]⟩),
+                  ("A", ⟨[2], #[2.0, -1.5]⟩), ("B", ⟨[2], #[-2.0, 0.5]⟩)]
+
+/-- One split case: run the combined program and each part on the same inputs; every part's state must
+    be bit-identical to the same state in the combined run. -/
+def splitCheck (label : String) (combined : TLProgram) (parts : List (String × TLProgram))
+    (inp : HashMap String DenseTensor) : List String :=
+  match schedOf combined, parts.mapM (fun (_, p) => schedOf p) with
+  | some b, some ps =>
+    match planRun b inp, ps.mapM (planRun · inp) with
+    | some rb, some rs =>
+      (parts.zip rs).filterMap fun ((nm, _), r) =>
+        if (rb[nm]?.map fun t => (r[nm]?.map (bitEq t)).getD false).getD false then none
+        else some s!"{label}: {nm} differs when it shares the scan"
+    | _, _ => [s!"{label}: the plan refused or failed to run a split program"]
+  | _, _ => [s!"{label}: a split program does not compile"]
+
+/-- Mixed algebras: a real state and a max-plus state in one scan, each evolving as in its own scan. -/
+def mixBoth : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 S(j, l), M(k, l), X(j), Y(j), A(j), W(j, k)
+  S[j, 0] := X[j]
+  S[j, l +1] := S[j, l] · A[j]
+  M[k, 0] := Y[k]
+  M[k, l +1] := maxreduce(M[j, l] · W[j, k])
+}
+def mixS : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  tensor f64 S(j, l), X(j), A(j)
+  S[j, 0] := X[j]
+  S[j, l +1] := S[j, l] · A[j]
+}
+def mixM : TLProgram := tlprog!{
+  iter l = 4
+  axis j : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 M(k, l), Y(j), W(j, k)
+  M[k, 0] := Y[k]
+  M[k, l +1] := maxreduce(M[j, l] · W[j, k])
+}
+def mixIn : HashMap String DenseTensor :=
+  HashMap.ofList [("X", ⟨[2], #[1.0, 2.0]⟩), ("Y", ⟨[2], #[-1.0, 3.0]⟩), ("A", ⟨[2], #[2.0, -1.5]⟩),
+                  ("W", ⟨[2, 2], #[0.5, -2.0, 1.0, 4.0]⟩)]
+
+def splitLaw : List String :=
+  splitCheck "real/real" splitBoth [("S", splitS), ("U", splitU)] splitIn
+  ++ splitCheck "real/max-plus" mixBoth [("S", mixS), ("M", mixM)] mixIn
+
+run_cmd requireLaw "L6 scan split" 2 2 splitLaw
+
+end LeanNCD.Laws
