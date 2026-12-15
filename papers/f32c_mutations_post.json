@@ -139,28 +139,28 @@
     "label": "Q11 (f32 block axiswise checked as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "| .float32 => checkAxiswiseF32 block.tensorSigs a) with",
-    "new": "| .float32 => checkAxiswise block.tensorSigs a) with",
+    "old": "| .float32 => checkAxiswiseF32 block.tensorSigs a block.contextShape.size) with",
+    "new": "| .float32 => checkAxiswise block.tensorSigs a block.contextShape.size) with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:256:0: Expression",
-      "ScanDense32Test.lean:258:0: Expression"
+      "ScanDense32Test.lean:255:0: Expression",
+      "ScanDense32Test.lean:257:0: Expression"
     ]
   },
   {
     "label": "Q12 (binary32 state zero-init is +1, not +0)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "runDenseScanWith (0.0 : Float32) runDenseBlock32",
-    "new": "runDenseScanWith (1.0 : Float32) runDenseBlock32",
+    "old": "runDenseScanWith (0.0 : Float32) (Float32.ofBits 0xff800000) (Float32.ofBits 0x7f800000)",
+    "new": "runDenseScanWith (1.0 : Float32) (Float32.ofBits 0xff800000) (Float32.ofBits 0x7f800000)",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:219:0: Expression",
-      "ScanDense32Test.lean:268:0: Expression"
+      "ScanDense32Test.lean:218:0: Expression",
+      "ScanDense32Test.lean:267:0: Expression"
     ]
   },
   {

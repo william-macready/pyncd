@@ -8,7 +8,11 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import live_manifests  # noqa: E402
 
 EXTERNAL = {"Mathlib", "Lean", "Std", "LSpec", "Init", "Batteries"}
 LOCATOR = re.compile(r"([A-Za-z0-9_./]+\.lean):\d+:\d+")
@@ -158,7 +162,10 @@ def report(repo: Path, changed: set[str]) -> list[str]:
     manifests = set()
     totals = {"lean": 0, "python": 0}
     counts = {"lean": 0, "python": 0}
-    for manifest in sorted((repo / "papers").rglob("*mutations*.json")):
+    live = live_manifests.load(repo)  # None (no registry, e.g. a synthetic test repo): every manifest counts
+    paths = (sorted(repo / p for p, _ in live) if live is not None
+             else sorted((repo / "papers").rglob("*mutations*.json")))
+    for manifest in paths:
         entries = json.loads(manifest.read_text())
         if not isinstance(entries, list):
             continue

@@ -61,8 +61,8 @@
   "label": "JS-T1-05 (scatter support gate not applied)",
   "task": "T1",
   "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
-  "old": "  requireJaxScatterSupport sigs nodeIndex checked\n  let s := checked.plan",
-  "new": "  let s := checked.plan",
+  "old": "  requireJaxScatterSupport sigs nodeIndex checked\n  renderScatterRecord nodeIndex checked.plan",
+  "new": "  renderScatterRecord nodeIndex checked.plan",
   "targets": [
    "JaxExperiment"
   ],
@@ -74,7 +74,7 @@
   "label": "JS-T1-06 (checkJaxScatterSupport skips the compute-half policy)",
   "task": "T1",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
-  "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false false profile\n",
+  "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext profile\n",
   "new": "  pure ()\n",
   "targets": [
    "Eval.Plan.ExecutableTest",

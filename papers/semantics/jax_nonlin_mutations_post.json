@@ -3,28 +3,28 @@
   "label": "JN-T1-01 (include table in reversed row-major order)",
   "task": "T1",
   "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
-  "old": "        .ok (some ((DenseTensor.allCoords a.shape.toList).toArray.map fun c => if inc c then 1 else 0))",
-  "new": "        .ok (some ((DenseTensor.allCoords a.shape.toList).toArray.reverse.map fun c => if inc c then 1 else 0))",
+  "old": "      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
+  "new": "      | .ok inc => return some (coords.reverse.map fun c => if inc c then 1 else 0)",
   "targets": [
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2489:0: Expression",
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2501:0: Expression"
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2697:0: Expression",
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2709:0: Expression"
   ]
  },
  {
   "label": "JN-T1-02 (include table inverted: masked coordinates included)",
   "task": "T1",
   "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
-  "old": "fun c => if inc c then 1 else 0))",
-  "new": "fun c => if inc c then 0 else 1))",
+  "old": "      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
+  "new": "      | .ok inc => return some (coords.map fun c => if inc c then 0 else 1)",
   "targets": [
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2489:0: Expression",
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2501:0: Expression"
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2697:0: Expression",
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2709:0: Expression"
   ]
  },
  {
@@ -96,13 +96,13 @@
   "label": "JN-T1-08 (a mask the worker refuses fails open: rendered unmasked)",
   "task": "T1",
   "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
-  "old": "    | .error e => .error (.axiswiseIncludeRefused nodeIndex e)",
-  "new": "    | .error _ => .ok none",
+  "old": "      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
+  "new": "      | .error _ => return none\n      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "targets": [
    "JaxExperiment"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2519:0: Expression"
+   "error: experiments/jax_bridge/EvalPlanCodegen.lean:2727:0: Expression"
   ]
  }
 ]

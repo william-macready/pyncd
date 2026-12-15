@@ -99,6 +99,13 @@ leanncd/scripts/mutation-impact.py --repo <checkout> --since <git-rev>` (or `--f
 reports advisory impact; UNKNOWN entries still need running, UNMATCHED files (a non-doc file no entry
 depends on, e.g. a runner script) mean the selector cannot say, and no gate is skipped.
 
+**Live vs history manifests (D8).** Only the manifests listed in `leanncd/scripts/live-manifests.txt` (scan, JAX
+emitter/runtime, f32 scan) are *live*: `python3 leanncd/scripts/check-live-manifests.py` (a step of `full-build.sh`)
+fails if any listed manifest's `old` text no longer occurs exactly once, and the impact selector reads only them. Every
+other `papers/**/*mutations*.json` is history (frozen evidence of a closed slice; its `--check` may fail). A refactor
+that edits text a live manifest anchors on re-anchors that entry in the same commit. `--check` and the gate verify
+anchors, not that a mutant is still killed: re-run an entry (`mutation-manifest.sh`) after re-anchoring it.
+
 The controlling session should invoke mutation cycles directly rather than delegating the shell
 command to a subagent: subagent permission scope is loaded from the creator session's worktree,
 which may predate these allow rules even when the target implementation worktree contains them.
