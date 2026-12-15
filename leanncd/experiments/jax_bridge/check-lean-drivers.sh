@@ -23,8 +23,13 @@ if [[ ! -x "$LAKE" ]]; then
   exit 1
 fi
 
-OUT=$(mktemp -d "${TMPDIR:-/tmp}/jax-driver-check.XXXXXX")
-trap 'rm -rf "$OUT"' EXIT
+# DRIVER_OUT_DIR=<dir> keeps the generated files there (golden/golden.sh hashes them); default is a temp dir.
+if [[ -n "${DRIVER_OUT_DIR:-}" ]]; then
+  OUT=$DRIVER_OUT_DIR; mkdir -p "$OUT"
+else
+  OUT=$(mktemp -d "${TMPDIR:-/tmp}/jax-driver-check.XXXXXX")
+  trap 'rm -rf "$OUT"' EXIT
+fi
 
 cd "$LEANNCD_ROOT" || exit 1
 

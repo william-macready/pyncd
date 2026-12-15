@@ -11,3 +11,4 @@ spikes/AxisBSurfaceZeroExtentProbe.lean | evidence for papers/pre_scatter_backen
 spikes/AxisBWriteGeometryProbe.lean | evidence for papers/pre_scatter_backend_audit.md; superseded
 spikes/AxisBZeroExtentProbe.lean | evidence for papers/pre_scatter_backend_audit.md; superseded
 spikes/BrNF.lean | parked spike, conclusion folded into Base/Br.lean; no importer
+golden/GoldenCapture.lean | driver run by golden/golden.sh (`lake env lean --run`); outside every lib by design

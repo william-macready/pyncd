@@ -259,6 +259,7 @@ JAX emission**: the one-command gate is `bash leanncd/scripts/full-build.sh` (bu
 | Design history and past decisions | `docs/superpowers/plans/`, `docs/superpowers/specs/`; slice records in `../papers/` |
 | Build the project | `bash leanncd/scripts/lake-build.sh <checkout>/leanncd` (see "Invoking Lake" and the Mathlib cold-build pitfall above) |
 | Run the full gate (all libraries + drivers + coverage) | `bash leanncd/scripts/full-build.sh [leanncd-dir]`; the coverage check alone is `python3 leanncd/scripts/check-build-coverage.py` |
+| Check a behaviour-preserving refactor for byte-identity (plans, errors, values, JAX text) | `bash leanncd/golden/golden.sh check` (README in `golden/`); `capture` only for a deliberate behaviour change |
 | Run the test suite | the same command: `Tests` is a default target and elaboration fires every `#guard`/`example`/`#print axioms` |
 | Experimental/scratch work | `spikes/`: gitignored (`spikes/*`) except thirteen tracked files, all off every target: `BrNF.lean` (parked) and twelve pre-Scatter audit probes with captured `.output.txt` (evidence for `../papers/pre_scatter_backend_audit.md`; they can rot silently). The ignore pattern must stay `spikes/*`, not `spikes/`, or the `!` negations stop working for untracked paths |
 
