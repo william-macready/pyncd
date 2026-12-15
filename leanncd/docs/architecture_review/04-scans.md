@@ -224,10 +224,10 @@ Mutation manifests anchor on exact source text (`"old": "  row.getD ctxPos 0 == 
 ## 6. Open questions for the owner, and unverified claims
 
 **Questions**
-1. **Reference independence scope.** Must the reference evaluator's *structural refusals* stay independently implemented (as an oracle), or only its *value semantics*? This decides P3-a and whether P2-c may touch `Eval/Scan.lean`.
-2. **Reference snapshot semantics (F8).** Should the reference adopt the immutable pre-step snapshot (one line: read from a frozen `work`) so that agreement no longer depends on causality? Or should it gain the plan's causality check so that `S[j,l+1] := S[j,2*l]` is refused on both paths?
+1. **Reference independence scope.** Must the reference evaluator's *structural refusals* stay independently implemented (as an oracle), or only its *value semantics*? This decides P3-a and whether P2-c may touch `Eval/Scan.lean`. **Decided 2026-12-14 (`../refactor_program.md` section 3): D5: values stay independent; no shared refusal family (A0 probe P-1 found no divergence).**
+2. **Reference snapshot semantics (F8).** Should the reference adopt the immutable pre-step snapshot (one line: read from a frozen `work`) so that agreement no longer depends on causality? Or should it gain the plan's causality check so that `S[j,l+1] := S[j,2*l]` is refused on both paths? **[A0 probe P-1: the reference accepts it and the plan refuses it; on admitted programs the two agree exactly, so no change is needed now.]**
 3. **Source-free slot on `.constant`.** `StateScatter.hasSourceFreeSlot` excludes `scatterAffineClass = .constant`; the reference's `affineWithoutSource` does not. Is a `[=n]` slot guaranteed rewritten by `lowerArith` before the reference sees it? (Not verified.)
-4. **Mutation manifests.** Should they be re-anchored per refactor stage (cost per stage) or frozen as archival evidence?
+4. **Mutation manifests.** Should they be re-anchored per refactor stage (cost per stage) or frozen as archival evidence? **Decided 2026-12-14 (`../refactor_program.md` section 3): D8: triage; scan, state-scatter, CTC and JAX manifests stay live.**
 5. **`ScanStmt.scan` record (P3-b).** Is the ~196-site test churn acceptable if done with a pattern abbreviation?
 
 **Not verified / not read**
@@ -235,5 +235,5 @@ Mutation manifests anchor on exact source text (`"old": "  row.getD ctxPos 0 == 
 - `Block.lean`'s four-guard argument (`nonlinearSourceNotLocalAssignment` etc.) was read only through `checkScanCore`'s docstring.
 - `Prepared.lean`/`Check.lean` scan paths were grepped only (they hold no scan logic beyond `destSlot` collection and `dtypeAdmitted`).
 - `finalizeScans` was read for classification and causality; its component/union-find logic was not audited.
-- F8's observable divergence is inferred from the code; no program demonstrating it was run (builds were forbidden).
+- F8's observable divergence is inferred from the code; no program demonstrating it was run (builds were forbidden). **[A0 probe P-1 ran 47 admitted fixtures and hand-built non-causal programs: no divergence on admitted programs; the plan refuses every non-causal one.]**
 - The equality claims behind P1-c (`stepMaskOf` ≡ `soleConsumerMask`) and P1-d (inline `dimShape` ≡ `scanStateShape`) are from reading. Confirm them with the byte-identity capture before deleting either copy.

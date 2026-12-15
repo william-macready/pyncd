@@ -295,13 +295,13 @@ TLProgram.compileToScheduled ──► Eval / Eval.Plan / JAX codegen    (the re
 
 **Questions for the owner**
 
-1. **Is the routed `ThreadedComposed` → `Br` path a product goal or a historical milestone?** If it is not a goal, P1-a can extend to moving `route`, `RouteSpec` and Bridge into the nondefault lib. That is about 1,500 DSL lines (RouteSpec 874 plus the `route`/`buildStep` part of Lowering) plus 2,368 Bridge lines, and the codec would stop constraining pipeline edits (F7-d). If it is a goal, P3-c (a faithful `BrOp` plus `⟦-⟧`) is the work that makes it mean something.
-2. **Is there any consumer, current or planned, of Lean-written acset CSV for Python?** None exists today. If none is planned, the synthetic codec (1,625 lines) exists only to prove its own round trip.
+1. **Is the routed `ThreadedComposed` → `Br` path a product goal or a historical milestone?** If it is not a goal, P1-a can extend to moving `route`, `RouteSpec` and Bridge into the nondefault lib. That is about 1,500 DSL lines (RouteSpec 874 plus the `route`/`buildStep` part of Lowering) plus 2,368 Bridge lines, and the codec would stop constraining pipeline edits (F7-d). If it is a goal, P3-c (a faithful `BrOp` plus `⟦-⟧`) is the work that makes it mean something. **Decided 2026-12-14 (`../refactor_program.md` section 3): D1: historical; quarantine in B6.**
+2. **Is there any consumer, current or planned, of Lean-written acset CSV for Python?** None exists today. If none is planned, the synthetic codec (1,625 lines) exists only to prove its own round trip. **[Largely answered by D1 (ACSet is historical); D11 stays formally open until Stage E.]**
 3. **Should the categorical propositions (8.7 scan-as-catamorphism, 8.8 batch-lift) be re-homed as executable law tests (P1-c)** in place of the class-level restatements?
-4. **`recurMorphism`: keep or delete?** (P3-b)
+4. **`recurMorphism`: keep or delete?** (P3-b) **Decided 2026-12-14 (`../refactor_program.md` section 3): D4: remove.**
 
 **Claims not verified**
-- That removing `import Mathlib` from `SizeExpr` compiles without other changes. I did not build; builds were prohibited. Only the existence of core deriving handlers was checked.
+- That removing `import Mathlib` from `SizeExpr` compiles without other changes. I did not build; builds were prohibited. Only the existence of core deriving handlers was checked. **[A0 probe P-8: `SizeExpr.lean` compiles with `import Lean` alone; downstream DSL modules not rebuilt (B6).]**
 - That `route`/`RouteSpec` are used by nothing executable beyond `RouteFragments`' shared helpers. I verified that `route`/`routeCore`/`compile` have no Eval/Semantics/codegen consumer. I did not check whether `Collect.lean` (which imports `RouteFragments`) needs anything route-only.
 - The "same `BrMorph` for `exp(X)` and `X`" example is inferred from the op-selection code (`Lowering.lean:464-476`) and `BrOp`'s constructors. It was not executed.
 - That Mathlib's `MonoidalRightAction` laws match `DGradedColoredPROP`'s conventions: `α` composes the grading as `Q ⊗ P`, and `D` is used through `Dᵒᵖ`. Adapting may need an opposite or reversed action.

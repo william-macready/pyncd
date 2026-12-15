@@ -388,15 +388,15 @@ Every item is meant to preserve behaviour unless it says otherwise. "Acceptance"
 
 ## 6. Open questions and unverified claims
 
-- **Kinds (F1).** Are axis kinds meant to be semantic (ℕ vs ℝ), or vestigial? This decides between resolving and deleting.
+- **Kinds (F1).** Are axis kinds meant to be semantic (ℕ vs ℝ), or vestigial? This decides between resolving and deleting. **Decided 2026-12-14 (`../refactor_program.md` section 3): D3 and probe P-2: not semantic, delete.**
 - **Collector proofs (F4).** May the owner retire the "forward infrastructure" `map_uid_eq`/fusion lemmas? Which planned E1 consumer were they for (`papers/restructure_suggestions.md`)?
-- **`recurMorphism`.** Is there any plan to support it? If not, P3-12 removes 132 mentions.
+- **`recurMorphism`.** Is there any plan to support it? If not, P3-12 removes 132 mentions. **Decided 2026-12-14 (`../refactor_program.md` section 3): D4: remove.**
 - **`.tensor` vs `.typedTensor .f32`.** Are these distinguished anywhere I did not grep (Python export, ACSet, printing)? Not verified.
 - **`linear`.** Does `linear` (and its `bias` flag) differ semantically from `tensor` anywhere in the front end? Not checked.
 - **Unverified claims:**
-  - the orphan-base coupling through the shared `""` UID (F2);
-  - the look-ahead escape through unmerged affine terms (F15);
-  - Mathlib's derive handler supporting `List (Int × α)` (3.1);
+  - the orphan-base coupling through the shared `""` UID (F2) **[A0 probe P-4: confirmed, harm limited to a diagnostic]**;
+  - the look-ahead escape through unmerged affine terms (F15) **[A0 probe P-3: confirmed for external reads; the plan refuses it for state reads]**;
+  - Mathlib's derive handler supporting `List (Int × α)` (3.1) (not probed);
   - the effect of `route` using ordered external names on wire numbering (P2-9).
 - **Not fully read:**
   - `Structural.lean:140-296` and `:386-466`: proof bodies, structure checked only;
