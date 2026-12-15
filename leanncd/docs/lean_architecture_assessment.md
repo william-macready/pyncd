@@ -2,6 +2,8 @@
 
 Reviewed against commit `097db840` (14 December 2026). Written as the basis for future framing and refactoring slices.
 
+> **The work program that follows this assessment is [`refactor_program.md`](refactor_program.md)**: the ordered stages (A safety net, B subtract, C one owner per decision, D structure, E decision-gated), their gates, the owner decisions taken so far, and baseline-versus-target metrics. Read this document for the evidence and the reasoning; follow that one for what to do next and in what order.
+
 This is an **independent** second review. It was produced without reading the earlier GPT review
 ([`lean_architecture_review_gpt.md`](lean_architecture_review_gpt.md)) until the nine section reviews were
 finished; §6 compares the two. Nothing in this review was built or executed (builds were forbidden for the
@@ -384,6 +386,8 @@ decisions.
 
 ## 8. Decisions needed from the owner
 
+> Status of these decisions (D1-D8, D13 taken; D3 and D5 set from the A0 probes; D9-D12 open until Stage E) is tracked in [`refactor_program.md`](refactor_program.md) section 3.
+
 | # | Decision | Default I would take | Unblocks |
 |---|---|---|---|
 | D1 | Is `route` → `Br` → `Bridge` → ACSet/CSV a product goal, or a historical milestone? | historical/certificate: quarantine `Base/Br`-side tower; keep `compile_wellFormed`; stop describing `realize` as meaning | Wave 1 quarantine; Wave 4 `route` role |
@@ -401,6 +405,8 @@ decisions.
 | D13 | Wanted: CI / pre-merge hook running the full gate? | yes, at least a local hook | Wave 0 |
 
 ## 9. Probes to run before refactoring (cheap; each settles an unverified claim)
+
+> Stage A0 of [`refactor_program.md`](refactor_program.md) ran these; the outcomes are in the "A0 results" table at the end of this section.
 
 | # | Probe | Settles |
 |---|---|---|
