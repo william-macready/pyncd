@@ -1,6 +1,6 @@
 # leanncd refactor program
 
-Status: **decisions D8, D13, D6, D7, D1, D4, D2 taken 2026-12-14; no stage started.** Remaining decisions (D5, D3, D9-D12) are taken when their stage is next (section 3).
+Status: **decisions D8, D13, D6, D7, D1, D4, D2 taken 2026-12-14; D3 and D5 set to their defaults on A0 evidence; Stage A0 complete (probe table: assessment section 9); Stage A1 is next.** Remaining decisions (D9-D12) are taken when Stage E is next.
 
 This is the ordered work program that follows from [`lean_architecture_assessment.md`](lean_architecture_assessment.md) (the *assessment*). It says
 what is done in what order, why that order, what gates every step, and which stages need which decision. It is a roadmap, not a plan: each stage gets
@@ -49,15 +49,16 @@ So the first step is **Stage A0: run the probes**, then Stage A (D8/D13 are deci
 
 | D2 | The semantics tower is a **spec and differential oracle, frozen at the einsum fragment** (not translation validation, not a verified compiler). Revisit translation validation after Stage D2 splits `compileScan` | B5 goes ahead as written (harness out of the library, Spike retired); D9 stays a small proof cleanup (prove Theorem 31.3 once, merge `admitAffineWrite`); no Stage E item depends on a validator |
 
+### Set to their defaults on A0 evidence (2026-12-14; reverse if you disagree)
+
+| # | Decision | Evidence | Consequence |
+|---|---|---|---|
+| D5 | Reference values stay independent of the plan; no shared refusal family now | P-1: plan = reference on all 47 admitted fixtures; every non-causal program is refused by the plan; no divergence to unify | C3 proceeds without sharing; the reference still *accepts* non-causal programs, which is acceptable because it is only run on plan-admitted programs; the A4 snapshot/order law test guards this |
+| D3 | `AxisKind` is not semantic: delete the two checks and the kind metadata when the front end is next touched | P-2: declared kind never reaches the slot the checks read; plans byte-identical | Stage C or E item (delete `AxisSpec.kind` readers at `Structural.lean:968,970`, the orphan `Adapter.lean:44` constructor); touching `AxisSpec` DecidableEq shifts equality, so it needs the golden check |
+
 ### Still open (taken when the stage is next)
 
-Defaults are the assessment's; taking the default is a valid answer.
-
-| Needed before | Decisions | Default | If undecided |
-|---|---|---|---|
-| After probe P-1 (before C3 or Stage E) | **D5** must the reference evaluator's structural refusals stay independent of the plan's? | keep values independent; share refusal functions only if P-1 shows divergence | C3 proceeds without sharing |
-| After probe P-2 | **D3** are axis kinds semantic? | resolve from declarations if yes, delete the two checks if no | front-end metadata stage waits |
-| Stage E only | D9, D10 (needs a probe), D11 (largely answered by D1), D12 | per assessment section 8 | Stage E waits |
+Stage E only: D9 (producer-less error constructors), D10 (assign + nonlinearity pair; needs a probe), D11 (largely answered by D1), D12 (cross-scan scratch widening).
 
 ## 4. Stages
 
@@ -67,7 +68,7 @@ Sizes: S ≈ one dispatch or less, M ≈ one slice, L ≈ several. Findings in b
 
 | # | Item | Size | Exit criterion |
 |---|---|---|---|
-| A0 | **Probes P-2..P-12** (assessment section 9), read-only; P-1 (snapshot vs in-place, both axis orders) is the one that can change a later stage, run it first. Record results as a table in the assessment | S-M | each probe has a one-line outcome; any that falsifies a review finding strikes that finding; P-1 outcome decides whether a ⚑ behaviour-fix item enters Stage C |
+| A0 | **DONE 2026-12-14 (results: assessment section 9). P-9 not run (needs an idle machine; prerequisite of D7), P-8 only partly settled (B6).** Probes P-2..P-12 (assessment section 9), read-only; P-1 (snapshot vs in-place, both axis orders) is the one that can change a later stage, run it first. Record results as a table in the assessment | S-M | each probe has a one-line outcome; any that falsifies a review finding strikes that finding; P-1 outcome decides whether a ⚑ behaviour-fix item enters Stage C |
 | A1 | `scripts/check-build-coverage.py` (every `.lean` is in a lib, transitively imported, or allow-listed with a reason) and `scripts/full-build.sh` running `LeanNCD Tests JaxExperiment IndexedExecutionExperiment`, `check-lean-drivers.sh` and the coverage check [09 P1] | S | one command produces a single pass/fail; run once on main and record the baseline (including whether IndexedExecutionExperiment builds, P-10) |
 | A2 | **Golden capture** for byte-identity: `repr` of every `RawScanPlan`, `RawEvalPlan` and error value from `ScanCompileTest`, `ScanTest`, `DifferentialTest` and the JAX manifest fixtures, plus a `sha256` of each of the 8 JAX driver outputs [04 §4] [08 §4] | M | `scripts/golden.sh capture` and `golden.sh check`; check on unchanged main reports an empty diff; a deliberate one-token mutation in `Compile.lean` makes it fail |
 | A3 | Manifest triage into `live/` and `history/`, `--check` gating only `live/`; update the readers (`scripts/mutation-impact.py:161` glob, `scripts/buffer-fixture-probes.py:177` hard-coded paths, `.claude/skills/slice-plan/*`) in the same commit [09 P2] (D8: triage) | S-M | `--check` on `live/` is green; the impact selector still sees every live manifest |

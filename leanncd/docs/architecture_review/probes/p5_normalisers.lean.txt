@@ -1,0 +1,99 @@
+import LeanNCD.DSL.Elab
+import LeanNCD.Eval.Scan
+import LeanNCD.Eval.SizeSolve
+
+/-! P-5: grid over IdxExpr forms; compare `idxDensify` (front end) with `SizeSolve.normalizeCoeffs`
+(size solving / checked plan), against an independent oracle (net coefficient per uid). -/
+namespace Probe5
+open LeanNCD LeanNCD.Eval
+
+def ax (n : String) (u : UID) : AxisSpec := { name := n, uid := u, kind := .nat }
+def A := ax "a" 1
+def B := ax "b" 2
+def C := ax "c" 3
+
+-- front end: densify over first-seen basis, keep nonzero, as (uid, coeff) in basis order
+def feNet (e : IdxExpr) : List (UID × Int) :=
+  let (_, cf) := idxAffineForm e
+  let us := (cf.map (·.2)).eraseDups
+  (us.zip (idxDensify cf us)).filter (fun (_, c) => c != 0)
+
+-- solver: normalizeCoeffs, as (uid, coeff)
+def szNet (e : IdxExpr) : List (UID × Int) :=
+  (SizeSolve.normalizeCoeffs (idxAffineForm e).2).map (fun (c, u) => (u, c))
+
+-- oracle straight from the IdxExpr, never touching idxAffineForm
+def oracle (e : IdxExpr) : List (UID × Int) :=
+  let terms : List (Int × UID) := match e with
+    | .axis a => [(1, a.uid)] | .const _ => [] | .scale c a => [(c, a.uid)]
+    | .shift a _ => [(1, a.uid)] | .affine _ xs => xs.map (fun (c, a) => (c, a.uid))
+  [1, 2, 3].filterMap (fun u =>
+    let s := (terms.filter (·.2 == u)).foldl (fun acc (c, _) => acc + c) 0
+    if s == 0 then none else some (u, s))
+
+def oracleBias (e : IdxExpr) : Int := match e with
+  | .const n => n | .shift _ n => n | .affine n _ => n | _ => 0
+
+def sortU (l : List (UID × Int)) : List (UID × Int) := l.toArray.qsort (fun a b => a.1 < b.1) |>.toList
+
+-- the reference's source-axis list (first-seen, via scanScatterSourceAxes)
+def refAxes (e : IdxExpr) : List UID := (scanScatterSourceAxes [.affine e]).map (·.uid)
+
+def coefs : List Int := [-2, -1, 0, 1, 2]
+def axes : List AxisSpec := [A, B, C]
+def terms : List (Int × AxisSpec) := coefs.flatMap (fun c => axes.map (fun a => (c, a)))
+
+def lists : Nat → List (List (Int × AxisSpec))
+  | 0 => [[]]
+  | n + 1 => [] :: (lists n).flatMap (fun l => if l.length < 3 then terms.map (fun t => t :: l) else [])
+
+def grid : List IdxExpr :=
+  (coefs.map IdxExpr.const) ++ (axes.map IdxExpr.axis) ++
+  (coefs.flatMap (fun c => axes.map (IdxExpr.scale c))) ++
+  ((List.range 7).flatMap (fun k => axes.map (fun a => IdxExpr.shift a ((k : Int) - 3)))) ++
+  (coefs.flatMap (fun n => (lists 3).map (IdxExpr.affine n)))
+
+def cls (e : IdxExpr) : String := if scatterAffineClass e == .multiAxis then "multi" else if scatterAffineClass e == .constant then "const" else "bounded"
+
+def showE (e : IdxExpr) : String := match e with
+  | .axis a => s!"axis {a.name}" | .const n => s!"const {n}" | .scale c a => s!"scale {c} {a.name}"
+  | .shift a n => s!"shift {a.name} {n}"
+  | .affine n xs => s!"affine {n} {xs.map (fun (c, a) => (c, a.name))}"
+
+#eval show IO Unit from do
+  let g := grid
+  IO.println s!"grid size {g.length}"
+  let mut dFe := 0; let mut dSz := 0; let mut dFeSz := 0; let mut dBias := 0
+  let mut dClass := 0; let mut dOrderRefFe := 0; let mut dOrderRefSz := 0
+  let mut ex : List String := []
+  for e in g do
+    let o := oracle e
+    if sortU (feNet e) != o then dFe := dFe + 1; ex := ex ++ [s!"FE≠oracle {showE e}"]
+    if szNet e != o then dSz := dSz + 1; ex := ex ++ [s!"SZ≠oracle {showE e}"]
+    -- as maps (order-insensitive)
+    if sortU (feNet e) != sortU (szNet e) then dFeSz := dFeSz + 1
+    if (idxAffineForm e).1 != oracleBias e then dBias := dBias + 1
+    -- source-free classification: fe "all-zero" vs sz "isEmpty"
+    if (feNet e).isEmpty != (szNet e).isEmpty then dClass := dClass + 1
+    -- multi-axis classification: scatterAffineClass vs normalizeCoeffs length
+    let mclass := (scatterAffineClass e == .multiAxis)
+    if mclass != (decide ((szNet e).length > 1)) then dClass := dClass + 1; ex := ex ++ [s!"multiAxis class {showE e}"]
+    -- list-order comparisons (not value comparisons)
+    if (feNet e).map (·.1) != (szNet e).map (·.1) then dOrderRefFe := dOrderRefFe + 1
+    if refAxes e != (szNet e).map (·.1) then dOrderRefSz := dOrderRefSz + 1
+  IO.println s!"FE (idxDensify) != oracle: {dFe}"
+  IO.println s!"SZ (normalizeCoeffs) != oracle: {dSz}"
+  IO.println s!"FE != SZ as uid->coeff maps: {dFeSz}"
+  IO.println s!"bias != oracle bias: {dBias}"
+  IO.println s!"source-free / multiAxis classification disagreements: {dClass}"
+  IO.println s!"axis LIST ORDER differs FE(first-seen) vs SZ(sorted by uid): {dOrderRefFe}"
+  IO.println s!"axis LIST ORDER differs reference scanScatterSourceAxes vs SZ: {dOrderRefSz}"
+  IO.println s!"examples: {ex.take 8}"
+  -- one concrete order-difference witness
+  let w : IdxExpr := .affine 0 [(1, B), (1, A)]
+  IO.println s!"witness {showE w}: FE {feNet w}, SZ {szNet w}, refAxes {refAxes w}"
+  -- scatterAffineClass vs source-free: documented distinction
+  let z : List IdxExpr := [.scale 0 A, .affine 0 [(1, A), (-1, A)], .affine 3 [(0, A)], .const 3]
+  for e in z do
+    IO.println s!"{showE e}: class={cls e} szEmpty={(szNet e).isEmpty} feEmpty={(feNet e).isEmpty}"
+end Probe5

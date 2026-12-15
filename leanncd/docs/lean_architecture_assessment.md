@@ -417,6 +417,23 @@ decisions.
 | P-11 | Check `evalplan_affine_runtime.py` for order sensitivity of record keys | [08 F2] whether byte-compatibility needs exact key order or only parse-compatibility |
 | P-12 | Whether the `.scan`/`isAffine` classifier is relied on for an affine-specific optimisation anywhere | [GPT §3.2](lean_architecture_review_gpt.md) |
 
+### A0 results (2026-12-14, main `2c890f1f`; reports `architecture_review/11-*.md`, `12-*.md`, fixtures `architecture_review/probes/`)
+
+| # | Outcome | Evidence and consequence |
+|---|---|---|
+| P-1 | **No divergence on admitted programs**; mechanism confirmed | 47 scan fixtures (4 multi-axis): plan = reference bit for bit, snapshot = in-place, iteration order irrelevant. Hand-built non-causal programs (`S[j,l+1] := S[j,2*l]` and variants) are accepted by the reference, order/snapshot-dependent in some cases, and refused by the plan every time (`stateReadNotCausal`). The causality checker never admitted an order-dependent program. The checker is conservative: a 2-D read of `(r+1,c)` that is legal in both iteration orders is refused. D5: keep values independent, nothing to share |
+| P-2 | **Confirmed: `AxisKind` is dead** for surface programs | `axis m : ℕ`, `axis m : ℝ = 3` and no declaration give byte-identical plans. The two readers (`Structural.lean:968,970`) fire only for hand-built specs. D3: delete the checks |
+| P-3 | **Confirmed**, narrower than feared | `Z[o, 2*t - t + 1]` passes the front end; the plan refuses it for a state read. For an *external* read `U[o, 2*t - t + 1]` nothing refuses it and plan and reference agree (read-ahead of an input), while the merged form `U[o, t+1]` is refused by the front end: an inconsistent policy, not a wrong value. Normalising before the check is a deliberate behaviour change (⚑) |
+| P-4 | **Confirmed** coupling, diagnostic only | Two orphan bases share placeholder UID 4 and land in one scan node; both backends refuse (`noAdvancingAxis "Z"`), naming only the first |
+| P-5 | **Falsified on values** | 18,124 index expressions: the two normalisers agree on coefficients, bias, source-free and multi-axis classification. Only axis list order differs (first-seen vs sorted by uid), 6,160 cases; latent float-summation-order risk, not a bug |
+| P-6 | **Confirmed** in all three layers | Diagnostics name `Z__scatter` / `G__scatter`, not the user's `Z` / `G`. Existing `#guard`s pin these strings (`StateScatterTest.lean:536-537`, `ScatterSurfaceTest.lean:303-306`), so renaming is a ⚑ change |
+| P-7 | **Confirmed** | `route` drops semantics: `A + B` and `A · B` route to equal values; `A` and `exp(A)` route equal; the scatter step's routed output is rank 0. Supports D1 (route is a shape certificate, historical) |
+| P-8 | **Partial** | `Base/SizeExpr.lean` compiles standalone with `import Lean` in place of `import Mathlib`. Whether the DSL modules that reach Mathlib only through it still build is untested (needs a targeted rebuild; B6) |
+| P-9 | **Not run** | A `Carrier` timing prototype needs a quiet machine; prerequisite of D7 (Stage D) |
+| P-10 | **Builds** | `lake build IndexedExecutionExperiment` completes (8,731 jobs) at current main; D7 frozen is cheap to keep |
+| P-11 | **Not sensitive** | The Python runtime reads plan records by dict key; its only order-dependent code is a first-match lookup over fixed tables. Parse-compatible output suffices for correctness; byte-identity stays the stricter refactor gate |
+| P-12 | **Route-only** | `isAffine` only selects `BrOp.scanAffine` vs `.scan` at routing; consumers are the routing code, the ACSet codec and routing tests. Goes with the D1 quarantine |
+
 ## 10. Register of things that look redundant and must not be changed
 
 Consolidated from all nine reports. Each item is load-bearing: a past bug, a mutation guard, an oracle or a proof depends on it.

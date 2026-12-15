@@ -1,0 +1,103 @@
+import LeanNCD.DSL.Compile
+import LeanNCD.Eval.Plan.Adapter
+import LeanNCD.Eval.Entry
+
+/-! P-3 (claim 01 F15): `readsIterAhead` matches only `.shift a n`, so a look-ahead read written as
+unmerged affine terms (`2*t - t + 1`, elaborating to `.affine 1 [(2,t),(-1,t)]`) may escape the
+front-end causality check. Which layer (if any) refuses it? -/
+
+namespace Probe3
+open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
+
+def renderCause : PlanCompileCause → String
+  | .inputSignature c => s!"inputSignature: {repr c}"
+  | .capability c     => s!"capability: {repr c}"
+  | .shape c          => s!"shape: {c}"
+  | .scan c           => s!"scan: {repr c}"
+  | .invalidPlan c    => s!"invalidPlan: {repr c}"
+  | .bindings c       => s!"bindings: {repr c}"
+  | .nonlin c         => s!"nonlin: {repr c}"
+  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
+
+def showEnv (env : HashMap String DenseTensor) (names : List String) : String :=
+  String.intercalate "; " (names.map fun nm => match env[nm]? with
+    | some t => s!"{nm}={t.shape}:{t.data.toList}"
+    | none => s!"{nm}=<absent>")
+
+def run (label : String) (p : TLProgram) (inputs : HashMap String DenseTensor) (outs : List String) : IO Unit := do
+  IO.println s!"=== {label}"
+  -- the elaborated read index, to show which IdxExpr constructor it is
+  match p.compileToScheduled.run 0 with
+  | .error e _ => IO.println s!"  compileToScheduled: ERROR {repr e}"
+  | .ok sched _ =>
+    IO.println "  compileToScheduled: ok"
+    for sc in sched.stmts do
+      match sc with
+      | .scan nm _ base recur _ =>
+          IO.println s!"  scan {nm}: recur reads = {repr ((recur.map Stmt.rhsReads))}"
+          let _ := base
+      | _ => pure ()
+    match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
+    | .error f => IO.println s!"  prepareEvalPlan: REFUSED {renderCause f.cause}"
+    | .ok prep =>
+        match runPreparedDense prep inputs with
+        | .ok r => IO.println s!"  prepareEvalPlan: ok; plan result {showEnv r.env outs}"
+        | .error _ => IO.println "  runPreparedDense: error"
+    match evalScheduled sched inputs with
+    | .ok r => IO.println s!"  evalScheduled (reference): ok; {showEnv r.env outs}"
+    | .error e => IO.println s!"  evalScheduled (reference): ERROR {e}"
+
+-- (a) STATE look-ahead, unmerged form.
+def stateAheadUnmerged : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, 2*t - t + 1]
+}
+-- (a') control: the same read written as a shift.
+def stateAheadShift : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t + 1]
+}
+-- (b) EXTERNAL look-ahead, unmerged form.
+def extAheadUnmerged : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t] + U[o, 2*t - t + 1]
+}
+-- (b') control: shift form.
+def extAheadShift : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 Z(o, t), X(o), U(o, t)
+  Z[o, 0] := X[o]
+  Z[o, t +1] := Z[o, t] + U[o, t + 1]
+}
+-- (c) two-statement coupled state look-ahead, unmerged: B reads A's slot t+1 written earlier in the step.
+def coupledAheadUnmerged : TLProgram := tlprog!{
+  iter t = 4
+  axis o : ℕ = 2
+  tensor f64 A(o, t), B(o, t), X(o)
+  A[o, 0] := X[o]
+  B[o, 0] := X[o]
+  A[o, t +1] := A[o, t] + X[o]
+  B[o, t +1] := A[o, 2*t - t + 1]
+}
+
+def X : DenseTensor := ⟨[2], #[1.0, 10.0]⟩
+def U : DenseTensor := ⟨[2, 4], #[1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0]⟩
+
+#eval do
+  run "(a) state look-ahead Z[o, 2*t - t + 1]" stateAheadUnmerged (HashMap.ofList [("X", X)]) ["Z"]
+  run "(a') control Z[o, t + 1]" stateAheadShift (HashMap.ofList [("X", X)]) ["Z"]
+  run "(b) external look-ahead U[o, 2*t - t + 1]" extAheadUnmerged (HashMap.ofList [("X", X), ("U", U)]) ["Z"]
+  run "(b') control U[o, t + 1]" extAheadShift (HashMap.ofList [("X", X), ("U", U)]) ["Z"]
+  run "(c) coupled B[o,t+1] := A[o, 2*t - t + 1]" coupledAheadUnmerged (HashMap.ofList [("X", X)]) ["A", "B"]
+
+end Probe3
