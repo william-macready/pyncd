@@ -19,7 +19,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-SCAN_ROOTS = ("LeanNCD", "test", "experiments", "spikes")
+SCAN_ROOTS = ("LeanNCD", "test", "experiments", "spikes", "golden")
 DRIVER_SCRIPT = "experiments/jax_bridge/check-lean-drivers.sh"
 DRIVER_RE = re.compile(r"^\s*run_driver\s+(\w+)", re.MULTILINE)
 IMPORT_RE = re.compile(r"^import\s+(.+)$", re.MULTILINE)
