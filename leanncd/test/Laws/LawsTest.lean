@@ -484,10 +484,141 @@ def mixIn : HashMap String DenseTensor :=
   HashMap.ofList [("X", ⟨[2], #[1.0, 2.0]⟩), ("Y", ⟨[2], #[-1.0, 3.0]⟩), ("A", ⟨[2], #[2.0, -1.5]⟩),
                   ("W", ⟨[2, 2], #[0.5, -2.0, 1.0, 4.0]⟩)]
 
+/-! Three states of three sorts and three DIFFERENT extents in one scan (real a=2, max-plus b=3, min-plus c=4), in the
+    order S,M,N and again in the order N,M,S: every per-state field (init value, extent, destination slot) differs between
+    states, so a position-indexed lookup that returns another state's entry changes a value. -/
+def tripBoth : TLProgram := tlprog!{
+  iter l = 4
+  axis a : ℕ = 2
+  axis b : ℕ = 3
+  axis b2 : ℕ = 3
+  axis c : ℕ = 4
+  axis c2 : ℕ = 4
+  tensor f64 S(a, l), M(b, l), N(c, l), X(a), Y(b), Z0(c), A(a), W(b2, b), V(c2, c)
+  S[a, 0] := X[a]
+  S[a, l +1] := S[a, l] · A[a]
+  M[b, 0] := Y[b]
+  M[b, l +1] := maxreduce(M[b2, l] · W[b2, b])
+  N[c, 0] := Z0[c]
+  N[c, l +1] := minreduce(N[c2, l] · V[c2, c])
+}
+def tripRev : TLProgram := tlprog!{
+  iter l = 4
+  axis a : ℕ = 2
+  axis b : ℕ = 3
+  axis b2 : ℕ = 3
+  axis c : ℕ = 4
+  axis c2 : ℕ = 4
+  tensor f64 S(a, l), M(b, l), N(c, l), X(a), Y(b), Z0(c), A(a), W(b2, b), V(c2, c)
+  N[c, 0] := Z0[c]
+  N[c, l +1] := minreduce(N[c2, l] · V[c2, c])
+  M[b, 0] := Y[b]
+  M[b, l +1] := maxreduce(M[b2, l] · W[b2, b])
+  S[a, 0] := X[a]
+  S[a, l +1] := S[a, l] · A[a]
+}
+def tripS : TLProgram := tlprog!{
+  iter l = 4
+  axis a : ℕ = 2
+  tensor f64 S(a, l), X(a), A(a)
+  S[a, 0] := X[a]
+  S[a, l +1] := S[a, l] · A[a]
+}
+def tripM : TLProgram := tlprog!{
+  iter l = 4
+  axis b : ℕ = 3
+  axis b2 : ℕ = 3
+  tensor f64 M(b, l), Y(b), W(b2, b)
+  M[b, 0] := Y[b]
+  M[b, l +1] := maxreduce(M[b2, l] · W[b2, b])
+}
+def tripN : TLProgram := tlprog!{
+  iter l = 4
+  axis c : ℕ = 4
+  axis c2 : ℕ = 4
+  tensor f64 N(c, l), Z0(c), V(c2, c)
+  N[c, 0] := Z0[c]
+  N[c, l +1] := minreduce(N[c2, l] · V[c2, c])
+}
+def tripIn : HashMap String DenseTensor :=
+  HashMap.ofList [("X", ⟨[2], #[1.0, 2.0]⟩), ("A", ⟨[2], #[2.0, -1.5]⟩), ("Y", ⟨[3], #[-1.0, 3.0, 0.5]⟩),
+                  ("W", ⟨[3, 3], #[0.5, -2.0, 1.0, 4.0, 0.0, -1.0, 2.0, 1.5, -0.5]⟩),
+                  ("Z0", ⟨[4], #[2.0, -1.0, 0.0, 5.0]⟩),
+                  ("V", ⟨[4, 4], #[1.0, 2.0, -1.0, 0.5, 3.0, 0.0, 1.0, -2.0, 0.5, 1.5, 2.5, -0.5, 1.0, -1.0, 0.0, 2.0]⟩)]
+
+/-- The iteration axis at DIFFERENT positions in two states of one scan: `S(a, l)` has it last, `U(l, a)` first. -/
+def posBoth : TLProgram := tlprog!{
+  iter l = 4
+  axis a : ℕ = 2
+  tensor f64 S(a, l), U(l, a), X(a), Y(a), A(a), B(a)
+  S[a, 0] := X[a]
+  S[a, l +1] := S[a, l] · A[a]
+  U[0, a] := Y[a]
+  U[l +1, a] := relu(U[l, a] · B[a])
+}
+def posS : TLProgram := tlprog!{
+  iter l = 4
+  axis a : ℕ = 2
+  tensor f64 S(a, l), X(a), A(a)
+  S[a, 0] := X[a]
+  S[a, l +1] := S[a, l] · A[a]
+}
+def posU : TLProgram := tlprog!{
+  iter l = 4
+  axis a : ℕ = 2
+  tensor f64 U(l, a), Y(a), B(a)
+  U[0, a] := Y[a]
+  U[l +1, a] := relu(U[l, a] · B[a])
+}
+def posIn : HashMap String DenseTensor :=
+  HashMap.ofList [("X", ⟨[2], #[1.0, 2.0]⟩), ("Y", ⟨[2], #[-1.0, 3.0]⟩),
+                  ("A", ⟨[2], #[2.0, -1.5]⟩), ("B", ⟨[2], #[-2.0, 0.5]⟩)]
+
+/-- A state written through a scatter (`Z[2*p + k, t+1]`, rewritten to a scratch plus a commit by `desugarStateScatter`)
+    next to a plain recurrence in the same scan. -/
+def scatBoth : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  axis j : ℕ = 2
+  tensor f64 Z(o, t), E(p, f), S(j, t), X(o), Wf(f), Wt(k, f), Y(j), A(j)
+  Z[o, 0] := X[o]
+  E[p, f] := relu(Wf[f] · Z[2 * p, t])
+  Z[2 * p + k, t +1] := Wt[k, f] · E[p, f]
+  S[j, 0] := Y[j]
+  S[j, t +1] := S[j, t] · A[j]
+}
+def scatZ : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), E(p, f), X(o), Wf(f), Wt(k, f)
+  Z[o, 0] := X[o]
+  E[p, f] := relu(Wf[f] · Z[2 * p, t])
+  Z[2 * p + k, t +1] := Wt[k, f] · E[p, f]
+}
+def scatS : TLProgram := tlprog!{
+  iter t = 3
+  axis j : ℕ = 2
+  tensor f64 S(j, t), Y(j), A(j)
+  S[j, 0] := Y[j]
+  S[j, t +1] := S[j, t] · A[j]
+}
+def scatIn : HashMap String DenseTensor :=
+  HashMap.ofList [("X", ⟨[4], #[1.0, 2.0, -1.0, 0.5]⟩), ("Wf", ⟨[3], #[1.0, -0.5, 2.0]⟩),
+                  ("Wt", ⟨[2, 3], #[0.5, 1.0, -1.0, 2.0, 0.0, 1.5]⟩),
+                  ("Y", ⟨[2], #[-1.0, 3.0]⟩), ("A", ⟨[2], #[2.0, -1.5]⟩)]
+
 def splitLaw : List String :=
   splitCheck "real/real" splitBoth [("S", splitS), ("U", splitU)] splitIn
   ++ splitCheck "real/max-plus" mixBoth [("S", mixS), ("M", mixM)] mixIn
+  ++ splitCheck "three sorts, three extents" tripBoth [("S", tripS), ("M", tripM), ("N", tripN)] tripIn
+  ++ splitCheck "three sorts, reversed order" tripRev [("S", tripS), ("M", tripM), ("N", tripN)] tripIn
+  ++ splitCheck "iteration axis at different positions" posBoth [("S", posS), ("U", posU)] posIn
+  ++ splitCheck "scatter state beside a plain state" scatBoth [("Z", scatZ), ("S", scatS)] scatIn
 
-run_cmd requireLaw "L6 scan split" 2 2 splitLaw
+run_cmd requireLaw "L6 scan split" 6 6 splitLaw
 
 end LeanNCD.Laws

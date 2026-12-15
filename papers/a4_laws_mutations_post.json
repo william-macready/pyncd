@@ -89,5 +89,44 @@
   "expect": [
    "LAW L6 scan split VIOLATED"
   ]
+ },
+ {
+  "label": "A4-L6b (a scan's states all take the first state's advancing dimensions)",
+  "task": "a4",
+  "file": "LeanNCD/Eval/Plan/Compile.lean",
+  "old": "advancingDims := stateAdvDims.getD si #[]",
+  "new": "advancingDims := stateAdvDims.getD 0 #[]",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L6 scan split VIOLATED"
+  ]
+ },
+ {
+  "label": "A4-L6c (every step write targets state 0)",
+  "task": "a4",
+  "file": "LeanNCD/Eval/Plan/Compile.lean",
+  "old": "{ outputSlot := outSlot, stateIndex := si, map",
+  "new": "{ outputSlot := outSlot, stateIndex := 0, map",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L6 scan split VIOLATED"
+  ]
+ },
+ {
+  "label": "A4-L6d (every state shares the first state's destination slot)",
+  "task": "a4",
+  "file": "LeanNCD/Eval/Plan/Compile.lean",
+  "old": "{ destSlot := outerSigs.size + si,",
+  "new": "{ destSlot := outerSigs.size,",
+  "targets": [
+   "Laws.LawsTest"
+  ],
+  "expect": [
+   "LAW L6 scan split VIOLATED"
+  ]
  }
 ]
