@@ -1,7 +1,7 @@
 # LeanNCD/DSL
 
 ## Purpose
-Owns: the Lean-side twin of pyncd's TensorLogic DSL — parses `tl!{...}` surface syntax, elaborates to a typed AST, and proves properties of the compile→route pipeline that produces a routed DAG (`ThreadedComposed`). Two layers, strict one-way dependency: top-level files (`Syntax`→`Elab`→`Ast`/`Target`, plus `Traverse*`) own parsing/AST/UID-remapping; `Pipeline/` owns the 8-phase compile pipeline and its correctness proofs.
+Owns: the Lean-side twin of pyncd's TensorLogic DSL — parses `tl!{...}` surface syntax, elaborates to a typed AST, and proves properties of the compile→route pipeline that produces a routed DAG (`ThreadedComposed`). Two layers, strict one-way dependency: top-level files (`Syntax`→`Elab`→`Ast`/`Target`, plus `Traverse*`) own parsing/AST/UID-remapping; `Pipeline/` owns the 12-phase compile pipeline (`assignUIDs, resolveDecls, reclassifyIterSlots, checkReadRanks, checkDtypes, checkScatterNonlin, desugarStateScatter, lowerArith, finalizeScans, propagateStepMasks, schedule, route`) and its correctness proofs.
 Does not own: evaluation semantics (`../Eval/`) or the acset bridge (`../Bridge/`) — both consume `DSL.Target`'s presentation types.
 
 **House principle: fail loud, never silently drop semantics.** Cyclic dataflow, non-injective scatters, nonlinear scatters, inconsistent coupled-scan axis orders are all explicit `CompileError` variants, not silent miscompiles.
@@ -31,7 +31,7 @@ Does not own: evaluation semantics (`../Eval/`) or the acset bridge (`../Bridge/
 | Proofs about `routeCore`/`buildStep` (Track A, B.1–B.7) | `RouteSpec.lean` |
 
 ### Import structure
-`Syntax`→`Elab`→`Ast`/`Target`→`Traverse`/`TraverseAxes`→`Pipeline/Types`→`Structural`→`ScheduledValidation`→`Lowering`→`RouteSpec`; `Compile` imports `Structural`, `Lowering`, `Elab`. `RouteFragments` imports `Pipeline/Types` **only** — `Lowering` imports it, so the reverse edge would cycle. That is why `LHSSlot.toReadIdx` and `producerSlots` live in `Ast.lean`: both `splitStmt` and `physicalizeOne` need them, and only `Ast` is below both.
+`Syntax`→`Elab`→`Ast`/`Target`→`Traverse`/`TraverseAxes`→`Pipeline/Types`→`Structural`→`ScheduledValidation`→`Lowering`→`RouteSpec`; `Compile` imports `Structural`, `Lowering`, `MaskPropagation`, `StateScatter`, `Elab` (`StateScatter` → `Structural`; `ScheduledValidation` → `Collect` → `RouteFragments`). `RouteFragments` imports `Pipeline/Types` **only** — `Lowering` imports it, so the reverse edge would cycle. That is why `LHSSlot.toReadIdx` and `producerSlots` live in `Ast.lean`: both `splitStmt` and `physicalizeOne` need them, and only `Ast` is below both.
 
 Cross-layer imports, each deliberate:
 - `Structural.lean` → `Eval.Contract` — a spike exception, solely so `Stmt.uids_eq` and six `specsX_map_uid_eq` lemmas can state their RHS against `Eval.Contract`'s real UID collectors. Not a precedent; reverting it means deleting the import with those lemmas.

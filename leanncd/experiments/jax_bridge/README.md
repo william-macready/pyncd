@@ -155,7 +155,7 @@ Measured on the JAX CPU backend, 2026-08-10 and re-measured 2026-08-12:
 The 2026-08-12 re-measurement followed a driver repair. Wave F F1 added `TermPlan.contextPos` and
 `AssignPlan.contextShape`, and the hand-built plan literals in `EvalPlanAffineSmoke.lean` were
 positional anonymous constructors of the pre-F1 arity, so they stopped compiling. Because the drivers
-belong to no Lake target (`JaxExperiment` globs only `EvalPlanCodegen`), `lake build` stayed green and
+belong to no Lake target (`JaxExperiment` globs only `EvalPlanCodegen` and three scan emit tests; the drivers are not in it), `lake build` stayed green and
 both affine runners were silently unrunnable. The literals now use named-field syntax like the
 `KernelDenseTest` fixtures, which survives field additions. **Run the runners after any change to
 `Eval/Plan` types — a green `lake build` does not typecheck these drivers.**

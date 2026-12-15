@@ -13,13 +13,7 @@ small. Read the relevant rules before editing their covered surfaces.
   also where correctness bugs hide, precisely because nothing forces the copies to stay in sync —
   treat "these two blocks look alike" as a prompt to check whether they've already diverged, not
   just an opportunity to tidy up.
-  Concrete precedent: `docs/superpowers/plans/2026-07-31-wave-b-eval-unification.md` (Eval
-  contraction/nonlinearity unification) is built entirely around this — `evalAssignWith`/
-  `evalAssignSeeded` unify into one `evalAssignSeeded` (`evalAssignWith` becomes its empty-seed
-  wrapper); `evalPlain`'s and `Scan.evalStmtSliceSeeded`'s duplicated norm-axis-lookup blocks
-  unify into one `resolveNonlin`; their duplicated dtype dispatch unifies into one
-  `evalAssignDtypedSeeded`. In each case the two copies had already silently diverged (a real
-  defect, not a style nit) — the strongest evidence a unification is overdue, not premature.
+
 
 - **Value-parity test claims must be source-generated (`tlprog!{…}`); hand-built plan values may
   assert only REJECTION or component-isolation contracts, and each hand-built fixture should state

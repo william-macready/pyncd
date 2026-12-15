@@ -4,7 +4,7 @@
 Owns: the Part V slices 1-5 plan layer (`LeanNCD.Semantics.Program.Plan`): commands (accumulate, publish, `initZero`, `retire`) over allocation-indexed memory, checked by `checkPlan`, run by `runPlan`, and related to the reference executor by `R`. Proves Lemma 32.1 (`batch_execution`), simulation (`step_R`, `step_failed`), Lemma 31.2 (`terminal_adequacy`) and Theorem 31.3 (`done_correct`, `failed_correct`, `done_or_failed`, `done_of_model`, `done_iff_model`), with fusion by expansion, retirement and typed static same-sort reuse. Slice 5 certifies bounded full-history scans with distinct retained buffers, all-command physical value retention and unconditional full typed output Decode.
 Does not own: the reference executor (`../ReferenceExecutor.lean`, `../ExecutableState.lean`), the checked backend (`../../Eval/Plan/`), general scan recognition/two-buffer last-reader liveness, retiring inputs, copy/relocate, dynamic allocation, in-place kernels or cross-sort reuse.
 
-Plan: `papers/semantics/plan_layer_plan.md`; current slice: `papers/semantics/plan_layer_slice5_plan.md` and `plan_layer_slice5_record.md`; spec Part V in `papers/semantics/tensor_logic_semantics.md` (29.3, 30.2-30.4, 31.1-31.4, 32.1, 33.1-33.4); path doc sections 4.9 and 5.2.
+Plan: `papers/semantics/plan_layer_plan.md`; slice 5 (the last, landed): `papers/semantics/plan_layer_slice5_plan.md` and `plan_layer_slice5_record.md`; spec Part V in `papers/semantics/tensor_logic_semantics.md` (29.3, 30.2-30.4, 31.1-31.4, 32.1, 33.1-33.4); path doc sections 4.9 and 5.2.
 
 ## Code Map
 Reachable from `import LeanNCD` (`Semantics.lean` imports `Plan.lean`, which imports the eleven base modules below, then the scan umbrella).

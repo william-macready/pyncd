@@ -18,7 +18,7 @@ Does not own: parsing/compilation (`../DSL/`), evaluation semantics (`../Eval/`)
 | Wiring/fan-out/discard combinators (`pick`, `wiring`) | `BrWiring.lean` |
 
 ### Key Relationships
-Import order (the import list in `LeanNCD.lean`): `Numeric` → `ColoredPROP` → `St` → `Br` → `SizeExpr`. `Br.lean` imports `St` (each `BrBase` carries St reindexings). `BrWiring.lean` imports only `Br`. Downstream: `Seam/Adapter.lean`, `Acset/SBrInstance.lean`, `Algebra/Target.lean`, `Bridge/*`, `DSL/{Ast,Target}.lean`, `Instances/StBr.lean` all import `Base.*` (verified via `grep -rl "LeanNCD.Base"`).
+Import order (the import list in `LeanNCD.lean`): `Numeric`, `ColoredPROP`, `SizeExpr` (leaf) → `St` → `Br`. `Br.lean` imports `St` (each `BrBase` carries St reindexings). `BrWiring.lean` imports only `Br`. Downstream: `Seam/Adapter.lean`, `Acset/SBrInstance.lean`, `Algebra/Target.lean`, `Bridge/*`, `DSL/{Ast,Target}.lean`, `Instances/StBr.lean` all import `Base.*` (verified via `grep -rl "LeanNCD.Base"`).
 
 ## Public API
 
@@ -29,7 +29,7 @@ Import order (the import list in `LeanNCD.lean`): `Numeric` → `ColoredPROP` �
 | `Coeff` (signed, ℤ not ℕ) | `StMat.coeffs`/`bias` | fixed `21864f7`: ℕ couldn't represent look-back offsets like `X[i-1]` |
 | `SizeExpr` | `Axis.size`, DSL layer | the sole axis-size type since Spike 8c — computable/`DecidableEq`, unlike its noncomputable predecessor |
 | `StObj`, `StMat`, `St : ColoredPROP StObj` | `Br.lean`, `Instances/StBr.lean` | instance NOT sorry-free — `swap_hexagon_fwd`/`swap_hexagon_rev` are deferred (in `St.lean`); see Pitfalls |
-| `BrObj`, `Hom`, `Rel`, `BrMorph`, `Br : ColoredPROP BrObj` | `Bridge/Realize.lean`, `Core/Weave.lean` | core instance (`instance Br` in `Br.lean`) is sorry-free; only the opt-in `Elemental` mixin carries the deferred proof |
+| `BrObj`, `Hom`, `Rel`, `BrMorph`, `Br : ColoredPROP BrObj` | `Bridge/Realize.lean` | core instance (`instance Br` in `Br.lean`) is sorry-free; only the opt-in `Elemental` mixin carries the deferred proof |
 
 ### Core Types
 - `Axis := { name : Option String, size : SizeExpr }`, `StObj := List Axis` (`structure Axis`/`abbrev StObj` in `St.lean`).

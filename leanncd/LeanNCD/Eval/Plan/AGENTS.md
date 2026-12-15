@@ -4,7 +4,7 @@
 Owns: the checked, positional evaluation backend — a source compiler to a raw plan graph, checkers that turn it into private-constructor evidence, dense workers that run only that evidence (binary64 and native binary32), named↔positional adapters, and the experimental JAX executable phase. Independent of the legacy `Gather`/`Contract`/`Scan` evaluator in the parent directory, which remains the ground-truth reference it is differentially tested against.
 Does not own: reference semantics (`../AGENTS.md`), source parsing and scheduling (`../../DSL/`), the JAX code generator (`experiments/jax_bridge/`).
 
-Design records, not duplicated here: `papers/wave_c_capability_manifest.md` (Wave C), `papers/wave_f_scanplan_proposal.md` and `papers/wave_f_capability_manifest.md` (checked scans), `papers/eval_ir.md`, and each slice plan's close-out (`papers/f32_evalplan.md`, `papers/f32b_evalplan.md`, `papers/scatter_affine_lhs_writes.md`).
+Design records, not duplicated here: `papers/wave_c_capability_manifest.md` (Wave C), `papers/wave_f_scanplan_proposal.md` and `papers/wave_f_capability_manifest.md` (checked scans), `papers/eval_ir.md`, `papers/semantics/scan_scratch_scatter_design.md` (scatter into scan scratch/state), and each slice plan's close-out (`papers/f32_evalplan.md`, `papers/f32b_evalplan.md`, `papers/scatter_affine_lhs_writes.md`).
 
 ## Code Map
 

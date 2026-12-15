@@ -1,5 +1,11 @@
 # The `realize` bridge
 
+> **Status (2026-12-14): partly superseded.** `realize` is sorry-free and `compile_wellFormed` is proved
+> (`LeanNCD/Bridge/Agreement.lean`), so the statements below that `realize` contains a `sorry` or that `WellFormed` fails for compiled
+> programs (§1, §7, §8) are obsolete. §2-3 (data flow, correspondence table) remain a useful orientation. The "agreement" theorem
+> proves a codec round trip, not semantic agreement with an evaluator; see `LeanNCD/Bridge/AGENTS.md`.
+
+
 *Status doc for the gap between the executable layer and the formal model. Companion to
 `SORRY_INVENTORY.md`.*
 
