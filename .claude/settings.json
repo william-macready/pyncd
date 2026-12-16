@@ -108,7 +108,22 @@
       "Bash(bash .claude/skills/slice-plan/check-snippet.sh *)",
       "Bash(bash /Users/williammacready/code/python/pyncd/.claude/skills/new-slice/prepare-worktree.sh *)",
       "Bash(bash /Users/williammacready/code/python/pyncd/.claude/skills/slice-plan/check-snippet.sh *)",
-      "Read(//Users/williammacready/.claude/plugins/cache/claude-plugins-official/superpowers/6.3.0/skills/subagent-driven-development/**)"
+      "Read(//Users/williammacready/.claude/plugins/cache/claude-plugins-official/superpowers/6.3.0/skills/subagent-driven-development/**)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/leanncd/scripts/mutate-and-build.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/leanncd/scripts/mutation-cycle.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/leanncd/scripts/mutation-manifest.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/leanncd/scripts/lean-file.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/leanncd/scripts/lake-build.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/.claude/skills/new-slice/prepare-worktree.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/.claude/skills/slice-plan/check-snippet.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/leanncd/experiments/jax_bridge/run-evalplan*.sh)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/leanncd/experiments/jax_bridge/run-evalplan*.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/leanncd/experiments/jax_bridge/setup-python.sh)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/leanncd/experiments/jax_bridge/run-evalplan*.sh)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/leanncd/experiments/jax_bridge/run-evalplan*.sh *)",
+      "Bash(bash /Users/williammacready/code/python/pyncd/.claude/worktrees/*/leanncd/experiments/jax_bridge/setup-python.sh)",
+      "Bash(bash leanncd/experiments/jax_bridge/run-evalplan*.sh)",
+      "Bash(bash leanncd/experiments/jax_bridge/run-evalplan*.sh *)"
     ],
     "additionalDirectories": [
       "/tmp",
