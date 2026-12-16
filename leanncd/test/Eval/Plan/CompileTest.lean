@@ -1134,8 +1134,7 @@ pinned by Fixtures 4.1 and 2.8); (c) top-level scatter is accepted as of F32-D (
 "ACCEPTED since F32-D"); (d) scan is accepted as of F32-C, which deleted Step 0c itself. -/
 
 -- (a) axiswise — RETIRED as a Fixture 15 rejection (F32-B Task 4): see Fixture 4.1 below, which
--- flips this exact donor to acceptance. The marked axis must be `.real`-kinded
--- (`CompileError.normAxisNotReal`), which `identitySched`'s own `axI1` is not — so this case
+-- flips this exact donor to acceptance. This case
 -- declares its own `s : ℝ`, exactly as `NonlinCompileTest.axiswiseSched` does, and is otherwise the
 -- same one-read f32 identity assignment.
 def f32AxS : AxisSpec := { name := "s", uid := 1102, kind := .real }

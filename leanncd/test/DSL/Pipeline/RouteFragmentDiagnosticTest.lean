@@ -27,7 +27,7 @@ Column "old" is the pre-flip `splitNonlins → schedule → route` state recorde
 | 1  | success                                    | @2 | @2 | 0 | |
 | 2  | `rankMismatch "W" 2 1`                     | @3 | @3 | 0 | pre-split failure |
 | 3  | `rankMismatch "X" 1 2`                     | @3 | @3 | 0 | pre-split failure |
-| 4  | `rankMismatch "W" 2 1`                     | @4 | @4 | 0 | was a **dual defect** (rank beat `normAxisNotReal`); the kind check is deleted (D3), the rank error is unchanged |
+| 4  | `rankMismatch "W" 2 1`                     | –  | @3 | – | **dual defect**: rank wins over `predicateNonlin` (program changed in B1: the donor's second defect, `normAxisNotReal`, was deleted with D3; no old leg recorded) |
 | 5  | success                                    | @3 | @2 | 1 | one nonlinear stmt |
 | 6  | retired                                    | –  | –  | – | `normAxisNotReal` deleted with the axis-kind checks (D3) |
 | 7  | retired                                    | –  | –  | – | `iterAxisNotNat` deleted likewise |
@@ -91,16 +91,17 @@ private def case03 : TLProgram := tlprog!{
   B[i] := X[i, j]
 }
 
-/-- `W` is read at rank 1 against a rank-2 declaration (the `freeNorm` slot's `nat`-kinded axis was
-    once a second defect that this rank error had to win over). -/
+/-- Dual defect: `W` is read at rank 1 against a rank-2 declaration, AND the statement writes a
+    `predicate` tensor through `relu` (`predicateNonlin`). `checkReadRanks` runs before
+    `checkDtypes`, so the rank error must win. -/
 private def case04 : TLProgram := {
   decls := [
     .tensor "W" [ax "i", ax "k"],
-    .axis (ax "m" .nat) none
+    .predicate "P" [ax "i"]
   ]
-  stmts := [.assign "Y" [.freeNorm (ax "m" .nat)]
-    { body := { terms := [{ factors := [.read "W" [.axis (ax "m" .nat)]] }] },
-      nonlin := .axiswise .softmax none }] }
+  stmts := [.assign "P" [.free (ax "i")]
+    { body := { terms := [{ factors := [.read "W" [.axis (ax "i")]] }] },
+      nonlin := .pointwise .relu }] }
 
 private def case05 : TLProgram := tlprog!{
   axis m : ℕ
@@ -192,13 +193,13 @@ private def compileOkIs (p : TLProgram) (nExternal nSteps : Nat) (routing : List
 
 /-! ### D1–D4: success, then the three exact `rankMismatch` payloads
 
-D4 is the rank error on a program whose `nat`-kinded `freeNorm` axis no longer carries a second
-defect (the axis-kind checks are deleted, D3). -/
+D4 is the error-PRECEDENCE observation: swapping `checkReadRanks`/`checkDtypes` turns this into
+`predicateNonlin "P"` and fails here. -/
 
 #guard compileOkIs case01 1 1 [[Wire.external 0]] 2
 #guard compileErrorIs case02 (.rankMismatch "W" 2 1) 3
 #guard compileErrorIs case03 (.rankMismatch "X" 1 2) 3
-#guard compileErrorIs case04 (.rankMismatch "W" 2 1) 4
+#guard compileErrorIs case04 (.rankMismatch "W" 2 1) 3
 
 /-! ### D5: first removed split mint — old @3, new @2 -/
 

@@ -374,7 +374,7 @@ private def checkScanBlockStatePins (warnings : List EvalWarning)
         checkPlainStatePins warnings stateSlotInfo stmtIdx a outer
 
 /-- External names in first-seen-read order, DERIVED from `sched.stmts` (reads minus produced) by
-    the shared `orderedExternalNames` (`DSL/Pipeline/Lowering.lean`) — the same calculation
+    the shared `orderedExternalNames` (`DSL/Pipeline/ScheduledValidation.lean`) — the same calculation
     `schedule` caches into `ScheduledProgram.extNames`.
 
     It is deliberately NOT filtered through `sched.extNames`: that field is a cached pipeline
