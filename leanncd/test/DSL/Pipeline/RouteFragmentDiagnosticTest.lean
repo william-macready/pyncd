@@ -312,9 +312,10 @@ private def cyclicRouteMsg : CompileError :=
 
 /-! ## The nine composition observations: `compile` ≡ `compileToScheduled >>= route`
 
-`compile` (a `do`-bind chain) and `compileToScheduled` (a `>=>` Kleisli chain) are spelled
-*separately* in `DSL/Compile.lean`, so this is a real equality of two independent expressions, not a
-tautology. Cases 1 (success), 2 (pre-split error) and 16 (post-split-state error) are compared at
+`compile` is DEFINED as `compileToScheduled >>= route` in `DSL/Compile.lean` (B2b; it used to be a
+separately spelled `do`-bind chain, which made this a real equality of two expressions). The guards
+below therefore no longer detect a drift between two chains; they still pin the concrete final
+states. Cases 1 (success), 2 (pre-split error) and 16 (post-split-state error) are compared at
 one zero and two nonzero starting states; the nonzero starts matter because `assignUIDs` spends an
 extra mint at start 0 to avoid UID zero, so a uniform zero-start delta would hide a mint bug.
 

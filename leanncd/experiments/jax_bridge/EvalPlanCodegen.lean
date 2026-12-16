@@ -520,17 +520,6 @@ def renderExpectedOutputConstants (name : String) (t : DenseTensor) : String :=
   s!"EXPECTED_OUTPUT_SHAPE = {shape}\n" ++
   s!"EXPECTED_OUTPUT_BITS = {bits}"
 
-/-- Manual renderer for `PlanCompileCause` (the type has no `Repr`/`ToString` of its own). -/
-def renderCompileCause : PlanCompileCause → String
-  | .inputSignature c => s!"inputSignature: {repr c}"
-  | .capability c     => s!"capability: {repr c}"
-  | .shape c          => s!"shape: {c}"
-  | .scan c           => s!"scan: {repr c}"
-  | .invalidPlan c    => s!"invalidPlan: {repr c}"
-  | .bindings c       => s!"bindings: {repr c}"
-  | .nonlin c         => s!"nonlin: {repr c}"
-  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
-
 /-! ## 6. `affineReference`: exact per-factor lookup tables from the shared coordinate primitives -/
 
 /-- For one factor and its term's iteration basis, enumerate the basis in Dense row-major order

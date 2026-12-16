@@ -112,11 +112,8 @@ run_cmd do
 
 /-! ## L2: idempotence of the two source rewrites -/
 
-def toResolved : TLProgram → FreshM ResolvedProgram :=
-  assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=> checkScatterNonlin
-
 def desugarIdempotent (p : TLProgram) : Option Bool :=
-  match ((do let b ← toResolved p; let d1 ← desugarStateScatter b; let d2 ← desugarStateScatter d1
+  match ((do let b ← p.toChecked; let d1 ← desugarStateScatter b; let d2 ← desugarStateScatter d1
              pure (d1, d2)) : FreshM (ResolvedProgram × ResolvedProgram)).run 0 with
   | .ok (d1, d2) _ => some (d1.decls == d2.decls && d1.stmts == d2.stmts && d1.scanSeeds == d2.scanSeeds)
   | .error _ _ => none
@@ -130,7 +127,7 @@ def mayScatter : Stmt → Bool
 /-- Off its precondition (no scatter, no affine LHS slot anywhere) `desugarStateScatter` changes nothing. -/
 def desugarIdentityOff (p : TLProgram) : Option Bool :=
   if p.stmts.any mayScatter then none else
-  match ((do let b ← toResolved p; let d ← desugarStateScatter b; pure (b, d)) :
+  match ((do let b ← p.toChecked; let d ← desugarStateScatter b; pure (b, d)) :
       FreshM (ResolvedProgram × ResolvedProgram)).run 0 with
   | .ok (b, d) _ => some (b.decls == d.decls && b.stmts == d.stmts && d.scanSeeds.isEmpty)
   | .error _ _ => none
@@ -141,11 +138,8 @@ def scanStmtEq : ScanStmt → ScanStmt → Bool
   | .scanPre n ax tc, .scanPre n' ax' tc' => n == n' && ax == ax' && tc == tc'
   | _, _ => false
 
-def toScanProgram : TLProgram → FreshM ScanProgram :=
-  toResolved >=> desugarStateScatter >=> lowerArith >=> finalizeScans
-
 def masksIdempotent (p : TLProgram) : Option Bool :=
-  match (toScanProgram p).run 0 with
+  match p.toFinalized.run 0 with
   | .ok sp _ =>
     let a := propagateStepMasks sp
     let b := propagateStepMasks a

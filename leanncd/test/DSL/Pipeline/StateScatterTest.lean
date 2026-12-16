@@ -26,8 +26,7 @@ private def recurOf (sp : ScheduledProgram) : List Stmt :=
 /-- The scratch names `desugarStateScatter` marks scan-dependent (the scan-dependence marker), in order; `none` if the
 program does not compile as far as that phase. -/
 private def scanSeedNames (p : TLProgram) : Option (List String) :=
-  match (assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=>
-      checkScatterNonlin >=> desugarStateScatter) p |>.run 0 with
+  match p.toResolved.run 0 with
   | .ok rp _ => some (rp.scanSeeds.map (·.1))
   | .error _ _ => none
 

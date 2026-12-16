@@ -87,7 +87,7 @@ def prepare32 (name : String) (p : TLProgram) (inputs : NamedDenseEnv32) :
     | .error e => throw (IO.userError s!"{name} binary32 signature failed: {repr e}")
   let prepared ← match prepareEvalPlan sched sig with
     | .ok p => pure p
-    | .error f => throw (IO.userError s!"{name} prepare failed: {renderCompileCause f.cause}")
+    | .error f => throw (IO.userError s!"{name} prepare failed: {LeanNCD.Eval.Plan.PlanCompileCause.render f.cause}")
   unless prepared.plan.storageKind == .float32 do
     throw (IO.userError s!"{name} is not a binary32 plan")
   let report ← match runPreparedDense32 prepared inputs with

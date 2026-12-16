@@ -2102,16 +2102,6 @@ identity donor (fixture 5), and a scalar Boolean contraction cloned from `test/E
 its original all-1/identity-edge values (fixture 6, real sum-product 2.0 vs Boolean 1.0) and once
 with non-binary Float sources 0.25/0.75 (fixture 7: the real -> bool read coerces them to 1.0, D1). -/
 
-private def renderCompileCause43 : PlanCompileCause → String
-  | .inputSignature c => s!"inputSignature: {repr c}"
-  | .capability c     => s!"capability: {repr c}"
-  | .shape c          => s!"shape: {c}"
-  | .scan c            => s!"scan: {repr c}"
-  | .invalidPlan c     => s!"invalidPlan: {repr c}"
-  | .bindings c        => s!"bindings: {repr c}"
-  | .nonlin c          => s!"nonlin: {repr c}"
-  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
-
 -- Fixture 5: the RL1 donor (`I[i, j] := [i = j]`, `pureIversonProg` above), with `I` additionally
 -- declared a predicate. No external inputs, so `planAgrees`'s `InputSignature.ofDenseInputs {}`
 -- signature is already complete — this fixture is purely about DESTINATION admission/agreement, not
@@ -2152,7 +2142,7 @@ private def checkBoolScalar (name : String) (inputs : HashMap String DenseTensor
         | .ok s => pure s
         | .error e => throw s!"{name}: declaration-aware signature rejected sched.decls: {repr e}"
       match prepareEvalPlan sched sig with
-      | .error f => throw s!"{name}: prepare failed: {renderCompileCause43 f.cause}"
+      | .error f => throw s!"{name}: prepare failed: {PlanCompileCause.render f.cause}"
       | .ok prepared =>
           match runPreparedDense prepared inputs, evalScheduled sched inputs with
           | .error e, _ => throw s!"{name}: checked run failed: {repr e.cause}"

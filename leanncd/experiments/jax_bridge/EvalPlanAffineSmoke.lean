@@ -134,7 +134,7 @@ def prepareNamed (name : String) (prog : TLProgram) (inputs : HashMap String Den
     | .error e _ => throw (IO.userError s!"{name} compile failed: {repr e}")
   let prepared ← match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
     | .ok p => pure p
-    | .error f => throw (IO.userError s!"{name} prepare failed: {renderCompileCause f.cause}")
+    | .error f => throw (IO.userError s!"{name} prepare failed: {LeanNCD.Eval.Plan.PlanCompileCause.render f.cause}")
   let report ← match runPreparedDense prepared inputs with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"{name} Dense run failed: {repr e.cause}")

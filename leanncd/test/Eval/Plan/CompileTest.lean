@@ -1727,21 +1727,6 @@ run_cmd do
   | .error e, _ => throwError s!"ordered topology direct evaluation failed: {e.error}"
   | _, .error e => throwError s!"ordered topology prepared Dense evaluation failed: {repr e.cause}"
 
-/-- Manual renderer for `PlanCompileCause` (used only for test-failure messages): the type
-    deliberately has no `Repr`/`ToString` (`ShapeError` — nested via `.shape` — has neither), so a
-    diagnosable message has to dispatch per-constructor to whichever rendering each nested cause
-    DOES support (`Repr` for `CapabilityError`/`InputSignatureError`/`PlanError`, `ToString` for
-    `ShapeError`). -/
-private def renderCompileCause : PlanCompileCause → String
-  | .inputSignature c => s!"inputSignature: {repr c}"
-  | .capability c     => s!"capability: {repr c}"
-  | .shape c          => s!"shape: {c}"
-  | .scan c            => s!"scan: {repr c}"
-  | .invalidPlan c     => s!"invalidPlan: {repr c}"
-  | .bindings c        => s!"bindings: {repr c}"
-  | .nonlin c          => s!"nonlin: {repr c}"
-  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
-
 -- non-empty `warnings` surviving into a real `prepareEvalPlan` failure: a second statement's
 -- unsized-axis failure must not touch or clear warnings the first statement already accumulated.
 private def warnProg : TLProgram := tlprog!{
@@ -1777,7 +1762,7 @@ run_cmd do
         unless !f.warnings.isEmpty do
           throwError "expected non-empty warnings to survive into the Step D failure"
         unless f.cause == .shape (.unsizedAxis 1000 (.assignOutput "Z")) do
-          throwError s!"wrong cause: {renderCompileCause f.cause}"
+          throwError s!"wrong cause: {PlanCompileCause.render f.cause}"
         match warnBaselinePrepared with
         | none => throwError "unreachable: baseline already confirmed some above"
         | some baseline =>
@@ -1922,7 +1907,7 @@ run_cmd do
   | none => throwError "prepareEvalPlan accepted a doubly-declared tensor name"
   | some f =>
       unless f.cause == .sourceInvariant (.duplicateTensorDecl "Y") do
-        throwError s!"wrong checked cause for a duplicate declaration: {renderCompileCause f.cause}"
+        throwError s!"wrong checked cause for a duplicate declaration: {PlanCompileCause.render f.cause}"
   -- the axis-shadow sibling is accepted by BOTH, and still reads as a predicate: `1.0`, not `2.0`.
   match evalScheduled axShadowSched dupDeclInputs with
   | .error failure => throwError s!"axis-shadow sibling rejected by evalScheduled: {failure.error}"
@@ -1934,7 +1919,7 @@ run_cmd do
             throwError s!"axis-shadow sibling lost the Boolean reading: {repr y.data}"
   match causeOf (prepareEvalPlan axShadowSched dupDeclSig) with
   | none => pure ()
-  | some f => throwError s!"axis-shadow sibling rejected by prepareEvalPlan: {renderCompileCause f.cause}"
+  | some f => throwError s!"axis-shadow sibling rejected by prepareEvalPlan: {PlanCompileCause.render f.cause}"
 
 -- ── Task 4 whole-branch review — predicate-output invariants at the DIRECT evaluator ──
 --
@@ -1986,7 +1971,7 @@ def assertPredicateParity (label : String) (sched : ScheduledProgram) (expected 
   | none => throwError s!"{label}: prepareEvalPlan accepted it"
   | some f =>
       unless f.cause == .sourceInvariant expected do
-        throwError s!"{label}: wrong checked cause: {renderCompileCause f.cause}"
+        throwError s!"{label}: wrong checked cause: {PlanCompileCause.render f.cause}"
       unless f.warnings == [] do
         throwError s!"{label}: checked failure carried warnings: {f.warnings}"
 
@@ -2075,7 +2060,7 @@ run_cmd do
             throwError s!"valid predicate sibling lost the Boolean reading: {repr y.data}"
   match causeOf (prepareEvalPlan (predSchedWith .identity .sum) dupDeclSig) with
   | none => pure ()
-  | some f => throwError s!"valid predicate sibling rejected by prepareEvalPlan: {renderCompileCause f.cause}"
+  | some f => throwError s!"valid predicate sibling rejected by prepareEvalPlan: {PlanCompileCause.render f.cause}"
 
 -- …and the non-predicate control: the SAME statement fields on a `tensor`-declared destination are
 -- unconstrained. `relu` of the real sum `2.0` is `2.0`, so the rule really is keyed on the
@@ -2141,7 +2126,7 @@ def assertScanPredicateParity (label : String) (sched : ScheduledProgram) (expec
   | none => throwError s!"{label}: prepareEvalPlan accepted it"
   | some f =>
       unless f.cause == .sourceInvariant expected do
-        throwError s!"{label}: wrong checked cause: {renderCompileCause f.cause}"
+        throwError s!"{label}: wrong checked cause: {PlanCompileCause.render f.cause}"
 
 -- base statement alone violating
 run_cmd do
@@ -2224,7 +2209,7 @@ def assertReadRankParity (label : String) (sched : ScheduledProgram) (expected :
   | none => throwError s!"{label}: prepareEvalPlan accepted it"
   | some f =>
       unless f.cause == .sourceInvariant expected do
-        throwError s!"{label}: wrong checked cause: {renderCompileCause f.cause}"
+        throwError s!"{label}: wrong checked cause: {PlanCompileCause.render f.cause}"
       unless f.warnings == [] do
         throwError s!"{label}: checked failure carried warnings: {f.warnings}"
 
@@ -2356,7 +2341,7 @@ run_cmd do
   match causeOf (prepareEvalPlan valid (InputSignature.ofDenseInputs rankInputs)) with
   | none => pure ()
   | some f =>
-      throwError s!"valid read-rank sibling rejected by prepareEvalPlan: {renderCompileCause f.cause}"
+      throwError s!"valid read-rank sibling rejected by prepareEvalPlan: {PlanCompileCause.render f.cause}"
 
 -- ── Declared destination rank at all three source/direct boundaries ──
 
@@ -2505,7 +2490,7 @@ def validNormSched : ScheduledProgram :=
 run_cmd do
   match causeOf (prepareEvalPlan validNormSched (InputSignature.ofDenseInputs normInputs)) with
   | some failure =>
-      throwError s!"valid freeNorm sibling rejected by prepareEvalPlan: {renderCompileCause failure.cause}"
+      throwError s!"valid freeNorm sibling rejected by prepareEvalPlan: {PlanCompileCause.render failure.cause}"
   | none => pure ()
   match evalScheduled validNormSched normInputs with
   | .error failure => throwError s!"valid freeNorm sibling rejected by evalScheduled: {failure.error}"
@@ -2551,7 +2536,7 @@ def assertSortAccepted (label : String) (sched : ScheduledProgram) :
   | .ok _ => pure ()
   match causeOf (prepareEvalPlan sched dupDeclSig) with
   | none => pure ()
-  | some f => throwError s!"{label}: prepareEvalPlan rejected it: {renderCompileCause f.cause}"
+  | some f => throwError s!"{label}: prepareEvalPlan rejected it: {PlanCompileCause.render f.cause}"
 
 def s3bErr (s : ScheduledProgram) : Option CompileError :=
   match validateScheduled s with | .error e => some e | .ok _ => none
@@ -2686,7 +2671,7 @@ run_cmd do
             throwError s!"neutral base accept neighbour: S is {repr s.shape} {repr s.data}"
   match causeOf (prepareEvalPlan s3bNeutralAcceptSched (InputSignature.ofDenseInputs s3bNeutralAcceptInputs)) with
   | none => pure ()
-  | some f => throwError s!"neutral base accept neighbour: prepareEvalPlan rejected: {renderCompileCause f.cause}"
+  | some f => throwError s!"neutral base accept neighbour: prepareEvalPlan rejected: {PlanCompileCause.render f.cause}"
 
 -- (c) casts. `M` is max-plus, `N` min-plus (single writers), `Y`/`P` predicates.
 def s3bMN : List Stmt := [s3bStmt "M" "A" .identity .max, s3bStmt "N" "B" .identity .min]
@@ -2865,7 +2850,7 @@ run_cmd do
       | none => throwError "surface cast: prepareEvalPlan accepted it"
       | some f =>
           unless f.cause == .sourceInvariant (.sortCastUnsupported "Y" "M") do
-            throwError s!"surface cast: wrong checked cause: {renderCompileCause f.cause}"
+            throwError s!"surface cast: wrong checked cause: {PlanCompileCause.render f.cause}"
 
 
 end LeanNCD.Eval.Plan.CompileTest

@@ -346,16 +346,6 @@ def nativeLocalization : Localization :=
     publication := .unobserved .noBackendInternalHook,
     backendArithmetic := .unobserved .noBackendInternalHook }
 
-private def renderPreparationCause : LeanNCD.Eval.Plan.PlanCompileCause → String
-  | .inputSignature cause => s!"inputSignature: {repr cause}"
-  | .capability cause => s!"capability: {repr cause}"
-  | .shape cause => s!"shape: {cause}"
-  | .scan cause => s!"scan: {repr cause}"
-  | .invalidPlan cause => s!"invalidPlan: {repr cause}"
-  | .bindings cause => s!"bindings: {repr cause}"
-  | .nonlin cause => s!"nonlin: {repr cause}"
-  | .sourceInvariant cause => s!"sourceInvariant: {repr cause}"
-
 def renderNativeObservation (observation : NativeObservation) : String :=
   let bindings := observation.report.env.toList.mergeSort (fun a b => a.1 ≤ b.1)
   let raw := bindings.map fun (name, binding) =>
@@ -373,7 +363,7 @@ def renderChecked : CheckedOutcome → String
   | .sourceCompilation error =>
     s!"checked sourceCompilation: cause={repr error.cause}\nwarningAvailability={repr error.warnings}\nmappings={repr error.mappings}"
   | .preparation error =>
-    s!"checked preparation: cause={renderPreparationCause error.original.cause}\nwarnings={error.original.warnings.map toString}\nmappings={repr error.mappings}"
+    s!"checked preparation: cause={LeanNCD.Eval.Plan.PlanCompileCause.render error.original.cause}\nwarnings={error.original.warnings.map toString}\nmappings={repr error.mappings}"
   | .runtime error =>
     s!"checked runtime: cause={repr error.original.cause}\nwarnings={error.original.warnings.map toString}\nmappings={repr error.mappings}"
   | .observed observation mappings =>

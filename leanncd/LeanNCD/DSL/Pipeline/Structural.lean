@@ -765,9 +765,7 @@ def externalReadNames (stmts : List Stmt) : Finset String :=
     `externalReadNames` rule above. Throws only what `buildDeclEnv` throws: `unsupportedElementType`
     (a complex declaration, checked first) or `duplicateTensorDecl`. -/
 def resolveDecls (lp : LabeledProgram) : FreshM ResolvedProgram := do
-  let env : DeclEnv ← match buildDeclEnv lp.decls with
-    | .ok e   => pure e
-    | .error e => throw e
+  let env : DeclEnv ← liftExcept (buildDeclEnv lp.decls)
   return { decls := lp.decls, stmts := lp.stmts, env,
            extNames := externalReadNames lp.stmts }
 
@@ -895,9 +893,7 @@ def checkReadRanksIn (env : DeclEnv) (extNames : Finset String) (stmts : List St
     | .recurMorphism _ _ _ => pure ()
 
 def checkReadRanks (rp : ResolvedProgram) : FreshM ResolvedProgram := do
-  match checkReadRanksIn rp.env rp.extNames rp.stmts with
-  | .ok ()   => pure ()
-  | .error e => throw e
+  liftExcept (checkReadRanksIn rp.env rp.extNames rp.stmts)
   return rp
 
 /-- `checkReadRanksIn` lifted to a whole SCHEDULED statement list — the shape both direct
@@ -1002,12 +998,8 @@ def checkDtypes (rp : ResolvedProgram) : FreshM ResolvedProgram := do
     -- Predicate outputs must have identity nonlinearity and sum aggregation
     match s with
     | .assign _ _ _ | .scatter _ _ _ =>
-        match checkPredicateOutput rp.env s with
-        | .ok ()   => pure ()
-        | .error e => throw e
-        match checkTropicalOutput rp.env s with
-        | .ok ()   => pure ()
-        | .error e => throw e
+        liftExcept (checkPredicateOutput rp.env s)
+        liftExcept (checkTropicalOutput rp.env s)
     | .recurMorphism nm _ _ =>
         -- Audit finding #4 (probed 2026-07-30): `compile` accepted this and emitted
         -- `ops=[BrOp.scanPre]`, while `eval` reported "scanPre unsupported" — and `toBrBaseP`
