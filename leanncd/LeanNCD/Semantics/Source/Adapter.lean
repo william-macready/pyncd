@@ -132,10 +132,10 @@ theorem resolveSource_mapUID_covered (raw : TLProgram) (specs : List TensorSpec)
     obtain ⟨memo, hc, hd, hs⟩ := assignUIDs_mapUID_covered raw 0 n lp ha
     cases hb : buildDeclEnv lp.decls with
     | error e =>
-      simp [resolveSource, resolveDecls, EStateM.bind, EStateM.run, bind, pure, ha, hb,
+      simp [resolveSource, resolveDecls, liftExcept, EStateM.bind, EStateM.run, bind, pure, ha, hb,
         throw, MonadExceptOf.throw, throwThe, EStateM.throw] at h
     | ok env =>
-      simp [resolveSource, resolveDecls, EStateM.bind, EStateM.run, bind, pure, ha, hb,
+      simp [resolveSource, resolveDecls, liftExcept, EStateM.bind, EStateM.run, bind, pure, ha, hb,
         EStateM.pure] at h
       subst snapshot
       exact ⟨memo, hc, hd, hs, rfl, rfl⟩

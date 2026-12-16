@@ -3186,7 +3186,7 @@ def ssTwoWritersCheck : Except String Unit := do
   let sched ← ssSched ssTwoWriters
   let cause := causeOf (prepareEvalPlan sched (InputSignature.ofDenseInputs ssTwoWritersEnv))
   unless cause == some (.scan (.duplicateScratchProducer "Q" "Up" 1 2)) do
-    throw s!"ssTwoWriters: plan cause {(cause.map render)}, expected duplicateScratchProducer Q Up 1 2"
+    throw s!"ssTwoWriters: plan cause {(cause.map PlanCompileCause.render)}, expected duplicateScratchProducer Q Up 1 2"
   match evalScheduled sched ssTwoWritersEnv with
   | .ok _ => throw "ssTwoWriters: the reference ACCEPTED two scratch scatter writers"
   | .error f => match f.error with
