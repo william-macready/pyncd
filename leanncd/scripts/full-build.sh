@@ -58,4 +58,11 @@ for i in "${!names[@]}"; do
   [[ "${results[$i]}" == PASS ]] || status=1
 done
 [[ $status -eq 0 ]] && echo "ALL GREEN" || echo "RED"
+# Record the verified tree so the pre-merge-commit gate can skip a merge whose result is byte-identical to a
+# tree this script already passed (a branch built in its worktree, merged into an unmoved main). Only when
+# leanncd has no uncommitted changes, so the hash names exactly what was built.
+if [[ $status -eq 0 ]] && ! git -C "$ROOT" status --porcelain --untracked-files=no -- . | grep -q .; then
+  common=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+    git -C "$ROOT" rev-parse 'HEAD^{tree}' >> "$common/verified-trees" && echo "recorded verified tree $(git -C "$ROOT" rev-parse 'HEAD^{tree}')"
+fi
 exit $status
