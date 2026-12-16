@@ -59,9 +59,8 @@ section
 variable {α : Type}
 
 /-- The five pointwise formulas, each written ONCE over the carrier record. The operation tree and
-    association of each arm are exactly the pre-F32-B `Float` bodies of `reluT`/`sigmoidT`/`tanhT`/
-    `geluT`/`leakyReluT`. `relu` is `max 0 x`, and Lean's `maxOfLe` returns `x` exactly when
-    `0 ≤ x`, so `relu(-0) = -0` and `relu(NaN) = +0` in both carriers. -/
+    association of each arm are exactly the pre-F32-B `Float` bodies of the old `*T` wrappers. `relu` is `max 0 x`, and Lean's
+    `maxOfLe` returns `x` exactly when `0 ≤ x`, so `relu(-0) = -0` and `relu(NaN) = +0` in both carriers. -/
 private def pointwiseWith (o : NonlinScalarOps α) : PointwiseFn → α → α
   | .relu      => fun x => o.max o.zero x
   | .sigmoid   => fun x => o.div o.one (o.add o.one (o.exp (o.neg x)))
@@ -109,24 +108,6 @@ end
 /-- relu: elementwise max(0, x). -/
 def reluT (t : DenseTensor) : DenseTensor :=
   ⟨t.shape, t.data.map (pointwiseWith floatNonlinOps .relu)⟩
-
-/-- sigmoid: elementwise 1/(1+e^-x). -/
-def sigmoidT (t : DenseTensor) : DenseTensor :=
-  ⟨t.shape, t.data.map (pointwiseWith floatNonlinOps .sigmoid)⟩
-
-/-- tanh: elementwise hyperbolic tangent. -/
-def tanhT (t : DenseTensor) : DenseTensor :=
-  ⟨t.shape, t.data.map (pointwiseWith floatNonlinOps .tanh)⟩
-
-/-- gelu (tanh approximation): `0.5·x·(1 + tanh(√(2/π)·(x + 0.044715·x³)))`. The exact
-    erf-based form isn't available (no `Float.erf` in this toolchain); this is the standard
-    approximation used by BERT/GPT-2-style implementations. -/
-def geluT (t : DenseTensor) : DenseTensor :=
-  ⟨t.shape, t.data.map (pointwiseWith floatNonlinOps .gelu)⟩
-
-/-- leaky relu: elementwise `x` if `x ≥ 0` else `0.01·x` (fixed negative slope). -/
-def leakyReluT (t : DenseTensor) : DenseTensor :=
-  ⟨t.shape, t.data.map (pointwiseWith floatNonlinOps .leakyrelu)⟩
 
 /-- Build the `coord : HashMap UID Int` for a full multi-index `c`, pairing each axis position's
     UID with its coordinate value (so `evalBool` can see the coordinate for masking), on top of

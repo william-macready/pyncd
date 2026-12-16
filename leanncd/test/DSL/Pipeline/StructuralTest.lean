@@ -871,38 +871,6 @@ run_cmd do
   | .ok _ _    => pure ()
   | .error e _ => throwError s!"reading affine-scatter output at slot rank should pass: {repr e}"
 
--- checkDtypes: real-kinded axis in iterAt slot ⇒ iterAxisNotNat.
-run_cmd do
-  let l : AxisSpec := { name := "l", uid := 1, kind := .real }  -- ← real, not nat
-  let s : Stmt := .assign "H" [.iterAt l 0]
-    { body := { terms := [] }, nonlin := .identity }
-  let rp : ResolvedProgram := { decls := [], env := {}, extNames := ∅, stmts := [s] }
-  match checkDtypes rp |>.run 0 with
-  | .error (.iterAxisNotNat "l") _ => pure ()
-  | .error e _                     => throwError s!"wrong error: {repr e}"
-  | .ok _ _                        => throwError "expected iterAxisNotNat for real-kinded iterAt axis"
-
--- checkDtypes: nat-kinded axis in iterAt slot passes through.
-run_cmd do
-  let l : AxisSpec := { name := "l", uid := 1, kind := .nat }
-  let s : Stmt := .assign "H" [.iterAt l 0]
-    { body := { terms := [] }, nonlin := .identity }
-  let rp : ResolvedProgram := { decls := [], env := {}, extNames := ∅, stmts := [s] }
-  match checkDtypes rp |>.run 0 with
-  | .ok _ _    => pure ()
-  | .error e _ => throwError s!"nat iterAt should not error: {repr e}"
-
--- checkDtypes: nat-kinded axis in freeNorm slot ⇒ normAxisNotReal.
-run_cmd do
-  let m : AxisSpec := { name := "m", uid := 2, kind := .nat }  -- ← nat, not real
-  let s : Stmt := .assign "S" [.freeNorm m]
-    { body := { terms := [] }, nonlin := .axiswise .softmax none }
-  let rp : ResolvedProgram := { decls := [], env := {}, extNames := ∅, stmts := [s] }
-  match checkDtypes rp |>.run 0 with
-  | .error (.normAxisNotReal "m") _ => pure ()
-  | .error e _                      => throwError s!"wrong error: {repr e}"
-  | .ok _ _                         => throwError "expected normAxisNotReal for nat-kinded freeNorm axis"
-
 -- checkDtypes: predicate tensor with non-identity nonlin ⇒ predicateNonlin.
 run_cmd do
   let ax : AxisSpec := { name := "i", uid := 1, kind := .real }

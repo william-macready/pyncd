@@ -2,6 +2,7 @@
 import LeanNCD.DSL.Pipeline.Lowering
 import LeanNCD.Bridge.AcsetCodec
 import DSL.Pipeline.RouteWeaveTest
+import DSL.Pipeline.SplitRegression
 
 /-!
 # Durable nonlinear route corpus

@@ -1,5 +1,6 @@
 import LeanNCD.DSL.Compile
 import LeanNCD.DSL.Pipeline.RouteFragments
+import DSL.Pipeline.SplitRegression
 namespace LeanNCD
 -- BEFORE refactor this elaborates against the current `route`; it must still hold AFTER.
 #guard (tl!{ Y[i,j] := W[i,k] · X[k,j] }).steps.length == 1

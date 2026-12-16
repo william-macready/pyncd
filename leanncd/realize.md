@@ -133,8 +133,8 @@ graph:
   node computing `T[i,j] = W2[j,k] · H[i,k]` and a `relu` node computing `Y[i,j] = relu(T[i,j])`.
   Total: three nodes. The pair is private to `route`; the logical `ScheduledProgram` that Eval
   consumes still holds Statement 2 as one statement carrying its `relu` nonlinearity. The former
-  `splitNonlins` phase (`Lowering.lean`) survives only as a regression-only helper, off the
-  production chain.
+  `splitNonlins` phase survives only as a regression-only helper in
+  `test/DSL/Pipeline/SplitRegression.lean`, off the production chain.
 - **`schedule`** does dead-code elimination (backward-reachability liveness `filter`) and currently
   **preserves source order** — it does *not* yet topologically sort (despite earlier wording here).
   `realize`'s fold relies on a topological order; today that holds only because the example programs

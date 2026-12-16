@@ -9,7 +9,7 @@ process-marker LeanNCD/Core/Graded.lean 2
 process-marker LeanNCD/DSL/Ast.lean 6
 process-marker LeanNCD/DSL/Compile.lean 1
 process-marker LeanNCD/DSL/Pipeline/Collect.lean 4
-process-marker LeanNCD/DSL/Pipeline/Lowering.lean 2
+process-marker LeanNCD/DSL/Pipeline/Lowering.lean 1
 process-marker LeanNCD/DSL/Pipeline/ScheduledValidation.lean 3
 process-marker LeanNCD/DSL/Pipeline/StateScatter.lean 7
 process-marker LeanNCD/DSL/Pipeline/Structural.lean 14
@@ -22,7 +22,7 @@ process-marker LeanNCD/Eval/Plan/Adapter.lean 5
 process-marker LeanNCD/Eval/Plan/Adapter32.lean 2
 process-marker LeanNCD/Eval/Plan/Block.lean 1
 process-marker LeanNCD/Eval/Plan/Check.lean 9
-process-marker LeanNCD/Eval/Plan/Compile.lean 50
+process-marker LeanNCD/Eval/Plan/Compile.lean 46
 process-marker LeanNCD/Eval/Plan/Dense.lean 13
 process-marker LeanNCD/Eval/Plan/Dense32.lean 2
 process-marker LeanNCD/Eval/Plan/Error.lean 16

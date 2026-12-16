@@ -238,7 +238,7 @@ inductive CapabilityError
                                              -- `lowerFactorPredicate`); kept per §9.2, like scanNode
   | unaryFactor          (context : String)
   | unsupportedAgg       (context : String)  -- max/min aggregation: RETAINED, no producer left
-                                             -- (checkAggOp admits max/min since they compile to the
+                                             -- (the preflight admits max/min since they compile to the
                                              -- tropical algebras); kept per §9.2, like scanNode
   | booleanOutput        (context : String)
   /-- A schedule the compiler will not compile FOR ITS DERIVED STORAGE KIND. Its schedule-wide

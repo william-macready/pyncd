@@ -776,8 +776,8 @@ def resolveDecls (lp : LabeledProgram) : FreshM ResolvedProgram := do
 
 /-! ## The `reclassifyIterSlots` phase (between `resolveDecls` and `checkReadRanks`/`checkDtypes`/
 `checkScatterNonlin`/`lowerArith` — MUST run before all four, since each of those inspects LHS slot
-shape and would otherwise either silently skip a slot that should become `.iterNext` (`checkDtypes`'s
-`iterAxisNotNat`) or silently misclassify it as a scatter (`checkScatterNonlin`/`lowerArith`'s
+shape and would otherwise either silently skip a slot that should become `.iterNext` or silently
+misclassify it as a scatter (`checkScatterNonlin`/`lowerArith`'s
 `slotsBecomeScatter`, which matches ANY `.affine` slot).
 
 #5b: `l +1` and `l + 1` both elaborate to `LHSSlot.affine (IdxExpr.shift a 1)` now (Elab.lean) — the
@@ -798,8 +798,7 @@ def iterDeclUids (decls : List Decl) : List UID :=
 
 /-- Reclassify one LHS slot: an `.affine (.shift a 1)` write becomes `.iterNext` iff `a` is
     declared `iter` (forcing its kind to `.nat` — `iter` carries no kind of its own, unlike
-    `axis`, so the reclassifier is what fixes it; this is why `iterAxisNotNat` becomes
-    unreachable for any `iter`-declared axis). Otherwise: reject. Every other slot shape passes
+    `axis`; nothing reads the kind any more, D3). Otherwise: reject. Every other slot shape passes
     through unchanged, including `.affine (.shift a n)` for any `n ≠ 1` (an ordinary shifted
     write — never ambiguous, never touched). -/
 def reclassifyLHSSlot (iterUids : List UID) : LHSSlot → FreshM LHSSlot
@@ -855,7 +854,7 @@ private def stmtLhsRank (s : Stmt) : Nat :=
     `ScheduledProgram`-accepting entries (`Eval.Plan.prepareEvalPlan`'s Step 0 and
     `Eval.evalScheduled`, both through `checkScheduledReadRanks`) enforce the SAME invariant rather
     than two independently drifting copies — the same discipline `buildDeclEnv`,
-    `declaredAxisSizes`, and `checkPredicateOutput`/`checkPredicateOutputs` already follow.
+    `declaredAxisSizes`, and `checkPredicateOutput`/`checkScheduledDtypes` already follow.
 
     Order of the three passes is preserved exactly as it was when this body lived inside
     `checkReadRanks`: declared tensors first (the DECLARATION is the strongest authority), then
@@ -918,7 +917,7 @@ def ScanStmt.sourceStmts : ScanStmt → List Stmt
     because that phase runs before `finalizeScans` has produced any `ScanStmt` at all.
 
     The TRAVERSAL is shared for the same reason the rule is, and it is deliberately the SAME
-    traversal `checkPredicateOutputs` uses (`.plain` → its one statement; `.scan` → `base ++ recur`;
+    traversal `checkScheduledDtypes` uses (`.plain` → its one statement; `.scan` → `base ++ recur`;
     `.scanPre` → nothing, rejected on each entry's own terms): every scan-block statement carries
     the read-arity obligation exactly as a top-level one does, and the flattened list is precisely
     what the source pipeline's own `checkReadRanks` saw before `finalizeScans` grouped those very
@@ -941,34 +940,15 @@ def checkScheduledReadRanks (env : DeclEnv) (stmts : List ScanStmt) : Except Com
 
 /-! ## The `checkDtypes` phase
 
-Two dtype invariants enforced after `checkReadRanks`:
+Dtype invariants enforced after `checkReadRanks`. (There used to be an axis-kind check on LHS slots
+as well; `AxisSpec.kind` never reached the slot it read for a surface program, so it was deleted, D3.)
 
-**A — Axis-kind on LHS slots.**
-- `iterAt`/`iterNext` slots must use a `nat`-kinded axis (scans iterate over discrete indices).
-- `freeNorm` slots (the `m.`-marked softmax/normalize reduction axis) must use a `real`-kinded axis.
-
-**B — Predicate outputs must have `identity` nonlinearity.**
+**Predicate outputs must have `identity` nonlinearity.**
 A stmt writing to a `predicate`-declared tensor carries {0,1} values; applying relu/softmax/normalize
 to such an output is a semantic error. Reading a predicate tensor on the RHS is intentionally valid
 (the indicator-function pattern); only the output-nonlin combination is rejected.
 
 `recurMorphism` stmts and `.affine`/`.free` slots are unconstrained and pass through. -/
-
-private def isNat : AxisKind → Bool | .nat => true | _ => false
-private def isReal : AxisKind → Bool | .real => true | _ => false
-
-/-- Check the LHS axis-kind half of `checkDtypes` for one source statement. -/
-def checkStmtAxisKinds (s : Stmt) : Except CompileError Unit := do
-  let slots : List LHSSlot := match s with
-    | .assign _ ls _ | .scatter _ ls _ => ls
-    | .recurMorphism _ _ _ => []
-  for slot in slots do
-    match slot with
-    | .iterAt a _ | .iterNext a =>
-        unless isNat a.kind do throw (.iterAxisNotNat a.name)
-    | .freeNorm a =>
-        unless isReal a.kind do throw (.normAxisNotReal a.name)
-    | _ => pure ()
 
 /-- Check B, extracted as one pure rule so the source pipeline (`checkDtypes`, below) and the
     checked backend's direct-schedule entry (`Eval.Plan.prepareEvalPlan`) enforce the SAME
@@ -1015,45 +995,22 @@ def checkTropicalOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :=
       else pure ()
   | .recurMorphism _ _ _ => pure ()
 
-/-- `checkPredicateOutput` lifted to a whole SCHEDULED statement list — the shape both direct
-    (`ScheduledProgram`-accepting) entries meet: `Eval.Plan.prepareEvalPlan`'s Step 0 and
-    `Eval.evalScheduled`. The source pipeline reaches the rule through `checkDtypes` instead,
-    because it runs before `groupScans` has produced any `ScanStmt` at all.
-
-    The TRAVERSAL is shared for the same reason the per-statement rule is: the two direct entries
-    each held their own copy of "which statements does a `ScanStmt` contain", and one of them
-    (`evalScheduled`) held no copy at all — so a predicate destination carrying `relu` or a
-    `.max`/`.min` aggregation was rejected by the checked backend and silently EXECUTED by the
-    reference evaluator, with `applyNonlin`/`combineFor` doing exactly what the invariant forbids.
-
-    Order is source order over `stmts`, and within a `.scan` node its `base` list before its
-    `recur` list — `ScheduledProgram.stmts`' own order, not a re-derived one — so both entries
-    report the same statement's violation, and within one statement `checkPredicateOutput`'s own
-    nonlinearity-before-aggregation precedence decides. `.scanPre` carries no `Stmt` and is
-    skipped here; each entry rejects it on its own terms (capability preflight, respectively
-    `unsupportedRecurMorphism`). -/
-def checkPredicateOutputs (env : DeclEnv) (stmts : List ScanStmt) : Except CompileError Unit := do
-  for sc in stmts do
-    for s in sc.sourceStmts do
-      checkPredicateOutput env s
-
-/-- The source `checkDtypes` statement checks lifted over a schedule: LHS axis kinds before
-    predicate-output semantics for each statement, preserving top-level source order and each scan
-    node's `base ++ recur` order. -/
+/-- The source `checkDtypes` statement checks lifted over a schedule: predicate-output semantics
+    then the tropical rule for each statement, preserving top-level source order and each scan
+    node's `base ++ recur` order. `validateScheduled` is the one caller, so `prepareEvalPlan` and
+    `evalScheduled` reach it through that entry and report the same statement's violation. The
+    source pipeline reaches the rule through `checkDtypes` instead, because it runs before
+    `groupScans` has produced any `ScanStmt`. `.scanPre` carries no `Stmt` and is skipped by
+    `sourceStmts`. -/
 def checkScheduledDtypes (env : DeclEnv) (stmts : List ScanStmt) : Except CompileError Unit := do
   for sc in stmts do
     for s in sc.sourceStmts do
-      checkStmtAxisKinds s
       checkPredicateOutput env s
       checkTropicalOutput env s
 
 def checkDtypes (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   for s in rp.stmts do
-    -- Check A: axis kinds on LHS slots
-    match checkStmtAxisKinds s with
-    | .ok ()   => pure ()
-    | .error e => throw e
-    -- Check B: predicate outputs must have identity nonlinearity and sum aggregation
+    -- Predicate outputs must have identity nonlinearity and sum aggregation
     match s with
     | .assign _ _ _ | .scatter _ _ _ =>
         match checkPredicateOutput rp.env s with

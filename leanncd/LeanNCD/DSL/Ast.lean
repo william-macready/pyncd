@@ -418,7 +418,7 @@ def LHSSlot.outIdx : LHSSlot → IdxExpr
     post-`lowerArith`; kept total for exhaustiveness.
 
     Lives here (not in `Pipeline/Lowering.lean`, where it used to) so that both
-    `Pipeline/Lowering.lean`'s `splitStmt` and `Pipeline/RouteFragments.lean`'s
+    `test/DSL/Pipeline/SplitRegression.lean`'s `splitStmt` and `Pipeline/RouteFragments.lean`'s
     `physicalizeOne` build the nonlinear consumer's read coordinates from ONE definition —
     `RouteFragments` imports only `Pipeline/Types`, so it cannot reach `Lowering`. -/
 def LHSSlot.toReadIdx : LHSSlot → Option IdxExpr
@@ -437,7 +437,7 @@ def LHSSlot.toReadIdx : LHSSlot → Option IdxExpr
     producer's own slots must carry a plain `.free`; the consumer keeps the original marker.
 
     Lives here (like `LHSSlot.toReadIdx`) because it has exactly TWO call sites:
-    `Pipeline/Lowering.lean`'s `splitStmt` (the regression-only split pipeline) and
+    `test/DSL/Pipeline/SplitRegression.lean`'s `splitStmt` (the regression-only split pipeline) and
     `Pipeline/RouteFragments.lean`'s `physicalizeOne` (the production route boundary).
     `RouteFragments` imports only `Pipeline/Types` and cannot see `Lowering` (`Lowering` imports
     `RouteFragments`, not the reverse), so `Ast` is the lowest module both can reach — even though,

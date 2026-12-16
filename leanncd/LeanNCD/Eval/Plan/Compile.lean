@@ -165,91 +165,30 @@ def checkScanScatterLHSSlot (stmtName : String) (scratch : Bool := false) :
     than silently dropping it, and `checkScatterNonlin` (`DSL/Pipeline/Structural.lean`) is the
     source path's primary gate for the same rule. Step D's scatter emitter applies no nonlinearity,
     so anything admitted here would be silently erased — the precise defect the reference's own
-    defensive check exists to prevent. Deliberately NOT `checkNonlinTopLevel`, which admits
-    `.pointwise`/`.axiswise` because the plain branch compiles them into a real step chain. -/
+    defensive check exists to prevent. Unlike an assignment, whose `.pointwise`/`.axiswise` the plain
+    branch compiles into a real step chain (so `checkStmt` has no nonlinearity check at all). -/
 def checkNonlinScatter (stmtName : String) : Nonlin → Except CapabilityError Unit
   | .identity    => pure ()
   | .pointwise _ => throw (.unsupportedNonlin s!"{stmtName}: scatter nonlinearity")
   | .axiswise .. => throw (.unsupportedNonlin s!"{stmtName}: scatter nonlinearity")
 
-/-- `.unaryFn` is now structurally admitted (unary-factor thread): `residualizeAssignment` lowers it
-    to a `ReadPlan` carrying `unary := some op`, and Dense's `gatherFactorWith` applies the function
-    after the out-of-bounds pad. This diverges from C0's frozen `classifyFactor`
-    (`test/Eval/Plan/ContractTest.lean`), which still classifies `.unaryFn` as `.rejected
-    "unaryFactor"` — the same deliberate divergence `checkNonlinTopLevel`/`checkAggOp` carry for the
-    constructs their threads admitted. The `unaryFactor` `CapabilityError` constructor is retained
-    producer-less (like `scanNode`), since a serialized Wave C rejection may still carry it.
-
-    `.iverson` is likewise now structurally admitted (predicate/mask parity thread):
-    `residualizeAssignment` lowers a source Iverson `BoolExpr` into a positional `PosBoolExpr` factor
-    through `lowerFactorPredicate`. This preflight's `.iverson` arm was one of the two
-    `CapabilityError.maskOrPredicate` producers removed in that thread; the constructor is retained
-    producer-less, same discipline as `unaryFactor`/`scanNode`. -/
-def checkFactor (_stmtName : String) : Factor → Except CapabilityError Unit
-  | .read ..       => pure ()
-  | .iverson _     => pure ()
-  | .unaryFn _ _ _ => pure ()
-
-/-- Top-level (`.plain`) statement admission (Thread 4): `.pointwise`/`.axiswise` are now
-    structurally admitted — `prepareEvalPlan`'s `.plain` branch compiles them into a real
-    `.assign → .pointwise`/`.axiswise` chain. Whether a given statement's LHS slots actually agree
-    with its `Nonlin` (a `·`-marked axis present exactly once, masked or not — Slice 5 admitted
-    masked axiswise too) is NOT checked here — that needs the whole slot list, checked once by
-    `resolveNonlinAxis` at compile tier, not duplicated at preflight. -/
-def checkNonlinTopLevel (_stmtName : String) : Nonlin → Except CapabilityError Unit
-  | .identity    => pure ()
-  | .pointwise _ => pure ()
-  | .axiswise .. => pure ()
-
-/-- Scan-block (`base`/`recur`) statement admission (Thread 4 Task 4): `.pointwise`/`.axiswise` are
-    now structurally admitted, identically to `checkNonlinTopLevel` above — `compileScan` compiles a
-    nonlinear base/recurrence statement into the same `.assign → .pointwise`/`.axiswise` block-step
-    chain the plain path builds. Whether the slot list agrees with the `Nonlin` (a `·`-marked axis
-    present exactly once, masked or not) is again NOT checked here — `resolveNonlinAxis` at compile
-    tier does it, once, against the whole slot list. Masked axiswise is admitted there too (Slice 5),
-    lowered via `lowerMaskPredicate`; `NonlinCompileError.maskedAxiswiseNotSupported` has no producer
-    left. -/
-def checkNonlinScanBlock (_stmtName : String) : Nonlin → Except CapabilityError Unit
-  | .identity    => pure ()
-  | .pointwise _ => pure ()
-  | .axiswise .. => pure ()
-
-/-- Aggregation-op admission. `.max`/`.min` are now admitted — they compile to the tropical
-    semirings max-plus / min-plus (`algebraForAgg`) the reference `Combine.max`/`Combine.min` evaluate. Like
-    `checkNonlinTopLevel`'s admission of `.pointwise`/`.axiswise`, this diverges from C0's frozen
-    `classifyAggOp` (`test/Eval/Plan/ContractTest.lean`), which still classifies `.max`/`.min` as
-    `unsupportedAgg`; the divergence is deliberate and documented, not a stale mirror. The
-    `stmtName` parameter is retained (unused now) so the signature stays uniform with the other
-    per-statement sub-checks. -/
-def checkAggOp (_stmtName : String) : AggOp → Except CapabilityError Unit
-  | .sum => pure ()
-  | .max => pure ()
-  | .min => pure ()
-
 /-- One `Stmt`'s capability check. Sub-construct order (LHS slots, then `agg`, then `nonlin`, then
     factors) mirrors C0's `classifyStmt` (`test/Eval/Plan/ContractTest.lean`) — the first rejected
     sub-construct determines the reported category. This is no longer an exact mirror for the
     `nonlin` sub-construct specifically: C0's frozen `classifyNonlin` still rejects
-    `.pointwise`/`.axiswise` outright, while this function's own `checkNonlinTopLevel` (Thread 4)
-    admits both at top level. It is also no longer an exact mirror for `.scatter`: C0's frozen
+    `.pointwise`/`.axiswise` outright, while this function admits both at top level (Thread 4:
+    an assignment has no nonlinearity check here). It is also no longer an exact mirror for `.scatter`: C0's frozen
     `classifyStmt` rejects a scatter statement outright without inspecting its payload, while S-A
     admits a TOP-LEVEL one and checks its sub-constructs in the same order an assignment's are
     checked (slots, `agg`, `nonlin`, factors), with `checkScatterLHSSlot`/`checkNonlinScatter` in
     place of the assignment's own two (collisions fold with the destination ⊕, so there is no
     scatter-options check). `recurMorphism` is still rejected outright. -/
 def checkStmt : Stmt → Except CapabilityError Unit
-  | .assign nm slots rhs => do
+  | .assign nm slots _ => do
       for s in slots do checkLHSSlot nm s
-      checkAggOp nm rhs.agg
-      checkNonlinTopLevel nm rhs.nonlin
-      for t in rhs.body.terms do
-        for f in t.factors do checkFactor nm f
   | .scatter nm slots rhs => do
       for s in slots do checkScatterLHSSlot nm s
-      checkAggOp nm rhs.agg
       checkNonlinScatter nm rhs.nonlin
-      for t in rhs.body.terms do
-        for f in t.factors do checkFactor nm f
   | .recurMorphism nm .. => throw (.recurrenceOrCallback nm)
 
 /-- The scan-context analogue of `checkLHSSlot`: inside a `.scan` node's own `base`/`recur` lists,
@@ -275,9 +214,8 @@ def checkScanLHSSlot (stmtName : String) : LHSSlot → Except CapabilityError Un
 /-- One base/recurrence statement's capability check: the same sub-construct order `checkStmt`
     applies (LHS slots, then `agg`, then `nonlin`, then factors). Assignments
     use `checkScanLHSSlot`; scatters use `checkScanScatterLHSSlot` and the identity-only
-    `checkNonlinScatter`. The `nonlin` sub-check `checkNonlinScanBlock` for assignments
-    (Thread 4 Task 4) admits `.pointwise`/`.axiswise` identically to `checkStmt`'s
-    `checkNonlinTopLevel` — `agg` and factor checking stay identical. Ported from F0's
+    `checkNonlinScatter`. An assignment's `nonlin`, `agg` and factors are admitted unchecked,
+    identically to `checkStmt`. Ported from F0's
     `classifyScanBlockStmt`.
 
     **Necessary, not sufficient** — and deliberately so. Like F0's classifier, this is applied
@@ -288,18 +226,11 @@ def checkScanLHSSlot (stmtName : String) : LHSSlot → Except CapabilityError Un
     preflight — so they belong to `compileScan`'s `ScanCompileError`/`resolveNonlinAxis` tier further
     down this file, not here. -/
 def checkScanBlockStmt (scratch : Bool := false) : Stmt → Except CapabilityError Unit
-  | .assign nm slots rhs => do
+  | .assign nm slots _ => do
       for s in slots do checkScanLHSSlot nm s
-      checkAggOp nm rhs.agg
-      checkNonlinScanBlock nm rhs.nonlin
-      for t in rhs.body.terms do
-        for f in t.factors do checkFactor nm f
   | .scatter nm slots rhs => do
       for s in slots do checkScanScatterLHSSlot nm scratch s
-      checkAggOp nm rhs.agg
       checkNonlinScatter nm rhs.nonlin
-      for t in rhs.body.terms do
-        for f in t.factors do checkFactor nm f
   | .recurMorphism nm .. => throw (.recurrenceOrCallback nm)
 
 /-- Whole-`ScanStmt` capability check. `.plain` is unchanged Wave C. A `.scan` is now admitted
@@ -819,7 +750,7 @@ private def residualizeAssignment (sizes : HashMap UID Nat) (warnings : List Eva
           -- through the shared `lowerFactorPredicate`. A true predicate contributes `1.0` and a false
           -- one annihilates the term (Dense's `evalPosBool`); `checkAssign`'s `.iverson` width check
           -- forces every leaf to span the term's iteration basis. This is where the two Task 5.1
-          -- `.iverson` rejection producers (this arm and `checkFactor`) are replaced by real lowering.
+          -- `.iverson` rejection producers (this arm; the preflight had a twin) are replaced by real lowering.
           factorsAcc := factorsAcc.push
             (.iverson (lowerFactorPredicate pins basisUids pred))
       | .unaryFn op name idxs =>
@@ -1516,14 +1447,13 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
   -- `sched.decls` and `sched.stmts` are authoritative; `sched.env` and `sched.explicitSizes` are
   -- cached pipeline products and are never consulted. This runs BEFORE capability preflight, shape
   -- inference, and signature validation: an invalid source combination (a name declared
-  -- tensor-bearing twice, a read whose arity contradicts its declaration, a wrongly-kinded
-  -- iteration/normalization LHS axis, or a predicate output carrying a nonlinearity or a non-sum
+  -- tensor-bearing twice, a read whose arity contradicts its declaration, or a predicate output carrying a nonlinearity or a non-sum
   -- aggregation) is not a valid-but-unsupported backend capability, so it must not surface as one.
   -- The ORDER of the four checks below is the source
   -- pipeline's own — `resolveDecls`, `checkReadRanks`, `checkDtypes`, `schedule` (`DSL/Compile.lean`)
   -- — so a schedule violating several reports what the source compiler would report: a duplicate
-  -- declaration before a rank mismatch, then each statement's LHS axis-kind check before that
-  -- statement's predicate check, followed by the statement-order invariant. This preserves source
+  -- declaration before a rank mismatch, then each statement's predicate check, followed by the
+  -- statement-order invariant. This preserves source
   -- order and scan `base ++ recur` order exactly as `checkDtypes` does; within a predicate statement,
   -- nonlinearity still precedes aggregation. All scheduled statement-level checks share
   -- `ScanStmt.sourceStmts`.
@@ -1554,7 +1484,7 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
   -- plan the source pipeline rejects outright (`CompileError.rankMismatch`) — the two entries
   -- disagreeing about the same program, which is the defect class this Step exists to close. The
   -- shared `checkScheduledReadRanks` (`Structural.lean`) is the same rule AND the same
-  -- `.plain`/scan-`base ++ recur` traversal `checkPredicateOutputs` below uses, over `sched.stmts`
+  -- `.plain`/scan-`base ++ recur` traversal `checkScheduledDtypes` uses, over `sched.stmts`
   -- as presented, with `extNames` re-derived rather than read from the cached field.
   -- Statement ORDER is the third source invariant, and the one `orderedExtNames` below silently
   -- depends on: "reads minus produced" is order-INSENSITIVE, so a read whose producer comes LATER

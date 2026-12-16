@@ -17,7 +17,7 @@ production regression. (The donor
 compares its own `old`/`proposed` legs; this file compares production against *recorded constants*,
 which is what survives the donor's `old` leg going stale.)
 
-## The 19 compile observations
+## The 19 compile observations (cases 6 and 7 retired)
 
 Column "old" is the pre-flip `splitNonlins → schedule → route` state recorded by the donor;
 "new" is what production produces today (measured, not inherited). `Δ` is the removed split mints.
@@ -27,10 +27,10 @@ Column "old" is the pre-flip `splitNonlins → schedule → route` state recorde
 | 1  | success                                    | @2 | @2 | 0 | |
 | 2  | `rankMismatch "W" 2 1`                     | @3 | @3 | 0 | pre-split failure |
 | 3  | `rankMismatch "X" 1 2`                     | @3 | @3 | 0 | pre-split failure |
-| 4  | `rankMismatch "W" 2 1`                     | @4 | @4 | 0 | **dual defect**: rank wins over `normAxisNotReal` |
+| 4  | `rankMismatch "W" 2 1`                     | @4 | @4 | 0 | was a **dual defect** (rank beat `normAxisNotReal`); the kind check is deleted (D3), the rank error is unchanged |
 | 5  | success                                    | @3 | @2 | 1 | one nonlinear stmt |
-| 6  | `normAxisNotReal "m"`                      | @2 | @2 | 0 | pre-split failure |
-| 7  | `iterAxisNotNat "l"`                       | @2 | @2 | 0 | pre-split failure |
+| 6  | retired                                    | –  | –  | – | `normAxisNotReal` deleted with the axis-kind checks (D3) |
+| 7  | retired                                    | –  | –  | – | `iterAxisNotNat` deleted likewise |
 | 8  | `predicateNonlin "P"`                      | @2 | @2 | 0 | pre-split failure |
 | 9  | `predicateAgg "P"`                         | @2 | @2 | 0 | pre-split failure |
 | 10 | `unsupportedNonlinScatter "Out"`           | @2 | @2 | 0 | pre-split failure |
@@ -91,8 +91,8 @@ private def case03 : TLProgram := tlprog!{
   B[i] := X[i, j]
 }
 
-/-- Dual defect: `W` is read at rank 1 against a rank-2 declaration, AND the `freeNorm` slot uses a
-    `nat`-kinded axis. `checkReadRanks` runs before `checkDtypes`, so the rank error must win. -/
+/-- `W` is read at rank 1 against a rank-2 declaration (the `freeNorm` slot's `nat`-kinded axis was
+    once a second defect that this rank error had to win over). -/
 private def case04 : TLProgram := {
   decls := [
     .tensor "W" [ax "i", ax "k"],
@@ -106,17 +106,6 @@ private def case05 : TLProgram := tlprog!{
   axis m : ℕ
   Y[m.] := softmax(X[m])
 }
-
-private def case06 : TLProgram := {
-  decls := [.axis (ax "m" .nat) none]
-  stmts := [.assign "Y" [.freeNorm (ax "m" .nat)]
-    { body := { terms := [{ factors := [.read "X" [.axis (ax "m" .nat)]] }] },
-      nonlin := .axiswise .softmax none }] }
-
-private def case07 : TLProgram := {
-  decls := []
-  stmts := [.assign "H" [.iterAt (ax "l" .real) 0]
-    { body := { terms := [] }, nonlin := .identity }] }
 
 private def case08 : TLProgram := tlprog!{
   predicate P(i)
@@ -203,8 +192,8 @@ private def compileOkIs (p : TLProgram) (nExternal nSteps : Nat) (routing : List
 
 /-! ### D1–D4: success, then the three exact `rankMismatch` payloads
 
-D4 is the error-PRECEDENCE observation: swapping `checkReadRanks`/`checkDtypes` turns this into
-`normAxisNotReal "m"` and fails here. -/
+D4 is the rank error on a program whose `nat`-kinded `freeNorm` axis no longer carries a second
+defect (the axis-kind checks are deleted, D3). -/
 
 #guard compileOkIs case01 1 1 [[Wire.external 0]] 2
 #guard compileErrorIs case02 (.rankMismatch "W" 2 1) 3
@@ -215,15 +204,13 @@ D4 is the error-PRECEDENCE observation: swapping `checkReadRanks`/`checkDtypes` 
 
 #guard compileOkIs case05 1 2 [[Wire.external 0], [Wire.internal 0 0]] 2
 
-/-! ### D6–D15: nine exact named errors (and case 14, now a success), every state unchanged by the flip
+/-! ### D8–D15: seven exact named errors (and case 14, now a success), every state unchanged by the flip
 
-The nine errors fail strictly before the (former) split phase, so a state delta here would mean the
+The seven errors fail strictly before the (former) split phase, so a state delta here would mean the
 flip moved a *pre-split* failure — a §4 stop condition, not a fixture to update. Case 14 used to be
-the tenth (`scanProjectionUnsupported "y"`); the role-based post-scan classification made its read-out
+the eighth (`scanProjectionUnsupported "y"`); the role-based post-scan classification made its read-out
 `y` a post-scan node, so it now compiles (5 externals, 2 steps, final state 5, measured). -/
 
-#guard compileErrorIs case06 (.normAxisNotReal "m") 2
-#guard compileErrorIs case07 (.iterAxisNotNat "l") 2
 #guard compileErrorIs case08 (.predicateNonlin "P") 2
 #guard compileErrorIs case09 (.predicateAgg "P") 2
 #guard compileErrorIs case10 (.unsupportedNonlinScatter "Out") 2
