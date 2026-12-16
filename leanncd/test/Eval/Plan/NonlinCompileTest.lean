@@ -191,7 +191,7 @@ by grep before writing these) — the mutation check that "always allocate an in
 
 **Historical note, kept because the fixture numbers below moved because of it**: a
 source-text-authored nonlin statement used to compile through TWO independent splitting layers.
-`splitNonlins` (`DSL/Pipeline/Lowering.lean`) split any non-`.identity` statement into a linear
+`splitNonlins` (now `test/DSL/Pipeline/SplitRegression.lean`) split any non-`.identity` statement into a linear
 step (`%nl{uid}`) plus a nonlin step reading it BEFORE `ScheduledProgram`/`prepareEvalPlan` ever
 saw it, and `prepareEvalPlan`'s own two-step chain (this task) then split the nonlin step's OWN
 body a second time. The logical-schedule flip

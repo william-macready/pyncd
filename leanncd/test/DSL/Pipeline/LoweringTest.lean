@@ -1,4 +1,5 @@
 import LeanNCD.DSL.Pipeline.Lowering
+import DSL.Pipeline.SplitRegression
 import LeanNCD.DSL.Compile
 namespace LeanNCD
 -- Masked attention: A[q,s] := softmax(where s≤q)(Q[q,d]·K[s,d]) splits into a linear step

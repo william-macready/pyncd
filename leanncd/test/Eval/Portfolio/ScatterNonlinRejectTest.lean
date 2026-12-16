@@ -2,7 +2,7 @@ import Eval.Portfolio.Harness
 /-!
 # Spike-3 Stage 0 — reject non-identity scatter
 
-Regression tests for the silent-erasure bug: `splitStmt` passed `.scatter` through unchanged
+Regression tests for the silent-erasure bug: `splitStmt` (since moved to `test/DSL/Pipeline/SplitRegression.lean`) passed `.scatter` through unchanged
 and `evalScatter` evaluated `rhs.body` but never applied `rhs.nonlin`, so e.g.
 `Out[2*i] := relu(X[i])` used to compile AND evaluate with the `relu` silently dropped. Chosen
 policy (Spike-3 Stage-0, SHORT-TERM — see `checkScatterNonlin` in

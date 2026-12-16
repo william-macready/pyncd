@@ -86,7 +86,7 @@ def evalPlain (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Ha
     rather than honoured). The source pipeline rules both out (`checkDtypes`), and so does
     `prepareEvalPlan`'s Step 0 — but this boundary used to EXECUTE them, so the same malformed
     schedule was a typed `sourceInvariant (.predicateNonlin/.predicateAgg)` on the checked backend
-    and a silently-wrong answer here. The shared `checkPredicateOutputs` (`Structural.lean`) — the
+    and a silently-wrong answer here. The shared `checkScheduledDtypes` (`Structural.lean`, via `validateScheduled`) — the
     same rule AND the same traversal both direct entries use — therefore runs here too, over
     `sched.stmts` as presented: every `.plain` statement and every `.scan` node's base and
     recurrence statements, in source order. It runs AFTER `buildDeclEnv` (a duplicate declaration

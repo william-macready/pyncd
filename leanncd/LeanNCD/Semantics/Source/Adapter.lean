@@ -41,7 +41,6 @@ inductive SourceCause
   | duplicateInput (declaration : Nat)
   | missingDomain (uid : UID)
   | unbound (uid : UID)
-  | axisKind (uid : UID) (actual : AxisKind)
   | undeclaredTensor (name : String)
   | missingSpec (declaration : Nat)
   | unexpectedSpec (declaration : Nat)

@@ -1,6 +1,7 @@
 -- LeanNCD/DSL/Pipeline/Lowering.lean
 -- Phases 7–8 of the tensor-logic DSL back-end. Phases 1–5 live in `Structural.lean`; the
--- former Phase 6 (`splitNonlins`) is no longer on the production chain — see below.
+-- former Phase 6 (`splitNonlins`) is gone from production: it lives in
+-- `test/DSL/Pipeline/SplitRegression.lean` as the old leg of the route-equality tests.
 import LeanNCD.DSL.Pipeline.Structural
 import LeanNCD.DSL.Pipeline.ScheduledValidation
 import LeanNCD.DSL.Pipeline.RouteFragments
@@ -8,120 +9,12 @@ import LeanNCD.DSL.Target
 
 namespace LeanNCD
 
-/-! ## Former Phase 6 — `splitNonlins` (REGRESSION-ONLY, off the production chain)
-
-`splitNonlins` used to run between `finalizeScans` and `schedule`, splitting every nonlinear
-`Stmt` into a linear producer plus a nonlinear consumer BEFORE scheduling. That corrupted scan
-semantics (`splitScan` splits nonlinearities *inside* scan base/recur bodies) and leaked
-generated `%nl{uid}` names into the scheduled program that Eval consumes. Per
-`papers/nonlinearity_split_pair_direct_lowering.md` §2.1, the schedule is now LOGICAL — one
-statement per source statement, zero generated names — and the split happens privately at the
-`route` boundary instead (`Pipeline/RouteFragments.lean`'s `physicalizeForRoute`).
-
-These three declarations survive **only** as regression helpers: `test/DSL/Pipeline/*` uses them
-as the OLD leg of the route-equality comparison against the new physicalization. Nothing in
-`DSL/Compile.lean` or `Eval/` calls them. Do not put them back on the production chain.
-
-For each `Stmt` whose `RHSExpr.nonlin ≠ .identity`, split it into TWO stmts:
-1. a LINEAR step computing the pre-activation into a fresh intermediate tensor
-   (`nonlin := .identity`, original body, same LHS slots); and
-2. a NONLIN step that READS that intermediate at the output's own coordinates and carries
-   the original nonlinearity (and its mask).
-A stmt already at `.identity` is emitted unchanged. -/
-
-/-- Split one stmt's nonlinearity into (≤2) stmts. Identity stmts and scatters pass through
-    unchanged. Scatters are a `.identity`-only shape by this point: `checkScatterNonlin`
-    (Structural.lean, a Spike-3 Stage-0 SHORT-TERM policy — not permanent) rejects any
-    `.scatter`/affine-LHS `.assign` with a non-identity nonlinearity upstream, in validation,
-    before `lowerArith` reclassifies an affine-LHS `.assign` into `Stmt.scatter` — so nothing
-    reaches this arm needing a split. (Supporting a real nonlinear scatter later needs a semantic
-    decision — activation before collision-reduction, or after fill/reduce? — deferred.) -/
-def splitStmt (s : Stmt) : FreshM (List Stmt) := do
-  match s with
-  | .assign nm slots rhs =>
-      if rhs.nonlin == Nonlin.identity then return [s]
-      else
-        let d ← freshUData
-        let interName := s!"%nl{d.uid}"
-        -- `agg` MUST be threaded onto the linear step: it is the step that actually contracts, so
-        -- omitting it silently takes `RHSExpr`'s `.sum` default and drops a `max`/`min` aggregation.
-        -- Unreachable from surface syntax (`tl_nonlin (…)` and `tl_agg (…)` are mutually exclusive
-        -- `tl_rhs` alternatives, so `relu(maxreduce(…))` cannot parse) but reachable for a
-        -- programmatically built AST — and it is an EVAL bug, not just a routing-label one, since
-        -- `splitNonlins` used to run inside `compileToScheduled`, whose result the evaluator reads
-        -- `rhs.agg` off. See `papers/semantic_payload_audit.md` finding C; regression:
-        -- `LoweringTest` AGG1/AGG2.
-        --
-        -- Thread 4 (nonlinearity) fix, discovered while implementing Task 3: the LINEAR step's own
-        -- LHS slots must NOT carry a `.freeNorm` marker, even when the original (unsplit) statement
-        -- had one — `producerSlots` (`DSL/Ast.lean`) degrades it to a plain `.free`. That is the
-        -- SHARED definition `RouteFragments.physicalizeOne` also uses for its private producer;
-        -- see its docstring for why the two call sites cannot be told apart by route equality and
-        -- what guards them (LoweringTest's PRODUCERSLOTS fixture). The `nlStep` below is untouched:
-        -- IT keeps the original marker, since IT is the statement `resolveNonlinAxis`
-        -- (`Eval/Plan/Compile.lean`) needs to see it on.
-        let linStep : Stmt := .assign interName (producerSlots slots)
-          { body := rhs.body, nonlin := .identity, agg := rhs.agg }
-        let readIdxs := slots.filterMap LHSSlot.toReadIdx
-        -- `.sum` is stated explicitly (not defaulted): `nlStep`'s body is a single read, so there is
-        -- nothing to contract and inheriting `rhs.agg` here would be wrong, not merely redundant.
-        let nlStep : Stmt := .assign nm slots
-          { body := { terms := [ { factors := [ .read interName readIdxs ] } ] },
-            nonlin := rhs.nonlin, agg := .sum }
-        return [linStep, nlStep]
-  | .scatter .. => return [s]   -- always identity-nonlin here (rejected upstream otherwise)
-  | .recurMorphism .. => return [s]   -- pre-built morphism: nothing to split
-
-/-- Split nonlinearities within a `ScanStmt`. For `.scan`, split each stmt in `base`/`recur`
-    and flatten back into the base/recur lists, keeping the node coupled. -/
-def splitScan (sc : ScanStmt) : FreshM (List ScanStmt) := do
-  match sc with
-  | .plain s => (← splitStmt s).mapM (fun s' => pure (ScanStmt.plain s'))
-  | .scan nm ax base recur isAff =>
-      let base'  ← base.flatMapM splitStmt
-      let recur' ← recur.flatMapM splitStmt
-      return [ ScanStmt.scan nm ax base' recur' isAff ]
-  | .scanPre nm ax tc => return [ ScanStmt.scanPre nm ax tc ]
-
-/-- Isolate every relu/softmax/normalize into its own step across the whole program.
-    **Regression-only** — not on the production chain (see the section header). Returns the same
-    schedulable `ScanProgram` type `schedule` accepts, so the old leg still composes. -/
-def splitNonlins (sp : ScanProgram) : FreshM ScanProgram := do
-  let stmts' ← sp.stmts.flatMapM splitScan
-  return { decls := sp.decls, stmts := stmts', env := sp.env,
-           extNames := sp.extNames }
-
 /-! ## Phase 7 — `schedule`
 
 Ordering only; no statement pruning (KG-multiout: every produced name may be an intended
 output, so the scheduler keeps all top-level statements and lets the caller ignore unwanted
 keys). Statements are topologically sorted so producers precede their consumers.
 Never-read *external* input names are still dropped (`liveExtNames`). -/
-
-/-! ### Drift guard: the route-boundary accessors agree with these two
-
-`Pipeline/RouteFragments.lean` needs the same notions of "what does this node write / publish
-/ read / route an input from", but it imports only `Pipeline/Types` (`Lowering` imports IT, and the
-reverse edge would cycle), so it cannot call `ScanStmt.writes`/`outputs`/`reads`/`inputReadFactors`.
-The definitions are therefore genuinely duplicated, and the copies are **not** distinguishable by
-route equality on their own.
-
-`Lowering` is the lowest module that can see both, so the agreement is pinned HERE, as four
-theorems. Editing either copy without the other fails to compile. They are deliberately not
-`@[simp]`: the `routeX` forms must not start rewriting inside the ~20 `RouteSpec` proofs stated
-over `sc.outputs`/`sc.inputReadFactors`. -/
-
-theorem routeWrites_eq (sc : ScanStmt) : routeWrites sc = sc.writes := by
-  cases sc <;> rfl
-
-theorem routeOutputs_eq (sc : ScanStmt) : routeOutputs sc = sc.outputs := by
-  cases sc <;> rfl
-
-theorem routeReads_eq (sc : ScanStmt) : routeReads sc = sc.reads := by
-  have hrn : Stmt.readNames = fun s => s.readFactors.map (·.1) := rfl
-  cases sc <;> simp [routeReads, ScanStmt.reads, hrn, List.map_flatMap]
-
--- (`routeInputReads_eq` is stated below, next to `ScanStmt.inputReadFactors`.)
 
 /-- Phase 7. Accepts the post-`finalizeScans` **logical** program directly (§2.1): nonlinearities
     are not split before scheduling, so one source statement stays one scheduled statement and no
@@ -238,29 +131,6 @@ theorem dedupByUid_uid_nodup (as : List AxisSpec) : ((dedupByUid as).map (·.uid
 def tensorAxes (s : Stmt) : List AxisP :=
   (dedupByUid s.lhsAxes).map (fun a => AxisP.mk (some a.name) (SizeExpr.var a.name))
 
-/-- One representative axis per READ POSITION, for external reads (no producer to publish a type). -/
-def readPosAxis : IdxExpr → AxisP
-  | .axis a      => AxisP.mk (some a.name) (SizeExpr.var a.name)
-  | .shift a _   => AxisP.mk (some a.name) (SizeExpr.var a.name)
-  | .scale _ a   => AxisP.mk (some a.name) (SizeExpr.var a.name)
-  | .affine _ xs => match xs.head? with
-                    | some (_, a) => AxisP.mk (some a.name) (SizeExpr.var a.name)
-                    | none        => AxisP.mk none (SizeExpr.var "_")
-  | .const _     => AxisP.mk none (SizeExpr.var "_")
-
-/-- Express a read coordinate `IdxExpr` as an integer-affine combination of the degree axes
-    identified by uids `us` (column order = `us`): returns `(coeff-row, bias)`. The dense view of the
-    shared `idxAffineForm` primitive (M2 dedup, §6.2) — `coeffs = densify (affine coeffs) over us`,
-    `bias = affine const`. -/
-def idxToRow (us : List UID) (e : IdxExpr) : (List Int × Int) :=
-  (idxDensify (idxAffineForm e).2 us, (idxAffineForm e).1)
-
-/-- Every `idxToRow` coefficient row has exactly one entry per degree axis (`idxDensify` is a
-    `us.map`), so its length is `us.length`. The load-bearing fact for `StMatP` well-formedness of
-    reindexings (Track A): a built reindexing's `coeffs` rows are `domLen`-wide. -/
-theorem idxToRow_fst_length (us : List UID) (e : IdxExpr) : (idxToRow us e).1.length = us.length := by
-  simp [idxToRow, idxDensify]
-
 /-- The reindexing `StMatP` built from a degree `us` and a read's index expressions `idxs` is
     `wellFormed`: `coeffs` is `idxs.length × us.length` and `bias` has length `idxs.length`. This is
     exactly the record `buildStep` constructs (with `us = degUids`, `idxs = rf.2`). -/
@@ -315,25 +185,6 @@ def ScanStmt.stepStmts : ScanStmt → List Stmt
   | .plain s        => [s]
   | .scan _ _ b r _ => b ++ r
   | .scanPre _ _ _  => []
-
-/-- The read factors that become this step's input wires. For `.scan`, ALL base+recur reads with
-    **self-reads excluded** (a read whose name the step itself writes is the recurrence, internal to
-    the scan generator — not a routing wire); the surviving reads are the initial states (`base`) and
-    per-step inputs (`recur`). For `.plain`, the stmt's reads verbatim (a self-read there is a genuine
-    cycle, left in so the acyclicity guard rejects it). `.scanPre` has none. -/
-def ScanStmt.inputReadFactors (sc : ScanStmt) : List (String × List IdxExpr) :=
-  match sc with
-  | .plain s        => s.readFactors
-  | .scan _ _ b r _ =>
-      let ws := sc.writes
-      (b.flatMap Stmt.readFactors ++ r.flatMap Stmt.readFactors).filter (fun rf => !ws.contains rf.1)
-  | .scanPre _ _ _  => []
-
-/-- Drift guard (see the four-accessor note above): `RouteFragments`' `routeInputReads` is exactly
-    the NAME projection of `inputReadFactors` — same filter, same order. -/
-theorem routeInputReads_eq (sc : ScanStmt) :
-    routeInputReads sc = sc.inputReadFactors.map (·.1) := by
-  cases sc <;> simp [routeInputReads, ScanStmt.inputReadFactors, routeWrites_eq, ScanStmt.writes]
 
 /-- The defining stmt of output slot `s` (= `writes[s]`): the LAST stmt in `stepStmts` that writes it
     (for a `.scan`, the recurrence stmt — full output rank, incl. the iteration axis). Used so the
