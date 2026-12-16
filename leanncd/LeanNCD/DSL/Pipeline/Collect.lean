@@ -76,12 +76,12 @@ private def plainAt? (stmts : List ScanStmt) (i : Nat) : Option Stmt :=
 
 /-- The first name (in first-writer order) written by two or more nodes of which at least one is a
     scan node (`.scan`/`.scanPre`): plain + scan, or scan + scan. Writers are counted per NODE
-    (`stmts.filter … (routeWrites sc).contains nm`), so one scan node that writes a name in both
-    its base and recurrence halves is a single writer; `routeWrites`' own `eraseDups` only
+    (`stmts.filter … sc.writes.contains nm`), so one scan node that writes a name in both
+    its base and recurrence halves is a single writer; `ScanStmt.writes`' own `eraseDups` only
     dedups the names within one node, and the `eraseDups` here only dedups the candidate names. -/
 def scanWriterConflict? (stmts : List ScanStmt) : Option String :=
-  (stmts.flatMap routeWrites).eraseDups.find? fun nm =>
-    let writers := stmts.filter fun sc => (routeWrites sc).contains nm
+  (stmts.flatMap ScanStmt.writes).eraseDups.find? fun nm =>
+    let writers := stmts.filter fun sc => sc.writes.contains nm
     writers.length ≥ 2 && writers.any fun sc => match sc with | .plain _ => false | _ => true
 
 /-- The names with two or more writers that this pass collects, in first-writer order. A name is
@@ -89,10 +89,10 @@ def scanWriterConflict? (stmts : List ScanStmt) : Option String :=
     its own terms) or a scan node (`desugarMultiWriters` rejects such multi-writer names first,
     through `scanWriterConflict?`). -/
 def writerGroups (stmts : List ScanStmt) : List WriterGroup :=
-  let names := (stmts.flatMap routeWrites).eraseDups
+  let names := (stmts.flatMap ScanStmt.writes).eraseDups
   names.filterMap fun nm =>
     let writers := (List.range stmts.length).filter fun i =>
-      (stmts[i]?.map (fun sc => (routeWrites sc).contains nm)).getD false
+      (stmts[i]?.map (fun sc => sc.writes.contains nm)).getD false
     let allPlain := writers.all fun i => match plainAt? stmts i with
       | some (.assign ..) | some (.scatter ..) => true
       | _ => false
@@ -148,10 +148,10 @@ def writerGroupBasis (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
     the documented consequence of D5, not a defect. Every excluded case keeps today's behaviour. -/
 def boxedSingleGroups (env : DeclEnv) (pinned : Std.HashMap UID Nat) (stmts : List ScanStmt) :
     List WriterGroup :=
-  let names := (stmts.flatMap routeWrites).eraseDups
+  let names := (stmts.flatMap ScanStmt.writes).eraseDups
   names.filterMap fun nm =>
     let writers := (List.range stmts.length).filter fun i =>
-      (stmts[i]?.map (fun sc => (routeWrites sc).contains nm)).getD false
+      (stmts[i]?.map (fun sc => sc.writes.contains nm)).getD false
     match writers, (env[nm]?).bind Decl.tensorAxes? with
     | [i], some ax =>
         let declUIDs := ax.map (·.uid)

@@ -69,6 +69,19 @@ def idxAffineForm : IdxExpr → Int × List (Int × UID)
 def idxDensify (cf : List (Int × UID)) (us : List UID) : List Int :=
   us.map (fun u => cf.foldl (fun acc p => if p.2 == u then acc + p.1 else acc) 0)
 
+/-- Express a read coordinate `IdxExpr` as an integer-affine combination of the degree axes
+    identified by uids `us` (column order = `us`): returns `(coeff-row, bias)`. The dense view of the
+    shared `idxAffineForm` primitive (M2 dedup, §6.2) — `coeffs = densify (affine coeffs) over us`,
+    `bias = affine const`. -/
+def idxToRow (us : List UID) (e : IdxExpr) : (List Int × Int) :=
+  (idxDensify (idxAffineForm e).2 us, (idxAffineForm e).1)
+
+/-- Every `idxToRow` coefficient row has exactly one entry per degree axis (`idxDensify` is a
+    `us.map`), so its length is `us.length`. The load-bearing fact for `StMatP` well-formedness of
+    reindexings (Track A): a built reindexing's `coeffs` rows are `domLen`-wide. -/
+theorem idxToRow_fst_length (us : List UID) (e : IdxExpr) : (idxToRow us e).1.length = us.length := by
+  simp [idxToRow, idxDensify]
+
 /-- Geometry shared by bounded collection and checked scatter preflight. Zero-scale syntax
     remains admitted; only the explicit constant constructor is classified as constant. -/
 inductive ScatterAffineClass
@@ -555,6 +568,9 @@ def RHSExpr.readFactors (r : RHSExpr) : List (String × List IdxExpr) :=
 def Stmt.readFactors : Stmt → List (String × List IdxExpr)
   | .assign _ _ r | .scatter _ _ r => r.readFactors
   | .recurMorphism _ _ _ => []
+
+/-- The tensor names a stmt reads (from `.read`/`.unaryFn` factors; iverson reads nothing). -/
+def Stmt.readNames (s : Stmt) : List String := s.readFactors.map (·.1)
 
 /-- The tensor sort a declaration alone gives a name: `bool` for a `predicate`, else `real` (an
     undeclared or never-written name is a real input). -/

@@ -7,7 +7,6 @@ import LeanNCD.Eval.Plan.Signature
 import LeanNCD.Eval.Contract
 import LeanNCD.Eval.Scatter   -- `scatterSourceAxes`: ONE definition of a scatter's source axes,
                               -- shared with the reference evaluator (see Step D's scatter branch)
-import LeanNCD.DSL.Pipeline.Lowering
 import LeanNCD.DSL.Pipeline.ScheduledValidation
 import LeanNCD.Eval.CollectorShape
 import LeanNCD.Eval.Scan   -- `scanScatterSourceAxes`: the reference scan's scatter source basis

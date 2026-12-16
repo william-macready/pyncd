@@ -716,9 +716,6 @@ names like `W`, `X`, `Q`, `K` with no `tensor` declaration, so an undeclared rea
 input — not an error. Its one rejection is about the DECLARATIONS themselves: a tensor-bearing name
 declared twice (`duplicateTensorDecl`, via `buildDeclEnv`). -/
 
-/-- The tensor names a stmt reads (from `.read`/`.unaryFn` factors; iverson reads nothing). -/
-def Stmt.readNames (s : Stmt) : List String := s.readFactors.map (·.1)
-
 -- `buildDeclEnv` — the one tensor-declaration classification rule this phase applies — now lives
 -- in `DSL/Ast.lean`, so the direct evaluator entries can share it without closing a
 -- `ScheduledValidation → Structural → Eval.Contract` import cycle. Its name, signature, and
@@ -902,14 +899,6 @@ def checkReadRanks (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   | .ok ()   => pure ()
   | .error e => throw e
   return rp
-
-/-- Source statements carried by a scheduled node, in source order. `.scanPre` has no `Stmt`
-    payload. Shared by every scheduled lifting of a source statement invariant so their coverage
-    and scan `base ++ recur` order cannot drift. -/
-def ScanStmt.sourceStmts : ScanStmt → List Stmt
-  | .plain s => [s]
-  | .scan _ _ base recur _ => base ++ recur
-  | .scanPre .. => []
 
 /-- `checkReadRanksIn` lifted to a whole SCHEDULED statement list — the shape both direct
     (`ScheduledProgram`-accepting) entries meet: `Eval.Plan.prepareEvalPlan`'s Step 0 and

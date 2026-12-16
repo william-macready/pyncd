@@ -16,31 +16,6 @@ output, so the scheduler keeps all top-level statements and lets the caller igno
 keys). Statements are topologically sorted so producers precede their consumers.
 Never-read *external* input names are still dropped (`liveExtNames`). -/
 
-/-! ### Drift guard: the route-boundary accessors agree with these two
-
-`Pipeline/RouteFragments.lean` needs the same notions of "what does this node write / publish
-/ read / route an input from", but it imports only `Pipeline/Types` (`Lowering` imports IT, and the
-reverse edge would cycle), so it cannot call `ScanStmt.writes`/`outputs`/`reads`/`inputReadFactors`.
-The definitions are therefore genuinely duplicated, and the copies are **not** distinguishable by
-route equality on their own.
-
-`Lowering` is the lowest module that can see both, so the agreement is pinned HERE, as four
-theorems. Editing either copy without the other fails to compile. They are deliberately not
-`@[simp]`: the `routeX` forms must not start rewriting inside the ~20 `RouteSpec` proofs stated
-over `sc.outputs`/`sc.inputReadFactors`. -/
-
-theorem routeWrites_eq (sc : ScanStmt) : routeWrites sc = sc.writes := by
-  cases sc <;> rfl
-
-theorem routeOutputs_eq (sc : ScanStmt) : routeOutputs sc = sc.outputs := by
-  cases sc <;> rfl
-
-theorem routeReads_eq (sc : ScanStmt) : routeReads sc = sc.reads := by
-  have hrn : Stmt.readNames = fun s => s.readFactors.map (·.1) := rfl
-  cases sc <;> simp [routeReads, ScanStmt.reads, hrn, List.map_flatMap]
-
--- (`routeInputReads_eq` is stated below, next to `ScanStmt.inputReadFactors`.)
-
 /-- Phase 7. Accepts the post-`finalizeScans` **logical** program directly (§2.1): nonlinearities
     are not split before scheduling, so one source statement stays one scheduled statement and no
     generated name enters the schedule. -/
@@ -156,19 +131,6 @@ theorem dedupByUid_uid_nodup (as : List AxisSpec) : ((dedupByUid as).map (·.uid
 def tensorAxes (s : Stmt) : List AxisP :=
   (dedupByUid s.lhsAxes).map (fun a => AxisP.mk (some a.name) (SizeExpr.var a.name))
 
-/-- Express a read coordinate `IdxExpr` as an integer-affine combination of the degree axes
-    identified by uids `us` (column order = `us`): returns `(coeff-row, bias)`. The dense view of the
-    shared `idxAffineForm` primitive (M2 dedup, §6.2) — `coeffs = densify (affine coeffs) over us`,
-    `bias = affine const`. -/
-def idxToRow (us : List UID) (e : IdxExpr) : (List Int × Int) :=
-  (idxDensify (idxAffineForm e).2 us, (idxAffineForm e).1)
-
-/-- Every `idxToRow` coefficient row has exactly one entry per degree axis (`idxDensify` is a
-    `us.map`), so its length is `us.length`. The load-bearing fact for `StMatP` well-formedness of
-    reindexings (Track A): a built reindexing's `coeffs` rows are `domLen`-wide. -/
-theorem idxToRow_fst_length (us : List UID) (e : IdxExpr) : (idxToRow us e).1.length = us.length := by
-  simp [idxToRow, idxDensify]
-
 /-- The reindexing `StMatP` built from a degree `us` and a read's index expressions `idxs` is
     `wellFormed`: `coeffs` is `idxs.length × us.length` and `bias` has length `idxs.length`. This is
     exactly the record `buildStep` constructs (with `us = degUids`, `idxs = rf.2`). -/
@@ -223,25 +185,6 @@ def ScanStmt.stepStmts : ScanStmt → List Stmt
   | .plain s        => [s]
   | .scan _ _ b r _ => b ++ r
   | .scanPre _ _ _  => []
-
-/-- The read factors that become this step's input wires. For `.scan`, ALL base+recur reads with
-    **self-reads excluded** (a read whose name the step itself writes is the recurrence, internal to
-    the scan generator — not a routing wire); the surviving reads are the initial states (`base`) and
-    per-step inputs (`recur`). For `.plain`, the stmt's reads verbatim (a self-read there is a genuine
-    cycle, left in so the acyclicity guard rejects it). `.scanPre` has none. -/
-def ScanStmt.inputReadFactors (sc : ScanStmt) : List (String × List IdxExpr) :=
-  match sc with
-  | .plain s        => s.readFactors
-  | .scan _ _ b r _ =>
-      let ws := sc.writes
-      (b.flatMap Stmt.readFactors ++ r.flatMap Stmt.readFactors).filter (fun rf => !ws.contains rf.1)
-  | .scanPre _ _ _  => []
-
-/-- Drift guard (see the four-accessor note above): `RouteFragments`' `routeInputReads` is exactly
-    the NAME projection of `inputReadFactors` — same filter, same order. -/
-theorem routeInputReads_eq (sc : ScanStmt) :
-    routeInputReads sc = sc.inputReadFactors.map (·.1) := by
-  cases sc <;> simp [routeInputReads, ScanStmt.inputReadFactors, routeWrites_eq, ScanStmt.writes]
 
 /-- The defining stmt of output slot `s` (= `writes[s]`): the LAST stmt in `stepStmts` that writes it
     (for a `.scan`, the recurrence stmt — full output rank, incl. the iteration axis). Used so the

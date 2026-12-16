@@ -3,25 +3,6 @@ import LeanNCD.DSL.Pipeline.Collect
 
 namespace LeanNCD
 
-/-- Tensor names a `ScanStmt` writes (its LHS name(s)). -/
-def ScanStmt.writes : ScanStmt → List String
-  | .plain s        => [s.lhsName]
-  | .scan _ _ b r _ => (b.map Stmt.lhsName ++ r.map Stmt.lhsName).eraseDups
-  | .scanPre nm _ _ => [nm]
-
-/-- Tensor names a `ScanStmt` publishes after execution. Recurrence-only destinations are
-    block-local scratch, not scan outputs. -/
-def ScanStmt.outputs : ScanStmt → List String
-  | .plain s        => [s.lhsName]
-  | .scan _ _ b r _ => (b.map Stmt.lhsName).filter (fun n => (r.map Stmt.lhsName).contains n)
-  | .scanPre nm _ _ => [nm]
-
-/-- Tensor names a `ScanStmt` reads. -/
-def ScanStmt.reads : ScanStmt → List String
-  | .plain s        => s.readNames
-  | .scan _ _ b r _ => (b.flatMap Stmt.readNames ++ r.flatMap Stmt.readNames).eraseDups
-  | .scanPre _ _ _  => []
-
 /-- The publications a node adds to the emitted list: each name it publishes, ONCE per node. A scan
     whose state has two base faces lists that state twice in `ScanStmt.outputs`; readiness counts
     nodes, so the duplicate must not count as a second writer. -/

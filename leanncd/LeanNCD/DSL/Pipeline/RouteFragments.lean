@@ -12,9 +12,9 @@ splits nonlinearities *inside* scan base/recur bodies). The schedule stays logic
 per source statement, no generated names — and a nonlinear plain assignment is expanded into a
 private two-step *route fragment* only here, at the categorical-routing boundary.
 
-The module imports **only** `Pipeline/Types`. It deliberately does not depend on `Lowering`'s
-`ScanStmt.writes`/`outputs`/`reads`, `buildNameToStep`, or `routableInOrder`: `Lowering` imports
-this module, not the other way round, so the small accessors below are local by necessity.
+The module imports **only** `Pipeline/Types` (where `ScanStmt.writes`/`outputs`/`reads` live). It
+deliberately does not depend on `Lowering`'s `buildNameToStep` or `routableInOrder`: `Lowering`
+imports this module, not the other way round.
 
 ## The ten input classes (§2.4)
 
@@ -104,40 +104,10 @@ def declaredTensorName? : Decl → Option String
   | .typedLinear _ nm _ _ => some nm
   | .axis _ _ | .iter _ _ => none
 
-/-- Names written by one logical/physical route node. -/
-def routeWrites : ScanStmt → List String
-  | .plain s => [s.lhsName]
-  | .scan _ _ base recur _ =>
-      (base.map Stmt.lhsName ++ recur.map Stmt.lhsName).eraseDups
-  | .scanPre nm _ _ => [nm]
-
-/-- Public exits of one node. A scan publishes only names present in both halves. -/
-def routeOutputs : ScanStmt → List String
-  | .plain s => [s.lhsName]
-  | .scan _ _ base recur _ =>
-      (base.map Stmt.lhsName).filter (fun nm => (recur.map Stmt.lhsName).contains nm)
-  | .scanPre nm _ _ => [nm]
-
-/-- All tensor reads, including scan self-reads, for the collision inventory. -/
-def routeReads : ScanStmt → List String
-  | .plain s => s.readFactors.map (·.1)
-  | .scan _ _ base recur _ =>
-      ((base.flatMap Stmt.readFactors ++ recur.flatMap Stmt.readFactors).map (·.1)).eraseDups
-  | .scanPre _ _ _ => []
-
-/-- Reads that become route wires. Scan-local recurrence reads are deliberately excluded. -/
-def routeInputReads (sc : ScanStmt) : List String :=
-  match sc with
-  | .plain s => s.readFactors.map (·.1)
-  | .scan _ _ base recur _ =>
-      let reads := base.flatMap Stmt.readFactors ++ recur.flatMap Stmt.readFactors
-      (reads.filter (fun rf => !(routeWrites sc).contains rf.1)).map (·.1)
-  | .scanPre _ _ _ => []
-
 /-- Complete route-name inventory: declarations, writes, and tensor reads (including unary reads). -/
 def routeNameInventory (sp : ScheduledProgram) : List String :=
   (sp.decls.filterMap declaredTensorName? ++
-    sp.stmts.flatMap (fun sc => routeWrites sc ++ routeReads sc)).eraseDups
+    sp.stmts.flatMap (fun sc => sc.writes ++ sc.reads)).eraseDups
 
 def maxSourceNameLength : List String → Nat
   | [] => 0
@@ -403,11 +373,11 @@ def fragmentExitsOk (logical physical : List ScanStmt)
     (fragments : List RouteFragment) : Bool :=
   (logical.zip fragments).all fun (logicalStmt, fragment) =>
     let exitOk :=
-      routeOutputs (physical.getD fragment.lastStep default) == routeOutputs logicalStmt
+      (physical.getD fragment.lastStep default).outputs == logicalStmt.outputs
     match fragment.internalName with
     | none => exitOk
     | some internal =>
-        routeOutputs (physical.getD fragment.firstStep default) == [internal] && exitOk
+        (physical.getD fragment.firstStep default).outputs == [internal] && exitOk
 
 /-! ## The checked package (§2.2)
 
@@ -415,7 +385,7 @@ def fragmentExitsOk (logical physical : List ScanStmt)
 predicate and a `topological` field on `PhysicalRouteProgram`. Both are gone: `Lowering.routeCore`
 — which `route` calls immediately after `physicalizeForRoute` — already gates on its own
 `routableInOrder`, and the two predicates are the same last-writer-wins check over the same two
-accessor halves (tied by `Lowering.lean`'s `routeOutputs_eq`/`routeInputReads_eq`). Duplicating it
+accessor halves (`ScanStmt.outputs`/`ScanStmt.inputReadFactors`). Duplicating it
 here only moved the rejection one phase earlier and changed the payload string a cyclic program
 reports, with no compensating guarantee. `test/DSL/Pipeline/RouteFragmentDiagnosticTest.lean`
 pins that a self-referential logical schedule reports `routeCore`'s message. On the `route` path the

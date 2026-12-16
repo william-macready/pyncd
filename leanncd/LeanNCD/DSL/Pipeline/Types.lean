@@ -19,6 +19,51 @@ inductive ScanStmt
   | scanPre : String → AxisSpec → ThreadedComposed → ScanStmt              -- recurMorphism case
   deriving Inhabited
 
+/-! ### `ScanStmt` accessors
+
+Declared once, here, beside the type: `RouteFragments`, `Collect`, `Lowering`, `ScheduledValidation`,
+`MaskPropagation` all read them. -/
+
+/-- Tensor names a `ScanStmt` writes (its LHS name(s)). -/
+def ScanStmt.writes : ScanStmt → List String
+  | .plain s        => [s.lhsName]
+  | .scan _ _ b r _ => (b.map Stmt.lhsName ++ r.map Stmt.lhsName).eraseDups
+  | .scanPre nm _ _ => [nm]
+
+/-- Tensor names a `ScanStmt` publishes after execution. Recurrence-only destinations are
+    block-local scratch, not scan outputs. -/
+def ScanStmt.outputs : ScanStmt → List String
+  | .plain s        => [s.lhsName]
+  | .scan _ _ b r _ => (b.map Stmt.lhsName).filter (fun n => (r.map Stmt.lhsName).contains n)
+  | .scanPre nm _ _ => [nm]
+
+/-- Tensor names a `ScanStmt` reads. -/
+def ScanStmt.reads : ScanStmt → List String
+  | .plain s        => s.readNames
+  | .scan _ _ b r _ => (b.flatMap Stmt.readNames ++ r.flatMap Stmt.readNames).eraseDups
+  | .scanPre _ _ _  => []
+
+/-- Source statements carried by a scheduled node, in source order. `.scanPre` has no `Stmt`
+    payload. Shared by every scheduled lifting of a source statement invariant so their coverage
+    and scan `base ++ recur` order cannot drift. -/
+def ScanStmt.sourceStmts : ScanStmt → List Stmt
+  | .plain s => [s]
+  | .scan _ _ base recur _ => base ++ recur
+  | .scanPre .. => []
+
+/-- The read factors that become this step's input wires. For `.scan`, ALL base+recur reads with
+    **self-reads excluded** (a read whose name the step itself writes is the recurrence, internal to
+    the scan generator — not a routing wire); the surviving reads are the initial states (`base`) and
+    per-step inputs (`recur`). For `.plain`, the stmt's reads verbatim (a self-read there is a genuine
+    cycle, left in so the acyclicity guard rejects it). `.scanPre` has none. -/
+def ScanStmt.inputReadFactors (sc : ScanStmt) : List (String × List IdxExpr) :=
+  match sc with
+  | .plain s        => s.readFactors
+  | .scan _ _ b r _ =>
+      let ws := sc.writes
+      (b.flatMap Stmt.readFactors ++ r.flatMap Stmt.readFactors).filter (fun rf => !ws.contains rf.1)
+  | .scanPre _ _ _  => []
+
 structure LabeledProgram where
   decls : List Decl
   stmts : List Stmt           -- every AxisSpec.uid is fresh & non-zero

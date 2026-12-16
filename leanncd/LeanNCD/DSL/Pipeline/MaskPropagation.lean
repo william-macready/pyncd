@@ -28,12 +28,6 @@ refusal as the hand-written guard `[s ≤ t + 1]` would. Pure and total; no fres
 
 namespace LeanNCD
 
-/-- Every name a `ScanStmt` writes (scan bodies included). -/
-private def scanStmtWriters : ScanStmt → List String
-  | .plain s => [s.lhsName]
-  | .scan _ _ base recur _ => (base ++ recur).map Stmt.lhsName
-  | .scanPre n _ _ => [n]
-
 /-- The index expression a plain free output slot denotes (`none` for iteration and affine slots). -/
 private def freeSlotIdx? : LHSSlot → Option IdxExpr
   | .free a => some (.axis a)
@@ -77,7 +71,11 @@ private def propagateRecur (writerCount : String → Nat) (body recur : List Stm
 
 /-- The step-mask propagation phase: see the module docstring. Run between `finalizeScans` and `schedule`. -/
 def propagateStepMasks (sp : ScanProgram) : ScanProgram :=
-  let writers := sp.stmts.flatMap scanStmtWriters
+  -- one entry per writing statement (multiplicity matters: `writerCount`), so `sourceStmts`, not the
+  -- deduplicated `ScanStmt.writes`; a `.scanPre` writes its own name and has no `Stmt`
+  let writers := sp.stmts.flatMap fun
+    | .scanPre n _ _ => [n]
+    | sc => sc.sourceStmts.map Stmt.lhsName
   let writerCount (n : String) : Nat := (writers.filter (· == n)).length
   { sp with stmts := sp.stmts.map fun
       | .scan nm axes base recur aff => .scan nm axes base (propagateRecur writerCount (base ++ recur) recur) aff

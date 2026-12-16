@@ -112,8 +112,8 @@ run_cmd do
   | .ok (logical, physical) =>
       unless logical.stmts.length == 1 do
         throwError s!"F1: expected 1 LOGICAL stmt, got {logical.stmts.length}"
-      unless logical.stmts.flatMap routeWrites == ["H"] do
-        throwError s!"F1: logical schedule must publish only source names, got {logical.stmts.flatMap routeWrites}"
+      unless logical.stmts.flatMap ScanStmt.writes == ["H"] do
+        throwError s!"F1: logical schedule must publish only source names, got {logical.stmts.flatMap ScanStmt.writes}"
       unless physical.scheduled.stmts.length == 2 do
         throwError s!"F1: expected 2 PHYSICAL stmts, got {physical.scheduled.stmts.length}"
       match physical.fragments with
@@ -137,8 +137,8 @@ run_cmd do
   | .ok (logical, physical) =>
       unless logical.stmts.length == 1 do
         throwError s!"F2: expected 1 LOGICAL stmt, got {logical.stmts.length}"
-      unless logical.stmts.flatMap routeWrites == ["Y"] do
-        throwError s!"F2: logical schedule must publish only source names, got {logical.stmts.flatMap routeWrites}"
+      unless logical.stmts.flatMap ScanStmt.writes == ["Y"] do
+        throwError s!"F2: logical schedule must publish only source names, got {logical.stmts.flatMap ScanStmt.writes}"
       unless physical.scheduled.stmts.length == 2 do
         throwError s!"F2: expected 2 PHYSICAL stmts, got {physical.scheduled.stmts.length}"
 run_cmd sameRoutedPresentation "F2 softmax" f2Softmax
@@ -167,9 +167,9 @@ run_cmd do
           unless tailFrag == ⟨1, 2, 2, none⟩ do
             throwError s!"F3: identity fragment changed: {repr tailFrag}"
           -- the EXIT step publishes H; the ENTRY step publishes only the private name
-          unless routeOutputs (physical.scheduled.stmts.getD nonlinFrag.lastStep default) == ["H"] do
+          unless (physical.scheduled.stmts.getD nonlinFrag.lastStep default).outputs == ["H"] do
             throwError "F3: fragment exit does not publish the logical output H"
-          unless routeOutputs (physical.scheduled.stmts.getD nonlinFrag.firstStep default)
+          unless (physical.scheduled.stmts.getD nonlinFrag.firstStep default).outputs
               == [nonlinFrag.internalName.getD ""] do
             throwError "F3: fragment entry does not publish ONLY the private internal name"
       | fs => throwError s!"F3: expected 2 fragments, got {fs.length}"
@@ -214,8 +214,8 @@ run_cmd do
       -- `logical.stmts` — the unpermuted input the package stores separately — is what actually
       -- detects a reordering.
       unless physical.fragments.map (fun f =>
-            routeOutputs (physical.scheduled.stmts.getD f.lastStep default))
-          == logical.stmts.map routeOutputs do
+            (physical.scheduled.stmts.getD f.lastStep default).outputs)
+          == logical.stmts.map ScanStmt.outputs do
         throwError "F4: physicalization REORDERED the logical statements (fragment exits do not follow logical order)"
 run_cmd sameRoutedPresentation "F4 join" f4Join
 
@@ -236,7 +236,7 @@ run_cmd do
       unless physical.scheduled.stmts.length == 4 do
         throwError s!"F5: expected 4 PHYSICAL stmts, got {physical.scheduled.stmts.length}"
       let exits := physical.fragments.map (fun f =>
-        routeOutputs (physical.scheduled.stmts.getD f.lastStep default))
+        (physical.scheduled.stmts.getD f.lastStep default).outputs)
       unless exits == [["P"], ["Q"]] do
         throwError s!"F5: unread secondary nonlinear output did not survive: {repr exits}"
 run_cmd sameRoutedPresentation "F5 unread" f5Unread
