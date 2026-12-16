@@ -63,7 +63,7 @@ def compileExample (sched : ScheduledProgram) (inputs : HashMap String DenseTens
   let scheduled := explicitF64Sched sched
   let signature := InputSignature.ofDenseInputs inputs
   match hp : prepareEvalPlan scheduled signature with
-  | .error e => .error (render e.cause)
+  | .error e => .error (PlanCompileCause.render e.cause)
   | .ok prepared =>
       match hs : scanAt prepared 0 with
       | none => .error "step zero is not a scan"
@@ -224,7 +224,7 @@ def temporalSched (time : IdxExpr) :=
 
 def sourceRejection (time : IdxExpr) : Option String :=
   (causeOf (prepareEvalPlan (explicitF64Sched (temporalSched time))
-    (InputSignature.ofDenseInputs vectorInputs))).map render
+    (InputSignature.ofDenseInputs vectorInputs))).map PlanCompileCause.render
 
 /-- ScanTest's checker deltas, applied to actual compiler-produced deep-history tables. -/
 def badTemporalRaw (e : CompiledExample 4 3) (row : Array Int) (offset : Int) : RawScanPlan :=
