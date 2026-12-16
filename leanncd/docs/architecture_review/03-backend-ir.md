@@ -141,6 +141,8 @@ Plan/AGENTS.md:124 elevates the practice to a rule ("Don't delete producer-less 
 
 ### F7. Eleven copies of the same error renderer, caused by 4 missing `deriving Repr`. [verified]
 
+> **Erratum (2026-12-16, assessment P-13).** The premise does not hold. Derived `Repr` prints the full constructor path, which equals no copy's text, and the copies render `.shape` through the curated `ToString ShapeError`, so `deriving Repr` would change every copy. The grep has 13 hits, not 11: `golden/GoldenCapture.lean` and an uncompiled spike were added, and `OracleSortRules:367` and `B5NativeTest:266` are not renderers. Eight copies print one text. The fix is one exported `PlanCompileCause.render`, not `deriving Repr` (see P1-1 below and refactor program B2a).
+
 `PlanCompileCause` cannot derive `Repr`, because `ShapeError`, `SolveDiagnostic`, `UnsizedAxisSite` and `EvalWarning` derive only `DecidableEq` (Eval/Error.lean:47-60, 115-143, 177-179). EvalPlan.lean:352-380 spends 2 docstrings explaining this.
 
 The workaround is a hand-written `PlanCompileCause → String` renderer, which I count in **11 files**: `Semantics/Source/Differential.lean:349`, `experiments/jax_bridge/EvalPlanCodegen.lean:524`, and 9 test files (`CompileTest`, `ScanCompileTest`, `DefaultF32Test`, `ScanDense32Test`, `Adapter32Test`, `AdapterTest`, `DifferentialTest`, `B5NativeTest`, `test/Semantics/OracleSortRules`).
@@ -320,6 +322,7 @@ I propose each structure below only together with what it deletes.
 ### P1: cheap, low risk, clear payoff
 
 1. **Derive `Repr` on `ShapeError`, `SolveDiagnostic`, `UnsizedAxisSite` and `EvalWarning`, then on `PlanCompileCause`/`PlanCompileFailure`. Delete the 11 hand renderers.**
+   - **Superseded (erratum, P-13):** add one exported `PlanCompileCause.render` and point 8 copies at it; do not derive `Repr` (it changes the text).
    - Size: S. Risk: very low; `Repr` does not change `ToString`.
    - Acceptance: `grep -rn '| \.invalidPlan [a-z]* *=>'` gives 0 hits, down from 11.
 
