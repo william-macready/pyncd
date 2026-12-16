@@ -163,7 +163,7 @@ The real unifying move is placement: **rewrites about scan structure run on `Sca
 - Define named prefixes in `Compile.lean`: `toResolved` (through `desugarStateScatter`), `toScan` (through `propagateStepMasks`) and `compileToScheduled`. Set `compile := compileToScheduled >=> route`.
 - Replace the four test copies with these prefixes. This fixes the three that omit `desugarStateScatter` (F5).
 - `Agreement.compile_eq_physical_route`'s first conjunct becomes definitional. Its proof may need a re-unfold; I have not verified this.
-- **Accept when:** `rg -c "checkScatterNonlin >=>"` returns 1 (in `Compile.lean`); no test spells the chain; `lake build` is green and all Pipeline tests pass unchanged.
+- **Accept when:** `assignUIDs >=> resolveDecls` occurs once (in `Compile.lean`); no test spells the chain; `lake build` is green and all Pipeline tests pass unchanged.
 
 **P1-b. Accessors in `Types.lean`.** [S, low]
 - Move `Stmt.readNames` to `Ast` and `ScanStmt.writes/outputs/reads/stmts`, plus the name projection of `inputReadFactors`, to `Types.lean`.

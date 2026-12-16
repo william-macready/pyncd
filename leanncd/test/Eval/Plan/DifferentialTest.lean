@@ -722,7 +722,7 @@ private def scanParityCheck (name : String) (sched0 : ScheduledProgram)
   let prepared ← match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
     | .ok p => pure p
     | .error f => throw s!"{name}: prepareEvalPlan rejected an admitted scan fixture: \
-{ScanCompileTest.render f.cause}"
+{PlanCompileCause.render f.cause}"
   unless prepared.plan.raw.steps.any (fun s => match s with
       | .scan _ => true
       | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => false) do
@@ -1069,7 +1069,7 @@ compile: {repr e}"
       | .capability (.unsupportedNonlin _) => pure .rejectedNonlin
       | .capability (.unsupportedAgg _) => pure .rejectedAgg
       | cause =>
-          throw s!"scan case {i}: rejected for an unexpected reason: {ScanCompileTest.render cause}"
+          throw s!"scan case {i}: rejected for an unexpected reason: {PlanCompileCause.render cause}"
   | .ok _ =>
       -- No template in `ScanGen.lean` writes a recurrence-only name, so every generated case has an
       -- empty scratch set; asserting `[]` (rather than deriving it) keeps point 6 honest here too.
@@ -1567,7 +1567,7 @@ private def scanParity2 (name : String) (sched0 : ScheduledProgram)
   let prepared ← match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
     | .ok p => pure p
     | .error f => throw s!"{name}: prepareEvalPlan rejected an admitted scan fixture: \
-{ScanCompileTest.render f.cause}"
+{PlanCompileCause.render f.cause}"
   unless prepared.plan.raw.steps.any (fun s => match s with
       | .scan _ => true
       | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => false) do
