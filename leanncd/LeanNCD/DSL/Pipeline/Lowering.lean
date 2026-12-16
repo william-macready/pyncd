@@ -178,20 +178,12 @@ def buildExtIndex (extNames : Finset String) (stmts : List ScanStmt)
         (m.insert nm cnt, cnt + 1)
       else (m, cnt)) acc) ({}, 0)).1
 
-/-- The stmts that contribute reads/axes to a ScanStmt's step. For `.scan`, the base (initial-state)
-    stmts followed by the recurrence stmts; for `.plain`, the stmt itself; `.scanPre` carries none
-    (its morphism is pre-built). -/
-def ScanStmt.stepStmts : ScanStmt → List Stmt
-  | .plain s        => [s]
-  | .scan _ _ b r _ => b ++ r
-  | .scanPre _ _ _  => []
-
-/-- The defining stmt of output slot `s` (= `writes[s]`): the LAST stmt in `stepStmts` that writes it
+/-- The defining stmt of output slot `s` (= `writes[s]`): the LAST stmt in `sourceStmts` (the stmts that contribute to the step) that writes it
     (for a `.scan`, the recurrence stmt — full output rank, incl. the iteration axis). Used so the
     producer's per-slot output weave and a consumer's input weave derive the SAME axes (conjunct 2). -/
 def ScanStmt.slotStmt (sc : ScanStmt) (s : Nat) : Stmt :=
   let nm := sc.outputs.getD s ""
-  (sc.stepStmts.filter (fun st => st.lhsName == nm)).getLast?.getD emptyStmt
+  (sc.sourceStmts.filter (fun st => st.lhsName == nm)).getLast?.getD emptyStmt
 
 /-- The retained (LHS/output) axes of a step, in last-writer/slot order: the per-slot defining stmts'
     LHS axes concatenated in `outputs` order, deduplicated by uid. Factored out of `stepDegAxesMulti`
@@ -199,11 +191,11 @@ def ScanStmt.slotStmt (sc : ScanStmt) (s : Nat) : Stmt :=
 def ScanStmt.stepRetainedAxes (sc : ScanStmt) : List AxisSpec :=
   dedupByUid ((List.range sc.outputs.length).flatMap (fun s => (sc.slotStmt s).lhsAxes))
 
-/-- A step's combined index space across all `stepStmts`: retained (LHS) axes of every contributing
+/-- A step's combined index space across all `sourceStmts`: retained (LHS) axes of every contributing
     stmt, then the contracted (read-but-not-retained) axes, deduplicated by uid. Generalizes
     the per-stmt degree computation to the `.scan` group. -/
 def ScanStmt.stepDegAxesMulti (sc : ScanStmt) : List AxisSpec :=
-  let ss := sc.stepStmts
+  let ss := sc.sourceStmts
   let retained := sc.stepRetainedAxes
   let allRead := ss.flatMap (fun s => s.readFactors.flatMap (fun rf => rf.2.flatMap idxAxes))
   let contracted := allRead.filter (fun a => !(retained.map (·.uid)).contains a.uid)
