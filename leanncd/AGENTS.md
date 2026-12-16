@@ -234,7 +234,7 @@ Small directories without their own node: `Core/` (`Graded`, `Weave`), `Mixins/`
 
 **Build targets** (`lakefile.toml`): default = `LeanNCD` + `Tests`. Nondefault: `JaxExperiment`, `IndexedExecutionExperiment`, and `SemanticCoreSpike`
 (which `test/Semantics/ContractTest.lean` nevertheless imports, so the default build compiles it). **A green default build says nothing about
-JAX emission**: the one-command gate is `bash leanncd/scripts/full-build.sh` (builds all four libraries, runs `check-lean-drivers.sh`, and runs `python3 leanncd/scripts/check-build-coverage.py`, which proves every tracked `.lean` file is built, imported, a driver, or in `scripts/build-coverage.allow` with a reason). There is no CI.
+JAX emission**: the one-command gate is `bash leanncd/scripts/full-build.sh` (builds all four libraries, runs `check-lean-drivers.sh`, and runs `python3 leanncd/scripts/check-build-coverage.py`, which proves every tracked `.lean` file is built, imported, a driver, or in `scripts/build-coverage.allow` with a reason). `python3 leanncd/scripts/check-hygiene.py` (also a `full-build.sh` step) is a ratchet over `LeanNCD/`: no new slice/task/finding IDs in comments, no `#eval`/`#guard`/`run_cmd` in library files, no `unseal`/`semireducible`/`unsafe`/`implemented_by`/`extern`; counts are in `scripts/hygiene.baseline` and may only go down (`--update` locks in a reduction, so a deletion commit updates it). There is no CI.
 
 ### What is and is not proved
 - Proved and load-bearing: `compile_wellFormed` (every routed DAG is well-typed); the private-constructor evidence discipline in `Eval/Plan/`; the `Semantics` Source/Plan results *about their own languages*.

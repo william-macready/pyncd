@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Ratcheted hygiene lint over the LeanNCD library (refactor program A5).
+
+Types fence a constructor, not a decision, and nothing but a check stops process residue from creeping back
+into the tree. Each rule counts hits per file under LeanNCD/ and compares with scripts/hygiene.baseline:
+
+  process-marker   slice / task / finding IDs in COMMENTS (`Task 4`, `slice 2`, `F3-b`, `S2b`, `B5c`,
+                   `docs/superpowers`, TODO/FIXME/XXX/HACK): process residue belongs in git history, not code
+  library-check    `#eval`, `#guard`, `#guard_msgs`, `run_cmd` in a library file: tests live in test/
+  escape-hatch     `unseal`, `semireducible`, `unsafe`, `implemented_by`, `extern`: each one defeats an
+                   owner's fence or the kernel; baseline is empty, a new use needs a reason in review
+
+The baseline is a RATCHET: a count above its baseline fails (new residue), and a count BELOW it also fails
+(an improvement must be locked in by `--update`, which only ever lowers counts and refuses to raise one;
+`--update --init` writes the first baseline).
+
+Usage: check-hygiene.py [leanncd-dir] [--update [--init]] [--selftest]
+"""
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BASELINE_NAME = "hygiene.baseline"
+
+MARKER = re.compile(
+    r"\bTask [0-9]+\b|\b[Ss]lice [0-9]|\bslice [A-Z]\b|\bF[0-9]+-[a-z]\b"
+    r"|\b(?:S[0-9][a-c]{0,2}|B[0-9][a-c]?)\b|docs/superpowers|\b(?:TODO|FIXME|XXX|HACK)\b"
+)
+CHECK = re.compile(r"^\s*(?:#eval|#guard_msgs|#guard|run_cmd)\b", re.M)
+ESCAPE = re.compile(r"\b(?:unseal|semireducible|implemented_by)\b|^\s*(?:@\[[^\]]*\]\s*)?unsafe\b|@\[extern\b", re.M)
+
+
+def comments(text):
+    """Yield every comment's text (line comments and nested block comments), skipping string literals."""
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("'\"'", i):
+            i += 3
+        elif c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+        elif text.startswith("--", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            yield text[i:j]
+            i = j
+        elif text.startswith("/-", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if text.startswith("/-", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith("-/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            yield text[i:j]
+            i = j
+        else:
+            i += 1
+
+
+def scan(root):
+    """{(rule, relpath): count} for every LeanNCD/*.lean file, hits only."""
+    counts = {}
+    for f in sorted((root / "LeanNCD").rglob("*.lean")):
+        text = f.read_text(encoding="utf-8")
+        rel = f.relative_to(root).as_posix()
+        hits = {
+            "process-marker": sum(len(MARKER.findall(c)) for c in comments(text)),
+            "library-check": len(CHECK.findall(text)),
+            "escape-hatch": len(ESCAPE.findall(text)),
+        }
+        for rule, k in hits.items():
+            if k:
+                counts[(rule, rel)] = k
+    return counts
+
+
+def read_baseline(path):
+    base = {}
+    for ln in path.read_text().splitlines():
+        ln = ln.strip()
+        if ln and not ln.startswith("#"):
+            rule, rel, k = ln.split()
+            base[(rule, rel)] = int(k)
+    return base
+
+
+def write_baseline(path, counts):
+    head = [ln for ln in path.read_text().splitlines() if ln.startswith("#")] if path.exists() else []
+    body = [f"{r} {p} {k}" for (r, p), k in sorted(counts.items())]
+    path.write_text("\n".join(head + body) + "\n")
+
+
+def check(root):
+    counts, base = scan(root), read_baseline(root / "scripts" / BASELINE_NAME)
+    bad = []
+    for key in sorted(set(counts) | set(base)):
+        now, was = counts.get(key, 0), base.get(key, 0)
+        if now > was:
+            bad.append(f"  NEW   {key[0]:15} {key[1]}: {now} (baseline {was})")
+        elif now < was:
+            bad.append(f"  LOWER {key[0]:15} {key[1]}: {now} (baseline {was}); lock it in with --update")
+    return counts, bad
+
+
+def selftest():
+    """Plant each violation in a scratch tree: the lint must pass clean, then fail on every plant."""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        (root / "LeanNCD").mkdir()
+        (root / "scripts").mkdir()
+        lib = root / "LeanNCD" / "A.lean"
+        lib.write_text('def x := "-- Task 9 in a string is fine"\n-- ordinary comment\n')
+        (root / "scripts" / BASELINE_NAME).write_text("# test\n")
+        assert not check(root)[1], "clean tree must pass"
+        plants = {
+            "marker in line comment": "-- see Task 4\n",
+            "marker in nested block comment": "/- outer /- slice 2 -/ -/\n",
+            "finding id": "/-- F3-b stage 1 -/\ndef y := 1\n",
+            "docs/superpowers": "-- docs/superpowers/plans/x.md\n",
+            "#guard in library": "#guard 1 == 1\n",
+            "run_cmd in library": "run_cmd pure ()\n",
+            "unseal": "unseal Foo in\n",
+            "unsafe def": "unsafe def f := 1\n",
+        }
+        base = lib.read_text()
+        for name, text in plants.items():
+            lib.write_text(base + text)
+            assert check(root)[1], f"plant not caught: {name}"
+        lib.write_text(base)
+        (root / "scripts" / BASELINE_NAME).write_text("process-marker LeanNCD/A.lean 1\n")
+        assert check(root)[1], "a baseline above reality must demand a ratchet"
+    print("selftest: clean tree passes, all 8 plants and a stale baseline fail")
+
+
+def main(argv):
+    if "--selftest" in argv:
+        selftest()
+        return 0
+    args = [a for a in argv if not a.startswith("--")]
+    root = Path(args[0]).resolve() if args else HERE.parent
+    path = root / "scripts" / BASELINE_NAME
+    counts, bad = check(root)
+    if "--update" in argv:
+        base = read_baseline(path)
+        raised = [] if "--init" in argv else [k for k, v in counts.items() if v > base.get(k, 0)]
+        if raised:
+            print("refusing to raise a baseline (fix the new hits):")
+            for r, p in sorted(raised):
+                print(f"  {r} {p}")
+            return 1
+        write_baseline(path, counts)
+        print(f"baseline updated: {sum(counts.values())} hits in {len(counts)} (rule, file) pairs")
+        return 0
+    if bad:
+        print("hygiene: ratchet violated")
+        print("\n".join(bad))
+        return 1
+    print(f"hygiene OK: {sum(counts.values())} baselined hits in {len(counts)} (rule, file) pairs, none new")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

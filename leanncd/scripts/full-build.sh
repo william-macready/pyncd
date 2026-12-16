@@ -7,9 +7,10 @@
 #                       `lake build` would build only the defaults and miss the gated libraries)
 #   3. lean drivers     experiments/jax_bridge/check-lean-drivers.sh (runs the eight generators)
 #   4. live-manifests   every live mutation manifest (scripts/live-manifests.txt) still anchors on the source
+#   5. hygiene          ratcheted lint (check-hygiene.py): no new process markers, library #guard/#eval, or escape hatches
 #
 # Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
-# --fast = the merge gate (used by the pre-merge-commit hook): steps 1 and 4 plus `lake build` of the DEFAULT
+# --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4 and 5 plus `lake build` of the DEFAULT
 # targets (LeanNCD, Tests) only. Without it this is the stage-boundary gate (all four libraries + drivers).
 
 set -uo pipefail
@@ -41,6 +42,7 @@ step() {
 
 step build-coverage python3 "$HERE/check-build-coverage.py" "$ROOT"
 step live-manifests python3 "$HERE/check-live-manifests.py" "$ROOT/.."
+step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
   step lake-build "$LAKE" build LeanNCD Tests
 else
