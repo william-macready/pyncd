@@ -370,8 +370,7 @@ axis there). A post statement reading a per-step intermediate is `readsPerStepIn
 are `layoutOf` renderings observed from a run. -/
 
 private def finalizedOf (p : TLProgram) : FreshM ScanProgram :=
-  (assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=>
-    checkScatterNonlin >=> lowerArith >=> finalizeScans) p
+  p.toFinalized  -- now also runs `desugarStateScatter` (the old local chain omitted it); a no-op here
 
 /-- One token per outer node, in list order: `plain N`, or `scan base=[..] body=[..]` by LHS name. -/
 private def renderLayout (sp : ScanProgram) : List String :=

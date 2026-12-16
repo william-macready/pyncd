@@ -43,7 +43,7 @@ Cross-layer imports, each deliberate:
 | Export | Used By | Change Impact |
 |---|---|---|
 | `tl!{ ... }` macro | any file embedding a TL program | any pipeline-phase change ripples here |
-| `TLProgram.compile`/`.compileToScheduled` | `tl!` macro; `Eval/` | central pipeline-order contract |
+| `TLProgram.compile`/`.compileToScheduled` and the named prefixes `toChecked` (through `checkScatterNonlin`), `toResolved` (+ `desugarStateScatter`), `toFinalized` (+ `lowerArith`, `finalizeScans`), `toScan` (+ `propagateStepMasks`) | `tl!` macro; `Eval/`; tests that need a prefix of the chain | central pipeline-order contract; the phase list is spelled ONCE, `compile = compileToScheduled >>= route` by definition, so a test never copies the chain |
 | `TLProgram.axisSpecs`/`.axisNames`, `assignUIDs_mapUID_covered`, `assignUIDs_eq_inline` (`Structural.lean`) | raw-source correspondence | actual resolver memo covers occurring names; UID-only mapping preserves metadata. Helper extraction preserves the entire FreshM computation, including errors and final state; no global mint freshness/injectivity theorem is claimed |
 | `ThreadedComposed`, `BrBaseP`, `Wire`, `StMatP` (`Target.lean`) | `Bridge/*`, `Eval/*` | stable wire format to downstream layers — treat as an ABI |
 | `route`/`routeCore`/`buildStep` (`Lowering.lean`) | `Bridge/Agreement.lean`, `RouteSpec.lean` | a signature change invalidates the B.1–B.7 lemmas |

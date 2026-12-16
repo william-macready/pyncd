@@ -33,20 +33,6 @@ private def expect32 (env : NamedDenseEnv32) (nm : String) (shape : List Nat)
     (bits : Array UInt32) : Bool :=
   (env[nm]?).map (fun t => t.shape == shape && t.data.map Float32.toBits == bits) |>.getD false
 
-/-- Manual renderer for `PlanCompileCause` (test-failure messages only): the type deliberately has
-    no `Repr`/`ToString` (`ShapeError`, nested via `.shape`, has neither), so a diagnosable message
-    has to dispatch per-constructor to whichever rendering each nested cause DOES support. Same
-    shape as `AdapterTest`'s own `renderCompileCause`, which is `private` to that module. -/
-private def renderCompileCause : PlanCompileCause → String
-  | .inputSignature c => s!"inputSignature: {repr c}"
-  | .capability c     => s!"capability: {repr c}"
-  | .shape c          => s!"shape: {c}"
-  | .scan c           => s!"scan: {repr c}"
-  | .invalidPlan c    => s!"invalidPlan: {repr c}"
-  | .bindings c       => s!"bindings: {repr c}"
-  | .nonlin c         => s!"nonlin: {repr c}"
-  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
-
 /-- Compile a source program and prepare it through the declaration-aware BINARY32 signature
     constructor — the whole public entry path a caller of this boundary takes. Every fixture below
     goes through this one helper, so no fixture can accidentally prepare its plan a different way. -/
@@ -59,7 +45,7 @@ private def prepare32 (p : TLProgram) (inputs : NamedDenseEnv32) : Except String
     | .error e => .error s!"declaration-aware binary32 signature rejected sched.decls: {repr e}"
   match prepareEvalPlan sched sig with
   | .ok prepared => .ok prepared
-  | .error f => .error s!"prepare failed: {renderCompileCause f.cause}"
+  | .error f => .error s!"prepare failed: {PlanCompileCause.render f.cause}"
 
 /-- The ordered materialized `(name, dtype)` pairs, in `materializedNames` order, repeats included. -/
 private def matDtypes (p : PreparedPlan) : Except String (Array (String × ScalarDType)) :=
@@ -679,7 +665,7 @@ run_cmd do
       | .ok sched _ =>
         match prepareEvalPlan sched (InputSignature.ofDenseInputs expOobInputsF64) with
         | .error f =>
-            throwError s!"f32 exp-oob: binary64 twin prepare failed: {renderCompileCause f.cause}"
+            throwError s!"f32 exp-oob: binary64 twin prepare failed: {PlanCompileCause.render f.cause}"
         | .ok prepared64 =>
           match runPreparedDense prepared64 expOobInputsF64 with
           | .error e => throwError s!"f32 exp-oob: binary64 twin run failed: {repr e.cause}"
@@ -793,7 +779,7 @@ run_cmd do
   | .error e _ => throwError s!"f32 attn: binary64 twin compile failed: {repr e}"
   | .ok sched _ =>
     match prepareEvalPlan sched (InputSignature.ofDenseInputs f64AttnInputs) with
-    | .error f => throwError s!"f32 attn: binary64 twin prepare failed: {renderCompileCause f.cause}"
+    | .error f => throwError s!"f32 attn: binary64 twin prepare failed: {PlanCompileCause.render f.cause}"
     | .ok prepared64 =>
       match runPreparedDense prepared64 f64AttnInputs with
       | .error e => throwError s!"f32 attn: binary64 twin run failed: {repr e.cause}"

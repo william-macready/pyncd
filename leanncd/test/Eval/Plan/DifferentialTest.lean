@@ -722,7 +722,7 @@ private def scanParityCheck (name : String) (sched0 : ScheduledProgram)
   let prepared ← match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
     | .ok p => pure p
     | .error f => throw s!"{name}: prepareEvalPlan rejected an admitted scan fixture: \
-{ScanCompileTest.render f.cause}"
+{PlanCompileCause.render f.cause}"
   unless prepared.plan.raw.steps.any (fun s => match s with
       | .scan _ => true
       | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => false) do
@@ -1069,7 +1069,7 @@ compile: {repr e}"
       | .capability (.unsupportedNonlin _) => pure .rejectedNonlin
       | .capability (.unsupportedAgg _) => pure .rejectedAgg
       | cause =>
-          throw s!"scan case {i}: rejected for an unexpected reason: {ScanCompileTest.render cause}"
+          throw s!"scan case {i}: rejected for an unexpected reason: {PlanCompileCause.render cause}"
   | .ok _ =>
       -- No template in `ScanGen.lean` writes a recurrence-only name, so every generated case has an
       -- empty scratch set; asserting `[]` (rather than deriving it) keeps point 6 honest here too.
@@ -1567,7 +1567,7 @@ private def scanParity2 (name : String) (sched0 : ScheduledProgram)
   let prepared ← match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with
     | .ok p => pure p
     | .error f => throw s!"{name}: prepareEvalPlan rejected an admitted scan fixture: \
-{ScanCompileTest.render f.cause}"
+{PlanCompileCause.render f.cause}"
   unless prepared.plan.raw.steps.any (fun s => match s with
       | .scan _ => true
       | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => false) do
@@ -2102,16 +2102,6 @@ identity donor (fixture 5), and a scalar Boolean contraction cloned from `test/E
 its original all-1/identity-edge values (fixture 6, real sum-product 2.0 vs Boolean 1.0) and once
 with non-binary Float sources 0.25/0.75 (fixture 7: the real -> bool read coerces them to 1.0, D1). -/
 
-private def renderCompileCause43 : PlanCompileCause → String
-  | .inputSignature c => s!"inputSignature: {repr c}"
-  | .capability c     => s!"capability: {repr c}"
-  | .shape c          => s!"shape: {c}"
-  | .scan c            => s!"scan: {repr c}"
-  | .invalidPlan c     => s!"invalidPlan: {repr c}"
-  | .bindings c        => s!"bindings: {repr c}"
-  | .nonlin c          => s!"nonlin: {repr c}"
-  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
-
 -- Fixture 5: the RL1 donor (`I[i, j] := [i = j]`, `pureIversonProg` above), with `I` additionally
 -- declared a predicate. No external inputs, so `planAgrees`'s `InputSignature.ofDenseInputs {}`
 -- signature is already complete — this fixture is purely about DESTINATION admission/agreement, not
@@ -2152,7 +2142,7 @@ private def checkBoolScalar (name : String) (inputs : HashMap String DenseTensor
         | .ok s => pure s
         | .error e => throw s!"{name}: declaration-aware signature rejected sched.decls: {repr e}"
       match prepareEvalPlan sched sig with
-      | .error f => throw s!"{name}: prepare failed: {renderCompileCause43 f.cause}"
+      | .error f => throw s!"{name}: prepare failed: {PlanCompileCause.render f.cause}"
       | .ok prepared =>
           match runPreparedDense prepared inputs, evalScheduled sched inputs with
           | .error e, _ => throw s!"{name}: checked run failed: {repr e.cause}"

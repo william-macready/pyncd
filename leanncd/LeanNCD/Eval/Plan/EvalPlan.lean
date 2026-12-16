@@ -371,6 +371,21 @@ inductive PlanCompileCause
   | sourceInvariant (cause : CompileError)
   deriving DecidableEq, BEq, Inhabited
 
+/-- The ONE standard diagnostic text for a `PlanCompileCause`: `<constructor>: <payload>`, with each
+    nested cause printed through the rendering it supports (`Repr`, except `ShapeError`, whose curated
+    `ToString` is used so its readable message survives). Library and tests share it, so no caller
+    keeps its own copy of this match. `golden/GoldenCapture.lean` deliberately keeps its own copy: it
+    DEFINES the text that `golden/baseline/` hashes, so the gate must not depend on the code it checks. -/
+def PlanCompileCause.render : PlanCompileCause → String
+  | .inputSignature c  => s!"inputSignature: {repr c}"
+  | .capability c      => s!"capability: {repr c}"
+  | .shape c           => s!"shape: {c}"
+  | .scan c            => s!"scan: {repr c}"
+  | .invalidPlan c     => s!"invalidPlan: {repr c}"
+  | .bindings c        => s!"bindings: {repr c}"
+  | .nonlin c          => s!"nonlin: {repr c}"
+  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
+
 /-- Same finding applies here: `EvalWarning` also has no `Repr`, so this likewise derives
     `DecidableEq, BEq, Inhabited` but not `Repr`. `#guard`-based equality testing is unaffected —
     `DecidableEq`/`BEq` are exactly what `==` needs, and both derive cleanly. -/

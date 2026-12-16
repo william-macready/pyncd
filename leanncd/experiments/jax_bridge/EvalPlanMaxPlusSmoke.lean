@@ -14,7 +14,7 @@ def compile (name : String) (p : TLProgram) : IO ScheduledProgram :=
   | .ok s _ => pure s | .error e _ => throw (IO.userError s!"{name}: {repr e}")
 def prepare (name : String) (s : ScheduledProgram) (sig : InputSignature) : IO PreparedPlan :=
   match prepareEvalPlan s sig with
-  | .ok p => pure p | .error e => throw (IO.userError s!"{name}: {renderCompileCause e.cause}")
+  | .ok p => pure p | .error e => throw (IO.userError s!"{name}: {LeanNCD.Eval.Plan.PlanCompileCause.render e.cause}")
 
 def gateMatrix : Bool := Id.run do
   for alg in [admittedAlgebraMax, admittedAlgebraMin, admittedAlgebraBool] do

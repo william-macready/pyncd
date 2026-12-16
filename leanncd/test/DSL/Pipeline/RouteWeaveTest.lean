@@ -39,10 +39,10 @@ wire lists for a two-statement program whose second statement is a ReLU (three p
 Physicalization must reproduce them exactly; if they ever need editing, route equality has broken
 (§4.3 stop condition), it is not a fixture to update. -/
 
-/-- Everything through `finalizeScans`: the LOGICAL program, before any nonlinearity split. -/
-private def toLogicalScan : TLProgram → FreshM ScanProgram :=
-  assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=>
-    checkScatterNonlin >=> lowerArith >=> finalizeScans
+/-- Everything through `finalizeScans`: the LOGICAL program, before any nonlinearity split. This is
+    the shared `TLProgram.toFinalized`, so it now also runs `desugarStateScatter` (the old local chain
+    omitted it); the corpus has no scatter into scan state, where that phase is the identity. -/
+private def toLogicalScan : TLProgram → FreshM ScanProgram := TLProgram.toFinalized
 
 /-- NEW leg: logical schedule (no split) → checked physicalization → unchanged `routeCore`. -/
 private def newRouteCore (sp : ScanProgram) : FreshM (List BrBaseP × List (List Wire)) := do

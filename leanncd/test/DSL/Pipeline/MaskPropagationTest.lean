@@ -14,13 +14,10 @@ assumed. Values and the checker's verdicts are pinned at the Eval level in
 namespace LeanNCD.MaskPropagationTest
 open LeanNCD
 
-/-- Everything through `finalizeScans`: the program the pass receives. -/
-private def toLogicalScan : TLProgram → FreshM ScanProgram :=
-  assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=>
-    checkScatterNonlin >=> lowerArith >=> finalizeScans
-
 private def prePass (p : TLProgram) : Option ScanProgram :=
-  match (toLogicalScan p).run 0 with
+  -- `toFinalized` = everything through `finalizeScans`: the program the pass receives. It now also
+  -- runs `desugarStateScatter` (the old local chain omitted it), a no-op on these programs.
+  match p.toFinalized.run 0 with
   | .ok sp _ => some sp
   | .error _ _ => none
 

@@ -50,7 +50,7 @@ def main (args : List String) : IO Unit := do
     | .error e _  => throw (IO.userError s!"affineProg compile failed: {repr e}")
   let prepared ← match prepareEvalPlan sched (InputSignature.ofDenseInputs affineInputs) with
     | .ok p => pure p
-    | .error f => throw (IO.userError s!"affineProg prepare failed: {renderCompileCause f.cause}")
+    | .error f => throw (IO.userError s!"affineProg prepare failed: {LeanNCD.Eval.Plan.PlanCompileCause.render f.cause}")
   -- Run Dense and require the known-good result.
   let report ← match runPreparedDense prepared affineInputs with
     | .ok r => pure r
@@ -81,7 +81,7 @@ def main (args : List String) : IO Unit := do
   let shiftedPrepared ← match prepareEvalPlan shiftedSched (InputSignature.ofDenseInputs shiftedInputs) with
     | .ok p => pure p
     | .error f =>
-        throw (IO.userError s!"shiftedProg prepare failed: {renderCompileCause f.cause}")
+        throw (IO.userError s!"shiftedProg prepare failed: {LeanNCD.Eval.Plan.PlanCompileCause.render f.cause}")
   match generateNamed .einsumOnly shiftedPrepared with
   | .ok _ => throw (IO.userError "shiftedProg codegen unexpectedly succeeded: expected a nonzeroAffineBias rejection")
   | .error (.nonzeroAffineBias ni ti fi ri biasVal) =>

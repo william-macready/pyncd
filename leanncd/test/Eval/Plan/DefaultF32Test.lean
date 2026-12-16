@@ -39,16 +39,6 @@ def respell : Variant → List Decl → List Decl
       | .typedLinear .f32 n as b => some (.linear n as b)
       | d => some d
 
-private def renderCompileCause : PlanCompileCause → String
-  | .inputSignature c => s!"inputSignature: {repr c}"
-  | .capability c     => s!"capability: {repr c}"
-  | .shape c          => s!"shape: {c}"
-  | .scan c           => s!"scan: {repr c}"
-  | .invalidPlan c    => s!"invalidPlan: {repr c}"
-  | .bindings c       => s!"bindings: {repr c}"
-  | .nonlin c         => s!"nonlin: {repr c}"
-  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
-
 /-- A corpus entry: surface source or a hand-built schedule, written with explicit `f32`. -/
 structure Case where
   name   : String
@@ -77,7 +67,7 @@ def outcome (c : Case) (v : Variant) : Outcome :=
     | .error e => ⟨none, s!"signature: {repr e}", ""⟩
     | .ok sig =>
       match prepareEvalPlan sched sig with
-      | .error f => ⟨none, s!"prepare: {renderCompileCause f.cause}", ""⟩
+      | .error f => ⟨none, s!"prepare: {PlanCompileCause.render f.cause}", ""⟩
       | .ok p =>
         let prep := s!"{repr p.plan}\n{repr p.bindings}\nwarnings={p.warnings.length}"
         let out := match runPreparedDense32 p c.inputs with

@@ -119,7 +119,7 @@ def scheduled (name : String) (prog : TLProgram) : IO ScheduledProgram :=
 def prepared (name : String) (sched : ScheduledProgram) (sig : InputSignature) : IO PreparedPlan :=
   match prepareEvalPlan sched sig with
   | .ok p => pure p
-  | .error f => throw (IO.userError s!"{name} prepare failed: {renderCompileCause f.cause}")
+  | .error f => throw (IO.userError s!"{name} prepare failed: {LeanNCD.Eval.Plan.PlanCompileCause.render f.cause}")
 
 def header (name : String) (p : PreparedPlan) (planData : String) : String :=
   let (pw, aw) := countSteps p

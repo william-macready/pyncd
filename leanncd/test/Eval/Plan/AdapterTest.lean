@@ -76,21 +76,6 @@ private def warnProg : TLProgram := (tlprog!{
 private def warnInputs : HashMap String DenseTensor :=
   ({} : HashMap String DenseTensor).insert "X" ⟨[6], #[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]⟩
 
-/-- Manual renderer for `PlanCompileCause` (used only for test-failure messages): the type
-    deliberately has no `Repr`/`ToString` (`ShapeError` — nested via `.shape` — has neither), so a
-    diagnosable message has to dispatch per-constructor to whichever rendering each nested cause
-    DOES support (`Repr` for `CapabilityError`/`InputSignatureError`/`PlanError`, `ToString` for
-    `ShapeError`). -/
-private def renderCompileCause : PlanCompileCause → String
-  | .inputSignature c => s!"inputSignature: {repr c}"
-  | .capability c     => s!"capability: {repr c}"
-  | .shape c          => s!"shape: {c}"
-  | .scan c            => s!"scan: {repr c}"
-  | .invalidPlan c     => s!"invalidPlan: {repr c}"
-  | .bindings c        => s!"bindings: {repr c}"
-  | .nonlin c          => s!"nonlin: {repr c}"
-  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
-
 -- ── Checks 1–4: full adapter round-trip (cross-checked against the legacy evaluator), an unpack
 -- preserving an unrelated extra input, a missing-env-binding failure, and a shape-mismatch
 -- failure — all against the `zeroCoeffProg` contraction example. ──
@@ -100,7 +85,7 @@ run_cmd do
   | .error e _ => throwError s!"zeroCoeff compile failed: {repr e}"
   | .ok sched _ =>
     match prepareEvalPlan sched (InputSignature.ofDenseInputs zeroCoeffInputs) with
-    | .error f => throwError s!"zeroCoeff prepare failed: {renderCompileCause f.cause}"
+    | .error f => throwError s!"zeroCoeff prepare failed: {PlanCompileCause.render f.cause}"
     | .ok prepared =>
       -- Check 1: round-trip, cross-checked against the legacy evaluator.
       match runPreparedDense prepared zeroCoeffInputs with
@@ -186,7 +171,7 @@ run_cmd do
   | .error e _ => throwError s!"zeroCoeff compile failed: {repr e}"
   | .ok sched _ =>
     match prepareEvalPlan sched (InputSignature.ofDenseInputs zeroCoeffInputs) with
-    | .error f => throwError s!"zeroCoeff prepare failed: {renderCompileCause f.cause}"
+    | .error f => throwError s!"zeroCoeff prepare failed: {PlanCompileCause.render f.cause}"
     | .ok prepared =>
       let tableSize := prepared.plan.raw.tensorSigs.size
       unless tableSize == 3 do
@@ -299,7 +284,7 @@ run_cmd do
   | .error e _ => throwError s!"swap compile failed: {repr e}"
   | .ok sched _ =>
     match prepareEvalPlan sched (InputSignature.ofDenseInputs swapInputs) with
-    | .error f => throwError s!"swap prepare failed: {renderCompileCause f.cause}"
+    | .error f => throwError s!"swap prepare failed: {PlanCompileCause.render f.cause}"
     | .ok prepared =>
       let rb := prepared.bindings.requiredInputs
       unless rb.bindings.size == 2 do
@@ -387,7 +372,7 @@ run_cmd do
   | .error e _ => throwError s!"warn compile failed: {repr e}"
   | .ok sched _ =>
     match prepareEvalPlan sched (InputSignature.ofDenseInputs warnInputs) with
-    | .error f => throwError s!"warn prepare failed: {renderCompileCause f.cause}"
+    | .error f => throwError s!"warn prepare failed: {PlanCompileCause.render f.cause}"
     | .ok prepared =>
       if prepared.warnings.isEmpty then
         throwError "fixture is broken: expected prepareEvalPlan to record a non-empty warning list"
@@ -457,7 +442,7 @@ private def scanEnvPlus (extra : String) (t : DenseTensor) : HashMap String Dens
 run_cmd do
   match prepareEvalPlan (ScanCompileTest.explicitF64Sched ScanCompileTest.scratchSched)
       (InputSignature.ofDenseInputs ScanCompileTest.scratchInputs) with
-  | .error f => throwError s!"scan prepare failed: {renderCompileCause f.cause}"
+  | .error f => throwError s!"scan prepare failed: {PlanCompileCause.render f.cause}"
   | .ok prepared =>
       unless prepared.bindings.materializedNames == #[{ name := "S", slot := 2 }] do
         throwError s!"scan materializedNames drifted: {repr prepared.bindings.materializedNames}"
@@ -490,7 +475,7 @@ run_cmd do
 run_cmd do
   match prepareEvalPlan (ScanCompileTest.explicitF64Sched ScanCompileTest.scratchSched)
       (InputSignature.ofDenseInputs ScanCompileTest.scratchInputs) with
-  | .error f => throwError s!"scan prepare failed: {renderCompileCause f.cause}"
+  | .error f => throwError s!"scan prepare failed: {PlanCompileCause.render f.cause}"
   | .ok prepared =>
       match pack prepared (({} : HashMap String DenseTensor).insert "K" ⟨[3], #[2.0, 3.0, 4.0]⟩) with
       | .ok _ => throwError "expected pack to fail on a missing base-block capture"
@@ -551,7 +536,7 @@ def scanWarnInputs : HashMap String DenseTensor :=
 run_cmd do
   match prepareEvalPlan (ScanCompileTest.explicitF64Sched scanWarnSched)
       (InputSignature.ofDenseInputs scanWarnInputs) with
-  | .error f => throwError s!"scan-warning prepare failed: {renderCompileCause f.cause}"
+  | .error f => throwError s!"scan-warning prepare failed: {PlanCompileCause.render f.cause}"
   | .ok prepared =>
       unless prepared.warnings.length == 2 do
         throwError s!"fixture is broken: expected exactly two preparation warnings, got \
@@ -610,7 +595,7 @@ run_cmd do
       , ("twoScans", ScanCompileTest.twoScanSched, ScanCompileTest.twoScanInputs) ] do
     match prepareEvalPlan (ScanCompileTest.explicitF64Sched sched)
         (InputSignature.ofDenseInputs inputs) with
-    | .error f => throwError s!"{name}: prepare failed: {renderCompileCause f.cause}"
+    | .error f => throwError s!"{name}: prepare failed: {PlanCompileCause.render f.cause}"
     | .ok prepared =>
         match pack prepared inputs with
         | .error e => throwError s!"{name}: pack unexpectedly failed: {repr e}"
@@ -643,7 +628,7 @@ run_cmd do
       | .error e => throwError s!"predIdentity: declaration-aware signature rejected \
 sched.decls: {repr e}"
     match prepareEvalPlan sched sig with
-    | .error f => throwError s!"predIdentity prepare failed: {renderCompileCause f.cause}"
+    | .error f => throwError s!"predIdentity prepare failed: {PlanCompileCause.render f.cause}"
     | .ok prepared =>
         let matSigs ← match prepared.materializedSignatures with
           | .ok ss => pure ss
@@ -894,7 +879,7 @@ run_cmd do
   | .error e _ => throwError s!"log-domain compile failed: {repr e}"
   | .ok sched _ =>
     match prepareEvalPlan sched (InputSignature.ofDenseInputs logDomainInputs) with
-    | .error f => throwError s!"log-domain prepare failed: {renderCompileCause f.cause}"
+    | .error f => throwError s!"log-domain prepare failed: {PlanCompileCause.render f.cause}"
     | .ok prepared =>
         -- The fixture's own teeth: a genuinely non-empty, single-entry warning list to preserve,
         -- not a vacuously-passing empty one.

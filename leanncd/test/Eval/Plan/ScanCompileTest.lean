@@ -46,18 +46,6 @@ def explicitF64Sched (sched : ScheduledProgram) : ScheduledProgram :=
 def causeOf : Except PlanCompileFailure PreparedPlan → Option PlanCompileCause
   | .ok _ => none | .error e => some e.cause
 
-/-- Manual renderer for a failing fixture's diagnostic (`PlanCompileCause` has no `Repr` — see
-    `EvalPlan.lean`), mirroring `CompileTest.lean`'s own `renderCompileCause`. -/
-def render : PlanCompileCause → String
-  | .inputSignature c => s!"inputSignature: {repr c}"
-  | .capability c     => s!"capability: {repr c}"
-  | .shape c          => s!"shape: {c}"
-  | .scan c           => s!"scan: {repr c}"
-  | .invalidPlan c    => s!"invalidPlan: {repr c}"
-  | .bindings c       => s!"bindings: {repr c}"
-  | .nonlin c         => s!"nonlin: {repr c}"
-  | .sourceInvariant c => s!"sourceInvariant: {repr c}"
-
 /-- The `i`-th outer step as a scan, or `none` if it is an assignment / absent. -/
 def scanAt (p : PreparedPlan) (i : Nat) : Option RawScanPlan :=
   match p.plan.raw.steps[i]? with | some (.scan s) => some s | _ => none
@@ -75,7 +63,7 @@ def prepared (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
 def withPrepared (name : String) (sched : ScheduledProgram) (inputs : HashMap String DenseTensor)
     (k : PreparedPlan → Except String Unit) : Except String Unit :=
   match prepareEvalPlan (explicitF64Sched sched) (InputSignature.ofDenseInputs inputs) with
-  | .error e => .error s!"{name}: expected acceptance, got {render e.cause}"
+  | .error e => .error s!"{name}: expected acceptance, got {PlanCompileCause.render e.cause}"
   | .ok p => k p
 
 def expectEq [BEq α] [Repr α] (what : String) (actual expected : α) : Except String Unit :=
@@ -393,7 +381,7 @@ run_cmd
   match prepareEvalPlan (explicitF64Sched scratchUnusedF32Sched) (InputSignature.ofDenseInputs scratchInputs) with
   | .ok _ => pure ()
   | .error e =>
-      throwError s!"fixture 14 control: an UNUSED f32 declaration changed the verdict: {render e.cause}"
+      throwError s!"fixture 14 control: an UNUSED f32 declaration changed the verdict: {PlanCompileCause.render e.cause}"
 
 /-! ### D/E. External current-coordinate reads and contractions inside a recurrence
 
@@ -1508,7 +1496,7 @@ def t4rhs2 (a : String) (ai : List IdxExpr) (b : String) (bi : List IdxExpr)
 def t4run (name : String) (sched : ScheduledProgram) (inputs : HashMap String DenseTensor)
     (outName : String) (expected : DenseTensor) : Except String Unit :=
   match prepareEvalPlan (explicitF64Sched sched) (InputSignature.ofDenseInputs inputs) with
-  | .error e => .error s!"{name}: expected acceptance, got {render e.cause}"
+  | .error e => .error s!"{name}: expected acceptance, got {PlanCompileCause.render e.cause}"
   | .ok p =>
     match runPreparedDense p inputs with
     | .error f => .error s!"{name}: run failed: {repr f.cause}"
@@ -1525,7 +1513,7 @@ def t4run (name : String) (sched : ScheduledProgram) (inputs : HashMap String De
 def t4shape (name : String) (sched : ScheduledProgram) (inputs : HashMap String DenseTensor)
     (outName : String) (expectedShape : List Nat) : Except String Unit :=
   match prepareEvalPlan (explicitF64Sched sched) (InputSignature.ofDenseInputs inputs) with
-  | .error e => .error s!"{name}: expected acceptance, got {render e.cause}"
+  | .error e => .error s!"{name}: expected acceptance, got {PlanCompileCause.render e.cause}"
   | .ok p =>
     match runPreparedDense p inputs with
     | .error f => .error s!"{name}: run failed: {repr f.cause}"
@@ -2031,7 +2019,7 @@ run_cmd do
   match prepareEvalPlan (explicitF64Sched baseParity) sig with
   | .ok _ => throwError "base parity: a base at literal 1 was unexpectedly accepted"
   | .error e =>
-      let msg := render e.cause
+      let msg := PlanCompileCause.render e.cause
       unless (msg.splitOn "baseWriteNotAtBoundary").length > 1 do
         throwError s!"base parity: wrong refusal {msg}"
 
@@ -2265,7 +2253,7 @@ def s6Accept (label : String) (sched : ScheduledProgram) (scanIndex : Nat)
    Except String Unit := do
  let p ← match prepareEvalPlan (explicitF64Sched sched) (InputSignature.ofDenseInputs s6Inputs) with
    | .ok p => pure p
-   | .error e => throw s!"{label}: expected acceptance, got {render e.cause}"
+   | .error e => throw s!"{label}: expected acceptance, got {PlanCompileCause.render e.cause}"
  let s ← match scanAt p scanIndex with
    | some s => pure s
    | none => throw s!"{label}: selected step is not a scan"
@@ -2396,7 +2384,7 @@ def s6TwoScanInputs : HashMap String DenseTensor :=
  (s6Inputs.insert "S0" ⟨[], #[5]⟩).insert "X" ⟨[3], #[1, 2, 3]⟩
 def s6TwoScansCheck : Except String Unit := do
  let p ← match prepareEvalPlan (explicitF64Sched s6TwoScans) (InputSignature.ofDenseInputs s6TwoScanInputs) with
-   | .ok p => pure p | .error e => throw s!"S-B/two scans: {render e.cause}"
+   | .ok p => pure p | .error e => throw s!"S-B/two scans: {PlanCompileCause.render e.cause}"
  let s ← match scanAt p 1 with | some s => pure s | none => throw "S-B/two scans: missing scan"
  expectEq "S-B/two scans: state signature"
    (p.plan.raw.tensorSigs.getD (s.states.getD 0 default).destSlot
@@ -2866,7 +2854,7 @@ def d2AcceptedOnBoth (label : String) (sched : ScheduledProgram) : Except String
   | .ok _ =>
       match causeOf (prepareEvalPlan (explicitF64Sched sched) (InputSignature.ofDenseInputs scratchX0)) with
       | none => .ok ()
-      | some c => .error s!"{label}: checked plan refused it: {render c}"
+      | some c => .error s!"{label}: checked plan refused it: {PlanCompileCause.render c}"
 
 def d2NStmt : Stmt :=
   .assign "N" [.free axJ2b]
@@ -3076,7 +3064,7 @@ def ssRefEqDense (name : String) (prog : TLProgram) (env : HashMap String DenseT
     Except String Unit := do
   let sched ← ssSched prog
   let p ← match prepareEvalPlan sched (InputSignature.ofDenseInputs env) with
-    | .error f => throw s!"{name}: expected acceptance, got {render f.cause}"
+    | .error f => throw s!"{name}: expected acceptance, got {PlanCompileCause.render f.cause}"
     | .ok p => pure p
   let d ← match runPreparedDense p env with
     | .error f => throw s!"{name}: checked run failed: {repr f.cause}"
@@ -3198,7 +3186,7 @@ def ssTwoWritersCheck : Except String Unit := do
   let sched ← ssSched ssTwoWriters
   let cause := causeOf (prepareEvalPlan sched (InputSignature.ofDenseInputs ssTwoWritersEnv))
   unless cause == some (.scan (.duplicateScratchProducer "Q" "Up" 1 2)) do
-    throw s!"ssTwoWriters: plan cause {(cause.map render)}, expected duplicateScratchProducer Q Up 1 2"
+    throw s!"ssTwoWriters: plan cause {(cause.map PlanCompileCause.render)}, expected duplicateScratchProducer Q Up 1 2"
   match evalScheduled sched ssTwoWritersEnv with
   | .ok _ => throw "ssTwoWriters: the reference ACCEPTED two scratch scatter writers"
   | .error f => match f.error with

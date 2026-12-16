@@ -52,7 +52,7 @@ def scheduled (name : String) (prog : TLProgram) : IO ScheduledProgram :=
 def prepared (name : String) (sched : ScheduledProgram) (sig : InputSignature) : IO PreparedPlan :=
   match prepareEvalPlan sched sig with
   | .ok p => pure p
-  | .error f => throw (IO.userError s!"{name} prepare failed: {renderCompileCause f.cause}")
+  | .error f => throw (IO.userError s!"{name} prepare failed: {LeanNCD.Eval.Plan.PlanCompileCause.render f.cause}")
 
 /-- One binary64 named fixture: `{"name", "kind": "named", "plan", "inputs", "expected", "n_scatter"}`. -/
 def fixture64 (name : String) (prog : TLProgram) (inputs : HashMap String DenseTensor)

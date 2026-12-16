@@ -117,7 +117,7 @@ private def buildCase (index : Nat) (p : TLProgram) (env : HashMap String DenseT
   let prepared ← match prepareEvalPlan sched (InputSignature.ofDenseInputs env) with
     | .ok p => pure p
     | .error e =>
-        throw (IO.userError s!"case {index} prepare failed: {renderCompileCause e.cause}")
+        throw (IO.userError s!"case {index} prepare failed: {LeanNCD.Eval.Plan.PlanCompileCause.render e.cause}")
   let report ← match runPreparedDense prepared env with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"case {index} Dense run failed: {repr e.cause}")

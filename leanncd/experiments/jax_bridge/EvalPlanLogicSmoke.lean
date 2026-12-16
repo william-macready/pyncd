@@ -121,7 +121,7 @@ def compile (name : String) (p : TLProgram) : IO ScheduledProgram :=
 def prepare (name : String) (s : ScheduledProgram) (sig : InputSignature) : IO PreparedPlan :=
   match prepareEvalPlan s sig with
   | .ok p => pure p
-  | .error e => throw (IO.userError s!"{name}: prepare: {renderCompileCause e.cause}")
+  | .error e => throw (IO.userError s!"{name}: prepare: {LeanNCD.Eval.Plan.PlanCompileCause.render e.cause}")
 
 def checkStructure (f : Fixture) (p : PreparedPlan) (kind : StorageKind) : IO Unit := do
   unless p.plan.storageKind == kind do throw (IO.userError s!"{f.name}: wrong storage kind")
