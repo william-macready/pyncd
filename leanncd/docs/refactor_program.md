@@ -84,7 +84,8 @@ These are ordered so each removes a coupling the next stage would otherwise carr
 | # | Item | Size | Gate / note |
 |---|---|---|---|
 | B1 | Delete dead code: `checkPredicateOutputs` (fix its 5 citations), `linearWeightAmbiguous`, `readPosAxis`, the 4 no-op preflight checks, 4 uncalled nonlinearity wrappers [01 P1-4] [03 P1-5] [05 P2-3]; the `AxisKind` checks `iterAxisNotNat`/`normAxisNotReal` and the metadata they read (D3, probe P-2: dead for surface programs; `AxisSpec` derives `DecidableEq`, so the golden check must cover it); move regression-only `splitStmt/splitScan/splitNonlins` and `LinearProgram` to tests [02 P2-d] | S-M | grep shows zero callers before each deletion; re-anchor pass on touched manifests |
-| B2 | `deriving Repr` on the four error types and `PlanCompileCause`, delete the hand renderers [03 P1-1]; `compile := compileToScheduled >=> route` with named prefixes reused by tests, one `Except → FreshM` lift [02 P1-a] [01 P1-3] | S-M | golden diff empty; error rendering text pinned by an existing test or a new one first |
+| B2a | **Reworded 2026-12-16 (the original row read as "delete the hand renderers", which would also delete the production ones).** Derive `Repr` on `ShapeError`, `SolveDiagnostic`, `UnsizedAxisSite`, `EvalWarning` (`Eval/Error.lean`), then on `PlanCompileCause`/`PlanCompileFailure`; delete the hand-written `PlanCompileCause → String` copies: **11 counted by the review** (`Semantics/Source/Differential.lean`, `experiments/jax_bridge/EvalPlanCodegen.lean`, 9 test files) **plus a 12th added by A2 in `golden/GoldenCapture.lean`** [03 F7 / P1-1]. The golden copy DEFINES the text hashed in `golden/baseline/`: leave it alone (or switch it to derived `Repr` only as a deliberate, marked ⚑ re-capture), and delete the other 11. **Keep** the production renderers in `Eval/Error.lean` (`ShapeError.render`, `EvalError.render`, ...): they are curated text with guidance, tests pin them byte for byte, and `deriving Repr` does not change `ToString`. | S-M | **Audit first (read-only):** for each of the 11 copies, does its output equal what the derived `Repr` prints? Copies whose text differs change test pins and the golden `plan64/plan32` refusal lines; decide per copy (switch the pin, or keep the copy and park it) before deleting. Acceptance: `grep -rn --include=*.lean -E '\| \.invalidPlan [a-z]* *=>' leanncd` lists only `golden/GoldenCapture.lean` (12 hits today), golden diff empty, no production renderer text changed |
+| B2b | `compile := compileToScheduled >=> route` with named prefixes `toResolved` (through `desugarStateScatter`), `toScan` (through `propagateStepMasks`), `compileToScheduled` in `Compile.lean`, reused by tests; one `Except → FreshM` lift [02 P1-a] [01 P1-3] | S | `Agreement.compile_eq_physical_route`'s first conjunct becomes definitional (its proof may need a re-unfold, unverified). 3 of the 4 test copies of the chain omit `desugarStateScatter` (F5): moving them onto the shared prefix CHANGES what those tests exercise, so say so per test and keep each pin green. Acceptance: `rg -c "checkScatterNonlin >=>"` returns 1 (in `Compile.lean`), no test spells the chain, golden diff empty |
 | B3 | Accessors declared once: scan/`Decl` accessors, delete `routeWrites/Outputs/Reads` and their 4 drift theorems, move `idxToRow` into `Ast`, drop `Eval/Plan/Compile`'s import of `Lowering` [01 P1-2] [02 P1/b/c] | S-M | Plan build no longer depends on `Lowering` (check import graph) |
 | B4 | Delete the unconsumed collector-proof block (`Structural.lean:83-341, 374-568`) and the `Eval.Contract` import [01 P1-1] ⟂ the file's "DO NOT retire" note, so ask the author-of-record via git blame before deleting | S | proof block confirmed unconsumed by `lake build` of every target |
 | B5 | Semantics: move the 2,250-line differential harness out of the `LeanNCD` library into the test tree; retire the Spike after inlining its one witness; snapshot builder for Semantics tests [07 P1] | M | `LeanNCD` library no longer imports the harness; `Semantics.AxiomAudit` still green |
@@ -138,7 +139,7 @@ The sessions are units of attention, not calendar promises; stop at any stage bo
 |---|---|---|
 | 1 | A0 probes; A1 | `full-build.sh` baseline recorded |
 | 2 | A2 golden capture; A3 triage; A4 law tests | `golden.sh check` and live-manifest `--check` both green |
-| 3 | B1-B3 (pure deletion/relocation inside DSL and Eval) | one merge |
+| 3 | B1 and B3 (pure deletion/relocation inside DSL and Eval); B2a (after its audit) and B2b as a second merge | one merge each |
 | 4 | B4-B6 (proof block, Semantics harness, tower quarantine) | one merge |
 | 5 | B7-B8 plus docs tail; archive `papers/` machine artifacts | Stage B merged; re-measure the baseline metrics |
 | 6-7 | C1-C4 | metrics below have moved |
@@ -156,7 +157,7 @@ Baselines come from the assessment and are re-measured at the end of each stage.
 | `scanErr warnings` / `warnings` sites | 33 / ~75 | < 10 |
 | `residualizeAssignment` parameters | 14 | ≤ 8 |
 | `match storageKind` dispatches | 11 | 1 per checker core |
-| Hand-written error renderers | 6 named copies | 0 (derived `Repr`) |
+| Hand-written `PlanCompileCause` renderers | 11 copies (03 F7) | 0 (derived `Repr`); the production `Eval/Error.lean` renderers stay |
 | Print-only `#print axioms` lines | 622 | 0, replaced by one allow-listed audit |
 | Differential harness inside `LeanNCD` | 2,250 lines | 0 |
 | Manifests failing `--check` | 34 of 87 | 0 of the live set |
