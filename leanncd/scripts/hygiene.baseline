@@ -12,7 +12,7 @@ process-marker LeanNCD/DSL/Pipeline/Collect.lean 4
 process-marker LeanNCD/DSL/Pipeline/Lowering.lean 1
 process-marker LeanNCD/DSL/Pipeline/ScheduledValidation.lean 3
 process-marker LeanNCD/DSL/Pipeline/StateScatter.lean 7
-process-marker LeanNCD/DSL/Pipeline/Structural.lean 14
+process-marker LeanNCD/DSL/Pipeline/Structural.lean 11
 process-marker LeanNCD/DSL/TraverseAxes.lean 1
 process-marker LeanNCD/Eval/Contract.lean 2
 process-marker LeanNCD/Eval/Error.lean 2
