@@ -124,7 +124,7 @@
  },
  {
   "label": "T3-E1 (max-plus additive identity is 0, not -inf)",
-  "file": "test/Semantics/OracleMixedEval.lean",
+  "file": "test/Semantics/Harness/OracleMixedEval.lean",
   "old": "  | .maxPlus => .negInf",
   "new": "  | .maxPlus => .fin 0",
   "targets": [
@@ -137,7 +137,7 @@
  },
  {
   "label": "T3-E2 (min-plus add uses max)",
-  "file": "test/Semantics/OracleMixedEval.lean",
+  "file": "test/Semantics/Harness/OracleMixedEval.lean",
   "old": "  | .minPlus, x, y => extMin x y",
   "new": "  | .minPlus, x, y => extMax x y",
   "targets": [
@@ -150,7 +150,7 @@
  },
  {
   "label": "T3-E3 (abstaining neutral copy runs in its own annotation, not the group's)",
-  "file": "test/Semantics/OracleMixedEval.lean",
+  "file": "test/Semantics/Harness/OracleMixedEval.lean",
   "old": "    runs := runs ++ [(statement.original, run, own)]",
   "new": "    runs := runs ++ [(statement.original, own, own)]",
   "targets": [
@@ -163,7 +163,7 @@
  },
  {
   "label": "T3-E4 (read cast treats a tropical -inf as finite)",
-  "file": "test/Semantics/OracleMixedEval.lean",
+  "file": "test/Semantics/Harness/OracleMixedEval.lean",
   "old": "    | .fin _ => pure v\n    | .negInf | .posInf => throw (.nonFiniteIntoReal declaration coordinate)",
   "new": "    | .fin _ | .negInf => pure v\n    | .posInf => throw (.nonFiniteIntoReal declaration coordinate)",
   "targets": [
@@ -176,7 +176,7 @@
  },
  {
   "label": "T3-E5 (nonFiniteIntoReal check removed)",
-  "file": "test/Semantics/OracleMixedEval.lean",
+  "file": "test/Semantics/Harness/OracleMixedEval.lean",
   "old": "    | .negInf | .posInf => throw (.nonFiniteIntoReal declaration coordinate)",
   "new": "    | .negInf | .posInf => pure v",
   "targets": [
@@ -189,7 +189,7 @@
  },
  {
   "label": "T3-E6 (max-plus multiplicative identity is -inf, not 0)",
-  "file": "test/Semantics/OracleMixedEval.lean",
+  "file": "test/Semantics/Harness/OracleMixedEval.lean",
   "old": "  | .maxPlus => .fin 0",
   "new": "  | .maxPlus => .negInf",
   "targets": [
@@ -217,7 +217,7 @@
  {
   "label": "F2-1 (classifyRefusal: membership conjunct replaced by true)",
   "task": "oracle-sorts",
-  "file": "test/Semantics/OracleMixedDifferential.lean",
+  "file": "test/Semantics/Harness/OracleMixedDifferential.lean",
   "old": "l == c && p.refusals.any (fun r => r.1 == l)",
   "new": "l == c && true",
   "targets": [
@@ -232,7 +232,7 @@
  {
   "label": "F2-2 (classifyRefusal: legs need not name the same constructor)",
   "task": "oracle-sorts",
-  "file": "test/Semantics/OracleMixedDifferential.lean",
+  "file": "test/Semantics/Harness/OracleMixedDifferential.lean",
   "old": "else if l == c && p.refusals.any",
   "new": "else if p.refusals.any",
   "targets": [
@@ -247,7 +247,7 @@
  {
   "label": "F2-3 (Core prefix is no longer compared with the oracle)",
   "task": "oracle-sorts",
-  "file": "test/Semantics/OracleMixedDifferential.lean",
+  "file": "test/Semantics/Harness/OracleMixedDifferential.lean",
   "old": "match compareTensors (coreObs.filter (\u00b7.role != .input)) expected with",
   "new": "match (if complete then compareTensors (coreObs.filter (\u00b7.role != .input)) expected else .ok .agreement) with",
   "targets": [
@@ -262,7 +262,7 @@
  {
   "label": "F2-4a (Core leg does not stop at a non-finite intermediate)",
   "task": "oracle-sorts",
-  "file": "test/Semantics/OracleMixedDifferential.lean",
+  "file": "test/Semantics/Harness/OracleMixedDifferential.lean",
   "old": "            return (observed, false)",
   "new": "            pure ()",
   "targets": [
@@ -277,7 +277,7 @@
  {
   "label": "F2-4b (the complete flag is forced true: never threeLegParity)",
   "task": "oracle-sorts",
-  "file": "test/Semantics/OracleMixedDifferential.lean",
+  "file": "test/Semantics/Harness/OracleMixedDifferential.lean",
   "old": "if complete then .fourLegParity",
   "new": "if true then .fourLegParity",
   "targets": [
@@ -292,7 +292,7 @@
  {
   "label": "F2-5a (mixed profile: tropical statements use the product envelope)",
   "task": "oracle-sorts",
-  "file": "test/Semantics/OracleMixedDifferential.lean",
+  "file": "test/Semantics/Harness/OracleMixedDifferential.lean",
   "old": "bound := bound + |q|",
   "new": "bound := max 1 bound * max 1 |q|",
   "targets": [
@@ -307,7 +307,7 @@
  {
   "label": "F2-5b (mixed profile: the occurrence loop is skipped)",
   "task": "oracle-sorts",
-  "file": "test/Semantics/OracleMixedDifferential.lean",
+  "file": "test/Semantics/Harness/OracleMixedDifferential.lean",
   "old": "for o in r.occurrences do",
   "new": "for o in r.occurrences.take 0 do",
   "targets": [

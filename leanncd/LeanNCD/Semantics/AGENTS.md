@@ -34,7 +34,7 @@ the semantic core against the production evaluators (tests, not theorems) lives 
 | Executable machine | `ExecutableState`, `ExecutableSelection`, `ReferenceExecutor`, `RationalReference` | computational refinement of the `Step` edges (`Event.legal_step`); complete duplicate-free ordered `Executor.Schedule`; `runValidated` checks input presence first; `runFuel` is a debug API (exhausted is neither success nor failure); `run` uses a proved bound. Exact rational primitives and the closed reciprocal/square registry. No native floats, no runtime rank checker |
 | Plan layer | `Plan/*` (see `Plan/AGENTS.md`) | Part V slices 1-5: singleton/fused commands, retirement and typed same-sort buffer reuse, exact boundary layout checker, Lemma 31.2, Theorem 31.3, Lemma 32.1, bounded full-history scan (`ScanHistory`) |
 | Source layer | `Source/*` | see below |
-| Differential harness | `test/Semantics/Harness/{Oracle,Observation,Diagnostics,NumericalProfile,NativeLegs,Differential,SortedDifferential}` (test tree); `Source/Carrier` stays here | ~2,100 lines outside the library, **0 theorems**; see below |
+| Differential harness | `test/Semantics/Harness/{Oracle,Observation,Diagnostics,NumericalProfile,NativeLegs,Differential,SortedDifferential,OracleSortRules,OracleMixedFixtures,OracleMixedEval,OracleMixedDifferential}` (test tree); `Source/Carrier` stays here | ~3,200 lines outside the library (2,103 first-moved plus 1,091 mixed-sort), **0 theorems**; see below |
 
 ### Source layer
 
@@ -71,7 +71,7 @@ a new declaration added to it from the library can collide with a harness name a
 The four legs: the independent exact oracle (`Source.Oracle`, generic in a scalar carrier: `Oracle.Carrier` = `admits`, `ofRat`, `observe`; `0/1/⊕/⊗` from `[Semiring K]`), the Core leg (reference executor via `runSourceAt`), the production
 legacy leg (`TLProgram.eval`) and the production checked leg (`compileToScheduled` → `prepareEvalPlan` → `runPreparedDense`, `Source.NativeLegs`). Entry points: `Source.compareSource`/`renderSourceComparison` (real programs);
 `Source.SortedDifferential.compareSortedSource` is a SIBLING harness (tropical profile: finite reads integers within ±2^20, per-occurrence sum of magnitudes within 2^20, `±inf` its own class);
-mixed-sort/copy-form programs: `test/Semantics/OracleMixedDifferential.lean` (`compareMixedSource`; test-side so production never imports the independent rule predictor `test/Semantics/OracleSortRules.lean`; scope and not-covered list in `../../../papers/semantics/oracle_sorts_record.md`).
+mixed-sort/copy-form programs: `test/Semantics/Harness/OracleMixedDifferential.lean` (`compareMixedSource`, with `OracleMixedEval` and `OracleMixedFixtures`; test-side so production never imports the independent rule predictor `test/Semantics/Harness/OracleSortRules.lean`; scope and not-covered list in `../../../papers/semantics/oracle_sorts_record.md`).
 
 - `Oracle.standardCarriers` is a first-match table keyed on (aggregation, destination element type): `sum` real, `max` max-plus (`Tropical (WithBot ℚ)ᵒᵈ`), `min` min-plus (`Tropical (WithTop ℚ)`). A further semiring is one carrier record plus one table entry
   (`SourceOracleCarrierTest` does it with a toy Boolean carrier; the limit is the DSL, `AggOp` is closed).

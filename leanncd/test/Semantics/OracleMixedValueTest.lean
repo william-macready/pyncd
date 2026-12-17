@@ -1,4 +1,4 @@
-import Semantics.OracleMixedDifferential
+import Semantics.Harness.OracleMixedDifferential
 
 /-! Oracle sorts T4: value rows for `compareMixedSource` on the ACCEPTED path (the predictor says the
 program is accepted, production accepts it, both native legs run), the mixed numerical profile, and
@@ -11,7 +11,7 @@ Core leg's own cells equal hand-derived values, and the sort each statement RAN 
 those where a later statement reads an earlier tropical cell that was never written (`-inf`/`+inf`):
 Core inputs are rationals, so the Core leg stops there (`MixedRun.core` is `none`; the targets it ran
 before stopping are `MixedRun.corePrefix`, compared with the oracle). Values are derived from the inputs of
-`Semantics.OracleMixedFixtures` (`X=[20,2,3,40]`, `Z` rows `[-5,-4,-3] [5,6,7] [15,16,17] [25,26,27]`,
+`Semantics.Harness.OracleMixedFixtures` (`X=[20,2,3,40]`, `Z` rows `[-5,-4,-3] [5,6,7] [15,16,17] [25,26,27]`,
 `B=Q` rows `[1,9,2] [3,8,4] [7,5,6] [0,10,11]`), not copied from production. -/
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source

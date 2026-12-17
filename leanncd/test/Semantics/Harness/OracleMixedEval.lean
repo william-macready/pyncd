@@ -1,5 +1,5 @@
 import Semantics.Harness.SortedDifferential
-import Semantics.OracleSortRules
+import Semantics.Harness.OracleSortRules
 
 /-! Oracle sorts T3: the heterogeneous exact evaluator.
 

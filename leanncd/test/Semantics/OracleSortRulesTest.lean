@@ -1,4 +1,4 @@
-import Semantics.OracleSortRules
+import Semantics.Harness.OracleSortRules
 
 /-! Oracle sorts T1: SOURCE and SHAPED agreement corpora for the independent rule predictor.
 
