@@ -1,5 +1,7 @@
 # Tensor Logic Semantic Core: Bounded Feasibility Spike
 
+> **Retired 2026-12-17 (refactor program B5, commit `a05650ba`).** `TensorLogicSemanticCoreSpike.lean` and the `SemanticCoreSpike` lean_lib were deleted; the one witness still used (`integerCoordinate_eq`, behind `existing_stmat_seam`) now lives in `test/Semantics/ContractTest.lean`. Recover the original with `git show a05650ba^:leanncd/LeanNCD/Semantics/TensorLogicSemanticCoreSpike.lean`.
+
 **Executed 2026-10-06.** See the
 [results record](tensor_logic_semantic_core_spike_record.md) for proved scope,
 observed values, validation, and decisions deliberately left open.
