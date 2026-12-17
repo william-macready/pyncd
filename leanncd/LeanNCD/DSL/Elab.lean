@@ -1,5 +1,6 @@
 import LeanNCD.DSL.Ast
 import LeanNCD.DSL.Syntax
+import Mathlib.Data.List.Monad   -- `Monad List`: the `List (TSyntax _)` → `List Syntax` coercion goes through it
 
 /-!
 # Tensor-logic DSL elaborators — lower layers 1–2.5 (Milestone E1, Task E1.3)

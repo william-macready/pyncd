@@ -259,7 +259,7 @@ def copyBody (flipped : Bool) (i : Fin 6) :
     Expr RationalReference.Carrier (copyDeclarations flipped)
       RationalReference.registry Γ (.scalar ()) :=
   .binary .add
-    (.read 0 ⟨policy flipped, fun _ => Coord.raw (point flipped i),
+    (.read (0 : Declarations.Tensor (copyDeclarations flipped)) ⟨policy flipped, fun _ => Coord.raw (point flipped i),
       fun _ => .at (point flipped i), fun _ => (policy flipped).inBounds _⟩)
     (.lit (if flipped then 20 else 10))
 

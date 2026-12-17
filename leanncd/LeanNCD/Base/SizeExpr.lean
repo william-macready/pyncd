@@ -1,4 +1,4 @@
-import Mathlib   -- backs the `deriving DecidableEq, Repr, Inhabited, Lean.ToExpr` clause
+import Lean   -- backs the `deriving ... Lean.ToExpr` clause (core handler, no Mathlib needed)
 
 namespace LeanNCD
 

@@ -6,6 +6,7 @@ import LeanNCD.DSL.Pipeline.Structural
 import LeanNCD.DSL.Pipeline.ScheduledValidation
 import LeanNCD.DSL.Pipeline.RouteFragments
 import LeanNCD.DSL.Target
+import Mathlib.Data.Finset.Card
 
 namespace LeanNCD
 

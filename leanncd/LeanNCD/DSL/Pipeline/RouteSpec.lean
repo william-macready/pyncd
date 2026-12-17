@@ -1,4 +1,5 @@
 import LeanNCD.DSL.Pipeline.Lowering
+import Mathlib.Data.List.GetD
 
 /-!
 # `routeCore` structural specification (Phase 3 of the `WellFormed` plan)
