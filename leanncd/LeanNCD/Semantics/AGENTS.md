@@ -65,7 +65,8 @@ Location: the modules are in `test/Semantics/Harness/` (module names `Semantics.
 original namespaces (`LeanNCD.Semantics.Source.Oracle`, `.NativeLegs`, `.Differential`, ...) because pinned `#guard`/`info` strings print constructor
 names; they are outside `#audit_axioms LeanNCD.Semantics` only because nothing the library imports reaches them, so do not import them from `LeanNCD/`.
 `Source/Carrier.lean` (`Oracle.Carrier`, `Oracle.SelectionError`, the carrier table) stays in the library: `SourceCause.sortSelection` (`Source.Adapter`) and
-`runSourceAt` (`Source.Schedule`) are production types that use it.
+`runSourceAt` (`Source.Schedule`) are production types that use it. So the namespace `LeanNCD.Semantics.Source.Oracle` is split across two libraries (`Carrier` in `LeanNCD`, `Harness/Oracle` in `Tests`):
+a new declaration added to it from the library can collide with a harness name and fail only the `Tests` build. The harness is also outside the hygiene ratchet (`check-hygiene.py` scans `LeanNCD/` only), so keep process markers and `#eval`/`run_cmd` out of it by hand.
 
 The four legs: the independent exact oracle (`Source.Oracle`, generic in a scalar carrier: `Oracle.Carrier` = `admits`, `ofRat`, `observe`; `0/1/⊕/⊗` from `[Semiring K]`), the Core leg (reference executor via `runSourceAt`), the production
 legacy leg (`TLProgram.eval`) and the production checked leg (`compileToScheduled` → `prepareEvalPlan` → `runPreparedDense`, `Source.NativeLegs`). Entry points: `Source.compareSource`/`renderSourceComparison` (real programs);
