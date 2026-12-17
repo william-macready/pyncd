@@ -1,4 +1,4 @@
-import IndexedAffineScanCompilerCertificates
+import IndexedAffineScanCompilerCertificateSupport
 import Batteries.Tactic.OpenPrivate
 
 namespace IndexedExecutionExperiment.AffineScan.CompilerExamples
