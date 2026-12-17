@@ -6,8 +6,8 @@ namespace LeanNCD
 open Std
 
 -- `DeclEnv` and its duplicate-rejecting builder `buildDeclEnv` now live in `DSL/Ast.lean` (the
--- AST leaf), so the direct evaluator entries can reach them without closing a
--- `ScheduledValidation → Structural → Eval.Contract` import cycle. They are re-exported here by
+-- AST leaf), the lowest module every caller reaches (the move originally avoided a
+-- `ScheduledValidation → Structural → Eval.Contract` cycle, since removed). They are re-exported here by
 -- this module's `import LeanNCD.DSL.Ast`; every caller's spelling is unchanged.
 
 /-- A statement after finalizeScans grouped iterAt/iterNext pairs into Scan nodes.

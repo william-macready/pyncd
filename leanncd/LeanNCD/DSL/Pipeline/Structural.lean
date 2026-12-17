@@ -11,56 +11,16 @@ open Std
 /-! ## Axis collectors
 
 Axis identity in tensor logic is name-based within program scope (§12.1): a name appearing
-in multiple places denotes the same axis. The `specs*` family gathers every source `AxisSpec`
-in program order via structural recursion. Most of these (`specsIdx`, `specsPred`, `specsBool`,
-`specsFactor`, `specsLHS`, `specsNonlin`) are exhaustive matches, so Lean's totality check forces
-every new constructor to be handled — nothing is silently dropped. The two public collectors below
-are thin projections of one traversal: by name (`TLProgram.axisNames`, de-duplicated) or by uid
-(`Stmt.uids`). -/
-
-/-- Every `AxisSpec` occurring in an index expression (a bare axis, or the coordinate list of an
-    affine combination). The `ConstL (List AxisSpec)` instantiation of `IdxExpr.traverseAxes`. -/
-private def specsIdx (e : IdxExpr) : List AxisSpec :=
-  (IdxExpr.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) e).run
-
-/-- Every `AxisSpec` occurring in a predicate-arithmetic expression, gathered from its embedded
-    index expressions. The `ConstL (List AxisSpec)` instantiation of `PredArith.traverseAxes`. -/
-private def specsPred (e : PredArith) : List AxisSpec :=
-  (PredArith.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) e).run
-
-/-- Every `AxisSpec` occurring in a boolean expression, gathered from its embedded predicate
-    arithmetic. The `ConstL (List AxisSpec)` instantiation of `BoolExpr.traverseAxes`. -/
-private def specsBool (e : BoolExpr) : List AxisSpec :=
-  (BoolExpr.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) e).run
+in multiple places denotes the same axis. Every collector here is a `ConstL (List AxisSpec)`
+instantiation of the per-node `traverseAxes` (`DSL/TraverseAxes.lean`), which is where the
+exhaustiveness over AST constructors is enforced. The public collectors below are thin projections of
+one traversal: by name (`TLProgram.axisNames`, de-duplicated) or by uid (`Stmt.uids`). -/
 
 /-- Every `AxisSpec` occurring in a nonlinearity's optional mask (`softmax`/`normalize`/
     `l2normalize`); `[]` for mask-free variants. The `ConstL (List AxisSpec)` instantiation of
     `Nonlin.traverseAxes`. -/
 private def specsNonlin (n : Nonlin) : List AxisSpec :=
   (Nonlin.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) n).run
-
-/-- Every `AxisSpec` occurring in a product factor (`read`'s index list, `iverson`'s boolean
-    guard, or `unaryFn`'s index list). The `ConstL (List AxisSpec)` instantiation of
-    `Factor.traverseAxes`. -/
-private def specsFactor (x : Factor) : List AxisSpec :=
-  (Factor.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) x).run
-
-/-- Every `AxisSpec` occurring on the RHS of a statement: every factor of every term, PLUS the
-    `nonlin` mask — mask INCLUDED, the mirror of `readAxisUIDs`'s mask-excluded `NoMask` traversal
-    on the UID side. The `ConstL (List AxisSpec)` instantiation of `RHSExpr.traverseAxesWithMask`. -/
-private def specsRHS (r : RHSExpr) : List AxisSpec :=
-  (RHSExpr.traverseAxesWithMask (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) r).run
-
-/-- Every `AxisSpec` occurring in a single LHS slot: the bare axis for `free`/`freeNorm`/
-    `iterAt`/`iterNext`, or the index expression's specs for `affine`. The `ConstL (List AxisSpec)`
-    instantiation of `LHSSlot.traverseAxes`. -/
-private def specsLHS (s : LHSSlot) : List AxisSpec :=
-  (LHSSlot.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) s).run
-
-/-- Every `AxisSpec` occurring in a declaration. The `ConstL (List AxisSpec)` instantiation of
-    `Decl.traverseAxes`. -/
-private def specsDecl (d : Decl) : List AxisSpec :=
-  (Decl.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) d).run
 
 /-- Every `AxisSpec` occurring in a statement: its LHS slots and RHS (`assign`/`scatter`), or its
     recur axis (`recurMorphism`). The `ConstL (List AxisSpec)` instantiation of
@@ -249,8 +209,8 @@ input — not an error. Its one rejection is about the DECLARATIONS themselves: 
 declared twice (`duplicateTensorDecl`, via `buildDeclEnv`). -/
 
 -- `buildDeclEnv` — the one tensor-declaration classification rule this phase applies — now lives
--- in `DSL/Ast.lean`, so the direct evaluator entries can share it without closing a
--- `ScheduledValidation → Structural → Eval.Contract` import cycle. Its name, signature, and
+-- in `DSL/Ast.lean`, the lowest module every caller reaches (the move originally avoided a
+-- `ScheduledValidation → Structural → Eval.Contract` cycle, since removed). Its name, signature, and
 -- behaviour are unchanged; every caller here still spells it `buildDeclEnv`.
 
 /-- The one PINNED-AXIS-SIZE rule, shared by `schedule` (source pipeline, which caches its result as

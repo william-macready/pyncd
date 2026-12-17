@@ -34,7 +34,6 @@ Does not own: evaluation semantics (`../Eval/`) or the acset bridge (`../Bridge/
 `Syntax`→`Elab`→`Ast`/`Target`→`Traverse`/`TraverseAxes`→`Pipeline/Types`→`Structural`→`ScheduledValidation`→`Lowering`→`RouteSpec`; `Compile` imports `Structural`, `Lowering`, `MaskPropagation`, `StateScatter`, `Elab` (`StateScatter` → `Structural`; `ScheduledValidation` → `Collect` → `RouteFragments`). `RouteFragments` imports `Pipeline/Types` **only** — `Lowering` imports it, so the reverse edge would cycle. That is why `LHSSlot.toReadIdx` and `producerSlots` live in `Ast.lean`: both `physicalizeOne` and the test-side `splitStmt` need them, and only `Ast` is below both.
 
 Cross-layer imports, each deliberate:
-- `Structural.lean` no longer imports `Eval.Contract` (B4, 2026-12-16: the E1 collector proofs that needed it had no consumer and were deleted).
 - `Eval/*` normally imports only `DSL.Ast`/`DSL.Compile`/`DSL.TraverseAxes`/`Pipeline.Types`/`Pipeline.ScheduledValidation`. The one exception: `Eval/Plan/Signature.lean` imports `Pipeline.Structural`. `Eval/Plan/Compile.lean` does not reach `Pipeline.Lowering` (`idxToRow` lives in `Ast.lean`).
 - `Bridge/AcsetCodec.lean`/`Realize.lean` import only `DSL.Target`; `Bridge/Agreement.lean` imports `DSL.Compile` and `Pipeline.RouteSpec`.
 

@@ -271,11 +271,11 @@ def rejectComplexDecls (decls : List Decl) : Except CompileError Unit :=
     disagree about one name's kind — precisely the disagreement Boolean/real algebra selection
     cannot tolerate.
 
-    Lives HERE, in the AST leaf, rather than in `Pipeline/Structural.lean` where it used to:
-    `Structural.lean` imports `Eval.Contract` (the one deliberate cross-layer import), so the
-    direct evaluator entries cannot reach it there without closing a
-    `ScheduledValidation → Structural → Eval.Contract` cycle. `Ast.lean` is the lowest module every
-    caller — source pipeline, checked backend, and reference evaluator — already reaches.
+    Lives HERE, in the AST leaf: `Ast.lean` is the lowest module every caller — source pipeline,
+    checked backend, and reference evaluator — already reaches. (It used to sit in
+    `Pipeline/Structural.lean`; it moved out to avoid a `ScheduledValidation → Structural →
+    Eval.Contract` import cycle that existed while `Structural` imported `Eval.Contract`, an import
+    since removed.)
 
     It also rejects every COMPLEX-typed declaration first (`rejectComplexDecls`, below), so no
     `DeclEnv` it returns ever holds one — the precondition under which the complex arms of
