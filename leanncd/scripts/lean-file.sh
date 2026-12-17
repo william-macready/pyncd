@@ -4,10 +4,12 @@
 # auditable command that repository permissions can safely allow-list.
 #
 # Usage:
-#   lean-file.sh <leanncd-dir> <file>
+#   lean-file.sh <leanncd-dir> <file> [-Dname=value ...]
 #
 # <leanncd-dir>  path to this repository's leanncd/ checkout in any worktree
 # <file>         path to a .lean file contained in <leanncd-dir>, relative to it
+# -Dname=value   optional extra `lean` options, e.g. -Dprofiler=true -Dprofiler.threshold=1000 to see where
+#                a module's elaboration time goes without editing the file
 
 set -euo pipefail
 
@@ -35,13 +37,18 @@ is_registered_worktree() {
   return 1
 }
 
-if [[ $# -ne 2 ]]; then
-  sed -n '2,10p' "$0"
+if [[ $# -lt 2 ]]; then
+  sed -n '2,12p' "$0"
   exit 125
 fi
 
 leanncd_dir=$1
 file=$2
+shift 2
+lean_opts=("$@")   # optional extra `lean` options, each of the form -Dname=value (e.g. -Dprofiler=true)
+for opt in "${lean_opts[@]+"${lean_opts[@]}"}"; do
+  [[ "$opt" == -D*=* ]] || { echo "error: extra options must look like -Dname=value, got: $opt" >&2; exit 125; }
+done
 
 cd -- "$leanncd_dir" || exit 125
 leanncd_dir=$(pwd -P)
@@ -84,4 +91,4 @@ case "$file_path" in
     ;;
 esac
 
-"$HOME/.elan/bin/lake" env lean "./${file_path#"$leanncd_dir"/}"
+"$HOME/.elan/bin/lake" env lean "${lean_opts[@]+"${lean_opts[@]}"}" "./${file_path#"$leanncd_dir"/}"
