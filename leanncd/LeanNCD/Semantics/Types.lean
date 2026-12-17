@@ -1,7 +1,7 @@
 import LeanNCD.Exec.Uid
 import Mathlib.Logic.Equiv.Fin.Basic
 import Mathlib.Data.Fin.Tuple.Basic
-import Mathlib.Tactic
+import LeanNCD.Semantics.Tactics
 
 namespace LeanNCD.Semantics
 
