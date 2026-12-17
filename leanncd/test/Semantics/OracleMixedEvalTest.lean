@@ -1,7 +1,7 @@
 import Semantics.Harness.SortedDifferential
-import Semantics.OracleSortRules
-import Semantics.OracleMixedFixtures
-import Semantics.OracleMixedEval
+import Semantics.Harness.OracleSortRules
+import Semantics.Harness.OracleMixedFixtures
+import Semantics.Harness.OracleMixedEval
 
 /-! Oracle sorts T3: agreement guards for the heterogeneous evaluator `runMixed`.
 

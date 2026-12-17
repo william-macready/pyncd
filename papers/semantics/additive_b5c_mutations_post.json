@@ -119,7 +119,7 @@
  {
   "label": "B5c-N10 (predictor ignores single-writer boxes)",
   "task": "T2",
-  "file": "test/Semantics/OracleSortRules.lean",
+  "file": "test/Semantics/Harness/OracleSortRules.lean",
   "old": "if !(needsB5 ws || singleBoxed decls n ws) then none else",
   "new": "if !needsB5 ws then none else",
   "targets": [
@@ -132,7 +132,7 @@
  {
   "label": "B5c-N11 (predictor drops the D5 exclusion)",
   "task": "T2",
-  "file": "test/Semantics/OracleSortRules.lean",
+  "file": "test/Semantics/Harness/OracleSortRules.lean",
   "old": "      !declUIDs.isEmpty && pinnedBox decls n && !(predicateNames decls).contains n && shaped &&\n        !sourceUIDs.any declUIDs.contains\n",
   "new": "      !declUIDs.isEmpty && pinnedBox decls n && !(predicateNames decls).contains n && shaped\n",
   "targets": [

@@ -139,7 +139,7 @@
  {
   "label": "B5b-M11 (predictor ignores boxes)",
   "task": "T2",
-  "file": "test/Semantics/OracleSortRules.lean",
+  "file": "test/Semantics/Harness/OracleSortRules.lean",
   "old": "if pinnedBox decls n then",
   "new": "if false then",
   "targets": [
@@ -152,7 +152,7 @@
  {
   "label": "B5b-M12 (predictor fit direction reversed)",
   "task": "T2",
-  "file": "test/Semantics/OracleSortRules.lean",
+  "file": "test/Semantics/Harness/OracleSortRules.lean",
   "old": "(e.zip a).all fun (x, y) => y ≤ x",
   "new": "(e.zip a).all fun (x, y) => x ≤ y",
   "targets": [
@@ -165,7 +165,7 @@
  {
   "label": "B5b-M13 (observation maps the box error to mismatch)",
   "task": "T2",
-  "file": "test/Semantics/OracleSortRules.lean",
+  "file": "test/Semantics/Harness/OracleSortRules.lean",
   "old": ".error (\"writerExtentExceedsBox\", n)\n",
   "new": ".error (\"writerExtentMismatch\", n)\n",
   "targets": [

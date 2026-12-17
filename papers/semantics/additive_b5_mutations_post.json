@@ -142,7 +142,7 @@
   {
     "label": "B5-O01 (independent normalized geometry)",
     "task": "T2b",
-    "file": "test/Semantics/OracleSortRules.lean",
+    "file": "test/Semantics/Harness/OracleSortRules.lean",
     "old": "| .affine e => ((normalized (coefficients e).2).filter (\u00b7.1 != 0)).length \u2264 1",
     "new": "| .affine e => (coefficients e).2.length \u2264 1",
     "targets": [
@@ -155,7 +155,7 @@
   {
     "label": "B5-O02 (independent stride-aligned extent)",
     "task": "T2b",
-    "file": "test/Semantics/OracleSortRules.lean",
+    "file": "test/Semantics/Harness/OracleSortRules.lean",
     "old": "some (c * Int.ofNat n + (offset / c) * c).toNat",
     "new": "some (c * Int.ofNat n + offset).toNat",
     "targets": [
@@ -168,7 +168,7 @@
   {
     "label": "B5-O03 (independent tropical scatter entry)",
     "task": "T2b",
-    "file": "test/Semantics/OracleSortRules.lean",
+    "file": "test/Semantics/Harness/OracleSortRules.lean",
     "old": "if k.isTropical then some k else none",
     "new": "if k.isTropical && (writersOf n).all isPlainAssign then some k else none",
     "targets": [
@@ -182,7 +182,7 @@
   {
     "label": "B5-O04 (independent exact writer shape)",
     "task": "T2b",
-    "file": "test/Semantics/OracleSortRules.lean",
+    "file": "test/Semantics/Harness/OracleSortRules.lean",
     "old": "if ws.any (fun w => (slotsOf w).mapM (predictedExtent \u00b7 sizes) != expected)",
     "new": "if false",
     "targets": [

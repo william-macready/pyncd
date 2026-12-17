@@ -1,10 +1,10 @@
 import Semantics.Harness.SortedDifferential
-import Semantics.OracleSortRules
-import Semantics.OracleMixedFixtures
-import Semantics.OracleMixedEval
+import Semantics.Harness.OracleSortRules
+import Semantics.Harness.OracleMixedFixtures
+import Semantics.Harness.OracleMixedEval
 
 /-! Oracle sorts T2: the classification of a mixed-sort Source program against the independent rule
-predictor (`Semantics.OracleSortRules`).
+predictor (`Semantics.Harness.OracleSortRules`).
 
 `MixedClassification` is test-side by design: it must call the test-side predictor, which a library
 module cannot import. The typed path (`SortedClassification`, `compareSortedSource`) is untouched.
