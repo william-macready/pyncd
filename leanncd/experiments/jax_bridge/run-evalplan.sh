@@ -27,7 +27,7 @@ mkdir -p "$CACHE_DIR"
 # Build LeanNCD (through Elan, from LeanNCD's own toolchain root) before generating, so
 # `lake env lean --run` below never checks the generator against stale .oleans. Deliberately does
 # not touch upstream `run.sh`, clone `lean4-mlir`, or trigger a cold Mathlib build: this stays
-# entirely inside LeanNCD's already-warm Lean 4.30.0 project.
+# entirely inside LeanNCD's already-warm Lean 4.37.0 project.
 (
   cd "$LEANNCD_ROOT"
   "$LAKE" build LeanNCD

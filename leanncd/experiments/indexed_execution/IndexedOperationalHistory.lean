@@ -439,7 +439,7 @@ theorem GraphHistory.stepFuel_exists [DecidableEq σ.Tensor]
     ∃ h : GraphHistory σ, h.Admissible ∧ h.toRun = stepFuel steps fuel state ∧
       h.start = state := by
   induction fuel using Nat.strong_induction_on generalizing state with
-  | h fuel ih =>
+  | ind fuel ih =>
     rw [stepFuel] at terminal ⊢
     cases hc : complete steps state with
     | true =>

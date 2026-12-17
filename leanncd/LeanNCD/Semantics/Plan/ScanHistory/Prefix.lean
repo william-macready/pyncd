@@ -280,8 +280,9 @@ theorem history_pubList_mem (f : RegisteredF r d) (N pc : Nat)
     rcases x with ⟨t, c⟩
     obtain rfl := defined_eq_history f t
     have hc : c = historyCoord i l := by
-      simpa only [DefAddr.addr, historyAddress, historyDefined, Sigma.mk.injEq, heq_eq_eq,
-        true_and] using he
+      have he' := he
+      simp only [DefAddr.addr, historyAddress, historyDefined] at he'
+      exact eq_of_heq (Sigma.mk.inj he').2
     subst c
     exact hx
   · intro hx

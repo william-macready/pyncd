@@ -23,8 +23,7 @@ theorem Slots.project_lookup (c : Context) (slots : Slots c.axes sh)
         rw [ref.get_uidCoordEquiv]
         rfl
     · obtain ⟨u, hu, hv⟩ := ih j
-      exact ⟨u, by simpa [Slots.uids] using hu,
-        by simpa [Slots.project, Coord.raw] using hv⟩
+      exact ⟨u, by simpa [Slots.uids] using hu, hv⟩
 
 theorem RawReadSlots.coordinate {raw : TLProgram} {memo : Std.HashMap String UID}
     {es : List IdxExpr} {c : Context} {sh : Shape} {slots : Slots c.axes sh}

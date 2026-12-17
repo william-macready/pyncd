@@ -61,7 +61,11 @@ theorem foldlM_addAt_some (v : Values P) :
     · rw [readSlot_isSome, e]
       simp only [writeDef, OccRef.target_addr, Function.update_self]
       exact cast_option_isSome (place_sort π.allocation x.target.addr).symm _
-    · rw [readSlot_isSome, π.writeDef_ne _ _ _ (Ne.symm e), ← readSlot_isSome]
+    · -- explicit `have` (default transparency): `rw [π.writeDef_ne …]` cannot match through
+      -- the `K (σ.signature x.dest.fst).sort` / `K (σ.signature ↑x.fst).sort` mismatch.
+      have e2 : π.writeDef M x.target (addVal x a (v x)) (place π.allocation y.dest) =
+          M (place π.allocation y.dest) := π.writeDef_ne M x.target _ (Ne.symm e)
+      rw [readSlot_isSome, e2, ← readSlot_isSome]
       exact h y (List.mem_cons_of_mem _ hy)
 
 variable {η : P.Input} {pc : Nat} {M : Memory K π.allocation} {c : P.Running}

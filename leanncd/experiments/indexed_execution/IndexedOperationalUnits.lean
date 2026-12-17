@@ -122,7 +122,8 @@ example : ¬presentEmpty.Agrees (MetadataTransport.refl emptyProducerDeclaration
   intro h
   have lengths := congrArg List.length h.1.1
   have impossible : (0 : Nat) = 1 := by
-    simpa only [List.length_map] using lengths
+    simp only [List.length_map] at lengths
+    exact lengths
   contradiction
 
 theorem actual_leaf_right_unit {σ : Declarations Unit}

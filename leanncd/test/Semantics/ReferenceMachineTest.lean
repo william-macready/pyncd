@@ -30,7 +30,10 @@ theorem duplicate_pending_empty : ∀ t, d2.pending t = ∅ := by
 
 theorem duplicate_barrier : ¬ duplicate.FiberEmpty d1 dt (point 0) := by
   intro h
-  exact h (dtag 1) (by simp [d1, d0, consume, initial, dtag]) rfl
+  exact h (dtag 1) (by
+    simp [d1, d0, consume, initial, dtag]
+    intro h
+    exact absurd (congrArg Sigma.fst h) (by decide)) rfl
 
 theorem duplicate_erased : dtag 0 ∉ d1.pending dt := by simp [d1, consume]
 
@@ -58,7 +61,10 @@ theorem duplicate_success : duplicate.Successful ops dinput d5 := by
   have h0 : duplicate.Reaches ops (.running d0) (.running d0) := .refl _
   have h1 := h0.tail (Step.contribute d0 dt (dtag 0) 2 (by simp [d0, initial]) (by rfl))
   have h2 := h1.tail (Step.contribute d1 dt (dtag 1) 2
-    (by simp [d1, consume, d0, initial, dtag]) (by rfl))
+    (by
+      simp [d1, consume, d0, initial, dtag]
+      intro h
+      exact absurd (congrArg Sigma.fst h) (by decide)) (by rfl))
   have h3 := h2.tail (Step.publication d2 dt (point 0) (by rfl)
     (by intro o ho; simp [duplicate_pending_empty] at ho))
   have h4 := h3.tail (Step.publication d3 dt (point 1)

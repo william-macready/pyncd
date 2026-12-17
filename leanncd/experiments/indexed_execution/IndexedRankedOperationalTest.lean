@@ -245,8 +245,9 @@ example (a : ℚ) :
       (computeHistory (consumerComponent a) (consumerRank a) (Wire.identity _)
         (Wire.identity _) (privateFrame a) (inputEnv _ (privateInput a))) := by
   apply Realizes.compute
-  simpa only [externalInput, Wire.env_identity, Equiv.refl_apply, envInput_inputEnv] using
-    populatedFrame_fresh (consumerComponent a) (privateInput a)
+  have h := populatedFrame_fresh (consumerComponent a) (privateInput a)
+  simp only [externalInput, Wire.env_identity, Equiv.refl_apply, envInput_inputEnv] at h ⊢
+  exact h
 
 example (a : ℚ) :
     (computeHistory (consumerComponent a) (consumerRank a) (Wire.identity _)

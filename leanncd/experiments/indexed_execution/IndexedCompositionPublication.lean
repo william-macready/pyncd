@@ -170,9 +170,15 @@ theorem publication_relation
       Function.update c.published ⟨t.val, p⟩ (some (c.accumulators t p))
     rw [R.published, agree]
   · intro u o
-    simpa [publishGraph, Program.Executor.publish] using R.pending u o
+    first
+      | exact R.pending u o
+      | (simp only [publishGraph, Program.Executor.publish]; exact R.pending u o)
+      | simpa [publishGraph, Program.Executor.publish] using R.pending u o
   · intro u q
-    simpa [publishGraph, Program.Executor.publish] using R.accumulators u q
+    first
+      | exact R.accumulators u q
+      | (simp only [publishGraph, Program.Executor.publish]; exact R.accumulators u q)
+      | simpa [publishGraph, Program.Executor.publish] using R.accumulators u q
 
 theorem successful_publication
     (M : SourceContractMatch P schedule contract fragment graph)

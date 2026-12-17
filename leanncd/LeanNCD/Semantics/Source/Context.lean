@@ -79,7 +79,7 @@ def positionalCoordEquiv : (sh : Shape) → PositionalVal sh ≃ Coord sh
         · exact congrFun ((positionalCoordEquiv sh).left_inv (fun i => v i.succ)) j
       right_inv := by
         rintro ⟨i, p⟩
-        simp }
+        exact Prod.ext rfl ((positionalCoordEquiv sh).apply_symm_apply p) }
 
 abbrev Context.Key (c : Context) := {uid : UID // uid ∈ c.axes.map Axis.uid}
 
@@ -310,8 +310,8 @@ def Context.mapUIDTransport (c : Context) (f : UID → UID)
   simp only [Equiv.apply_symm_apply] at hu
   change ((c.mapUID f hf).uidEquiv ((finCongr _) (c.uidEquiv.symm u))).val = f u.val
   rw [Context.uidEquiv_val]
-  simpa [Context.mapUID, List.get_eq_getElem, finCongr] using
-    congrArg f hu.symm
+  simp only [Context.mapUID, List.get_eq_getElem, List.getElem_map]
+  exact congrArg f hu.symm
 
 structure BinderScope (c : Context) where
   source : List UID
@@ -520,6 +520,11 @@ def strictPolicy (sh : Shape) : ReadPolicy K sh where
     | nil => cases p; rfl
     | cons a sh ih =>
       rcases p with ⟨i, p⟩
-      simp [strictResolve, Coord.raw, ih p]
+      have e0 : Coord.raw (sh := a :: sh) (i, p) 0 = Int.ofNat i.val := rfl
+      have e1 : ∀ j, Coord.raw (sh := a :: sh) (i, p) j.succ = Coord.raw p j :=
+        fun _ => rfl
+      show strictResolve (a :: sh) (Coord.raw (i, p)) = _
+      rw [strictResolve]
+      simp [e0, e1, ih p]
 
 end LeanNCD.Semantics.Source

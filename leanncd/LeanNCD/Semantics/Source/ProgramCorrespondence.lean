@@ -136,7 +136,7 @@ theorem AdmittedSource.collect_statement (source : AdmittedSource)
       (tag.statement.terms.map (fun term => term.value ρ x)).sum else 0) =
         tag.globalFiber ρ p
   unfold StatementTag.globalFiber
-  rw [tag.statement.fiber_partition]
+  refine Eq.trans ?_ (tag.statement.fiber_partition ρ _).symm
   apply Finset.sum_congr rfl
   intro x _
   have transport (a b : source.source.table.declarations.Tensor) (e : a = b)
@@ -145,8 +145,10 @@ theorem AdmittedSource.collect_statement (source : AdmittedSource)
       (e ▸ x) = y ↔ x = (e.symm ▸ y) := by
     cases e
     rfl
-  simp only [transport]
-  split_ifs <;> simp_all
+  by_cases h : (tag.target ▸ tag.statement.destination x) = p
+  · exact (if_pos h).trans (if_pos ((transport _ _ tag.target _ _).mp h)).symm
+  · exact (if_neg h).trans
+      (if_neg fun hh => h ((transport _ _ tag.target _ _).mpr hh)).symm
 
 theorem AdmittedSource.collect_correspondence (source : AdmittedSource)
     (ρ : Store (fun _ => K) source.source.table.declarations)

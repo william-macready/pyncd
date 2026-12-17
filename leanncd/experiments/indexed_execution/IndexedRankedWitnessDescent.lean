@@ -156,7 +156,8 @@ theorem source_denote {X Y : Object} (f : Normal X Y) :
   | compute A rank origin before after =>
       have rebase := Quotient.sound (s := spanSetoid X.interface Y.interface)
         ⟨SpanIso.rebaseGraphs (componentSpan A) before.env after.env⟩
-      simpa only [Normal.source, Term.denote, ← CategoryTheory.Category.assoc] using rebase
+      simp only [Normal.source, Term.denote, ← CategoryTheory.Category.assoc]
+      exact rebase
 
 theorem agrees_denote {X Y : Object} {f g : Normal X Y} (h : Agrees f g) :
     f.source.denote = g.source.denote :=

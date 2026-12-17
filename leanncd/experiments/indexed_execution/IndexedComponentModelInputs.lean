@@ -133,7 +133,8 @@ theorem restrictDownstream_glueStore (ρA : Store K σA) (ρB : Store K σB)
     change (glueStore A B ρA ρB) ((downstream A B wire).address ⟨t, p⟩) =
       ρB ⟨t, p⟩
     rw [downstream_input_address A B wire ⟨t, ht⟩ p]
-    simpa [Embedding.address, upstream, Domain.id, glueStore] using ha.symm
+    simp only [Embedding.address, upstream, Domain.id, glueStore]
+    exact ha.symm
   · have hf : B.program.input t = false := by
       cases he : B.program.input t <;> simp_all
     change (glueStore A B ρA ρB) ((downstream A B wire).address ⟨t, p⟩) =

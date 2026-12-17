@@ -133,7 +133,8 @@ private theorem renamed_destination_projection (v : UIDVal transportTerm.globalC
       apply slots_transport renameTransport scope.renameUID
         (fun u => Context.mapUIDTransport_uid _ _ _ u)
       rw [renamedDestinationSlots.property, localDestination.property]
-    _ = _ := (localized_projection transportTerm.globalEmbedding _ _
+    _ = Term.globalDestination transportStatement.output transportTerm v :=
+      (localized_projection transportTerm.globalEmbedding _ _
       (transportTerm.output_global_support transportStatement.output)
       (localDestination.property.trans transportStatement.output.source_linked.symm) v).symm
 

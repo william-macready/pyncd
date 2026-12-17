@@ -1,6 +1,7 @@
 import IndexedComponentComposition
 import IndexedComponentModelInputs
 import LeanNCD.Semantics.Ranks
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 namespace IndexedComponentComposition
 
@@ -72,8 +73,9 @@ theorem compositeRank_decreases (rA : RankCertificate A.program)
   | inl t =>
       change b ∈ footprint
         ((program A B wire).body (upstreamDefined A B wire ⟨t, ht⟩) s) v at hb
-      rw [upstream_footprint] at hb
-      obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hb
+      have hb' : b ∈ (footprint (A.program.body ⟨t, ht⟩ s) v).map (upstream A B).address :=
+        Eq.mp (congrArg (b ∈ ·) (upstream_footprint A B wire ⟨t, ht⟩ s v)) hb
+      obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hb'
       change compositeRank A B rA rB ((upstream A B).address c) <
         compositeRank A B rA rB
           ((upstream A B).address ⟨t, A.program.destination ⟨t, ht⟩ s v⟩)
@@ -82,8 +84,9 @@ theorem compositeRank_decreases (rA : RankCertificate A.program)
   | inr t =>
       change b ∈ footprint
         ((program A B wire).body (downstreamDefined A B wire t) s) v at hb
-      rw [downstream_footprint] at hb
-      obtain ⟨⟨u, p⟩, hc, rfl⟩ := List.mem_map.mp hb
+      have hb' : b ∈ (footprint (B.program.body t s) v).map (downstream A B wire).address :=
+        Eq.mp (congrArg (b ∈ ·) (downstream_footprint A B wire t s v)) hb
+      obtain ⟨⟨u, p⟩, hc, rfl⟩ := List.mem_map.mp hb'
       change compositeRank A B rA rB ((downstream A B wire).address ⟨u, p⟩) <
         rankOffset A rA + rB.rank ⟨t.val, B.program.destination t s v⟩
       by_cases hu : B.program.input u = true

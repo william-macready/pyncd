@@ -372,8 +372,8 @@ theorem fresh_of_nodup_flatMap {α : Type _} (f : Ann P → List α)
 theorem checkAccFresh_of_cov1Nodup (h1 : π.checkCov1Nodup = true) {pc : Nat}
     {G : List (OccRef P)} (ha : π.commands[pc]? = some [.acc G]) :
     π.checkAccFresh pc G = true := by
-  simp only [checkCov1Nodup, accFlat, decide_eq_true_eq] at h1
-  obtain ⟨hn, hd⟩ := π.fresh_of_nodup_flatMap Ann.groups h1 ha
+  simp only [checkCov1Nodup, accFlat] at h1
+  obtain ⟨hn, hd⟩ := π.fresh_of_nodup_flatMap Ann.groups (of_decide_eq_true h1) ha
   simp only [checkAccFresh, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     Bool.not_eq_true', decide_eq_false_iff_not]
   exact ⟨hn, hd⟩
@@ -381,8 +381,8 @@ theorem checkAccFresh_of_cov1Nodup (h1 : π.checkCov1Nodup = true) {pc : Nat}
 theorem checkPubFresh_of_cov2Nodup (h2 : π.checkCov2Nodup = true) {pc : Nat}
     {B : List (DefAddr P)} (ha : π.commands[pc]? = some [.pub B]) :
     π.checkPubFresh pc B = true := by
-  simp only [checkCov2Nodup, pubFlat, decide_eq_true_eq] at h2
-  obtain ⟨hn, hd⟩ := π.fresh_of_nodup_flatMap Ann.blocks h2 ha
+  simp only [checkCov2Nodup, pubFlat] at h2
+  obtain ⟨hn, hd⟩ := π.fresh_of_nodup_flatMap Ann.blocks (of_decide_eq_true h2) ha
   simp only [checkPubFresh, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     Bool.not_eq_true', decide_eq_false_iff_not]
   refine ⟨hn, fun x hx hp => ?_⟩

@@ -138,7 +138,8 @@ theorem consume_invariant (η : P.Input) (c : P.Running) (values : P.History)
     · subst t'
       by_cases he : o' = o
       · subst o'
-        simpa [record] using evaluated_consistent ops c.published ρ
+        simp only [record, Function.update_self, Option.some.injEq]
+        exact evaluated_consistent ops c.published ρ
           (P.body t o.1) o.2 (some v) evaluated agree
       · have old : o' ∉ c.pending t := by
           simpa [consume, he] using ho'

@@ -61,7 +61,8 @@ theorem history_destination_iff (f : RegisteredF r d)
     (program f N).destination (historyDefined f N) o.1 o.2 = historyCoord i l ↔
       OccRef.target (⟨historyDefined f N, o⟩ : OccRef (program f N)) =
         historyDefAddr f N i l := by
-  simp only [OccRef.target, historyDefAddr, Sigma.mk.injEq, heq_eq_eq, true_and]
+  simp only [OccRef.target, historyDefAddr]
+  exact ⟨fun h => by rw [h], fun h => eq_of_heq (Sigma.mk.inj h).2⟩
 
 theorem zero_fibre_iff (f : RegisteredF r d) (i : Fin d)
     (o : (program f N).Occurrence (historyDefined f N)) :
@@ -220,9 +221,9 @@ theorem historyStore_models (f : RegisteredF r d) (N : Nat)
       (program f N).collect ops (historyStore f N η) _
         (historyDefined f N) (historyCoord i l)
     refine Fin.cases ?_ (fun k => ?_) l
-    · rw [collect_zero]
+    · refine Eq.trans ?_ (collect_zero f ops (historyStore f N η) _ i).symm
       rfl
-    · rw [collect_succ]
+    · refine Eq.trans ?_ (collect_succ f ops (historyStore f N η) _ i k).symm
       rfl
 
 theorem models_iff_historyStore (f : RegisteredF r d) (N : Nat)

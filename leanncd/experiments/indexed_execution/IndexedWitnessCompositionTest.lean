@@ -25,7 +25,8 @@ theorem strict_span_empty : IsEmpty (componentSpan strict).W := by
     (scalarBoundary 0) (restrictInput producerComponent (consumerComponent 0)
       (scalarBoundary 0) w.1) w.2.val).mp ?_
   · exact strict_no_model _ _ hm.2
-  · simpa only [liftInput_restrictInput] using w.2.property
+  · simp only [liftInput_restrictInput]
+    exact w.2.property
 
 theorem strict_wired_empty :
     IsEmpty (wiredSpan producerComponent (consumerComponent 0) (scalarBoundary 0)).W :=

@@ -276,8 +276,9 @@ theorem source_assembly (A : MatchedComponent σA) (B : MatchedComponent σB)
           (.joined A B b oa ob)) ≫ arrow (.wire (IndexedSource.outputWire A B b)) =
       arrow (.leaf A rA oa) ≫ arrow (.wire (IndexedSource.boundaryWire A B b)) ≫
         arrow (.leaf B rB ob) := by
-  simpa only [assembled, pair, arrow_seq, Category.assoc] using
-    assembly_eq A B b rA rB oa ob
+  have h := assembly_eq A B b rA rB oa ob
+  simp only [assembled, pair, arrow_seq, Category.assoc] at h ⊢
+  exact h
 
 section Bracket
 
@@ -326,14 +327,15 @@ theorem left_eq_triple :
     (fun t : input A ⟶ output B =>
       t ≫ arrow (.wire (IndexedSource.boundaryWire B C bc)) ≫ arrow (.leaf C rC oc))
     (source_assembly A B ab rA rB oa ob)
-  dsimp only at h1 h2 h3
+  try dsimp only at h1 h2 h3
   simp only [pair, arrow_seq, Category.assoc] at h1 h2 h3
   have hfix := reassoc_five (arrow (.wire (IndexedSource.inputWire A B ab)))
     (arrow (.leaf (compose A B ab) (compositeRankCertificate A B ab rA rB)
       (.joined A B ab oa ob))) (arrow (.wire (IndexedSource.outputWire A B ab)))
     (arrow (.wire (IndexedSource.boundaryWire B C bc))) (arrow (.leaf C rC oc))
   have done := h1.trans (h2.trans (hfix.symm.trans h3))
-  simpa only [leftNested, triple, pair, arrow_seq, Category.assoc] using done
+  simp only [leftNested, triple, pair, arrow_seq, Category.assoc] at done ⊢
+  exact done
 
 theorem right_eq_triple :
     arrow (rightNested A B C ab bc rA rB rC oa ob oc) =
@@ -355,10 +357,11 @@ theorem right_eq_triple :
     (fun t : input B ⟶ output C =>
       arrow (.leaf A rA oa) ≫ arrow (.wire (IndexedSource.boundaryWire A B ab)) ≫ t)
     (source_assembly B C bc rB rC ob oc)
-  dsimp only at h1 h2 h3
+  try dsimp only at h1 h2 h3
   simp only [pair, arrow_seq, Category.assoc] at h1 h2 h3
   have done := h1.trans (h2.trans h3)
-  simpa only [rightNested, triple, pair, arrow_seq, Category.assoc] using done
+  simp only [rightNested, triple, pair, arrow_seq, Category.assoc] at done ⊢
+  exact done
 
 theorem bracket_rel :
     Rel (leftNested A B C ab bc rA rB rC oa ob oc)

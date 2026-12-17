@@ -134,8 +134,12 @@ def inverseTransportValues : Nat × Nat :=
 #guard reversedUIDValues = (1, 2)
 #guard transportedValues = (2, 1)
 #guard inverseTransportValues = (1, 2)
-#guard @Eq (Fin 2 × Fin 4 × Unit) (uidCoordEquiv original valuation) coordinate
-#guard @Eq (Fin 4 × Fin 2 × Unit) (uidCoordEquiv reversed transported) reversedCoordinate
+#guard (let a : Fin 2 × Fin 4 × Unit := uidCoordEquiv original valuation
+        let b : Fin 2 × Fin 4 × Unit := coordinate
+        decide (a = b))
+#guard (let a : Fin 4 × Fin 2 × Unit := uidCoordEquiv reversed transported
+        let b : Fin 4 × Fin 2 × Unit := reversedCoordinate
+        decide (a = b))
 #guard (valuation.lookupRef (Ref.there Ref.here)).val = 2
 #guard (transported.lookupRef Ref.here).val = 2
 #guard (transported.lookupRef (Ref.there Ref.here)).val = 1

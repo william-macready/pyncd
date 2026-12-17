@@ -271,10 +271,11 @@ def component : IndexedComponentComposition.MatchedComponent (declarations p) wh
   inputs := inputPorts p
   outputs := outputPorts p
   inputs_nodup := by
-    simpa [inputPorts, List.map_map, Function.comp_def] using
-      (List.nodup_finRange (externalSlots p).length).map
+    have h := (List.nodup_finRange (externalSlots p).length).map
         (Sum.inl_injective : Function.Injective
           (Sum.inl : Fin (externalSlots p).length → (declarations p).Tensor))
+    simp only [inputPorts, List.map_map, Function.comp_def]
+    exact h
   outputs_nodup := by simp [outputPorts]
   inputs_exact := by
     intro tx

@@ -413,10 +413,15 @@ theorem upstream_default_prefix (η : A.program.Input)
     (initial_upstream A B wire η)
     (by simpa only [← checked_eq_stepFuel A.matched η] using
       ranked_default_terminal A η rank)
-  simpa only [checked_eq_stepFuel A.matched η,
+  have hg : (graph A B wire).steps =
+      A.graph.steps.map (mapStep (upstream A B) upstreamId) ++
+        B.graph.steps.map (mapStep (downstream A B wire) downstreamId) :=
+    graph_steps_standalone A B wire
+  simp only [checked_eq_stepFuel A.matched η,
     checked_eq_stepFuel (compose A B wire).matched (liftInput A B wire η),
-    graph_steps_standalone, List.nil_append, List.length_append, List.length_map,
-    Nat.add_assoc, Nat.add_comm 1 B.graph.steps.length] using result
+    graph_steps_standalone, hg, List.nil_append, List.length_append, List.length_map,
+    Nat.add_assoc, Nat.add_comm 1 B.graph.steps.length] at result ⊢
+  exact result
 
 theorem downstream_complete (completed : State σA)
     (upstreamDone : complete A.graph.steps completed = true)
@@ -481,8 +486,13 @@ theorem downstream_default_prefix (completed : State σA)
     (initial (boundaryInput A B wire ρA).val) cut atCut
     (by simpa only [← checked_eq_stepFuel B.matched (boundaryInput A B wire ρA)] using
       ranked_default_terminal B (boundaryInput A B wire ρA) rank)
-  simpa only [checked_eq_stepFuel B.matched (boundaryInput A B wire ρA),
-    graph_steps_standalone, List.append_nil] using result
+  have hg : (graph A B wire).steps =
+      A.graph.steps.map (mapStep (upstream A B) upstreamId) ++
+        B.graph.steps.map (mapStep (downstream A B wire) downstreamId) :=
+    graph_steps_standalone A B wire
+  simp only [checked_eq_stepFuel B.matched (boundaryInput A B wire ρA),
+    graph_steps_standalone, hg, List.append_nil] at result ⊢
+  exact result
 
 theorem downstream_default_run (completed : State σA)
     (upstreamDone : complete A.graph.steps completed = true)

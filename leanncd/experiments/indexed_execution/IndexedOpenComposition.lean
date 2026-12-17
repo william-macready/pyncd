@@ -37,7 +37,7 @@ inductive Error
   | badFootprint | unreadableRead | alreadySealed
   deriving DecidableEq, Repr
 
-private def addressEq : DecidableEq (Address σ) :=
+private abbrev addressEq : DecidableEq (Address σ) :=
   Program.Executor.addressEq (σ := σ)
 
 private def duplicateTags (writers : List (Writer σ)) : Bool :=

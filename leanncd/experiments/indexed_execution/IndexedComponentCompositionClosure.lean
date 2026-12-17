@@ -416,8 +416,9 @@ theorem closureFacts_assembled (f : Embedding σA σ) (g : Embedding σB σ)
       · apply Or.inr
         simp only [assembledContract, List.map_append, mapped_addresses,
           List.mem_append]
-        exact Or.inl (by simpa only [List.map_map, Function.comp_apply] using
-          hscope.boundary_collector y hi)
+        exact Or.inl (by
+          rw [List.map_map]
+          exact hscope.boundary_collector y hi)
       · exact Or.inr (hcollectB y ((hb.collector_iff y).mp hd))
   · simpa only [c, assembledContract] using hb.outputs_nodup.map g.address_injective
   · intro z hz

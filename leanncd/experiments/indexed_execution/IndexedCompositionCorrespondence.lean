@@ -312,7 +312,7 @@ private theorem candidate_collect_succ (steps : List (Step σ))
       ⟨tail.outcome, .sealed a value :: tail.events, g :: tail.states⟩ := by
   conv_lhs => unfold stepFuel
   simp [incomplete, selected, mapped]
-  exact ⟨rfl, rfl, rfl⟩
+  all_goals exact ⟨rfl, rfl, rfl⟩
 
 private theorem selected_occurrence_pending
     (M : SourceContractMatch P schedule contract fragment graph)
@@ -432,8 +432,8 @@ theorem runFuel_correspondence
                       have referenceEq := reference_selected_succ c hc move someRef fuel
                       rw [moveEq] at referenceEq
                       rw [candidateEq, referenceEq]
-                      simpa [runFuel, Executor.Event.effect] using
-                        prepend_undefined M g c I R t o pending source
+                      simp [runFuel, Executor.Event.effect]
+                      exact prepend_undefined M g c I R t o pending source
                   | some v =>
                       have source : evalReady RationalReference.ops c.published
                           (P.body t o.1) o.2 = .evaluated (some v) := by
@@ -462,8 +462,8 @@ theorem runFuel_correspondence
                       have referenceEq := reference_selected_succ c hc move someRef fuel
                       rw [moveEq] at referenceEq
                       rw [candidateEq, referenceEq]
-                      simpa only [appendContribution, Executor.Event.effect] using
-                        prepend_contribution M g c I R t o v pending source
+                      simp only [appendContribution, Executor.Event.effect]
+                      exact prepend_contribution M g c I R t o v pending source
                           (stepFuel graph.steps fuel (appendContribution M g ⟨t, o⟩ v))
                           (runFuel P RationalReference.ops schedule fuel
                             (.running (Executor.consume P c t o v))) tail

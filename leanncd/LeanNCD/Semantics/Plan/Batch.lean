@@ -184,8 +184,8 @@ theorem block_execution (c : P.Running) (B : List (DefAddr P)) (nodup : B.Nodup)
         notMem (DefAddr.addr_injective e ▸ hy)
       letI := addressEq (σ := σ)
       change Function.update c.published x.addr _ y.addr = none
-      rw [Function.update_of_ne hne]
-      exact unpublished y (List.mem_cons_of_mem _ hy)
+      exact (Function.update_of_ne hne _ _).trans
+        (unpublished y (List.mem_cons_of_mem _ hy))
     · intro y hy
       exact finished y (List.mem_cons_of_mem _ hy)
 

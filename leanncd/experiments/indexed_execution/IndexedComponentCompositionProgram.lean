@@ -171,8 +171,10 @@ theorem inputPorts_exact (t : (declarations A B).Tensor) :
     simp [inputPorts, inputPort, program]
 
 theorem inputPorts_nodup : ((inputPorts A B).map Port.tensor).Nodup := by
-  simpa [inputPorts, inputPort, List.map_map] using
-    A.inputs_nodup.map Sum.inl_injective
+  have h := A.inputs_nodup.map (Sum.inl_injective (β := B.program.Defined))
+  simp only [List.map_map] at h
+  simp only [inputPorts, List.map_map]
+  exact h
 
 theorem outputPorts_exact (t : (declarations A B).Tensor) :
     t ∈ (outputPorts A B).map Port.tensor ↔ (program A B wire).output t = true := by
