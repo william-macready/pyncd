@@ -73,14 +73,18 @@ theorem readSlot_eq_cast {P : Program K σ r} (A : Allocation P)
         simp only [place, dif_pos h]
       have hm : HEq (M (place A a)) (M (.inl ⟨⟨a.1, h⟩,
           (canonicalLayout (σ.signature a.1).axes).enumerate.symm a.2⟩)) := by rw [e]
-      simp only [readSlot, dif_pos h]
+      simp only [readSlot, h, ↓reduceDIte]
       exact hm.symm
     · let x : DefAddr P := ⟨⟨a.1, by cases hi : P.input a.1 <;> simp_all⟩, a.2⟩
       have e : place A a = .inr (A.locate x).val := by
         simp only [place, dif_neg h]
         rfl
       have hm : HEq (M (place A a)) (M (.inr (A.locate x).val)) := by rw [e]
-      simp only [readSlot, dif_neg h]
+      -- term-mode `dif_neg`: see `start_read` for why `rw`/`split` cannot be used here.
+      have hd : readSlot A M a =
+          cast (congrArg (fun s => Option (K s)) (A.locate x).property)
+            (M (.inr (A.locate x).val)) := dif_neg h
+      rw [hd]
       exact (cast_heq _ _).trans hm.symm
   exact hr.trans (cast_heq _ _).symm
 
@@ -189,14 +193,20 @@ theorem start_noninput (η : P.Input) (ξ : BufferSlot π.allocation) :
 
 theorem start_read (η : P.Input) (a : Address σ) :
     readSlot π.allocation (π.Start η) a = (η.val a.1).map (fun f => f a.2) := by
-  unfold readSlot
-  split_ifs with hi
-  · simp only [Start, Equiv.apply_symm_apply]
+  by_cases hi : P.input a.1 = true
+  · unfold readSlot
+    simp only [hi, ↓reduceDIte, Start, Equiv.apply_symm_apply]
     rfl
   · have hf : P.input a.1 = false := by cases h : P.input a.1 <;> simp_all
     have hn : η.val a.1 = none := by
       have hv := η.property a.1
       simpa [hf] using hv
+    -- term-mode `dif_neg` (checked at default transparency): the dependent `dite` that
+    -- `readSlot` unfolds to is not type-correct at `rw`/`split`'s transparency in Lean ≥ 4.37.
+    have hd : readSlot π.allocation (π.Start η) a =
+        cast (congrArg (fun s => Option (K s)) (π.allocation.locate ⟨⟨a.1, hf⟩, a.2⟩).property)
+          (π.Start η (.inr (π.allocation.locate ⟨⟨a.1, hf⟩, a.2⟩).val)) := dif_neg hi
+    rw [hd]
     simp only [Start, hn, Option.map_none]
     exact cast_option_none (π.allocation.locate ⟨⟨a.1, hf⟩, a.2⟩).property
 

@@ -207,7 +207,7 @@ theorem write_enabled_iff_attempt
   simp only [enabled, Bool.and_eq_true]
   constructor
   · rintro ⟨hc, reads⟩
-    have pending : o ∈ c.pending t := hp.mpr (by simpa using hc)
+    have pending : o ∈ c.pending t := hp.mpr (by simp at hc; exact hc)
     have ready := hr.mp reads
     simp only [attempt, dif_pos pending]
     split <;> simp_all
@@ -219,7 +219,7 @@ theorem write_enabled_iff_attempt
         intro he
         simp only [attempt, dif_pos pending] at selected
         split at selected <;> simp_all
-      exact ⟨by simpa using hc, hr.mpr ready⟩
+      exact ⟨by first | exact hc | (simp; exact hc), hr.mpr ready⟩
     · simp [attempt, pending] at selected
 
 theorem undefined_eval

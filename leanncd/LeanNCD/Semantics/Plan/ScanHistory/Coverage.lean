@@ -35,9 +35,15 @@ theorem defined_eq_history (f : RegisteredF r d) (t : (program f N).Defined) :
 theorem historyDefAddr_inj (f : RegisteredF r d)
     (i j : Fin d) (l k : Fin (N + 1)) :
     historyDefAddr f N i l = historyDefAddr f N j k ↔ i = j ∧ l = k := by
-  simp only [historyDefAddr, Sigma.mk.injEq, heq_eq_eq, true_and]
-  change (i, l, ()) = (j, k, ()) ↔ i = j ∧ l = k
-  simp only [Prod.mk.injEq, and_true]
+  -- term-mode: the dependent `Coord (match …)` second components only agree with
+  -- `Coord (historyShape d N)` at default transparency, which `simp`/`rw` no longer use (Lean ≥ 4.37).
+  constructor
+  · intro h
+    have h2 : historyCoord i l = historyCoord j k := eq_of_heq (Sigma.mk.inj h).2
+    have h3 : (i, l, ()) = (j, k, ()) := h2
+    exact ⟨congrArg Prod.fst h3, congrArg (fun x => x.2.1) h3⟩
+  · rintro ⟨rfl, rfl⟩
+    rfl
 
 theorem persistent_target (f : RegisteredF r d) (i : Fin d) (l : Fin (N + 1)) :
     OccRef.target (⟨historyDefined f N, persistentOccurrence f N i l⟩ :

@@ -1,5 +1,23 @@
 # Milestone A — intentional `sorry` inventory
 
+> **Lean 4.37 toolchain bump (2026-12-17) — 14 `sorry`s outside `LeanNCD/`; none in `LeanNCD/` or `LeanNCD.Semantics`.**
+> The bump to Lean 4.37.0 / Mathlib v4.37.0 made `cbv` pathologically slow on the compile-pipeline evaluations
+> (`Std.HashMap` / `forIn`-heavy): each frozen `IndexedAffineScan*CompilerCertificate*` module ran 3 h 53 m (151 CPU-min each)
+> without finishing, against 128–133 s on Lean 4.30. Those proofs were replaced by `sorry` (marker comment
+> `TOOLCHAIN-4.37 SORRY`; the original proofs are in git history at `fee71b80`):
+>
+> | Where | Count | What |
+> |---|---|---|
+> | `IndexedAffineScanCompilerCertificate{Stride,Reversal,Deep,Boundary00,Boundary02,Boundary20,Boundary22}.lean` | 7 | `stride_success`, `reversal_success`, `deep_success`, `boundary{22,20,02,00}_success` |
+> | `IndexedAffineScanCompilerCertificateShift.lean` | 1 | `shift_success` (whole staged body) |
+> | `IndexedAffineScanMixedCompilerCertificate.lean` | 2 | `mixed_success`, and `inferAxisSizesCore_of_sized` (original proof kept in a comment: its `if_pos (by simp)` step no longer elaborates) |
+> | `test/Semantics/SourceRawCorrespondenceTest.lean` | 4 sites | `cbv`-computed bound proofs and `he` equalities in `interleaved_tensor`, `equal_tensor`, `formAdmitted`, `form_tensor` |
+>
+> `#audit_axioms ns` (in `test/Semantics/AxiomAudit.lean`) still rejects `sorryAx`; only `#audit_axioms ns allowing sorry` tolerates it, and
+> only the three frozen `IndexedAffineScan` audit lines use that form. `#audit_axioms LeanNCD.Semantics` stays strict.
+> The `IndexedExecutionExperiment` library also builds with `-Dbackward.isDefEq.respectTransparency.types=false` (Lean 4.33 made
+> tactic type-correctness checks stricter; the frozen experiment proofs predate that). Re-proving these on a later release is parked.
+
 > **Current census (verified 2026-12-14, code state 097db840).** The body below is a milestone-by-milestone history
 > (Milestones A-I) and is **historical**; where it disagrees with this box, this box wins. Non-comment `sorry`s in `LeanNCD/`:
 >

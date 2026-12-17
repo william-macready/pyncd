@@ -424,6 +424,7 @@ theorem commit_def {v : Values P} (G : List (OccRef P)) {M M' : Memory K π.allo
   | nil =>
     cases h
     simp [delta]
+    rfl
   | cons x G ih =>
     rw [List.foldlM_cons] at h
     cases h₁ : π.addAt v M x with
@@ -438,14 +439,20 @@ theorem commit_def {v : Values P} (G : List (OccRef P)) {M M' : Memory K π.allo
       by_cases hy : y.addr = x.dest
       · obtain rfl : y = x.target := DefAddr.addr_injective hy
         change readSlot π.allocation M x.target.addr = some a at ha
-        rw [π.writeDef_self, ha, single_target]
+        -- stated with `have` (checked at default transparency): `rw [π.writeDef_self]` cannot
+        -- see through the `K (σ.signature x.dest.fst).sort` vs `K (σ.signature ↑x.fst).sort` mismatch.
+        have e1 : readSlot π.allocation (π.writeDef M x.target (addVal x a (v x)))
+            x.target.addr = some (addVal x a (v x)) := π.writeDef_self M x.target _
+        rw [e1, ha, single_target]
         simp only [addVal, Option.map_some]
         exact congrArg some (add_assoc (G := K (σ.signature x.1.val).sort) a (v x) _)
       · have hne : place π.allocation x.dest ≠ place π.allocation y.addr := by
           intro e
           exact hy (congrArg DefAddr.addr (safe x List.mem_cons_self e)).symm
-        rw [readSlot_congr π.allocation (π.writeDef_ne M x.target _ hne), single_ne x (v x) y hy,
-          zero_add]
+        have e2 : readSlot π.allocation (π.writeDef M x.target (addVal x a (v x))) y.addr =
+            readSlot π.allocation M y.addr :=
+          readSlot_congr π.allocation (π.writeDef_ne M x.target _ hne)
+        rw [e2, single_ne x (v x) y hy, zero_add]
 
 /-! ### The evaluation phase -/
 

@@ -86,8 +86,8 @@ theorem closureScope :
       exact A.program.output_defined a hout
     let z := (downstream A B wire).address ⟨t, p⟩
     have htarget : (upstream A B).tensor a = z.1 := by
-      simpa [upstream, z, Embedding.address, a, i] using
-        (downstreamTensor_input A B wire i).symm
+      simp [upstream, z, Embedding.address, a, i]
+      exact (downstreamTensor_input A B wire i).symm
     obtain ⟨q, hq⟩ := address_lift (upstream A B) z a htarget
     let x : Address σA := ⟨a, q⟩
     have hx : x ∈ A.contract.collectors.map Prod.fst :=
@@ -95,10 +95,8 @@ theorem closureScope :
     change z ∈ A.contract.collectors.map
       (fun row => (upstream A B).address row.1)
     rw [← hq]
-    simpa only [List.map_map, Function.comp_apply] using
-      (List.mem_map.mpr ⟨x, hx, rfl⟩ :
-        (upstream A B).address x ∈
-          (A.contract.collectors.map Prod.fst).map (upstream A B).address)
+    obtain ⟨row, hrow, hrowx⟩ := List.mem_map.mp hx
+    exact List.mem_map.mpr ⟨row, hrow, congrArg (upstream A B).address hrowx⟩
 
 theorem tensorOrder_length :
     (tensorOrder A B).length = Fintype.card (declarations A B).Tensor := by

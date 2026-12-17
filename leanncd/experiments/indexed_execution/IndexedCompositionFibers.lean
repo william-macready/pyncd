@@ -25,8 +25,8 @@ theorem SourceContractMatch.capability_injective
   have hj : (M.sourceToWriter y).val <
       (fragment.writers.map Writer.capability).length := by simp
   apply (nodup.getElem_inj_iff (hi := hi) (hj := hj)).mp
-  simpa only [List.getElem_map, SourceContractMatch.capability,
-    SourceContractMatch.writer] using same
+  simp only [List.getElem_map]
+  exact same
 
 theorem SourceContractMatch.collector_row
     (M : SourceContractMatch P schedule contract fragment graph)
@@ -77,7 +77,8 @@ theorem SourceContractMatch.collectorFiber
     obtain ⟨index, writerEq⟩ := List.mem_iff_get.mp inWriters
     let source := M.sourceToWriter.symm index
     have matched : M.writer source = w := by
-      simpa only [SourceContractMatch.writer, source, Equiv.apply_symm_apply] using writerEq
+      simp only [SourceContractMatch.writer, source, Equiv.apply_symm_apply]
+      exact writerEq
     have destination : w.destination = row.1 :=
       (close_success_writer_destination_iff M.close_ok inWriters inRows).mp
         (by simpa [capEq] using member)

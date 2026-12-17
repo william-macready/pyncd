@@ -40,9 +40,6 @@ def producerSchedule : Schedule producer where
     .publication ⟨0, rfl⟩ ()]
   keys_nodup := by
     simp [List.nodup_cons, Key.occurrence.injEq, Key.publication.injEq, producer]
-    intro h
-    have he := congrArg (fun o : producer.Occurrence ⟨0, rfl⟩ => o.2.val.val) h
-    exact Nat.noConfusion he
   keys_complete := by
     intro k
     cases k with

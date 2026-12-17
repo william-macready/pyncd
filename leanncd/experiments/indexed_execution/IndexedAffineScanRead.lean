@@ -32,7 +32,12 @@ theorem decodeRaw_raw (sh : Shape) (p : Coord sh) :
   | nil => cases p; rfl
   | cons a sh ih =>
       rcases p with ⟨i, p⟩
-      simp [decodeRaw, Coord.raw, ih p]
+      -- `Fin.cases` at `0 : Fin (a :: sh).length` is no longer reduced by simp (Lean ≥ 4.37).
+      have e0 : Coord.raw (sh := a :: sh) (i, p) 0 = Int.ofNat i.val := rfl
+      have e1 : ∀ j, Coord.raw (sh := a :: sh) (i, p) j.succ = Coord.raw p j := fun _ => rfl
+      show decodeRaw (a :: sh) (Coord.raw (i, p)) = _
+      rw [decodeRaw]
+      simp [e0, e1, ih p]
 
 theorem decodeRaw_sound (sh : Shape) (raw : RawCoord sh) (q : Coord sh)
     (inside : decodeRaw sh raw = some q) : Coord.raw q = raw := by
@@ -46,7 +51,7 @@ theorem decodeRaw_sound (sh : Shape) (raw : RawCoord sh) (q : Coord sh)
         cases he
         funext j
         refine Fin.cases ?_ (fun k => ?_) j
-        · dsimp [Coord.raw]
+        · show ((raw 0).toNat : Int) = raw 0
           omega
         · exact congrFun (ih _ tail hd) k
       · contradiction

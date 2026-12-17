@@ -213,7 +213,10 @@ theorem singleton_initial_count : singletonP.measure (singletonP.initial singlet
           cases p
           rfl
         right_inv := fun _ => Subsingleton.elim _ _ }
-    simpa using Fintype.card_congr e
+    first
+      | exact (@Fintype.card_congr _ _ (definedAddressFintype singletonP) _ e).trans
+          Fintype.card_unit
+      | (convert (Fintype.card_congr e).trans Fintype.card_unit)
   rw [addresses]
   simp [occurrenceCount, singletonP, Occurrence]
 

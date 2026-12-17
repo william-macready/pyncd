@@ -38,7 +38,7 @@ private def floatNonlinOps : NonlinScalarOps Float :=
   { zero := 0.0, one := 1.0, half := 0.5, three := 3
   , geluScale := 0.7978845608028654, geluCubic := 0.044715, leakSlope := 0.01
   , add := fun a b => a + b, sub := fun a b => a - b, mul := fun a b => a * b
-  , div := fun a b => a / b, neg := fun a => -a, max := fun a b => max a b
+  , div := fun a b => a / b, neg := fun a => -a, max := fun a b => if a ≤ b then b else a
   , le := fun a b => decide (a ≤ b), beq := fun a b => a == b
   , exp := Float.exp, tanh := Float.tanh, sqrt := Float.sqrt, pow := fun a b => a ^ b }
 
@@ -51,7 +51,7 @@ private def float32NonlinOps : NonlinScalarOps Float32 :=
   , geluScale := Float32.ofBits 0x3f4c422a, geluCubic := Float32.ofBits 0x3d372713
   , leakSlope := Float32.ofBits 0x3c23d70a
   , add := fun a b => a + b, sub := fun a b => a - b, mul := fun a b => a * b
-  , div := fun a b => a / b, neg := fun a => -a, max := fun a b => max a b
+  , div := fun a b => a / b, neg := fun a => -a, max := fun a b => if a ≤ b then b else a
   , le := fun a b => decide (a ≤ b), beq := fun a b => a == b
   , exp := Float32.exp, tanh := Float32.tanh, sqrt := Float32.sqrt, pow := Float32.pow }
 
@@ -59,8 +59,10 @@ section
 variable {α : Type}
 
 /-- The five pointwise formulas, each written ONCE over the carrier record. The operation tree and
-    association of each arm are exactly the pre-F32-B `Float` bodies of the old `*T` wrappers. `relu` is `max 0 x`, and Lean's
-    `maxOfLe` returns `x` exactly when `0 ≤ x`, so `relu(-0) = -0` and `relu(NaN) = +0` in both carriers. -/
+    association of each arm are exactly the pre-F32-B `Float` bodies of the old `*T` wrappers. `relu` is `max 0 x`, and `max` is spelled
+    `if a ≤ b then b else a` (Lean ≤ 4.36's `maxOfLe`; 4.37 changed `Max Float` to the IEEE
+    NaN-propagating `Float.maximum`), which returns `x` exactly when `0 ≤ x`, so `relu(-0) = -0`
+    and `relu(NaN) = +0` in both carriers. -/
 private def pointwiseWith (o : NonlinScalarOps α) : PointwiseFn → α → α
   | .relu      => fun x => o.max o.zero x
   | .sigmoid   => fun x => o.div o.one (o.add o.one (o.exp (o.neg x)))

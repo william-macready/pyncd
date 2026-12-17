@@ -180,10 +180,14 @@ theorem default_budgets :
       A.graph.steps.length + B.graph.steps.length + C.graph.steps.length + 1 ∧
     (rightBracket A B C ab bc).graph.steps.length + 1 =
       A.graph.steps.length + B.graph.steps.length + C.graph.steps.length + 1 := by
-  constructor <;>
-    simp only [leftBracket, rightBracket, graph_steps_standalone,
-      List.length_append, List.length_map]
-  all_goals omega
+  have l1 := congrArg List.length
+    (graph_steps_standalone (compose A B ab) C (leftNestedBoundary A B C ab bc))
+  have l2 := congrArg List.length (graph_steps_standalone A B ab)
+  have r1 := congrArg List.length
+    (graph_steps_standalone A (compose B C bc) (rightNestedBoundary A B C ab bc))
+  have r2 := congrArg List.length (graph_steps_standalone B C bc)
+  simp only [List.length_append, List.length_map] at l1 l2 r1 r2
+  constructor <;> (try simp only [leftBracket, rightBracket]) <;> omega
 
 noncomputable def leftRank (rankA : A.program.RankCertificate)
     (rankB : B.program.RankCertificate) (rankC : C.program.RankCertificate) :

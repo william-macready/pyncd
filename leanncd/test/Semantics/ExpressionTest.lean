@@ -47,7 +47,7 @@ inductive Op
     | .nullary => fun _ _ => 13
     | .mixed => fun xs _ => by
         have a : ℚ := by simpa using xs 0
-        have b : Bool := by simpa using xs 1
+        have b : Bool := xs 1
         exact if b then a + 10 else a
     | .rejectEmpty => fun _ _ => 99
     | .identityArray => fun xs _ => xs 0

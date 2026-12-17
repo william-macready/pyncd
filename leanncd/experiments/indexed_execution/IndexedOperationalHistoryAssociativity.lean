@@ -313,7 +313,8 @@ theorem binary_associativity
                   (downstreamState A (compose B C bc) a)
                   (mapEvent (downstream A (compose B C bc)
                     (rightNestedBoundary A B C ab bc)) downstreamId) downstreamId joined
-                simpa only [Option.map_some, map_append] using moved
+                simp only [Option.map_some, map_append] at moved ⊢
+                exact moved
               have leftJoin : SharedSplice.Splice (SharedSplice.append aa bb) (some cc)
                   (SharedSplice.append (SharedSplice.append aa bb) cc) := by
                 apply SharedSplice.success (s := downstreamState A (compose B C bc) a
@@ -330,7 +331,8 @@ theorem binary_associativity
                   (SharedSplice.append aa (SharedSplice.append bb cc)) := by
                 apply SharedSplice.success (s := upstreamState A (compose B C bc) a)
                 · simp [aa, leafA, liftUpstream, finish_map, finishedA]
-                · simpa only [down_append] using rightShared
+                · simp only [down_append] at rightShared ⊢
+                  exact rightShared
               exact SharedSplice.associative_eq first second leftJoin rightJoin
 
 theorem right_nested_tree

@@ -20,7 +20,9 @@ namespace StatementPermutation
 
 variable {source : AdmittedSource} (p : StatementPermutation source)
 
-def reordered : AdmittedSource := ⟨source.source, p.statements⟩
+/-- `abbrev` (reducible): the dependent statements below rely on `p.reordered.source` being
+    `source.source` at the transparency `rw`/`simp` use (Lean ≥ 4.37 no longer unfolds it). -/
+abbrev reordered : AdmittedSource := ⟨source.source, p.statements⟩
 
 @[simp] theorem source_unchanged : p.reordered.source = source.source := rfl
 
@@ -56,7 +58,7 @@ theorem local_statement (t) (s : Fin (targetStatements p.reordered t).length) :
       ((targetStatements source t).get (p.localEquiv t s)).statement := by
   simp [localEquiv, targetTagEquiv]
 
-def identified (source : IdentifiedSource) (p : StatementPermutation source.admitted) :
+abbrev identified (source : IdentifiedSource) (p : StatementPermutation source.admitted) :
     IdentifiedSource where
   admitted := p.reordered
   unique := by
@@ -155,7 +157,10 @@ theorem footprints (t : (source.program r).Defined)
     footprint ((source.program r).body t (p.occurrenceEquiv r t o).1)
       (p.occurrenceEquiv r t o).2 =
       footprint ((p.reordered.program r).body t o.1) o.2 := by
-  simp only [AdmittedSource.program_footprint_body]
+  -- the two `program_footprint_body` rewrites are stated as explicit terms: `simp` cannot match the
+  -- lemma's `(source.program r).Defined` against `(p.reordered.program r).Defined` (Lean ≥ 4.37).
+  refine (AdmittedSource.program_footprint_body source r t _ _).trans
+    (Eq.trans ?_ (AdmittedSource.program_footprint_body p.reordered r t o.1 o.2).symm)
   exact footprint_transport _ _ (p.local_statement t.val o.1) o.2.val
 
 theorem destinations (t : (source.program r).Defined)
@@ -214,10 +219,14 @@ theorem collect (ρ : Store (fun _ => K) source.source.table.declarations)
     (t : (source.program r).Defined) :
     (p.reordered.program r).collect semiringOps ρ hnew t =
       (source.program r).collect semiringOps ρ hold t := by
+  -- instance given at default transparency (its type mentions `t : (source.program r).Defined`
+  -- where `(p.reordered.program r).Defined` is expected; reducible-only instance search fails).
+  letI : ∀ t : (source.program r).Defined, Fintype ((p.reordered.program r).Occurrence t) :=
+    fun t => inferInstanceAs (Fintype ((s : Fin ((p.reordered.program r).statements t)) ×
+      {v : Fin ((p.reordered.program r).valuations t s) // (p.reordered.program r).guard t s v = true}))
   rw [← (source.program r).collect_relabel semiringOps (p.occurrenceEquiv r) ρ hold t]
   unfold Program.collect Program.relabeledCollect
   simp only [p.destinations, p.contribution r ρ hnew hold]
-  rfl
 
 theorem models (η : (source.program r).Input)
     (ρ : Store (fun _ => K) source.source.table.declarations) :
@@ -232,8 +241,8 @@ theorem models (η : (source.program r).Input)
   · rintro ⟨h, agree, equations⟩
     refine ⟨(p.admEnv r ρ).mpr h, agree, ?_⟩
     intro t x
-    rw [p.collect r ρ ((p.admEnv r ρ).mpr h) h]
-    exact equations t x
+    exact (equations t x).trans
+      (congrFun (p.collect r ρ ((p.admEnv r ρ).mpr h) h t).symm x)
 
 theorem successful_results
     (before : Program.Executor.ValidatedResult (elaborateSource source) RationalReference.ops)

@@ -31,8 +31,10 @@ theorem sound {X Y : Object} {f g : Term X Y} (h : Rel f g) :
       simp only [Term.denote, Wire.env_inverse, graphHom_comp,
         Equiv.symm_trans_self, graphHom_identity]
   | assembly A B b =>
-      simpa only [assembled, pair, Term.denote, inputWire_env, outputWire_env,
-        boundaryWire_env] using composition_hom A B b
+      have h := composition_hom A B b
+      simp only [assembled, pair, Term.denote, inputWire_env, outputWire_env,
+        boundaryWire_env]
+      exact h
   | left_square A B C ab bc =>
       simp only [Term.denote, boundaryWire_env, outputWire_env, graphHom_comp]
       apply congrArg graphHom
@@ -52,10 +54,11 @@ theorem sound {X Y : Object} {f g : Term X Y} (h : Rel f g) :
       have r := Quotient.sound (s := spanSetoid _ _)
         ⟨SpanIso.rebaseGraphs (componentSpan (rightBracket A B C ab bc))
           (rightBracketInputEquiv A B C ab bc) (rightBracketOutputEquiv A B C ab bc)⟩
-      simpa only [leftNested, rightNested, Term.denote, Wire.env_comp,
+      have h := l.trans ((bracket_hom A B C ab bc).trans r.symm)
+      simp only [leftNested, rightNested, Term.denote, Wire.env_comp,
         inputWire_env, outputWire_env, leftBracketInputEquiv, leftBracketOutputEquiv,
-        rightBracketInputEquiv, rightBracketOutputEquiv, ← Category.assoc] using
-        l.trans ((bracket_hom A B C ab bc).trans r.symm)
+        rightBracketInputEquiv, rightBracketOutputEquiv, ← Category.assoc] at h ⊢
+      exact h
 
 abbrev Hom (X Y : Object) := Quotient (termSetoid X Y)
 

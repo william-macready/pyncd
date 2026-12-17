@@ -138,7 +138,7 @@ theorem recurrenceOccurrence_footprint (f : RegisteredF r d) (N : Nat)
         historyAddress d N j ⟨k.val, Nat.lt_succ_of_lt k.isLt⟩ := by
   simp only [program, historyDefined, statementBody, recurrenceID, persistentID, initialID,
     Fin.reduceEq, ↓reduceIte]
-  rw [recurrenceBody_footprint]
+  refine (recurrenceBody_footprint f _ _ _).trans ?_
   simp only [recurrenceOccurrence, valuationPair_index]
 
 theorem plan_readyOK_slice (f : RegisteredF r d) (N : Nat) (k : Fin (N + 1)) :

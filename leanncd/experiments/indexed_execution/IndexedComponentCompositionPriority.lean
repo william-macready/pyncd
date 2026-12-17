@@ -158,9 +158,10 @@ theorem priority :
   have hB := B.matched.priority.trans
     (close_success_canonical B.matched.close_ok).2
   apply Eq.trans ?_ (graph_steps A B wire).symm
-  simpa only [List.map_map, Function.comp_def] using
-    congrArg₂ List.append
+  have hAB := congrArg₂ List.append
       (congrArg (List.map (mapStep (upstream A B) upstreamId)) hA)
       (congrArg (List.map (mapStep (downstream A B wire) downstreamId)) hB)
+  simp only [List.map_map, Function.comp_def] at hAB
+  exact hAB
 
 end IndexedComponentComposition

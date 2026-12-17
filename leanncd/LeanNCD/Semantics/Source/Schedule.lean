@@ -177,7 +177,8 @@ def sourceInput (source : AdmittedSource) : (elaborateSource source).Input :=
   ⟨sourceInputBinding source, by
     intro t
     by_cases h : (source.source.table.entry t).role = .input <;>
-      simp [sourceInputBinding, elaborateSource, AdmittedSource.program, AdmittedSource.isInput, h]⟩
+      simp [sourceInputBinding, elaborateSource, AdmittedSource.program, AdmittedSource.isInput, h]
+        <;> rfl⟩
 
 def runSource (source : AdmittedSource) :
     Except source.source.table.declarations.Tensor

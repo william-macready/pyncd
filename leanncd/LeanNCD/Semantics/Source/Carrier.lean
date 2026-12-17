@@ -12,7 +12,7 @@ and how a finite rational input value embeds. -/
 
 namespace LeanNCD.Semantics.Source.Oracle
 
-open Tropical
+open MinTropical
 
 /-- S2b: the one shared observation value: a finite rational or a signed infinity. Every
 carrier maps into it (`Carrier.observe`); the profile and production comparison read only this. -/
@@ -45,18 +45,18 @@ structure Carrier (K : Type) where
 def Carrier.real : Carrier ℚ := ⟨fun a _ => a == .sum, id, .fin⟩
 
 /-- Min-plus: `+` is `min`, `*` is `+`, `0` is `+∞`, `1` is `0`. -/
-def MinPlus := Tropical (WithTop ℚ)
+def MinPlus := MinTropical (WithTop ℚ)
 
-instance : CommSemiring MinPlus := inferInstanceAs (CommSemiring (Tropical (WithTop ℚ)))
-instance : DecidableEq MinPlus := inferInstanceAs (DecidableEq (Tropical (WithTop ℚ)))
+instance : CommSemiring MinPlus := inferInstanceAs (CommSemiring (MinTropical (WithTop ℚ)))
+instance : DecidableEq MinPlus := inferInstanceAs (DecidableEq (MinTropical (WithTop ℚ)))
 instance : Repr MinPlus where
-  reprPrec x _ := match untrop (show Tropical (WithTop ℚ) from x) with
+  reprPrec x _ := match untrop (show MinTropical (WithTop ℚ) from x) with
     | ⊤ => "+inf"
     | (q : ℚ) => repr q
 
 def Carrier.minPlus : Carrier MinPlus :=
   ⟨fun a _ => a == .min, fun q => trop (q : WithTop ℚ),
-    fun x => match untrop (show Tropical (WithTop ℚ) from x) with
+    fun x => match untrop (show MinTropical (WithTop ℚ) from x) with
       | ⊤ => .posInf
       | (q : ℚ) => .fin q⟩
 
@@ -71,18 +71,18 @@ instance : LinearOrderedAddCommMonoidWithTop (WithBot ℚ)ᵒᵈ where
     exact WithBot.add_left_cancel (show OrderDual.ofDual x ≠ ⊥ from hx) h
 
 /-- Max-plus: `+` is `max`, `*` is `+`, `0` is `-∞`, `1` is `0`. -/
-def MaxPlus := Tropical (WithBot ℚ)ᵒᵈ
+def MaxPlus := MinTropical (WithBot ℚ)ᵒᵈ
 
-instance : CommSemiring MaxPlus := inferInstanceAs (CommSemiring (Tropical (WithBot ℚ)ᵒᵈ))
-instance : DecidableEq MaxPlus := inferInstanceAs (DecidableEq (Tropical (WithBot ℚ)ᵒᵈ))
+instance : CommSemiring MaxPlus := inferInstanceAs (CommSemiring (MinTropical (WithBot ℚ)ᵒᵈ))
+instance : DecidableEq MaxPlus := inferInstanceAs (DecidableEq (MinTropical (WithBot ℚ)ᵒᵈ))
 instance : Repr MaxPlus where
-  reprPrec x _ := match OrderDual.ofDual (untrop (show Tropical (WithBot ℚ)ᵒᵈ from x)) with
+  reprPrec x _ := match OrderDual.ofDual (untrop (show MinTropical (WithBot ℚ)ᵒᵈ from x)) with
     | ⊥ => "-inf"
     | (q : ℚ) => repr q
 
 def Carrier.maxPlus : Carrier MaxPlus :=
   ⟨fun a _ => a == .max, fun q => trop (OrderDual.toDual (q : WithBot ℚ)),
-    fun x => match OrderDual.ofDual (untrop (show Tropical (WithBot ℚ)ᵒᵈ from x)) with
+    fun x => match OrderDual.ofDual (untrop (show MinTropical (WithBot ℚ)ᵒᵈ from x)) with
       | ⊥ => .negInf
       | (q : ℚ) => .fin q⟩
 

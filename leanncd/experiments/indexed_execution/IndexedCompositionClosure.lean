@@ -132,7 +132,8 @@ theorem validated_writers_forall (contract : Contract σ) :
         cases h
       | ok u => cases u; rfl
     have hws : validateWriters contract ws = .ok () := by
-      simpa [validateWriters, hw] using h
+      simp only [validateWriters, hw] at h
+      exact h
     intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
     · exact hw

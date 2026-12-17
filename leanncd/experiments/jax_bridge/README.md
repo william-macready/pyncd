@@ -53,7 +53,7 @@ The upstream bridge is a code generator, not an in-process Lean/Python FFI:
 The runner pins upstream commit
 `4f91e2a32d7eda0fc44f02a4b04c2fa0e5f59dab`. Its Lean 4.32.2 project is
 cloned under the ignored `.cache/` directory, keeping it separate from
-LeanNCD's Lean 4.30.0 project.
+LeanNCD's Lean 4.37.0 project.
 
 ### Run
 
@@ -115,7 +115,7 @@ From this directory:
 
 `run-evalplan.sh` reuses the same experiment Python environment as `run.sh` (`.cache/python/bin/python`,
 or `PYTHON` if set) and never invokes `run.sh` or clones/builds upstream `lean4-mlir`. It builds
-`LeanNCD` (through Elan, from LeanNCD's own Lean 4.30.0 project root) before `lake env lean --run`,
+`LeanNCD` (through Elan, from LeanNCD's own Lean 4.37.0 project root) before `lake env lean --run`,
 so the generator never runs against stale `.olean`s, then generates
 `.cache/generated_evalplan_smoke.py` and runs `evalplan_smoke.py` on it.
 

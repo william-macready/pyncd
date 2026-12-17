@@ -1,3 +1,4 @@
+import Batteries.Tactic.OpenPrivate
 import LeanNCD.Eval.Plan.Adapter
 import LeanNCD.Eval.Plan.Executable
 

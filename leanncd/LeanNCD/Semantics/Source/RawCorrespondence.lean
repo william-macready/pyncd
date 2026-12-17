@@ -161,7 +161,7 @@ private theorem rawPinned_fields {raw : TLProgram} {memo : Std.HashMap String UI
     obtain ⟨n, hn, he⟩ := h
     exact ⟨n, _, hn, rawAxis_fields hc (ha a (List.mem_singleton_self a)), he⟩
   | iter _ _ =>
-    simp [PinnedAxisDeclaration, Decl.mapUID, Decl.traverseAxes] at h
+    simp [PinnedAxisDeclaration, Decl.mapUID, Decl.traverseAxes, Functor.map] at h
   | _ =>
     simpa [PinnedAxisDeclaration, RawPinnedAxisDeclaration, Decl.mapUID, Decl.traverseAxes,
       Functor.map, traverseAxes_list_id] using h

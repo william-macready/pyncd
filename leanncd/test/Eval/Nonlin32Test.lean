@@ -56,7 +56,9 @@ spells its two constants as literal bits (`√(2/π)` = `0x3f4c422a`, `0.044715`
 does `leaky32` its slope (`0.01` = `0x3c23d70a`); the remaining literals (`0`, `0.5`, `1`, `3`) are
 exact in binary32. -/
 
-def relu32 (x : Float32) : Float32 := max 0.0 x
+/-- `max 0 x` as Lean ≤ 4.36's `maxOfLe` spelled it. Lean 4.37's `Max Float32` is the IEEE
+    NaN-propagating maximum (`relu(NaN) = NaN`, `relu(-0) = +0`), which is a different function. -/
+def relu32 (x : Float32) : Float32 := if 0.0 ≤ x then x else 0.0
 /-- `sigmoid` with its one transcendental passed in. Fixture 1.8's composite witness also uses it,
     to substitute a narrowed `exp`. -/
 def sig32With (exp : Float32 → Float32) (x : Float32) : Float32 := 1.0 / (1.0 + exp (-x))

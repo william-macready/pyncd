@@ -61,7 +61,7 @@ theorem Term.interpret_body (term : Term source out σ) (ρ : Store (fun _ => K)
 theorem Term.footprint_body (term : Term source out σ) (env : Γ → Coord out.axes) (γ : Γ) :
     footprint (term.body (K := K) (r := r) env) γ = term.readFootprint (env γ) := by
   simpa [Term.body, Term.readFootprint, Term.readAddresses, Term.operands,
-    LocalizedRead.read, List.map_ofFn] using
+    LocalizedRead.read, List.map_ofFn, Function.comp_def] using
     footprint_contract (K := K) (r := r) term.partition.bound term.operands
       (fun γ => term.environment (env γ)) γ
 

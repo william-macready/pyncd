@@ -107,8 +107,7 @@ theorem history_retained (f : RegisteredF r d) (N : Nat)
     rw [hv, value]
   have slot := (hR.pubSlot _ ((plan f N).slotView_pub.mpr live)).trans published
   refine ⟨slot, ((plan f N).readPub_eq ops hR live).trans published, ?_⟩
-  simpa only [readSlot, program, isInput, Bool.false_eq_true, dite_false,
-    allocation, historyAddress, historyCoord, cast_eq] using slot
+  exact slot
 
 /-- Later actual command prefixes retain every already published history value,
     including boundaries inside a later slice's init/acc/pub sequence. -/

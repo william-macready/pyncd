@@ -41,7 +41,7 @@ theorem source_comp {X Y Z : IndexedSource.Object} (f : Normal X Y) (g : Normal 
           rw [← graphHom_comp, ← graphHom_comp]
           rw [inputWire_env, outputWire_env]
           rw [middle] at whisker
-          dsimp only at whisker
+          try dsimp only at whisker
           simp only [Category.assoc (obj := WholeInterface)] at whisker ⊢
           exact whisker
 

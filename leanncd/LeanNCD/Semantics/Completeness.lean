@@ -111,7 +111,7 @@ theorem reduce_sum [AddCommMonoid (K s)]
         foldValues (ops s) ((List.finRange n).map (fun i => some (v i))) := by
       simp only [evalWith, body_values]
     _ = some (((List.finRange n).map v).sum) := by
-      simpa only [List.map_map] using
+      simpa only [List.map_map, Function.comp_def] using
         foldValues_some_map_sum (ops s) zero add ((List.finRange n).map v)
     _ = some (∑ i, v i) := by rw [Fin.sum_univ_def]
 

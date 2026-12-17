@@ -29,6 +29,8 @@ attribute [local cbv_opaque] List.foldl
 set_option cbv.maxSteps 500000 in
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 10000 in
-theorem stride_success : strideExample.isOk = true := by close_spatial_donor SpatialDonor.stride
+-- TOOLCHAIN-4.37 SORRY: the `close_spatial_donor SpatialDonor.stride` proof (git history) stalls in `cbv`
+-- on Lean 4.37 (its last stage runs past 35 min; 4.30 took ~130 s). Re-prove before relying on it.
+theorem stride_success : strideExample.isOk = true := by sorry
 
 end IndexedExecutionExperiment.AffineScan.CompilerExamples

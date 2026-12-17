@@ -267,7 +267,8 @@ example : ¬(MetadataTransport.refl emptyProducerDeclarations).Agrees
   intro h
   have hl := congrArg List.length h.1
   have bad : (0 : Nat) = 1 := by
-    simpa only [List.length_map] using hl
+    simp only [List.length_map] at hl
+    exact hl
   contradiction
 
 example : ∀ a : Address emptyProducerDeclarations,
