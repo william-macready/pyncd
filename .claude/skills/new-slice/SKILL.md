@@ -102,7 +102,14 @@ next to its label immediately, before sending any message to one of them.
 After the whole-branch review is clean and the full build is green:
 `ExitWorktree` with `keep`, then merge from the primary checkout
 (`/usr/bin/git -C <primary> merge --no-ff <branch>`), confirm
-`git diff --stat main <branch>` is empty, then
-`git worktree remove --force <worktree>` and `git branch -d <branch>`. Look at
-`git status` in the worktree first: only discard files you have identified.
-Do not push unless asked.
+`git diff --stat main <branch>` is empty, then **warm the next worktree**:
+`bash <primary>/leanncd/scripts/sync-build-to-primary.sh <worktree>/leanncd`
+(copies the worktree's build into the primary's `.lake/build`; it skips
+itself unless the worktree's HEAD tree equals the merged main tree and the
+worktree has no uncommitted changes under `leanncd`; lake rebuilds whatever
+does not match by content hash, so a partial build is harmless). Without this, the primary's cache is never
+refreshed once the merge gate skips its rebuild, and the next worktree
+recompiles everything main changed (15-40 minutes after a low-level edit).
+Then `git worktree remove --force <worktree>` and `git branch -d <branch>`.
+Look at `git status` in the worktree first: only discard files you have
+identified. Do not push unless asked.
