@@ -1,4 +1,5 @@
 import IndexedAffineScanHistoryTest
+import IndexedAffineScanCompilerCertificates
 import IndexedAffineScanMixedCompilerCertificate
 
 namespace IndexedExecutionExperiment.AffineScan.CompilerHistoryTest
