@@ -1,5 +1,6 @@
 import LeanNCD.Semantics.Source.Context
 import Mathlib.Data.List.FinRange
+import Mathlib.Algebra.BigOperators.Fin
 
 namespace LeanNCD.Semantics.Source
 

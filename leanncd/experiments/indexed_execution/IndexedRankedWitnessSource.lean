@@ -1,4 +1,5 @@
 import IndexedRankedWitnessComparison
+import Mathlib.CategoryTheory.EqToHom
 
 namespace IndexedRankedWitnessSource
 

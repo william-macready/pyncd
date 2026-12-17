@@ -1,6 +1,7 @@
 import LeanNCD.Semantics.Types
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
+import Mathlib.Data.Fintype.BigOperators
 
 namespace LeanNCD.Semantics
 

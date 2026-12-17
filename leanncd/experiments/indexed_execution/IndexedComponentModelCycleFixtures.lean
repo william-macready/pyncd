@@ -1,6 +1,8 @@
 import IndexedComponentCompositionScope
 import IndexedComponentCompositionPortFixtures
 import LeanNCD.Semantics.Completeness
+import Mathlib.Analysis.Normed.Field.Lemmas
+import Mathlib.Data.ZMod.Defs
 
 namespace IndexedComponentModelCycleFixtures
 
