@@ -1,5 +1,6 @@
 import Semantics.SourceDifferentialFixtures
 import Semantics.SourceDiagnosticFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Source.Debug
@@ -130,10 +131,10 @@ private def f64Neighbor : Bool :=
 def F13 : Bool := f32Refusal && f64Neighbor
 
 private def multiDefinition : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .typedTensor .f64 "A" [i],
-      .typedTensor .f64 "B" [i], .typedTensor .f64 "Y" [i]],
+  ⟨resolvedOf [.axis i (some 2), .typedTensor .f64 "A" [i],
+      .typedTensor .f64 "B" [i], .typedTensor .f64 "Y" [i]]
     [.assign "Y" [.free i] (rhs [[.read "A" [.axis i]]]),
-     .assign "Y" [.free i] (rhs [[.read "B" [.axis i]]])], {}, ∅, []⟩,
+     .assign "Y" [.free i] (rhs [[.read "B" [.axis i]]])],
     [⟨1, .input, [2]⟩, ⟨2, .input, [2]⟩, ⟨3, .output, [2]⟩],
     [⟨1, [2], [5, 9]⟩, ⟨2, [2], [2, 4]⟩]⟩
 

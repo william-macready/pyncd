@@ -604,7 +604,7 @@
  {
   "label": "T7-M5 (oracle: empty-fibre total starts at 1_K, i.e. real 0 in a tropical carrier)",
   "task": "T7",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "  let mut total : K := 0\n  for assignment in assignments axes do\n    let output ← destination statement.output.origin shape assignment statement.output.forms",
   "new": "  let mut total : K := 1\n  for assignment in assignments axes do\n    let output ← destination statement.output.origin shape assignment statement.output.forms",
   "targets": [

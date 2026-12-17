@@ -1,7 +1,7 @@
 import LeanNCD.Semantics.Source.Schedule
 import LeanNCD.Semantics.Source.Provenance
 import LeanNCD.Semantics.Source.ProgramCorrespondence
-import LeanNCD.Semantics.Source.Oracle
+import Semantics.Harness.Oracle
 
 namespace LeanNCD.Semantics.Source.Debug
 

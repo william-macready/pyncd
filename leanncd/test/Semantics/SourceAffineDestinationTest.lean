@@ -1,4 +1,5 @@
 import Semantics.SourceCorrespondenceFixtures
+import Semantics.SourceSnapshotBuilder
 
 /-!
 S2a P1: a hand-built non-bare destination. The default `admitSource` entry still produces only
@@ -19,9 +20,9 @@ def x : AxisSpec := ⟨"x", 21, .nat⟩
 def w : AxisSpec := ⟨"w", 22, .nat⟩
 
 def affineSnapshot : SourceSnapshot :=
-  ⟨⟨[.axis x (some 4), .axis w (some 8), .tensor "X" [x], .tensor "T" [x], .tensor "S" [w]],
+  ⟨resolvedOf [.axis x (some 4), .axis w (some 8), .tensor "X" [x], .tensor "T" [x], .tensor "S" [w]]
     [.assign "T" [.free x] (rhs [[.read "X" [.axis x]]]),
-     .assign "S" [.free w] (rhs [])], {}, ∅, []⟩,
+     .assign "S" [.free w] (rhs [])],
     [⟨2, .input, [4]⟩, ⟨3, .output, [4]⟩, ⟨4, .output, [8]⟩],
     [⟨2, [4], [1, 2, 3, 4]⟩]⟩
 

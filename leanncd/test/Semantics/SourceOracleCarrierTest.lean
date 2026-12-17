@@ -1,5 +1,5 @@
 import Semantics.SourceProgramFixtures
-import LeanNCD.Semantics.Source.Observation
+import Semantics.Harness.Observation
 
 /-! S2b: the exact oracle evaluated over non-real carriers.
 

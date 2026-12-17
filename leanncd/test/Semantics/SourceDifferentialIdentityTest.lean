@@ -1,4 +1,5 @@
 import Semantics.SourceDifferentialFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Source.Debug
@@ -46,9 +47,9 @@ private def exactFourLeg (run : ComparisonRun) (tensorUID declaration : Nat)
   | _, _, _, _, _ => false
 
 private def duplicateTerms : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .typedTensor .f64 "A" [i], .typedTensor .f64 "Y" [i]],
+  ⟨resolvedOf [.axis i (some 2), .typedTensor .f64 "A" [i], .typedTensor .f64 "Y" [i]]
     [.assign "Y" [.free i]
-      (rhs [[.read "A" [.axis i]], [.read "A" [.axis i]]])], {}, ∅, []⟩,
+      (rhs [[.read "A" [.axis i]], [.read "A" [.axis i]]])],
     [⟨1, .input, [2]⟩, ⟨2, .output, [2]⟩], [⟨1, [2], [5, 9]⟩]⟩
 
 private def duplicateTermOrigins (run : ComparisonRun) : Bool :=
@@ -87,11 +88,11 @@ private def packedMatrix (reordered : Bool) : SourceSnapshot :=
   let xShape := if reordered then [3, 2] else [2, 3]
   let xValues : List ℚ :=
     if reordered then [5, 7, 17, 19, 29, 31] else [5, 17, 29, 7, 19, 31]
-  ⟨⟨[.axis j3 (some 3), .axis k2 (some 2), .axis i (some 2),
+  ⟨resolvedOf [.axis j3 (some 3), .axis k2 (some 2), .axis i (some 2),
       .typedTensor .f64 "W" [i, k2], .typedTensor .f64 "X" xAxes,
-      .typedTensor .f64 "Y" [i, j3]],
+      .typedTensor .f64 "Y" [i, j3]]
     [.assign "Y" [.free i, .free j3]
-      (rhs [[.read "W" [.axis i, .axis k2], .read "X" xSlots]])], {}, ∅, []⟩,
+      (rhs [[.read "W" [.axis i, .axis k2], .read "X" xSlots]])],
     [⟨3, .input, [2, 2]⟩, ⟨4, .input, xShape⟩, ⟨5, .output, [2, 3]⟩],
     [⟨3, [2, 2], [2, 3, 11, 13]⟩, ⟨4, xShape, xValues⟩]⟩
 

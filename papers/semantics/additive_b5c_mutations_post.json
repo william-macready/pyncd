@@ -106,7 +106,7 @@
  {
   "label": "B5c-N09 (oracle always predicts the override condition)",
   "task": "T2",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "  st.output.forms.all bounded && !sourceUIDs.any destUIDs.contains\n",
   "new": "  false\n",
   "targets": [

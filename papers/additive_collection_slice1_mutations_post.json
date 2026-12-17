@@ -254,7 +254,7 @@
  {
   "label": "A7-M1 oracle profile refuses a second definition again",
   "task": "T7",
-  "file": "LeanNCD/Semantics/Source/NumericalProfile.lean",
+  "file": "test/Semantics/Harness/NumericalProfile.lean",
   "old": "    definitions := definitions ++ [(output.declaration, statement.output.origin)]",
   "new": "    unless (definitions.filter (fun p => p.1 == output.declaration)).isEmpty do\n      throw (.structural (.usedDType statement.output.origin output.name .f32))\n    definitions := definitions ++ [(output.declaration, statement.output.origin)]",
   "targets": ["Semantics.SourceDifferentialPolicyTest", "Semantics.SourceDiagnosticAdmissionTest"],
@@ -263,7 +263,7 @@
  {
   "label": "A7-M2 oracle output dtype check removed (f32 twin and F13 must notice)",
   "task": "T7",
-  "file": "LeanNCD/Semantics/Source/NumericalProfile.lean",
+  "file": "test/Semantics/Harness/NumericalProfile.lean",
   "old": "    unless output.elementType == .f64 do\n      throw (.structural (.usedDType statement.output.origin output.name output.elementType))\n    used := used ++ [output.declaration]",
   "new": "    used := used ++ [output.declaration]",
   "targets": ["Semantics.SourceDifferentialPolicyTest"],

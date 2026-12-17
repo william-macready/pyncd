@@ -41,7 +41,7 @@
  {
   "label": "SGB-T1-04 (oracle declaredShapeWins excludes constant writers again)",
   "task": "T1",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "  !sourceUIDs.any destUIDs.contains\n",
   "new": "  !sourceUIDs.any destUIDs.contains && st.output.forms.all (fun f => !f.2.isEmpty)\n",
   "targets": [
@@ -54,7 +54,7 @@
  {
   "label": "SGB-T1-05 (oracle declaredShapeWins excludes multi-axis writers again)",
   "task": "T1",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "  !sourceUIDs.any destUIDs.contains\n",
   "new": "  !sourceUIDs.any destUIDs.contains && st.output.forms.all (fun f => f.2.length ≤ 1)\n",
   "targets": [

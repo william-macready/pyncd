@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.SortedDifferential
+import Semantics.Harness.SortedDifferential
 import Semantics.OracleSortRules
 
 /-! Oracle sorts T3: the heterogeneous exact evaluator.

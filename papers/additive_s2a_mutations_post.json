@@ -176,7 +176,7 @@
  {
   "label": "P2b-i oracle destination from output.indices (forms ignored)",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "let output ← destination statement.output.origin shape assignment statement.output.forms",
   "new": "let output ← slots statement.output.origin assignment statement.output.indices",
   "targets": [
@@ -198,7 +198,7 @@
  {
   "label": "P2b-ii collisions keep last write instead of sum",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "total := total + product",
   "new": "total := product",
   "targets": [
@@ -216,7 +216,7 @@
  {
   "label": "P2b-iii coefficient sign flipped",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "value := value + coef * (p.2 : Int)",
   "new": "value := value - coef * (p.2 : Int)",
   "targets": [
@@ -238,7 +238,7 @@
  {
   "label": "P2b-iv c0 offset ignored",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "let mut value : Int := form.1",
   "new": "let mut value : Int := 0",
   "targets": [
@@ -257,7 +257,7 @@
  {
   "label": "P2b-v empty term fiber reads 1",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "pure ⟨term.origin, occurrences, total⟩",
   "new": "pure ⟨term.origin, occurrences, if occurrences.isEmpty then 1 else total⟩",
   "targets": [
@@ -278,7 +278,7 @@
  {
   "label": "P2b-vi Observation inverts output.indices for non-bare rows",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Observation.lean",
+  "file": "test/Semantics/Harness/Observation.lean",
   "old": "unless statement.output.forms == statement.output.indices.map WriteForm.single do",
   "new": "unless true do",
   "targets": [
@@ -300,7 +300,7 @@
  {
   "label": "P2b-vii out-of-range image wraps instead of failing",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "else throw (unavailable here (.writeOutOfRange slot value extent))",
   "new": "else pure (value % (extent : Int)).toNat",
   "targets": [
@@ -314,7 +314,7 @@
  {
   "label": "P2b-viii row occurrence values keep last instead of summing contracted terms",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Observation.lean",
+  "file": "test/Semantics/Harness/Observation.lean",
   "old": "(g.1, g.2 + o.value)",
   "new": "(g.1, o.value)",
   "targets": [
@@ -328,7 +328,7 @@
  {
   "label": "P2b-ix oracle support omits axes mentioned only by the forms",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "let support := statement.output.forms.flatMap WriteForm.uids ++",
   "new": "let support := [] ++",
   "targets": [
@@ -341,7 +341,7 @@
  {
   "label": "P3b-M1 collision predicate inverted (writeCollides)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "images.eraseDups.length < images.length",
   "new": "images.eraseDups.length == images.length",
   "targets": [
@@ -356,7 +356,7 @@
  {
   "label": "P3b-M2 multi-writer detection removed",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "length > 1).map decl",
   "new": "length > 100).map decl",
   "targets": [
@@ -369,7 +369,7 @@
  {
   "label": "P3b-M3 extent condition removed",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "if nonBareWrite st && declared != derived &&",
   "new": "if false && declared != derived &&",
   "targets": [
@@ -382,7 +382,7 @@
  {
   "label": "P3b-M4 native-outcome post-check removed (confirms bypassed); the masking negative must die",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "if confirms native c then return",
   "new": "if true || confirms native c then return",
   "targets": [
@@ -398,7 +398,7 @@
  {
   "label": "P3b-M5 restored occurrence-count check removed; the tamper fixture must die",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/NumericalProfile.lean",
+  "file": "test/Semantics/Harness/NumericalProfile.lean",
   "old": "unless fiber.occurrences.length == expectedCount do",
   "new": "unless true || fiber.occurrences.length == expectedCount do",
   "targets": [
@@ -411,7 +411,7 @@
  {
   "label": "P3b-M6 oracleOccurrences replaced by the empty list for non-bare rows (exactly 10 failure lines printed: possibly truncated)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Observation.lean",
+  "file": "test/Semantics/Harness/Observation.lean",
   "old": "pure ⟨row, none, ← oracleOccurrences source row⟩",
   "new": "pure ⟨row, none, []⟩",
   "targets": [
@@ -433,7 +433,7 @@
  {
   "label": "A2-M1 oracle fiber total takes the last occurrence (total := product)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "total := total + product",
   "new": "total := product",
   "targets": [
@@ -448,7 +448,7 @@
  {
   "label": "A2-M2 oracle drops the first occurrence of every fiber",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Oracle.lean",
+  "file": "test/Semantics/Harness/Oracle.lean",
   "old": "total := total + product",
   "new": "total := if occurrences.length == 1 then total else total + product",
   "targets": [
@@ -466,7 +466,7 @@
  {
   "label": "A1-M1 legacy collision binding reverted to cause-only",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "| .scatterCollision nm .. => owner nm",
   "new": "| .scatterCollision .. => true",
   "targets": [
@@ -479,7 +479,7 @@
  {
   "label": "A1-M2 checked capability binding reverted to cause-only",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "let named (context : String) := owner ((context.splitOn \": \").headD \"\")",
   "new": "let named (_ : String) := true",
   "targets": [

@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.Differential
+import Semantics.Harness.Differential
 
 /-! S2b: the differential for a selected carrier.
 

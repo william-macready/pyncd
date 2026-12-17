@@ -1,5 +1,5 @@
 import Semantics.SourceProgramFixtures
-import LeanNCD.Semantics.Source.Observation
+import Semantics.Harness.Observation
 
 /-! S2a P2b: parity fixtures for the exact oracle on affine write slots.
 

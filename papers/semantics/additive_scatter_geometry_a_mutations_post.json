@@ -106,7 +106,7 @@
  {
   "label": "SGA-T1-09 (oracle predictor back to the legacy sum formula)",
   "task": "T1",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "    ((LHSSlot.affine (.affine f.1 (f.2.map fun (coef, u) => (coef, ⟨\"\", u, .nat⟩)))).outExtent\n      (fun u => (source.source.context.axes.find? (·.uid == u)).map (·.extent))).getD 0\n",
   "new": "    (f.1 + (f.2.map fun (coef, u) =>\n      coef * ((source.source.context.axes.find? (·.uid == u)).map (fun a => (a.extent : Int))\n        |>.getD 0)).sum).toNat\n",
   "targets": [
@@ -202,7 +202,7 @@
  {
   "label": "SGA-T2-07 (oracle predictor boxes multi-axis writes)",
   "task": "T2",
-  "file": "LeanNCD/Semantics/Source/Differential.lean",
+  "file": "test/Semantics/Harness/Differential.lean",
   "old": "(f.2.filter (·.2 == u)).foldl (fun acc p => acc + p.1) 0 != 0).length ≤ 1)",
   "new": "(f.2.filter (·.2 == u)).foldl (fun acc p => acc + p.1) 0 != 0).length ≤ 2)",
   "targets": [

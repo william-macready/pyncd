@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.Oracle
+import Semantics.Harness.Oracle
 import Semantics.SourceAdmissionFixtures
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source

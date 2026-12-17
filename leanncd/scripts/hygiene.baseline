@@ -1,7 +1,6 @@
 # Ratchet baseline for check-hygiene.py: `rule path count`. Counts only go down; regenerate with --update.
 library-check LeanNCD/Bridge/AcsetCodec.lean 3
 library-check LeanNCD/Eval/Plan/Compile.lean 1
-library-check LeanNCD/Semantics/TensorLogicSemanticCoreSpike.lean 19
 process-marker LeanNCD/Acset/Io.lean 1
 process-marker LeanNCD/Algebra/Target.lean 2
 process-marker LeanNCD/Bridge/AcsetCodec.lean 2
@@ -46,9 +45,5 @@ process-marker LeanNCD/Semantics/Plan/FusionCorrectness.lean 1
 process-marker LeanNCD/Semantics/Source/Adapter.lean 1
 process-marker LeanNCD/Semantics/Source/Admission.lean 7
 process-marker LeanNCD/Semantics/Source/Carrier.lean 4
-process-marker LeanNCD/Semantics/Source/Differential.lean 2
-process-marker LeanNCD/Semantics/Source/NativeLegs.lean 1
-process-marker LeanNCD/Semantics/Source/Observation.lean 1
 process-marker LeanNCD/Semantics/Source/Program.lean 2
 process-marker LeanNCD/Semantics/Source/Schedule.lean 2
-process-marker LeanNCD/Semantics/Source/SortedDifferential.lean 1

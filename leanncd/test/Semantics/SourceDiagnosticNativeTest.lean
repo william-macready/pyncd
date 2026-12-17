@@ -1,4 +1,5 @@
 import Semantics.SourceDiagnosticFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Source.Debug
@@ -40,8 +41,8 @@ def D13 : Bool :=
 #guard D13
 
 def diagonalWrite : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .typedTensor .f64 "A" [i], .typedTensor .f64 "Y" [i, i]],
-    [.assign "Y" [.free i, .free i] (rhs [[.read "A" [.axis i]]])], {}, ∅, []⟩,
+  ⟨resolvedOf [.axis i (some 2), .typedTensor .f64 "A" [i], .typedTensor .f64 "Y" [i, i]]
+    [.assign "Y" [.free i, .free i] (rhs [[.read "A" [.axis i]]])],
     [⟨1, .input, [2]⟩, ⟨2, .output, [2, 2]⟩], [⟨1, [2], [5, 9]⟩]⟩
 
 -- D14 changes only a supplied output observation after requiring genuine four-leg agreement.
