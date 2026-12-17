@@ -1,4 +1,5 @@
 import Semantics.SourceCorrespondenceFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open SourceAdmissionFixtures SourceCorrespondenceFixtures SourceProgramFixtures
@@ -6,9 +7,9 @@ open SourceAdmissionFixtures SourceCorrespondenceFixtures SourceProgramFixtures
 namespace SourceCorrespondenceTransportTest
 
 private def transportSnapshot : SourceSnapshot :=
-  ⟨⟨[.axis k (some 3), .axis e (some 0), .axis i (some 2),
-      .tensor "A" [i, k], .tensor "Y" [i]],
-    [.assign "Y" [.free i] (rhs [[.read "A" [.axis i, .axis k]]])], {}, ∅, []⟩,
+  ⟨resolvedOf [.axis k (some 3), .axis e (some 0), .axis i (some 2),
+      .tensor "A" [i, k], .tensor "Y" [i]]
+    [.assign "Y" [.free i] (rhs [[.read "A" [.axis i, .axis k]]])],
     [⟨3, .input, [2, 3]⟩, ⟨4, .output, [2]⟩],
     [⟨3, [2, 3], [1, 2, 5, 10, 25, 45]⟩]⟩
 
@@ -296,11 +297,11 @@ def B7 : Bool :=
   transportFibers == [(some 8, 8, 8, 8), (some 80, 80, 80, 80)]
 
 private def nestedSnapshot : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .axis k (some 3), .axis e (some 0),
-      .tensor "A" [i, k], .tensor "B" [i], .tensor "S" []],
+  ⟨resolvedOf [.axis i (some 2), .axis k (some 3), .axis e (some 0),
+      .tensor "A" [i, k], .tensor "B" [i], .tensor "S" []]
     [.assign "S" []
       (rhs [[.read "A" [.axis i, .axis k], .read "B" [.axis i],
-        .read "A" [.axis i, .axis k]]])], {}, ∅, []⟩,
+        .read "A" [.axis i, .axis k]]])],
     [⟨3, .input, [2, 3]⟩, ⟨4, .input, [2]⟩, ⟨5, .output, []⟩],
     [⟨3, [2, 3], [1 / 3, 2 / 3, 5, 10, 25, 45]⟩, ⟨4, [2], [2, 7]⟩]⟩
 

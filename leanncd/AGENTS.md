@@ -232,8 +232,8 @@ Small directories without their own node: `Core/` (`Graded`, `Weave`), `Mixins/`
 `Grothendieck/`, `Instances/` (`StBr`), `Exec/` (`Uid.lean`: `UID`, `FreshM`, and the `CompileError` enum raised from `DSL/`).
 `Core`, `Mixins`, `Props`, `Grothendieck`, `Algebra` and `Instances` have no consumer outside the tower itself.
 
-**Build targets** (`lakefile.toml`): default = `LeanNCD` + `Tests`. Nondefault: `JaxExperiment`, `IndexedExecutionExperiment`, and `SemanticCoreSpike`
-(which `test/Semantics/ContractTest.lean` nevertheless imports, so the default build compiles it). **A green default build says nothing about
+**Build targets** (`lakefile.toml`): default = `LeanNCD` + `Tests`. Nondefault: `JaxExperiment` and `IndexedExecutionExperiment`
+(the `SemanticCoreSpike` library was retired in B5). **A green default build says nothing about
 JAX emission**: the one-command gate is `bash leanncd/scripts/full-build.sh` (builds all four libraries, runs `check-lean-drivers.sh`, and runs `python3 leanncd/scripts/check-build-coverage.py`, which proves every tracked `.lean` file is built, imported, a driver, or in `scripts/build-coverage.allow` with a reason). `python3 leanncd/scripts/check-hygiene.py` (also a `full-build.sh` step) is a ratchet over `LeanNCD/`: no new slice/task/finding IDs in comments, no `#eval`/`#guard`/`run_cmd` in library files, no `unseal`/`semireducible`/`unsafe`/`implemented_by`/`extern`; counts are in `scripts/hygiene.baseline` and may only go down (`--update` locks in a reduction, so a deletion commit updates it). There is no CI.
 
 ### What is and is not proved
@@ -249,7 +249,7 @@ JAX emission**: the one-command gate is `bash leanncd/scripts/full-build.sh` (bu
 | DSL | `LeanNCD/DSL/AGENTS.md` | the 12-phase pipeline order, collection/B5, state-scatter rewrite, Track A routing proofs |
 | Eval | `LeanNCD/Eval/AGENTS.md` | `LHSSlot.outExtent` sync contract, fail-loud sizing, Portfolio test patterns |
 | Eval/Plan | `LeanNCD/Eval/Plan/AGENTS.md` | storage-kind guards, binary32 boundary, write-geometry exhaustiveness, scans, JAX gates |
-| Semantics | `LeanNCD/Semantics/AGENTS.md` | typed expressions, models, machine soundness, Source admission/correspondence, differential harness |
+| Semantics | `LeanNCD/Semantics/AGENTS.md` | typed expressions, models, machine soundness, Source admission/correspondence; the differential harness is test-side (`test/Semantics/Harness/`) |
 | Base / Bridge / Acset / Algebra | their `AGENTS.md` | `brCancelPoint`/St hexagon gap; codec staging; schema/CSV split; the R=Bool XOR-ring trap |
 
 ### Entry Points

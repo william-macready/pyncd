@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.SortedDifferential
+import Semantics.Harness.SortedDifferential
 import Semantics.OracleSortRules
 import Semantics.OracleMixedFixtures
 import Semantics.OracleMixedEval

@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.SortedDifferential
+import Semantics.Harness.SortedDifferential
 
 /-! S2b: single-sort programs end to end (admission + selection -> oracle -> Core
 leg -> ExtVal observation -> tropical profile -> production bits).

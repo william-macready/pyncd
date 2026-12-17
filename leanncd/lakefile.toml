@@ -101,13 +101,18 @@ globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
          "Semantics.PlanScanHistoryTest",
          "Semantics.SourceBindingUIDTest", "Semantics.SourceBindingRenameTest",
          "Semantics.SourceBindingBoundaryTest", "Semantics.SourceBindingTest",
-         "Semantics.SourceAdmissionFixtures", "Semantics.SourceAdmissionDomainsTest",
+         "Semantics.SourceSnapshotBuilder",
+"Semantics.SourceAdmissionFixtures", "Semantics.SourceAdmissionDomainsTest",
          "Semantics.SourceAdmissionSupportTest", "Semantics.SourceAdmissionDeclarationsTest",
          "Semantics.SourceAdmissionRolesTest", "Semantics.SourceAdmissionInputsTest",
          "Semantics.SourceAdmissionRefusalsTest", "Semantics.SourceAdmissionTest",
          "Semantics.SourceRawCorrespondenceTest", "Semantics.AxiomAudit",
          "Semantics.SourceAdmissionAcceptanceTest",
          "Semantics.SourceAdmissionAffineTest",
+         "Semantics.Harness.Oracle", "Semantics.Harness.Observation",
+         "Semantics.Harness.Diagnostics", "Semantics.Harness.NumericalProfile",
+         "Semantics.Harness.NativeLegs", "Semantics.Harness.Differential",
+         "Semantics.Harness.SortedDifferential",
          "Semantics.SourceOracleTest", "Semantics.SourceOracleAffineTest",
          "Semantics.SourceOracleCarrierTest", "Semantics.SourceSortedDifferentialTest",
          "Semantics.SourceSortedAuditTest",
@@ -144,11 +149,6 @@ globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
 name = "JaxExperiment"
 srcDir = "experiments/jax_bridge"
 globs = ["EvalPlanCodegen", "ScanAffineEmitTest", "ScanIversonRefusalTest", "ScanEmptyBaseTest"]
-
-# Non-default semantic feasibility experiment; not imported by LeanNCD.
-[[lean_lib]]
-name = "SemanticCoreSpike"
-globs = ["LeanNCD.Semantics.TensorLogicSemanticCoreSpike"]
 
 # Non-default execution experiment; certified reference fixtures stay outside LeanNCD.
 [[lean_lib]]

@@ -1,4 +1,5 @@
 import Semantics.SourceDifferentialFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open SourceAdmissionFixtures
@@ -54,10 +55,9 @@ def generatedSnapshot (configuration : Configuration) : SourceSnapshot :=
     (⟨axes.length + f, shape,
       (List.range count).map fun cell =>
         ((f + 2 + (f + 1) * cell : Nat) : Rat)⟩ : InputBinding)
-  ⟨⟨declarations,
+  ⟨resolvedOf declarations
     [.assign output (axes.map LHSSlot.free)
       (rhs [(List.range factors).map fun f => .read (name f) (axes.map IdxExpr.axis)])],
-    {}, ∅, []⟩,
     (List.range factors).map (fun f => ⟨axes.length + f, .input, shape⟩) ++
       [⟨axes.length + factors, .output, shape⟩], inputs⟩
 
@@ -206,13 +206,13 @@ def F16 : Bool :=
       exactReceipt r (generatedExpected configuration)
 
 private def chain : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .axis k (some 3),
+  ⟨resolvedOf [.axis i (some 2), .axis k (some 3),
       .typedTensor .f64 "A" [i, k], .typedTensor .f64 "B" [i],
       .typedTensor .f64 "Y" [i], .typedTensor .f64 "Mid" [i],
-      .typedTensor .f64 "End" [i], .typedTensor .f64 "Spare" [i, k]],
+      .typedTensor .f64 "End" [i], .typedTensor .f64 "Spare" [i, k]]
     [.assign "Y" [.free i] (rhs [[.read "End" [.axis i]], [.read "B" [.axis i]]]),
      .assign "End" [.free i] (rhs [[.read "Mid" [.axis i], .read "B" [.axis i]]]),
-     .assign "Mid" [.free i] (rhs [[.read "A" [.axis i, .axis k]]])], {}, ∅, []⟩,
+     .assign "Mid" [.free i] (rhs [[.read "A" [.axis i, .axis k]]])],
     [⟨2, .input, [2, 3]⟩, ⟨3, .input, [2]⟩, ⟨4, .output, [2]⟩,
      ⟨5, .defined, [2]⟩, ⟨6, .output, [2]⟩, ⟨7, .defined, [2, 3]⟩],
     [⟨2, [2, 3], [1, 2, 3, 4, 5, 6]⟩, ⟨3, [2], [2, 5]⟩]⟩
@@ -244,13 +244,13 @@ private def sameFirst : AxisSpec := ⟨"same", 7, .nat⟩
 private def sameSecond : AxisSpec := ⟨"same", 19, .nat⟩
 
 private def sameNameResolved : SourceSnapshot :=
-  ⟨⟨[.axis sameFirst (some 2), .axis sameSecond (some 3),
+  ⟨resolvedOf [.axis sameFirst (some 2), .axis sameSecond (some 3),
       .typedTensor .f64 "A" [sameFirst, sameSecond],
       .typedTensor .f64 "B" [sameSecond, sameFirst],
-      .typedTensor .f64 "Y" [sameFirst, sameSecond]],
+      .typedTensor .f64 "Y" [sameFirst, sameSecond]]
     [.assign "Y" [.free sameFirst, .free sameSecond]
       (rhs [[.read "A" [.axis sameFirst, .axis sameSecond],
-             .read "B" [.axis sameSecond, .axis sameFirst]]])], {}, ∅, []⟩,
+             .read "B" [.axis sameSecond, .axis sameFirst]]])],
     [⟨2, .input, [2, 3]⟩, ⟨3, .input, [3, 2]⟩, ⟨4, .output, [2, 3]⟩],
     [⟨2, [2, 3], [2, 3, 5, 7, 11, 13]⟩,
      ⟨3, [3, 2], [17, 19, 23, 29, 31, 37]⟩]⟩

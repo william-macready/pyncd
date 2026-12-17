@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.Observation
+import Semantics.Harness.Observation
 
 namespace LeanNCD.Semantics.Source.Debug
 

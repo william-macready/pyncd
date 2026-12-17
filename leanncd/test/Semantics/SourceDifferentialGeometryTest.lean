@@ -1,4 +1,5 @@
 import Semantics.SourceDifferentialFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Source.Debug
@@ -124,8 +125,8 @@ def F4 : Bool :=
 #guard F4
 
 private def zeroOutput : SourceSnapshot :=
-  ⟨⟨[.axis k (some 0), .typedTensor .f64 "A" [k], .typedTensor .f64 "Y" [k]],
-    [.assign "Y" [.free k] (rhs [[.read "A" [.axis k]]])], {}, ∅, []⟩,
+  ⟨resolvedOf [.axis k (some 0), .typedTensor .f64 "A" [k], .typedTensor .f64 "Y" [k]]
+    [.assign "Y" [.free k] (rhs [[.read "A" [.axis k]]])],
     [⟨1, .input, [0]⟩, ⟨2, .output, [0]⟩], [⟨1, [0], []⟩]⟩
 
 private def zeroOutputRun := compareSource zeroOutput (some [2])
@@ -171,7 +172,7 @@ def F5 : Bool :=
 #guard F5
 
 private def scalarIdentity : SourceSnapshot :=
-  ⟨⟨[.typedTensor .f64 "Y" []], [.assign "Y" [] (rhs [[]])], {}, ∅, []⟩,
+  ⟨resolvedOf [.typedTensor .f64 "Y" []] [.assign "Y" [] (rhs [[]])],
     [⟨0, .output, []⟩], []⟩
 
 private def scalarIdentityRun := compareSource scalarIdentity (some [0])

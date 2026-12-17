@@ -1,4 +1,5 @@
 import Semantics.SourceProgramFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Program.Executor
@@ -28,13 +29,13 @@ private theorem canonicalCoverage (source : AdmittedSource) :
     (sourceSchedule source).keys_nodup, (sourceSchedule source).keys_complete⟩
 
 private def geometry : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .axis k (some 3), .axis e (some 0),
+  ⟨resolvedOf [.axis i (some 2), .axis k (some 3), .axis e (some 0),
       .tensor "A" [i, k], .tensor "Scalar" [], .tensor "Line" [k],
-      .tensor "Grid" [i, k], .tensor "Dead" [i], .tensor "Zero" [e]],
+      .tensor "Grid" [i, k], .tensor "Dead" [i], .tensor "Zero" [e]]
       [.assign "Scalar" [] (rhs [[]]),
        .assign "Line" [.free k] (rhs [[.read "A" [.axis i, .axis k]]]),
        .assign "Grid" [.free i, .free k] (rhs [[.read "A" [.axis i, .axis k]]]),
-       .assign "Zero" [.free e] (rhs [[]])], {}, ∅, []⟩,
+       .assign "Zero" [.free e] (rhs [[]])],
     [⟨3, .input, [2, 3]⟩, ⟨4, .defined, []⟩, ⟨5, .output, [3]⟩,
      ⟨6, .output, [2, 3]⟩, ⟨7, .defined, [2]⟩, ⟨8, .output, [0]⟩],
     [⟨3, [2, 3], [1, 2, 3, 4, 5, 6]⟩]⟩
@@ -149,11 +150,11 @@ def P8 : Bool :=
 #eval observe (omitInput 6)
 
 private def nested : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .axis k (some 3), .axis e (some 0),
-      .tensor "A" [i, k], .tensor "B" [i], .tensor "S" []],
+  ⟨resolvedOf [.axis i (some 2), .axis k (some 3), .axis e (some 0),
+      .tensor "A" [i, k], .tensor "B" [i], .tensor "S" []]
       [.assign "S" []
         (rhs [[.read "A" [.axis i, .axis k], .read "B" [.axis i],
-          .read "A" [.axis i, .axis k]]])], {}, ∅, []⟩,
+          .read "A" [.axis i, .axis k]]])],
     [⟨3, .input, [2, 3]⟩, ⟨4, .input, [2]⟩, ⟨5, .output, []⟩],
     [⟨3, [2, 3], [1 / 3, 2 / 3, 5, 10, 25, 45]⟩, ⟨4, [2], [2, 7]⟩]⟩
 

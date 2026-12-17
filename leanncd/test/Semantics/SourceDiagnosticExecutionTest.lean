@@ -1,4 +1,5 @@
 import Semantics.SourceDiagnosticFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Source.Debug LeanNCD.Semantics.Program.Executor
@@ -14,9 +15,9 @@ private theorem validatedExecution (run : SourceRun) :
   run.actual.result.execution
 
 private def cycle : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .axis e (some 0),
-      .typedTensor .f64 "C" [i], .typedTensor .f64 "Empty" [e]],
-    [.assign "C" [.free i] (rhs [[.read "C" [.axis i]]])], {}, ∅, []⟩,
+  ⟨resolvedOf [.axis i (some 2), .axis e (some 0),
+      .typedTensor .f64 "C" [i], .typedTensor .f64 "Empty" [e]]
+    [.assign "C" [.free i] (rhs [[.read "C" [.axis i]]])],
     [⟨2, .output, [2]⟩, ⟨3, .input, [0]⟩], [⟨3, [0], []⟩]⟩
 
 private def cycleRead : SourceOrigin :=

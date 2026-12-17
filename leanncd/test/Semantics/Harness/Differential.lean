@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.NativeLegs
+import Semantics.Harness.NativeLegs
 
 namespace LeanNCD.Semantics.Source.Differential
 

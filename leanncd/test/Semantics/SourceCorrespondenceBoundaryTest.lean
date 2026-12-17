@@ -1,4 +1,5 @@
 import Semantics.SourceCorrespondenceFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open SourceAdmissionFixtures SourceProgramFixtures SourceCorrespondenceFixtures
@@ -6,27 +7,27 @@ open SourceAdmissionFixtures SourceProgramFixtures SourceCorrespondenceFixtures
 namespace SourceCorrespondenceBoundaryTest
 
 private def scalar : SourceSnapshot :=
-  ⟨⟨[.tensor "L" [], .tensor "R" [], .tensor "Scalar" []],
-      [.assign "Scalar" [] (rhs [[.read "L" [], .read "R" []]])], {}, ∅, []⟩,
+  ⟨resolvedOf [.tensor "L" [], .tensor "R" [], .tensor "Scalar" []]
+      [.assign "Scalar" [] (rhs [[.read "L" [], .read "R" []]])],
     [⟨0, .input, []⟩, ⟨1, .input, []⟩, ⟨2, .output, []⟩],
     [⟨0, [], [2 / 3]⟩, ⟨1, [], [5 / 7]⟩]⟩
 
 private def zeroContraction : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .axis e (some 0),
+  ⟨resolvedOf [.axis i (some 2), .axis e (some 0),
       .tensor "Empty" [e], .tensor "B" [i], .tensor "Y" [i],
-      .tensor "Positive" [i]],
+      .tensor "Positive" [i]]
       [.assign "Y" [.free i]
         (rhs [[.read "Empty" [.axis e], .read "B" [.axis i]]]),
-       .assign "Positive" [.free i] (rhs [[.read "B" [.axis i]]])], {}, ∅, []⟩,
+       .assign "Positive" [.free i] (rhs [[.read "B" [.axis i]]])],
     [⟨2, .input, [0]⟩, ⟨3, .input, [2]⟩,
       ⟨4, .output, [2]⟩, ⟨5, .output, [2]⟩],
     [⟨2, [0], []⟩, ⟨3, [2], [2 / 3, 5 / 7]⟩]⟩
 
 private def repeatedOutput : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .tensor "L" [i], .tensor "R" [i],
-      .tensor "Diagonal" [i, i]],
+  ⟨resolvedOf [.axis i (some 2), .tensor "L" [i], .tensor "R" [i],
+      .tensor "Diagonal" [i, i]]
       [.assign "Diagonal" [.free i, .free i]
-        (rhs [[.read "L" [.axis i], .read "R" [.axis i]]])], {}, ∅, []⟩,
+        (rhs [[.read "L" [.axis i], .read "R" [.axis i]]])],
     [⟨1, .input, [2]⟩, ⟨2, .input, [2]⟩, ⟨3, .output, [2, 2]⟩],
     [⟨1, [2], [2 / 3, 5 / 7]⟩, ⟨2, [2], [3 / 5, 11 / 13]⟩]⟩
 

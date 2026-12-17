@@ -1,5 +1,7 @@
 # Expression/readiness semantic validation slice
 
+> **Note (2026-12-17, refactor program B5, commit `a05650ba`).** References below to `TensorLogicSemanticCoreSpike` / `SemanticCoreSpike` name a module that was deleted; its one used witness (`integerCoordinate_eq`) now lives in `test/Semantics/ContractTest.lean`, and the original is `git show a05650ba^:leanncd/LeanNCD/Semantics/TensorLogicSemanticCoreSpike.lean`.
+
 **Authoring verification complete.** Both final review lenses are clear; the
 execution-base finding was corrected and confirmed resolved. This plan ships
 verified artifacts, not a released implementation. See the authoring record

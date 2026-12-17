@@ -1,5 +1,6 @@
 import LeanNCD.Semantics.Source.Permutation
 import Semantics.SourceProgramFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Program.Executor
@@ -334,7 +335,7 @@ example (source : AdmittedSource)
     oldState oldComplete oldSuccess newState newComplete newSuccess
 
 private def emptyPermutationCompletes : Bool :=
-  match admitSource ⟨⟨[], [], {}, ∅, []⟩, [], []⟩ with
+  match admitSource ⟨resolvedOf [] [], [], []⟩ with
   | .error _ => false
   | .ok source =>
     let p := permuteStatements source (Equiv.refl _)

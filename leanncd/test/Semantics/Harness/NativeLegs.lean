@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.NumericalProfile
+import Semantics.Harness.NumericalProfile
 import LeanNCD.Eval.Entry
 import LeanNCD.Eval.Plan.Adapter
 

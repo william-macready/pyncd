@@ -1,5 +1,6 @@
 import Semantics.SourceDiagnosticFixtures
 import LeanNCD.Semantics.Source.Permutation
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Source.Debug
@@ -12,13 +13,12 @@ namespace SourceDiagnosticComparisonTest
 private def j : AxisSpec := ⟨"j", 19, .nat⟩
 
 private def matrixSnapshot : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .axis k (some 3), .axis j (some 4),
+  ⟨resolvedOf [.axis i (some 2), .axis k (some 3), .axis j (some 4),
       .typedTensor .f64 "W" [i, k], .typedTensor .f64 "X" [k, j],
-      .typedTensor .f64 "Y" [i, j], .typedTensor .f64 "Z" [i, j]],
+      .typedTensor .f64 "Y" [i, j], .typedTensor .f64 "Z" [i, j]]
     [.assign "Y" [.free i, .free j]
       (rhs [[.read "W" [.axis i, .axis k], .read "X" [.axis k, .axis j]]]),
      .assign "Z" [.free i, .free j] (rhs [[.read "Y" [.axis i, .axis j]]])],
-    {}, ∅, []⟩,
     [⟨3, .input, [2, 3]⟩, ⟨4, .input, [3, 4]⟩,
      ⟨5, .output, [2, 4]⟩, ⟨6, .output, [2, 4]⟩],
     [⟨3, [2, 3], [1, 2, 3, 4, 5, 6]⟩,

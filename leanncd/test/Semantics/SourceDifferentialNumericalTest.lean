@@ -1,4 +1,5 @@
 import Semantics.SourceDifferentialFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Source.Debug LeanNCD.Semantics.Source.NativeLegs
@@ -9,9 +10,9 @@ namespace SourceDifferentialNumericalTest
 
 private def scalarSnapshot (inputs : List ℚ) (terms : List (List Nat)) : SourceSnapshot :=
   let names := (List.range inputs.length).map fun index => s!"I{index}"
-  ⟨⟨names.map (fun name => .typedTensor .f64 name []) ++ [.typedTensor .f64 "O" []],
+  ⟨resolvedOf (names.map (fun name => .typedTensor .f64 name []) ++ [.typedTensor .f64 "O" []])
       [.assign "O" [] (rhs (terms.map fun term =>
-        term.map fun index => .read s!"I{index}" []))], {}, ∅, []⟩,
+        term.map fun index => .read s!"I{index}" []))],
     (List.range inputs.length).map (fun index => ⟨index, .input, []⟩) ++
       [⟨inputs.length, .output, []⟩],
     inputs.zipIdx.map fun (value, index) => ⟨index, [], [value]⟩⟩

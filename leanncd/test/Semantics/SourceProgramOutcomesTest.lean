@@ -1,4 +1,5 @@
 import Semantics.SourceProgramFixtures
+import Semantics.SourceSnapshotBuilder
 
 open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 open LeanNCD.Semantics.Program.Executor
@@ -94,8 +95,8 @@ private def endpointIs (snapshot : SourceSnapshot) (fuel : Option Nat)
   | .ok actual => actual == expected
 
 private def cycle : SourceSnapshot :=
-  ⟨⟨[.axis i (some 2), .axis e (some 0), .tensor "C" [i], .tensor "Empty" [e]],
-      [.assign "C" [.free i] (rhs [[.read "C" [.axis i]]])], {}, ∅, []⟩,
+  ⟨resolvedOf [.axis i (some 2), .axis e (some 0), .tensor "C" [i], .tensor "Empty" [e]]
+      [.assign "C" [.free i] (rhs [[.read "C" [.axis i]]])],
     [⟨2, .output, [2]⟩, ⟨3, .input, [0]⟩], [⟨3, [0], []⟩]⟩
 
 private def cycleKeys : List KeyView :=
@@ -129,8 +130,8 @@ def P10 : Bool :=
   endpointIs cycleNeighbor none cycleNeighborExpected
 
 private def scalar : SourceSnapshot :=
-  ⟨⟨[.axis e (some 0), .tensor "Input" [], .tensor "Empty" [e], .tensor "S" []],
-      [.assign "S" [] (rhs [[.read "Input" [], .read "Input" []]])], {}, ∅, []⟩,
+  ⟨resolvedOf [.axis e (some 0), .tensor "Input" [], .tensor "Empty" [e], .tensor "S" []]
+      [.assign "S" [] (rhs [[.read "Input" [], .read "Input" []]])],
     [⟨1, .input, []⟩, ⟨2, .input, [0]⟩, ⟨3, .output, []⟩],
     [⟨1, [], [3 / 2]⟩, ⟨2, [0], []⟩]⟩
 

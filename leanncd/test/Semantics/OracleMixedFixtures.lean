@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.SortedDifferential
+import Semantics.Harness.SortedDifferential
 
 /-! Oracle sorts T2: the snapshot builder shared by the mixed-sort refusal, evaluator and value
 modules (a clone of the builder observed in `papers/semantics/oracle_sorts_plan_facts.md` section 5).

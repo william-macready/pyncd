@@ -1,4 +1,4 @@
-import LeanNCD.Semantics.Source.Diagnostics
+import Semantics.Harness.Diagnostics
 
 namespace LeanNCD.Semantics.Source.NumericalProfile
 

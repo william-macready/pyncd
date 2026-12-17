@@ -5,8 +5,8 @@
 Formal semantics of tensor logic: a typed expression language, finite additive program models, a relational reference
 machine with soundness/progress theorems, a computable validated reference executor, a Part V *plan language* with
 simulation proofs (`Plan/`), and a source layer that admits a bounded fragment of the production AST and relates it to
-that semantic core. Also hosts a four-leg differential **harness** (tests, not theorems) that compares the semantic core
-against the production evaluators.
+that semantic core. The library imports no production evaluator (`Eval.*`): the four-leg differential **harness** that compares
+the semantic core against the production evaluators (tests, not theorems) lives in `test/Semantics/Harness/`, inside the `Tests` library.
 
 ## What is and is not proved (read first)
 
@@ -20,7 +20,8 @@ against the production evaluators.
 - **Production-facing guarantees** are only (a) the shared resolver seam (`Source.Adapter` calls the production
   `assignUIDs`/`resolveDecls`) and (b) the executed differential harness, which is evidence, not proof.
 - Nothing in the library outside `Semantics/` imports `LeanNCD.Semantics`; only `LeanNCD.lean` re-exports it.
-- For the assessment and roadmap (move the harness out of the library, retire the Spike, one generic adequacy theorem), see
+- The tower is a specification and differential oracle, frozen at the einsum fragment (refactor program decision D2). For the
+  assessment and roadmap (one generic adequacy theorem, `admitAffineWrite` merge), see
   [`../../docs/lean_architecture_assessment.md`](../../docs/lean_architecture_assessment.md) section 07 evidence.
 
 ## Layers and entry modules
@@ -33,8 +34,7 @@ against the production evaluators.
 | Executable machine | `ExecutableState`, `ExecutableSelection`, `ReferenceExecutor`, `RationalReference` | computational refinement of the `Step` edges (`Event.legal_step`); complete duplicate-free ordered `Executor.Schedule`; `runValidated` checks input presence first; `runFuel` is a debug API (exhausted is neither success nor failure); `run` uses a proved bound. Exact rational primitives and the closed reciprocal/square registry. No native floats, no runtime rank checker |
 | Plan layer | `Plan/*` (see `Plan/AGENTS.md`) | Part V slices 1-5: singleton/fused commands, retirement and typed same-sort buffer reuse, exact boundary layout checker, Lemma 31.2, Theorem 31.3, Lemma 32.1, bounded full-history scan (`ScanHistory`) |
 | Source layer | `Source/*` | see below |
-| Differential harness | `Source/{Oracle,Carrier,Observation,Diagnostics,NumericalProfile,NativeLegs,Differential,SortedDifferential}` | ~2,250 lines, **0 theorems**; see below |
-| Spike | `TensorLogicSemanticCoreSpike` | superseded copy of `Expr`/`Interpret`/`Readiness` with one restricted bridge to `StMat`; see below |
+| Differential harness | `test/Semantics/Harness/{Oracle,Observation,Diagnostics,NumericalProfile,NativeLegs,Differential,SortedDifferential}` (test tree); `Source/Carrier` stays here | ~2,100 lines outside the library, **0 theorems**; see below |
 
 ### Source layer
 
@@ -61,6 +61,13 @@ through the name-keyed resolver memo; certified raw-coordinate read/output witne
 
 ### Differential harness (evidence, not theorems)
 
+Location: the modules are in `test/Semantics/Harness/` (module names `Semantics.Harness.*`, listed in the `Tests` globs). They keep their
+original namespaces (`LeanNCD.Semantics.Source.Oracle`, `.NativeLegs`, `.Differential`, ...) because pinned `#guard`/`info` strings print constructor
+names; they are outside `#audit_axioms LeanNCD.Semantics` only because nothing the library imports reaches them, so do not import them from `LeanNCD/`.
+`Source/Carrier.lean` (`Oracle.Carrier`, `Oracle.SelectionError`, the carrier table) stays in the library: `SourceCause.sortSelection` (`Source.Adapter`) and
+`runSourceAt` (`Source.Schedule`) are production types that use it. So the namespace `LeanNCD.Semantics.Source.Oracle` is split across two libraries (`Carrier` in `LeanNCD`, `Harness/Oracle` in `Tests`):
+a new declaration added to it from the library can collide with a harness name and fail only the `Tests` build. The harness is also outside the hygiene ratchet (`check-hygiene.py` scans `LeanNCD/` only), so keep process markers and `#eval`/`run_cmd` out of it by hand.
+
 The four legs: the independent exact oracle (`Source.Oracle`, generic in a scalar carrier: `Oracle.Carrier` = `admits`, `ofRat`, `observe`; `0/1/⊕/⊗` from `[Semiring K]`), the Core leg (reference executor via `runSourceAt`), the production
 legacy leg (`TLProgram.eval`) and the production checked leg (`compileToScheduled` → `prepareEvalPlan` → `runPreparedDense`, `Source.NativeLegs`). Entry points: `Source.compareSource`/`renderSourceComparison` (real programs);
 `Source.SortedDifferential.compareSortedSource` is a SIBLING harness (tropical profile: finite reads integers within ±2^20, per-occurrence sum of magnitudes within 2^20, `±inf` its own class);
@@ -75,18 +82,13 @@ mixed-sort/copy-form programs: `test/Semantics/OracleMixedDifferential.lean` (`c
   `additive_b5_record.md`, `additive_s2a_record.md`, `additive_s2b_record.md`, `additive_s3b_record.md`. Scan-local multi-axis slots stay refused by capability (`multiAxisScatterLhs`). Same-LHS multi-statement programs are summed by every backend and compared by value on all four legs.
 - Parked: merging the two sibling harnesses, tropical receipt re-check and Program theorems, f32 tropical comparison.
 
-### Spike
-
-[`TensorLogicSemanticCoreSpike.lean`](TensorLogicSemanticCoreSpike.lean) (namespace `LeanNCD.TensorLogicSemanticCoreSpike`, module path `LeanNCD.Semantics.TensorLogicSemanticCoreSpike`) proves read stability and partial-store consistency for a carrier-parametric scalar fragment, with a
-restricted bridge to an existing formal `StMat`. It is **superseded** by `Expr`/`Interpret`/`Readiness`, is outside `#audit_axioms LeanNCD.Semantics` (different namespace) and is not imported by `LeanNCD`; `Semantics.ContractTest` imports it for one witness
-(`existing_stmat_seam`), so the default `Tests` target compiles it, and the explicit `SemanticCoreSpike` target remains. Plan and results: `../../../papers/semantics/tensor_logic_semantic_core_spike_{plan,record}.md`. Planned: inline that one witness and retire the module.
-
 ## Tests and audit
 
 Default `Tests` (the `Semantics.*` entries of `lakefile.toml` are the authoritative list) includes `Semantics.{Expression,Native,Contract,CollectionModel,ReferenceMachine,RankedMachine,ExecutableReference}Test`, the `Semantics.Plan*Test` modules and `Semantics.PlanFixtures`
 (see `Plan/AGENTS.md`), the `Semantics.Source*` fixture/test modules, and `Semantics.AxiomAudit`, which fails the build if any declaration under `LeanNCD.Semantics` reaches an axiom outside `propext`, `Classical.choice`, `Quot.sound` (no `sorry`, `native_decide`, new `axiom`).
-New modules must be imported by `LeanNCD/Semantics.lean` **and** live in namespace `LeanNCD.Semantics` to be audited. `#print axioms` lines inside library modules are print-only noise: the audit is the mechanism.
-Semantics tests that build `SourceSnapshot` records with anonymous constructors break whenever `ResolvedProgram` gains a field (one such addition forced 39 edits in 21 files); prefer structure-instance syntax so defaults apply.
+New modules must be imported by `LeanNCD/Semantics.lean` **and** live in namespace `LeanNCD.Semantics` to be audited: the audit sees only what `LeanNCD.Semantics` imports, so a module under `test/` is unaudited whatever its namespace. `#print axioms` lines inside library modules are print-only noise: the audit is the mechanism.
+Semantics tests build a `ResolvedProgram` only through `resolvedOf decls stmts` (`test/Semantics/SourceSnapshotBuilder.lean`); a new `ResolvedProgram` field is added there (or has a default), not in each test. The old anonymous constructors forced 39 edits in 21 files for `scanSeeds`.
+The one link from the tower to the categorical base, `existing_stmat_seam` (the realized `StMat` for `-2 i + 3` against the raw affine value), lives in `test/Semantics/ContractTest.lean`.
 
 ## Scope
 

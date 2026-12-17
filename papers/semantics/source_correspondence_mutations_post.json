@@ -310,7 +310,7 @@
   {
     "label": "T5-F11-F12-final-only-envelope (supplementary payload profile guard)",
     "task": "T5",
-    "file": "LeanNCD/Semantics/Source/NumericalProfile.lean",
+    "file": "test/Semantics/Harness/NumericalProfile.lean",
     "old": "  let checked \u2190 checkOracle source result",
     "new": "  let rows \u2190 (Debug.normalizeOracle source result).mapError\n    (fun error => .receipt { origin := error.origin } (.normalization error))\n  let mut values := []\n  for tensor in result.tensors do\n    for (value, cell) in tensor.values.zipIdx do\n      values := values ++ [\u2190 checkValue\n        { origin := { side := .declaration, declaration := some tensor.declaration },\n          cell := some cell } .tensorCell value]\n  let checked := (rows, values)",
     "targets": [
@@ -325,7 +325,7 @@
   {
     "label": "T5-D6-trace-index-zip-without-occurrence-key-normalization",
     "task": "T5",
-    "file": "LeanNCD/Semantics/Source/Observation.lean",
+    "file": "test/Semantics/Harness/Observation.lean",
     "old": "  rows.mergeSort fun a b => occurrenceKeyLE a.key b.key",
     "new": "  rows",
     "targets": [
@@ -339,7 +339,7 @@
   {
     "label": "T5-D7 wrong differing coordinate",
     "task": "T5",
-    "file": "LeanNCD/Semantics/Source/Differential.lean",
+    "file": "test/Semantics/Harness/Differential.lean",
     "old": "    else pure (.disagreement (.cell binding coordinate expected comparison))",
     "new": "    else pure (.disagreement (.cell binding (List.replicate coordinate.length 0) expected comparison))",
     "targets": [
@@ -353,7 +353,7 @@
   {
     "label": "T5-D8 prefix shape comparison",
     "task": "T5",
-    "file": "LeanNCD/Semantics/Source/Diagnostics.lean",
+    "file": "test/Semantics/Harness/Diagnostics.lean",
     "old": "      if l.shape != r.shape then return .disagreement (.shape l r)",
     "new": "      if l.shape != r.shape && l.values.take r.values.length != r.values then\n        return .disagreement (.shape l r)",
     "targets": [
@@ -367,7 +367,7 @@
   {
     "label": "T5-D9 original source ordinal dropped",
     "task": "T5",
-    "file": "LeanNCD/Semantics/Source/Observation.lean",
+    "file": "test/Semantics/Harness/Observation.lean",
     "old": "  \u27e8\u27e8tag.original, outputAssignments tag.statement o.2.val\u27e9, o.1.val,",
     "new": "  \u27e8\u27e8o.1.val, outputAssignments tag.statement o.2.val\u27e9, o.1.val,",
     "targets": [
@@ -381,7 +381,7 @@
   {
     "label": "T5 checked compile/preparation/runtime renderer causes collapsed (D11-D13)",
     "task": "T5",
-    "file": "LeanNCD/Semantics/Source/Differential.lean",
+    "file": "test/Semantics/Harness/Differential.lean",
     "old": "  | .sourceCompilation error =>\n    s!\"checked sourceCompilation: cause={repr error.cause}\\nwarningAvailability={repr error.warnings}\\nmappings={repr error.mappings}\"\n  | .preparation error =>\n    s!\"checked preparation: cause={renderPreparationCause error.original.cause}\\nwarnings={error.original.warnings.map toString}\\nmappings={repr error.mappings}\"\n  | .runtime error =>\n    s!\"checked runtime: cause={repr error.original.cause}\\nwarnings={error.original.warnings.map toString}\\nmappings={repr error.mappings}\"",
     "new": "  | .sourceCompilation _ | .preparation _ | .runtime _ =>\n    \"checked failure: cause=backendFailure\"",
     "targets": [
@@ -398,7 +398,7 @@
   {
     "label": "T5-D15 successful native observation discards stored warnings",
     "task": "T5",
-    "file": "LeanNCD/Semantics/Source/NativeLegs.lean",
+    "file": "test/Semantics/Harness/NativeLegs.lean",
     "old": "  return \u27e8report, .ok outputs, .unobserved .noBackendInternalHook\u27e9",
     "new": "  return \u27e8{ report with warnings := [] }, .ok outputs, .unobserved .noBackendInternalHook\u27e9",
     "targets": [
@@ -412,7 +412,7 @@
   {
     "label": "T5-D14 guessed native body causal localization without a hook",
     "task": "T5",
-    "file": "LeanNCD/Semantics/Source/Differential.lean",
+    "file": "test/Semantics/Harness/Differential.lean",
     "old": "def nativeLocalization : Localization :=\n  { body := .unobserved .noBackendInternalHook,",
     "new": "def nativeLocalization : Localization :=\n  { body := .observedDisagreement,",
     "targets": [
@@ -426,7 +426,7 @@
   {
     "label": "T6-F4 diagonal write wrongly refused by repeated-output UID guard",
     "task": "T6",
-    "file": "LeanNCD/Semantics/Source/NumericalProfile.lean",
+    "file": "test/Semantics/Harness/NumericalProfile.lean",
     "old": "    unless output.elementType == .f64 do\n      throw (.structural (.usedDType statement.output.origin output.name output.elementType))",
     "new": "    unless output.elementType == .f64 && (statement.output.indices.length == statement.output.indices.dedup.length) do\n      throw (.structural (.usedDType statement.output.origin output.name output.elementType))",
     "targets": [
@@ -441,7 +441,7 @@
   {
     "label": "T6-F5 independent oracle zero-domain assignment made singleton",
     "task": "T6",
-    "file": "LeanNCD/Semantics/Source/Oracle.lean",
+    "file": "test/Semantics/Harness/Oracle.lean",
     "old": "    (List.range a.extent).flatMap fun i => (assignments rest).map ((a.uid, i) :: \u00b7)",
     "new": "    (List.range (max 1 a.extent)).flatMap fun i => (assignments rest).map ((a.uid, i) :: \u00b7)",
     "targets": [
@@ -456,7 +456,7 @@
   {
     "label": "T6-F8 independent oracle packing transposed",
     "task": "T6",
-    "file": "LeanNCD/Semantics/Source/Oracle.lean",
+    "file": "test/Semantics/Harness/Oracle.lean",
     "old": "  go shape coordinate 0 0",
     "new": "  go shape.reverse coordinate.reverse 0 0",
     "targets": [
@@ -484,7 +484,7 @@
   {
     "label": "T6-zero-normalization-removed (F11 comparison-only injected signed-zero observation)",
     "task": "T6",
-    "file": "LeanNCD/Semantics/Source/NumericalProfile.lean",
+    "file": "test/Semantics/Harness/NumericalProfile.lean",
     "old": "def normalizeZeroBits (bits : UInt64) : UInt64 :=\n  if bits &&& 0x7fffffffffffffff == 0 then 0 else bits",
     "new": "def normalizeZeroBits (bits : UInt64) : UInt64 :=\n  bits",
     "targets": [
@@ -499,7 +499,7 @@
   {
     "label": "T6-policy-f32-source-silently-rewritten-to-f64 (F13)",
     "task": "T6",
-    "file": "LeanNCD/Semantics/Source/NativeLegs.lean",
+    "file": "test/Semantics/Harness/NativeLegs.lean",
     "old": "def NativeSource.program (source : NativeSource) : TLProgram :=\n  \u27e8source.snapshot.resolved.decls, source.snapshot.resolved.stmts\u27e9",
     "new": "def NativeSource.program (source : NativeSource) : TLProgram :=\n  \u27e8source.snapshot.resolved.decls.map (fun declaration => match declaration with\n    | .tensor name axes | .typedTensor .f32 name axes => .typedTensor .f64 name axes\n    | other => other), source.snapshot.resolved.stmts\u27e9",
     "targets": [
@@ -513,7 +513,7 @@
   {
     "label": "T6-policy-multiple-definitions-falsely-marked-shared (F14/F15)",
     "task": "T6",
-    "file": "LeanNCD/Semantics/Source/NumericalProfile.lean",
+    "file": "test/Semantics/Harness/NumericalProfile.lean",
     "old": "    unless previous.isEmpty do\n      throw (.structural (.crossStatementOverwrite output.declaration\n        (previous.map Prod.snd ++ [statement.output.origin])))",
     "new": "    unless previous.isEmpty || previous.all (fun definition => definition.1 == output.declaration) do\n      throw (.structural (.crossStatementOverwrite output.declaration\n        (previous.map Prod.snd ++ [statement.output.origin])))",
     "targets": [
@@ -528,7 +528,7 @@
   {
     "label": "T6-F18 independent oracle slots merge actual UID into first assignment",
     "task": "T6",
-    "file": "LeanNCD/Semantics/Source/Oracle.lean",
+    "file": "test/Semantics/Harness/Oracle.lean",
     "old": "    match assignment.find? (fun p => p.1 == uid) with",
     "new": "    match assignment.head? with",
     "targets": [

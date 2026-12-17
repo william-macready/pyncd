@@ -93,7 +93,7 @@
  {
   "label": "T3-M2 published cell replaced by observe of the zero (killed by #guard_msgs Core-leg rows)",
   "task": "T3",
-  "file": "LeanNCD/Semantics/Source/Observation.lean",
+  "file": "test/Semantics/Harness/Observation.lean",
   "old": "(c.published ⟨t, layout.enumerate p⟩).map obs⟩",
   "new": "(c.published ⟨t, layout.enumerate p⟩).map (fun _ => obs 0)⟩",
   "targets": [
@@ -109,7 +109,7 @@
  {
   "label": "T4-M1 tropical profile bound adds by multiplying (killed by #guard_msgs envelope-trip classification row)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "bound := bound + |q|",
   "new": "bound := bound * |q|",
   "targets": [
@@ -122,7 +122,7 @@
  {
   "label": "T4-M2 negInf and posInf bit constants swapped (killed by #guard bits pin, no classification row)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "  | .negInf => 0xFFF0000000000000\n  | .posInf => 0x7FF0000000000000",
   "new": "  | .negInf => 0x7FF0000000000000\n  | .posInf => 0xFFF0000000000000",
   "targets": [
@@ -188,7 +188,7 @@
  {
   "label": "T4-M2b negInf and posInf bit constants swapped (killed by the extent-0 classification rows against production)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "  | .negInf => 0xFFF0000000000000\n  | .posInf => 0x7FF0000000000000",
   "new": "  | .negInf => 0x7FF0000000000000\n  | .posInf => 0xFFF0000000000000",
   "targets": [
@@ -202,7 +202,7 @@
  {
   "label": "T4-M3 multi-factor confirmer drops the declaration binding (killed by the other-tensor mismatch guard)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "          some l.declaration == origin.declaration && some c.declaration == origin.declaration",
   "new": "          true",
   "targets": [
@@ -215,7 +215,7 @@
  {
   "label": "T4-M4 scatter-fill confirmer accepts any tensor name (killed by the wrong-origin and both mixed-native guards)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "      let owner := Differential.ownedBy native origin.declaration",
   "new": "      let owner : String → Bool := fun _ => true",
   "targets": [
@@ -231,7 +231,7 @@
  {
   "label": "T4-M5 scatter-fill confirmer accepts a cause-only checked leg (killed ONLY by the mixed-native guard with the other tensor's checked leg)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "                owner ((context.splitOn \": \").headD \"\")",
   "new": "                true",
   "targets": [
@@ -244,7 +244,7 @@
  {
   "label": "T4-M6 scatter-fill confirmer accepts a cause-only legacy leg (killed ONLY by the mixed-native guard with the other tensor's legacy leg)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "            | .scatterFillNotIdentity name _ => owner name",
   "new": "            | .scatterFillNotIdentity name _ => true",
   "targets": [
@@ -257,7 +257,7 @@
  {
   "label": "T4-M7 multi-factor confirmer accepts legs with different first mismatches (killed ONLY by the same-first-mismatch guard)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "            l.coordinate == c.coordinate && l.observed == c.observed",
   "new": "            true",
   "targets": [
@@ -270,7 +270,7 @@
  {
   "label": "T4-M8 unexplainedAgree treats a mismatch as agreement (killed ONLY by the corrupted-cell guard)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "    | .ok none => true\n    | _ => false\n  | .error _ => false",
   "new": "    | .ok none => true\n    | _ => true\n  | .error _ => false",
   "targets": [
@@ -283,7 +283,7 @@
  {
   "label": "T4-M9 compareSortedSource skips the unexplained-tensors check (killed ONLY by the zero-factor beside multi-factor row)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "(match c with | .tropicalMultiFactor _ => othersAgree | _ => true)",
   "new": "true",
   "targets": [
@@ -296,7 +296,7 @@
  {
   "label": "T4-M10 only the head condition is confirmed (killed ONLY by the statement-order row)",
   "task": "T4",
-  "file": "LeanNCD/Semantics/Source/SortedDifferential.lean",
+  "file": "test/Semantics/Harness/SortedDifferential.lean",
   "old": "conditions.find? fun c =>",
   "new": "conditions.head?.filter fun c =>",
   "targets": [

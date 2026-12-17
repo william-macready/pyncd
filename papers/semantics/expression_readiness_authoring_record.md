@@ -1,5 +1,7 @@
 # Expression/readiness authoring record
 
+> **Note (2026-12-17, refactor program B5, commit `a05650ba`).** References below to `TensorLogicSemanticCoreSpike` / `SemanticCoreSpike` name a module that was deleted; its one used witness (`integerCoordinate_eq`) now lives in `test/Semantics/ContractTest.lean`, and the original is `git show a05650ba^:leanncd/LeanNCD/Semantics/TensorLogicSemanticCoreSpike.lean`.
+
 ## Status and ownership
 
 Fresh-context authoring dispatch B writes the
