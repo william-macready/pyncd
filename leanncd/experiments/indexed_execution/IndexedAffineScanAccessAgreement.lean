@@ -2,6 +2,7 @@ import IndexedAffineScanRead
 import IndexedAffineScanConstruction
 import LeanNCD.Semantics.RationalReference
 import Semantics.AxiomAudit
+import Mathlib.Data.List.GetD
 
 namespace IndexedExecutionExperiment.AffineScan.AccessAgreement
 

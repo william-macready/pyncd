@@ -1,4 +1,5 @@
 import LeanNCD.Acset.SBrInstance
+import Batteries.Lean.Except   -- `DecidableEq (Except ε α)`, hence `==` on decode results
 
 /-!
 # CSV codec for acset interop (Milestone F)

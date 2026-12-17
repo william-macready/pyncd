@@ -117,7 +117,7 @@ def producerMatch : SourceContractMatch producer producerSchedule
 
 def readPre (c : Coord srcShape) : Expr RationalReference.Carrier
     consumerDeclarations RationalReference.registry Γ (.scalar ()) :=
-  .read 0 ⟨pointPolicy, fun _ => Coord.raw c, fun _ => .at c,
+  .read (0 : Declarations.Tensor consumerDeclarations) ⟨pointPolicy, fun _ => Coord.raw c, fun _ => .at c,
     fun _ => pointPolicy.inBounds c⟩
 
 def firstPoint : Coord srcShape := p

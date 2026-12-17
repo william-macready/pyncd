@@ -1,6 +1,7 @@
 import LeanNCD.DSL.Ast
 import LeanNCD.DSL.Target
 import Std.Data.HashMap
+import Mathlib.Data.Finset.Basic
 
 namespace LeanNCD
 open Std
