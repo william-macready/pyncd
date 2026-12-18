@@ -3,7 +3,7 @@
 # Lean generators and fails if any of them exits non-zero.
 #
 # Why: the drivers are `lake env lean --run` scripts outside every Lake target (`JaxExperiment` globs
-# only `EvalPlanCodegen`), so `lake build` never touches them. A precision-default or signature change
+# only the generator, its fixtures/tests and three scan tests), so `lake build` never touches them. A precision-default or signature change
 # breaks them at RUN time (a typed rejection from `prepareEvalPlan`, not a type error), so merely
 # typechecking them would not catch it. The F32 default flip broke all four silently.
 # Run it whenever a precision default, a storage rule or an `InputSignature` constructor changes.

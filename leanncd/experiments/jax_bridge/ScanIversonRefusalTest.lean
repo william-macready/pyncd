@@ -11,7 +11,7 @@ Iverson lift neither does the emitter: `renderScanNode` emits the factor's stati
 iteration coordinate, decided by `iversonIncludeTable`) in a real sum-product scan block. The step block's
 table is the WHOLE step-major iteration box (`[l, j]`, one row per step), which the Python runtime slices
 per step (`_run_scan_node`). The file keeps its historical name (it pinned the former refusal). The
-einsum candidate path (`requireNoIverson`) still refuses; that is pinned in `EvalPlanCodegen.lean`.
+einsum candidate path (`requireNoIverson`) still refuses; that is pinned in `EvalPlanCodegenTest.lean`.
 -/
 
 namespace ScanIversonRefusalTest

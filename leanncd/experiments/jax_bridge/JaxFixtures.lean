@@ -7,6 +7,8 @@ The plans and assignments that both `EvalPlanCodegenTest` and the smoke drivers
 (`EvalPlanMaxPlusSmoke`, `EvalPlanAffineSmoke32`) build from. They were embedded in
 `EvalPlanCodegen.lean` before refactor-program B7; the generator no longer carries any test or
 fixture. Donors are named in each docstring or comment; the fixtures keep their original text.
+`scalarRead` is used only by the test (the drivers build their own local one); it stayed here because
+moving it back would shift every located `expect` in the live JAX manifests.
 -/
 
 namespace JaxBridge
@@ -38,9 +40,9 @@ def scalarRead : ReadPlan :=
   { sourceSlot := 0, map := { coeffs := #[], bias := #[] }
   , sourceShape := #[], oobPolicy := .zeroPad }
 
-/-- `lowerAssign` rejects with exactly `expected` AND `validateEinsum` rejects the candidate the
-    conversion builds for the same assignment — `einsumRenderAgrees`, fixture 12's own agreement
-    helper, reused unchanged for the extent rule. -/
+/-- Zero-pad label-extent fixtures (`padSigs`, `padRead`, `padAssign`): a source of extent `srcExtent`
+    read through the identity map into a size-3 iteration. `padAssign 2` is the mismatched case the
+    einsum door refuses (`labelExtentMismatch`); `EvalPlanCodegenTest` pins it. -/
 def padSigs (srcExtent : Nat) : Array TensorSignature :=
   #[ { shape := #[srcExtent], dtype := .f64 }, { shape := #[3], dtype := .f64 } ]
 
