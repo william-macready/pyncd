@@ -289,38 +289,6 @@ def capabilityPreflight (sched : ScheduledProgram) : Except CapabilityError Unit
 open Std
 open LeanNCD.Eval (ShapeError EvalWarning EvalError EvalFailure termAxisUIDs)
 
-private def liftCapability (warnings : List EvalWarning) :
-    Except CapabilityError α → Except PlanCompileFailure α
-  | .ok a => .ok a
-  | .error e => .error { cause := .capability e, warnings }
-
-private def liftShape (warnings : List EvalWarning) :
-    Except ShapeError α → Except PlanCompileFailure α
-  | .ok a => .ok a
-  | .error e => .error { cause := .shape e, warnings }
-
-private def liftPlanError (warnings : List EvalWarning) :
-    Except PlanStepError α → Except PlanCompileFailure α
-  | .ok a => .ok a
-  | .error e => .error { cause := .invalidPlan e, warnings }
-
-private def liftBindings (warnings : List EvalWarning) :
-    Except BindingsError α → Except PlanCompileFailure α
-  | .ok a => .ok a
-  | .error e => .error { cause := .bindings e, warnings }
-
-private def liftNonlin (warnings : List EvalWarning) :
-    Except NonlinCompileError α → Except PlanCompileFailure α
-  | .ok a => .ok a
-  | .error e => .error { cause := .nonlin e, warnings }
-
-/-- The `throw`-site counterpart of the `lift*` family above, for the one phase that raises its own
-    errors directly rather than adapting another checker's `Except`: `compileScan` builds a
-    `ScanCompileError` at dozens of sites and has no upstream `Except` to lift, so a value
-    constructor reads better there than a `lift` wrapper around `throw`. -/
-private def scanErr (warnings : List EvalWarning) (e : ScanCompileError) : PlanCompileFailure :=
-  { cause := .scan e, warnings }
-
 /-- A pinned literal on a scan state's ADVANCING dimension names a history slot, so outside
     `[0, extent)` it is an error rather than a zero-pad (free, shifted and non-advancing-dimension
     reads keep the pad). `statePinOutOfRange` is the pure rule. The rule covers a plain statement AND
@@ -330,10 +298,10 @@ private def scanErr (warnings : List EvalWarning) (e : ScanCompileError) : PlanC
     statement's own compute half (a read's `sourceSlot` is already an outer slot: `outerSlot` is
     `some`), and by `checkScanBlockStatePins`, whose block-local read `sourceSlot` is a capture input
     index that `outerSlot` maps to the outer slot it captures (`none`: not an outer slot). -/
-private def checkPlainStatePins (warnings : List EvalWarning)
+private def checkPlainStatePins
     (stateSlotInfo : HashMap TensorSlot (String × Array Nat)) (stmtIdx : Nat)
     (plan : AssignPlan) (outerSlot : TensorSlot → Option TensorSlot := some) :
-    Except PlanCompileFailure Unit := do
+    Except PlanCompileCause Unit := do
   for ti in [0 : plan.terms.size] do
     let t := plan.terms.getD ti default
     for (fi, f) in t.readFactorsIndexed do
@@ -344,7 +312,7 @@ private def checkPlainStatePins (warnings : List EvalWarning)
             let bias := f.map.bias.getD d 0
             let extent := f.sourceShape.getD d 0
             if statePinOutOfRange (f.map.coeffs.getD d #[]) bias extent then
-              throw (scanErr warnings
+              throw (PlanCompileCause.scan
                 (.plainStatePinOutOfRange stateName stmtIdx ti fi d bias extent))
 
 /-- The block half of the pinned-read rule (`checkPlainStatePins`): a scan's base block and step block
@@ -353,9 +321,9 @@ private def checkPlainStatePins (warnings : List EvalWarning)
     assignment, and `stmtIdx` is the `.scan`'s statement index. Called before this scan's own states
     enter `stateSlotInfo`, so only earlier scans' states are consulted; the scan's own states are
     `.state` captures (not `.external`), checked by `stateReadCausalGuarded`. -/
-private def checkScanBlockStatePins (warnings : List EvalWarning)
+private def checkScanBlockStatePins
     (stateSlotInfo : HashMap TensorSlot (String × Array Nat)) (stmtIdx : Nat)
-    (raw : RawScanPlan) : Except PlanCompileFailure Unit := do
+    (raw : RawScanPlan) : Except PlanCompileCause Unit := do
   for (blk, caps) in [(raw.baseBlock, raw.baseCaptures), (raw.stepBlock, raw.stepCaptures)] do
     let outer (s : TensorSlot) : Option TensorSlot :=
       (caps.find? (·.inputSlot == s)).bind (fun c =>
@@ -364,7 +332,7 @@ private def checkScanBlockStatePins (warnings : List EvalWarning)
       -- A scratch scatter's reads live in its `compute` half (`BlockStep.assign?` is `none` for it).
       let a? := match step with | .scatter s => some s.compute | _ => step.assign?
       if let some a := a? then
-        checkPlainStatePins warnings stateSlotInfo stmtIdx a outer
+        checkPlainStatePins stateSlotInfo stmtIdx a outer
 
 /-- External names in first-seen-read order, DERIVED from `sched.stmts` (reads minus produced) by
     the shared `orderedExternalNames` (`DSL/Pipeline/ScheduledValidation.lean`) — the same calculation
@@ -692,11 +660,11 @@ structure ResidualDest where
     scan-context nor an output axis, by construction of whoever builds the pin set. Violating this
     would desync `outputPos`/`reductionPos` (computed from `outputUids`/`reduction`'s own lengths)
     from `iterationShape` (computed from the pin-filtered residual basis). -/
-private def residualizeAssignment (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+private def residualizeAssignment (sizes : HashMap UID Nat)
     (stmtName : String) (site : ResidualSite)
     (resolveSource : String → TensorSlot × Array Nat) (isBoolSlot : TensorSlot → Bool)
     (dest : ResidualDest) (rhs : RHSExpr) :
-    Except PlanCompileFailure AssignPlan := do
+    Except PlanCompileCause AssignPlan := do
   let { contextUids, contextShape, outputUids, pins } := site
   let terms := rhs.body.terms
   let destIsBool := dest.dtype == .bool
@@ -716,7 +684,7 @@ private def residualizeAssignment (sizes : HashMap UID Nat) (warnings : List Eva
     let reductionUids := contractedUids.filter (fun u => (pins[u]?).isNone)
     let residualUids := contextUids ++ outputUids ++ reductionUids
     let iterationShape ←
-      liftShape warnings (residualUids.toArray.mapM (resolveSizeOrFail sizes (.assignContracted stmtName)))
+      Except.mapError PlanCompileCause.shape (residualUids.toArray.mapM (resolveSizeOrFail sizes (.assignContracted stmtName)))
     let contextPos : Array Nat := Array.range contextUids.length
     let outputPos : Array Nat := (Array.range outputUids.length).map (· + contextUids.length)
     let reductionPos : Array Nat :=
@@ -842,10 +810,10 @@ private structure CompiledScan where
     genuinely spans the FULL history extent. Reads are unaffected either way — affine rows come from
     `idxToRow`, not from sizes — so an external read `X[l]` still gathers `X` at the current
     coordinate with its own declared `sourceShape`. -/
-private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
+private def compileScan (sizes : HashMap UID Nat)
     (declEnv : DeclEnv) (scanName : String) (axes : List AxisSpec) (base recur : List Stmt)
     (outerSigs : Array TensorSignature) (slotOf : HashMap String TensorSlot) :
-    Except PlanCompileFailure CompiledScan := do
+    Except PlanCompileCause CompiledScan := do
   ---------------------------------------------------------------------------
   -- Phase 0: context axes and extents.
   ---------------------------------------------------------------------------
@@ -853,14 +821,14 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
   let ctxUids : List UID := axes.map (·.uid)
   match firstDuplicateUID ctxUids with
   | some u =>
-      throw (scanErr warnings
+      throw (PlanCompileCause.scan
         (.duplicateContextAxis scanName ((ctxUids.findIdx? (· == u)).getD 0) u))
   | none => pure ()
   let historyExtents : Array Nat ←
-    liftShape warnings (axesA.mapM (fun a => resolveSizeOrFail sizes (.scanIteration a.name) a.uid))
+    Except.mapError PlanCompileCause.shape (axesA.mapM (fun a => resolveSizeOrFail sizes (.scanIteration a.name) a.uid))
   for h : i in [0 : historyExtents.size] do
     if historyExtents[i] == 0 then
-      throw (scanErr warnings (.scanAxisZeroExtent scanName i ((axesA.getD i default).uid)))
+      throw (PlanCompileCause.scan (.scanAxisZeroExtent scanName i ((axesA.getD i default).uid)))
   let stepExtents : Array Nat := historyExtents.map (· - 1)
   let numAxes := axesA.size
   let stepSizes : HashMap UID Nat := (Array.range numAxes).foldl
@@ -874,32 +842,32 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
   -- (`algebraForDest`) and its bool -> tropical read cast (`residualizeAssignment`'s `agg`) below
   -- both follow the state's sort; `Phase 6`'s `initValue` reads the same `scanStateAlgebra`.
   let (base, recur) := scanStateStmts declEnv base recur
-  let baseParts ← liftCapability warnings (base.toArray.mapM (scanPartsOrFail "scan base"))
+  let baseParts ← Except.mapError PlanCompileCause.capability (base.toArray.mapM (scanPartsOrFail "scan base"))
   let recurParts ←
-    liftCapability warnings (recur.toArray.mapM (scanPartsOrFail "scan recurrence"))
+    Except.mapError PlanCompileCause.capability (recur.toArray.mapM (scanPartsOrFail "scan recurrence"))
   let mut stateNames : Array String := #[]
   for h : bi in [0 : baseParts.size] do
     let (nm, _, _, _) := baseParts[bi]
     unless stateNames.contains nm do stateNames := stateNames.push nm
-  if stateNames.isEmpty then throw (scanErr warnings (.noPersistentState scanName))
+  if stateNames.isEmpty then throw (PlanCompileCause.scan (.noPersistentState scanName))
   -- base slot discipline: no `.iterNext`, every pin names a context axis, no repeated axis.
   let mut baseOf : HashMap String (Array (Nat × List LHSSlot)) := {}
   for h : bi in [0 : baseParts.size] do
     let (nm, slots, _, _) := baseParts[bi]
     for sl in slots do
       match sl with
-      | .iterNext a => throw (scanErr warnings (.iterNextInBaseBlock scanName nm bi a.uid))
+      | .iterNext a => throw (PlanCompileCause.scan (.iterNextInBaseBlock scanName nm bi a.uid))
       | .iterAt a _ =>
           unless (ctxIndexOf a.uid).isSome do
-            throw (scanErr warnings (.pinnedAxisNotContext scanName nm bi a.uid))
+            throw (PlanCompileCause.scan (.pinnedAxisNotContext scanName nm bi a.uid))
       | .affine e =>
           let (_, cs) := idxAffineForm e
           for (_, u) in cs do
             if (ctxIndexOf u).isSome then
-              throw (scanErr warnings (.contextAxisAsAffineOutput scanName nm true bi u))
+              throw (PlanCompileCause.scan (.contextAxisAsAffineOutput scanName nm true bi u))
       | _ => pure ()
     match firstDuplicateUID (scanPlacementUids slots) with
-    | some u => throw (scanErr warnings (.duplicateAxisInLhs scanName nm true bi u))
+    | some u => throw (PlanCompileCause.scan (.duplicateAxisInLhs scanName nm true bi u))
     | none => pure ()
     baseOf := baseOf.insert nm ((baseOf.getD nm #[]).push (bi, slots))
   -- recurrence classification: state result (all-axis `.iterNext`) vs block-local scratch.
@@ -909,34 +877,34 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     let (nm, slots, rhs, isScatter) := recurParts[ri]
     for sl in slots do
       match sl with
-      | .iterAt a _ => throw (scanErr warnings (.iterAtInStepBlock scanName nm ri a.uid))
+      | .iterAt a _ => throw (PlanCompileCause.scan (.iterAtInStepBlock scanName nm ri a.uid))
       | .affine e =>
           let (_, cs) := idxAffineForm e
           for (_, u) in cs do
             if (ctxIndexOf u).isSome then
-              throw (scanErr warnings (.contextAxisAsAffineOutput scanName nm false ri u))
+              throw (PlanCompileCause.scan (.contextAxisAsAffineOutput scanName nm false ri u))
       | _ => pure ()
     -- A repeated axis (`Up[2*j, j]`) is a diagonal placement, admitted for a SCRATCH scatter only:
     -- the top-level `ScatterPlan` placement handles it (`scatterPlacementOrFail`) and a scatter's
     -- ⊕ fold defines its collisions. A state row or a non-scatter statement still refuses it.
     unless isScatter && !stateNames.contains nm do
       match firstDuplicateUID (scanPlacementUids slots) with
-      | some u => throw (scanErr warnings (.duplicateAxisInLhs scanName nm false ri u))
+      | some u => throw (PlanCompileCause.scan (.duplicateAxisInLhs scanName nm false ri u))
       | none => pure ()
     let advancing : List UID :=
       slots.filterMap (fun sl => match sl with | .iterNext a => some a.uid | _ => none)
     if stateNames.contains nm then
       if advancing.isEmpty then
-        throw (scanErr warnings (.stateResultNotAdvancing scanName nm ri))
+        throw (PlanCompileCause.scan (.stateResultNotAdvancing scanName nm ri))
       unless advancing.length == numAxes && ctxUids.all (fun u => advancing.contains u) do
-        throw (scanErr warnings (.partialAdvancingResult scanName nm ri advancing.length numAxes))
+        throw (PlanCompileCause.scan (.partialAdvancingResult scanName nm ri advancing.length numAxes))
       match resultOf[nm]? with
       | some (firstRi, _) =>
-          throw (scanErr warnings (.duplicateStateResult scanName nm firstRi ri))
+          throw (PlanCompileCause.scan (.duplicateStateResult scanName nm firstRi ri))
       | none => resultOf := resultOf.insert nm (ri, slots)
     else
       unless advancing.isEmpty do
-        throw (scanErr warnings (.orphanAdvancingResult scanName nm ri))
+        throw (PlanCompileCause.scan (.orphanAdvancingResult scanName nm ri))
       for sl in slots do
         match sl with
         | .free a | .freeNorm a =>
@@ -951,13 +919,13 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
             -- context axis is admitted there by design, not a case needing rejection (only a base
             -- write anchored nowhere at the boundary is rejected, in Phase 5).
             if (ctxIndexOf a.uid).isSome then
-              throw (scanErr warnings (.contextAxisAsFreeOutput scanName nm ri a.uid))
+              throw (PlanCompileCause.scan (.contextAxisAsFreeOutput scanName nm ri a.uid))
         | _ => pure ()
       match scratchOf[nm]? with
-      | some firstRi => throw (scanErr warnings (.duplicateScratchProducer scanName nm firstRi ri))
+      | some firstRi => throw (PlanCompileCause.scan (.duplicateScratchProducer scanName nm firstRi ri))
       | none => scratchOf := scratchOf.insert nm ri
   for st in stateNames do
-    unless (resultOf[st]?).isSome do throw (scanErr warnings (.orphanBaseState scanName st))
+    unless (resultOf[st]?).isSome do throw (PlanCompileCause.scan (.orphanBaseState scanName st))
   ---------------------------------------------------------------------------
   -- Phase 2: per-state geometry — rank, UID-to-dimension mapping, complete-history shape.
   ---------------------------------------------------------------------------
@@ -984,7 +952,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
       | none => rank? := some slots.length
       | some r =>
           unless r == slots.length do
-            throw (scanErr warnings
+            throw (PlanCompileCause.scan
               (.inconsistentStateRank scanName st isBase sidx r slots.length))
       let outputUids := scanOutputUids slots
       let (placementCoeffs, placementBias) :=
@@ -996,7 +964,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
           | some sl@(.affine _) => (scanOutputUids [sl]).isEmpty
           | _ => false
         if kind.isNone || affineWithoutSource then
-          throw (scanErr warnings (.scanWriteRowNotAdmitted scanName st isBase sidx d
+          throw (PlanCompileCause.scan (.scanWriteRowNotAdmitted scanName st isBase sidx d
             placementCoeffs[d] (placementBias.getD d 0)))
       let slotsA := slots.toArray
       let slotUids : Array (Option UID) := slotsA.map (fun sl => sl.axisUID?)
@@ -1006,14 +974,14 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
       for h3 : i in [0 : numAxes] do
         let u := (axesA.getD i default).uid
         match slotUids.findIdx? (· == some u) with
-        | none => throw (scanErr warnings (.advancingAxisNotInLhs scanName st isBase sidx u))
+        | none => throw (PlanCompileCause.scan (.advancingAxisNotInLhs scanName st isBase sidx u))
         | some p => dims := dims.push p
       match advDims? with
       | none => advDims? := some dims
       | some prev =>
           for h3 : i in [0 : numAxes] do
             unless prev.getD i 0 == dims.getD i 0 do
-              throw (scanErr warnings (.inconsistentAdvancingDim scanName st
+              throw (PlanCompileCause.scan (.inconsistentAdvancingDim scanName st
                 ((axesA.getD i default).uid) (prev.getD i 0) (dims.getD i 0)))
       -- complete-history extent per dimension: a context axis contributes its FULL history extent,
       -- every other placement dimension uses the shared LHS-slot extent contract.
@@ -1030,17 +998,17 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
                 | _ =>
                     match sl.outExtent (fun uid => sizes[uid]?) with
                     | some n => dimShape := dimShape.push n
-                    | none => liftShape warnings (throw (.unsizedScatterOutput sl))
+                    | none => throw (.shape (.unsizedScatterOutput sl))
             | none =>
                 match sl.outExtent (fun uid => sizes[uid]?) with
                 | some n => dimShape := dimShape.push n
-                | none => liftShape warnings (throw (.unsizedScatterOutput sl))
+                | none => throw (.shape (.unsizedScatterOutput sl))
       match shape? with
       | none => shape? := some dimShape
       | some prev =>
           for h3 : p in [0 : prev.size] do
             unless prev.getD p 0 == dimShape.getD p 0 do
-              throw (scanErr warnings
+              throw (PlanCompileCause.scan
                 (.inconsistentStateExtent scanName st p (prev.getD p 0) (dimShape.getD p 0)))
     stateAdvDims := stateAdvDims.push (advDims?.getD #[])
     stateShapes := stateShapes.push (shape?.getD #[])
@@ -1056,9 +1024,9 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     let (_, _, rhs, _) := baseParts[bi]
     for (rn, _) in rhs.readFactors do
       if stateNames.contains rn then
-        throw (scanErr warnings (.stateReadInBaseBlock scanName bi rn))
+        throw (PlanCompileCause.scan (.stateReadInBaseBlock scanName bi rn))
       match slotOf[rn]? with
-      | none => throw (scanErr warnings (.blockReadNotAvailable scanName true bi rn .unknownName))
+      | none => throw (PlanCompileCause.scan (.blockReadNotAvailable scanName true bi rn .unknownName))
       | some _ => unless baseCapNames.contains rn do baseCapNames := baseCapNames.push rn
   let baseInputCount := baseCapNames.size
   let baseLocalOf : HashMap String TensorSlot := (Array.range baseInputCount).foldl
@@ -1075,13 +1043,13 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     -- output-tensor basis exactly as the top-level `freeUidOrFail` does.
     let outputUids := scanOutputUids slots
     let outputShape ←
-      liftShape warnings (outputUids.toArray.mapM (resolveSizeOrFail sizes (.assignOutput nm)))
+      Except.mapError PlanCompileCause.shape (outputUids.toArray.mapM (resolveSizeOrFail sizes (.assignOutput nm)))
     -- §4.4: the `.iterAt` literals seed RHS evaluation as pins, not just write placement.
     let pins : HashMap UID Int := slots.foldl (fun m sl => match sl with
       | .iterAt a lit => m.insert a.uid lit | _ => m) ({} : HashMap UID Int)
     -- resolve the `Nonlin` against the whole LHS slot list before allocating anything, so a
     -- rejection (masked axiswise, mismatched marker) throws before any slot/step is built.
-    let axisPos? ← liftNonlin warnings (resolveNonlinAxis nm rhs.nonlin slots)
+    let axisPos? ← Except.mapError PlanCompileCause.nonlin (resolveNonlinAxis nm rhs.nonlin slots)
     let preSlot := baseSigs.size
     let sigsNow := baseSigs
     let resolveSource (name : String) : TensorSlot × Array Nat :=
@@ -1100,7 +1068,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     -- still gets `.f64` — the common case, reached by every `enumScanCases` template-2/relu-scan
     -- fixture).
     let destDtype := dtypeOfDecl (declEnv[nm]?)
-    let plan ← residualizeAssignment sizes warnings nm { outputUids, pins } resolveSource
+    let plan ← residualizeAssignment sizes nm { outputUids, pins } resolveSource
       (fun s => (sigsNow[s]?).any (·.dtype == .bool))
       { slot := preSlot, shape := outputShape, dtype := destDtype } rhs
     baseSigs := baseSigs.push { shape := outputShape, dtype := destDtype }
@@ -1157,11 +1125,11 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
           match scratchOf[rn]? with
           | some producer =>
               unless producer < ri do
-                throw (scanErr warnings (.blockReadNotAvailable scanName false ri rn
+                throw (PlanCompileCause.scan (.blockReadNotAvailable scanName false ri rn
                   (if producer == ri then .selfRead else .forwardReference)))
           | none =>
               match slotOf[rn]? with
-              | none => throw (scanErr warnings (.blockReadNotAvailable scanName false ri rn .unknownName))
+              | none => throw (PlanCompileCause.scan (.blockReadNotAvailable scanName false ri rn .unknownName))
               | some outerSlot =>
                   unless (stepCapNames.map Prod.fst).contains rn do
                     stepCapNames := stepCapNames.push (rn, .external outerSlot)
@@ -1198,11 +1166,11 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
       -- (`checkNonlinScatter`), so the destination slot is the result slot; the slot markers are
       -- still checked against it (`resolveNonlinAxis`, as the top-level scatter does), so a
       -- `.freeNorm` slot is refused as the reference's `checkNormMarkers` refuses it.
-      let _ ← liftNonlin warnings (resolveNonlinAxis nm rhs.nonlin slots)
+      let _ ← Except.mapError PlanCompileCause.nonlin (resolveNonlinAxis nm rhs.nonlin slots)
       let srcUids : List UID := ((scanScatterSourceAxes slots).map (·.uid)).filter
         (fun u => !ctxUids.contains u)
       let srcShape ←
-        liftShape warnings (srcUids.toArray.mapM (resolveSizeOrFail stepSizes (.assignOutput nm)))
+        Except.mapError PlanCompileCause.shape (srcUids.toArray.mapM (resolveSizeOrFail stepSizes (.assignOutput nm)))
       let destSlot := stepSigs.size
       let sigsNow := stepSigs
       let scratchNow := scratchSlotOf
@@ -1212,17 +1180,17 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
           | none => scratchNow.getD name 0
         (s, (sigsNow.getD s { shape := #[], dtype := .f64 }).shape)
       let destDtype := dtypeOfDecl (declEnv[nm]?)
-      let computePlan ← residualizeAssignment stepSizes warnings nm
+      let computePlan ← residualizeAssignment stepSizes nm
         { contextUids := ctxUids, contextShape := stepExtents, outputUids := srcUids }
         resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
         { slot := destSlot, shape := srcShape, dtype := destDtype } rhs
       let (outCoeffs, outBias, destShape) ←
-        liftShape warnings (scatterPlacementOrFail srcUids srcShape slots)
+        Except.mapError PlanCompileCause.shape (scatterPlacementOrFail srcUids srcShape slots)
       -- the image must stay within the DECLARED extent (`scratchImageLimit`, shared with the reference),
       -- and the scratch IS allocated at that extent: an uncovered cell, tail included, holds the
       -- destination sort's `0_K` (`checkScatter` admits a destination at least as wide as the image)
       let limit := (scratchImageLimit (declEnv[nm]?) stepSizes destShape.toList).toArray
-      liftShape warnings (scatterRangeOrFail nm srcShape outCoeffs outBias limit)
+      Except.mapError PlanCompileCause.shape (scatterRangeOrFail nm srcShape outCoeffs outBias limit)
       let destShape := limit
       stepSigs := stepSigs.push { shape := destShape, dtype := destDtype }
       stepAssignPlans := stepAssignPlans.push computePlan
@@ -1232,8 +1200,8 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
       continue
     let outputUids := scanOutputUids slots
     let outputShape ←
-      liftShape warnings (outputUids.toArray.mapM (resolveSizeOrFail stepSizes (.assignOutput nm)))
-    let axisPos? ← liftNonlin warnings (resolveNonlinAxis nm rhs.nonlin slots)
+      Except.mapError PlanCompileCause.shape (outputUids.toArray.mapM (resolveSizeOrFail stepSizes (.assignOutput nm)))
+    let axisPos? ← Except.mapError PlanCompileCause.nonlin (resolveNonlinAxis nm rhs.nonlin slots)
     let preSlot := stepSigs.size
     let sigsNow := stepSigs
     let scratchNow := scratchSlotOf
@@ -1251,7 +1219,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     -- scratch" is exactly this: one allocation site serving both, since a scratch destination may
     -- ALSO be `.predicate`-declared, e.g. `ScanCompileTest.scratchPredicateSched`'s `T`).
     let destDtype := dtypeOfDecl (declEnv[nm]?)
-    let plan ← residualizeAssignment stepSizes warnings nm
+    let plan ← residualizeAssignment stepSizes nm
       { contextUids := ctxUids, contextShape := stepExtents, outputUids }
       resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
       { slot := preSlot, shape := outputShape, dtype := destDtype } rhs
@@ -1332,7 +1300,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     let stateShape := stateShapes.getD w.stateIndex #[]
     let rows := baseWriteRows.getD wi #[]
     unless baseWriteTouchesBoundary (stateAdvDims.getD w.stateIndex #[]) rows do
-      throw (scanErr warnings (.baseWriteNotAtBoundary scanName st wi))
+      throw (PlanCompileCause.scan (.baseWriteNotAtBoundary scanName st wi))
     let outputShape :=
       (baseSigs.getD w.outputSlot { shape := #[], dtype := .f64 }).shape
     unless outputRowExtentsAgree stateShape outputShape rows do
@@ -1340,7 +1308,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
         match scanOutputRowExtent outputShape (rows.getD d none) with
         | some actual =>
             unless stateShape.getD d 0 == actual do
-              throw (scanErr warnings
+              throw (PlanCompileCause.scan
                 (.inconsistentStateExtent scanName st d (stateShape.getD d 0) actual))
         | none => pure ()
     for d in [0 : rows.size] do
@@ -1351,7 +1319,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
           -- by each row's own position, so a one-row slice paired with that row's own extent is
           -- exactly the predicate's clause for dimension `d`. Only the LOCATOR lives here.
           unless pinnedLiteralsInRange #[stateShape.getD d 0] #[rows.getD d none] do
-            throw (scanErr warnings
+            throw (PlanCompileCause.scan
               (.baseWritePinOutOfRange scanName st wi d lit (stateShape.getD d 0)))
       -- no range obligation: `pinnedLiteralsInRange` is vacuously true on these rows, whose
       -- coordinates are bounded by the checked output/context shapes instead. Spelled out rather
@@ -1369,7 +1337,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
           let wa := mine.getD a (0, #[])
           let wb := mine.getD b (0, #[])
           if writesCollide wa.2 wb.2 then
-            throw (scanErr warnings (.baseWritesOverlap scanName st wa.1 wb.1))
+            throw (PlanCompileCause.scan (.baseWritesOverlap scanName st wa.1 wb.1))
   for wi in [0 : stepWrites.size] do
     let w := stepWrites.getD wi default
     let st := stateNames.getD w.stateIndex ""
@@ -1382,7 +1350,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
         match scanOutputRowExtent outputShape (rows.getD d none) with
         | some actual =>
             unless stateShape.getD d 0 == actual do
-              throw (scanErr warnings
+              throw (PlanCompileCause.scan
                 (.inconsistentStateExtent scanName st d (stateShape.getD d 0) actual))
         | none => pure ()
   let capturedState : Array (Option Nat) := stepCapNames.map (fun (_, src) => match src with
@@ -1400,7 +1368,7 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
             let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f a.algebra (stateInitOf si)
             unless stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f
                 guards do
-              throw (scanErr warnings
+              throw (PlanCompileCause.scan
                 (.stateReadNotCausal scanName (stateNames.getD si "") ri ti fi))
   ---------------------------------------------------------------------------
   -- Phase 6: assemble. Every closed policy is Wave F's single admitted value.
@@ -1433,155 +1401,15 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     { shape := stateShapes.getD si #[], dtype := stateDtypes.getD si .f32 })
   return { raw, stateNames, stateSigs }
 
-def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
-    Except PlanCompileFailure PreparedPlan := do
-  -- Step 0: source invariants, defensively re-established for a DIRECT schedule.
-  -- `sched.decls` and `sched.stmts` are authoritative; `sched.env` and `sched.explicitSizes` are
-  -- cached pipeline products and are never consulted. This runs BEFORE capability preflight, shape
-  -- inference, and signature validation: an invalid source combination (a name declared
-  -- tensor-bearing twice, a read whose arity contradicts its declaration, or a predicate output carrying a nonlinearity or a non-sum
-  -- aggregation) is not a valid-but-unsupported backend capability, so it must not surface as one.
-  -- The ORDER of the four checks below is the source
-  -- pipeline's own — `resolveDecls`, `checkReadRanks`, `checkDtypes`, `schedule` (`DSL/Compile.lean`)
-  -- — so a schedule violating several reports what the source compiler would report: a duplicate
-  -- declaration before a rank mismatch, then each statement's predicate check, followed by the
-  -- statement-order invariant. This preserves source
-  -- order and scan `base ++ recur` order exactly as `checkDtypes` does; within a predicate statement,
-  -- nonlinearity still precedes aggregation. All scheduled statement-level checks share
-  -- `ScanStmt.sourceStmts`.
-  let checked ← match validateScheduled sched with
-    | .ok checked => pure checked
-    | .error e => throw { cause := .sourceInvariant e, warnings := [] }
-  let sched := checked.program
-  let declEnv := checked.declEnv
-  -- The pinned axis sizes Step C seeds shape inference with are DERIVED from `sched.decls` here,
-  -- through the same `declaredAxisSizes` rule `schedule` itself uses, rather than read out of the
-  -- cached `sched.explicitSizes` field. Same authority rule, and same reason, as `orderedExtNames`
-  -- below (which re-derives instead of filtering through `sched.extNames`) and Step 0's own
-  -- `buildDeclEnv` (which ignores `sched.env`): on a hand-built `ScheduledProgram` nothing ties the
-  -- cached map to the declarations, so `axis i : ℕ = 3` paired with a cached `i ↦ 4` would seed
-  -- inference with an extent the source never declares — silently allocating and indexing every
-  -- `i`-shaped tensor at the WRONG size wherever no input shape contradicts it, with no diagnostic.
-  -- Re-deriving is preferred to comparing-and-rejecting for the same reason it is there: the
-  -- declarations already say everything the map can say, so a disagreement has no information to
-  -- report, and an entry with no declaration behind it (an unsized `axis a : ℕ` with a cached size)
-  -- is dropped rather than honored — leaving that axis to ordinary inference, which fails loud if it
-  -- cannot be determined.
-  let explicitSizes := checked.explicitSizes
-  -- Read ARITY is the second source invariant, in the source pipeline's own position: `resolveDecls`
-  -- (duplicate declarations) then `checkReadRanks` then `checkDtypes` (the predicate rule below),
-  -- so a schedule violating both a rank rule and a predicate rule reports the rank. Neither direct
-  -- entry checked it before: a `tensor X(i, j)` declaration read as `X[i]` reached Step D, which
-  -- resolved the read against whatever rank-1 signature the caller supplied for `X` and compiled a
-  -- plan the source pipeline rejects outright (`CompileError.rankMismatch`) — the two entries
-  -- disagreeing about the same program, which is the defect class this Step exists to close. The
-  -- shared `checkScheduledReadRanks` (`Structural.lean`) is the same rule AND the same
-  -- `.plain`/scan-`base ++ recur` traversal `checkScheduledDtypes` uses, over `sched.stmts`
-  -- as presented, with `extNames` re-derived rather than read from the cached field.
-  -- Statement ORDER is the third source invariant, and the one `orderedExtNames` below silently
-  -- depends on: "reads minus produced" is order-INSENSITIVE, so a read whose producer comes LATER
-  -- is classified internal (no input slot, no signature demanded) while `resolveSource`'s `getD`
-  -- then resolves it to slot ZERO — a same-shaped input aliased, a wrong answer, no diagnostic.
-  -- `schedule` establishes the order (`topoSort`) and fails loud on what it cannot order
-  -- (`isTopoOrdered` ⇒ `cyclicDataflow`); a hand-built schedule bypasses both, so re-establish it
-  -- here with the SAME predicate and the same error, over `sched.stmts` as presented. Rejecting is
-  -- the whole point: reordering here would silently accept a schedule whose statement order —
-  -- `ScheduledProgram.stmts`' own documented "producers precede consumers" — is already wrong.
-  -- Step 0b: schedule-wide STORAGE KIND, derived from the same authoritative `sched.decls` through
-  -- `scheduleStorageKind` (`DSL/Pipeline/ScheduledValidation.lean`) — one scan in USED-NAME order
-  -- (external reads first, then every written name, scan scratch included), never declaration
-  -- order, and never `ScanStmt.outputs` (which omits a scan's recurrence-only scratch).
-  --
-  -- A MIXED f32/f64 schedule is rejected outright, naming the first used name that disagrees with
-  -- the kind an earlier used name established: nothing in this compiler or either worker expresses
-  -- a per-tensor precision boundary, so a mixed graph has no defined meaning to compile. An
-  -- UNDECLARED external is a real f32 tensor (`storageConstraintOfName?`, `DSL/Ast.lean`, mirroring
-  -- `dtypeOfDecl none = .f32`), so an f64 graph reading one is mixed and is rejected here — every
-  -- real external in an f64 graph must be declared `tensor f64`.
-  --
-  -- A HOMOGENEOUS f32 schedule is now ADMITTED and specialized through the binary32 checker (the f32
-  -- slice's Task 2 replaced Task 1's temporary blanket stop here). `storage` selects Step B's
-  -- signature-admission rule below, Step D's destination algebra (`algebraForDest`), and Step E's
-  -- graph checker (`checkPlan` derives the same kind from the plan it builds: its outer signature
-  -- table, or — when that table is bool-only — its scan blocks' tables, where scan scratch lives).
-  let storage ← match scheduleStorageKind declEnv sched.stmts with
-    | .error nm =>
-        -- A private per-writer clone `T#k` is reported as the user's tensor `T` (as `evalScheduled`).
-        let shown := if checked.privateNames.contains nm then collectorOwner nm else nm
-        throw { cause := .capability
-                  (.unsupportedDtype s!"{shown}: mixed f32/f64 storage in one schedule")
-              , warnings := [] }
-    | .ok k => pure k
-  -- Step A: capability preflight.
-  match capabilityPreflight sched with
-  | .error e => throw { cause := .capability e, warnings := [] }
-  | .ok () => pure ()
-  -- Step B: input signature validation, in first-seen-read order, now STORAGE-AWARE.
-  --
-  -- For a `.float64` schedule the rule is unchanged: every dtype the binary64 checker admits at all
-  -- (`dtypeAdmitted`, `Check.lean`) is checked first, THEN the declaration-derived expectation
-  -- (`dtypeOfDecl declEnv[nm]?`, Task 4.3). The two checks are deliberately separate: an
-  -- inadmissible dtype (`f32` — which has no checked binary64 carrier and, until the f32 slice's
-  -- Task 3, no worker at all) is `dtypeNotAdmitted` regardless of what the declaration expects,
-  -- while an admitted-but-wrong dtype (e.g. `bool` supplied for a non-predicate name) is
-  -- `dtypeMismatch`, carrying both dtypes so a caller does not have to re-derive either.
-  --
-  -- For a `.float32` schedule the admission gate is SKIPPED, not re-pointed at `dtypeAdmittedF32`.
-  -- Every real external of an f32 schedule is declared `tensor f32`, declared plain `tensor`, or
-  -- undeclared, and every Boolean one is `predicate`-declared, so `dtypeOfDecl` commits every
-  -- name here to `.f32` or `.bool` and the expectation check below is already exhaustive. Pointing the gate at
-  -- `dtypeAdmittedF32` would only relabel the one interesting case, a supplied `.f64` signature for
-  -- an f32-declared name, from the informative `dtypeMismatch nm .f32 .f64` (two known sides
-  -- disagreeing about precision) to a bare "not admitted", losing the expectation.
-  -- B3 (prepare-time half): a signature entry naming a tensor the program DEFINES is refused FIRST,
-  -- before any required-input check, mirroring the run-time `inputIsDefined` refusals. `sched` is the
-  -- COLLECTED schedule, so this covers public outputs, private `T#k` clones, collectors and scan
-  -- scratch. Iterated in schedule write order (not the signature map) so the first offender is
-  -- deterministic; the final `PlanBindings` construction reuses this binding for `definedNames`.
-  let definedNames := (sched.stmts.flatMap ScanStmt.writes).eraseDups
-  match definedNames.find? (fun nm => sig.tensors.contains nm) with
-  | some nm => throw { cause := .inputSignature (.definedName nm), warnings := [] }
-  | none => pure ()
-  let extOrder := checked.extNames
-  for nm in extOrder do
-    match sig.tensors[nm]? with
-    | none => throw { cause := .inputSignature (.missingSignature nm), warnings := [] }
-    | some ts =>
-        match storage with
-        | .float64 =>
-            unless dtypeAdmitted ts.dtype do
-              throw { cause := .inputSignature (.dtypeNotAdmitted nm ts.dtype), warnings := [] }
-        | .float32 => pure ()
-        let expected := dtypeOfDecl (declEnv[nm]?)
-        unless ts.dtype == expected do
-          throw { cause := .inputSignature (.dtypeMismatch nm expected ts.dtype), warnings := [] }
-  -- Step C: shape inference.
-  -- Plain, base, and recurrence assignments in SOURCE order (plan §4.5), interleaved exactly as
-  -- `sched.stmts` presents them. Scan-local scatters are presented to size inference as assignments:
-  -- their LHS describes placement into persistent state, not a standalone scatter-produced tensor
-  -- whose `.iterAt` extent should constrain a later state read. Their RHS reads still contribute the
-  -- same size constraints. Top-level scatters remain unchanged so downstream scatter-output shape
-  -- inference continues to work.
-  let padded := boxedScratchNames checked.shapeObligations
-  let flatStmts : List Stmt := sched.stmts.flatMap (fun
-    | .plain s => [sizingView padded s]
-    | .scan _ _ base recur _ =>
-        (base ++ recur).map (fun
-          | .scatter nm slots rhs => .assign nm slots rhs
-          | s => s))
-  let (sizes, warnings) ← match inferAxisSizesFromSignature explicitSizes sig flatStmts with
-    | .ok r => pure r
-    | .error f =>
-        match f.error with
-        | .shape cause => throw { cause := .shape cause, warnings := f.warnings }
-        | _ =>
-            -- Unreachable given the current implementation (every throw site in `SizeInfer.lean`/
-            -- `SizeSolve.lean` is `.shape`-tagged) — narrow fallback rather than widening
-            -- `PlanCompileCause.shape`'s field type, which would destroy `DecidableEq`/`BEq` on
-            -- every `PlanCompileCause` arm, not just this one.
-            throw { cause := .shape (.solveFailure { kind := .inconsistent, detail? := some "unreachable: non-.shape EvalError from shape inference" })
-                   , warnings := f.warnings }
-  liftShape warnings (checkCollectorShapes checked.shapeObligations sizes)
+/-- Steps D-F of `prepareEvalPlan`: slot allocation, per-statement compilation, `checkPlan`, bindings.
+    Everything here fails with a bare `PlanCompileCause`; `prepareEvalPlan` attaches the shape-inference
+    warnings once, at this boundary, instead of every helper threading them to every `throw`. -/
+private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (declEnv : DeclEnv)
+    (sizes : HashMap UID Nat) (extOrder : List String)
+    (definedNames : List String) (checked : CheckedScheduledProgram) :
+    Except PlanCompileCause (CheckedEvalPlan × PlanBindings) := do
+  -- Step C (tail): the collector shape obligations, checked against the inferred sizes.
+  Except.mapError PlanCompileCause.shape (checkCollectorShapes checked.shapeObligations sizes)
   -- Step D: slot allocation + per-statement/per-term compilation, interleaved.
   let mut slotOf : HashMap String TensorSlot := {}
   let mut tensorSigsAcc : Array TensorSignature := #[]
@@ -1632,14 +1460,14 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
         -- value — which is the reference's own equation, not a coincidence of this call.
         let srcUids := scatterSourceAxes slots rhs
         let srcShape ←
-          liftShape warnings (srcUids.toArray.mapM (resolveSizeOrFail sizes (.assignOutput nm)))
+          Except.mapError PlanCompileCause.shape (srcUids.toArray.mapM (resolveSizeOrFail sizes (.assignOutput nm)))
         -- A scatter's `Nonlin` is `.identity` (Step A's `checkNonlinScatter`), so this can only
         -- reject a `·`-marked slot on an unmarked statement — the same `unmarkedReductionAxis` the
         -- plain branch raises for the same LHS, rather than a marker silently ignored here.
-        let _ ← liftNonlin warnings (resolveNonlinAxis nm rhs.nonlin slots)
+        let _ ← Except.mapError PlanCompileCause.nonlin (resolveNonlinAxis nm rhs.nonlin slots)
         for (rn, _) in rhs.readFactors do
           unless slotOf.contains rn do
-            throw { cause := .sourceInvariant (.undeclaredName rn), warnings }
+            throw (.sourceInvariant (.undeclaredName rn))
         -- ONE slot for the whole statement, allocated before the compute half is built and carrying
         -- the DESTINATION extent: `ScatterPlan.compute.destinationSlot` IS the scatter's real
         -- destination (`PlanStep.destinationSlots`, `EvalPlan.lean`), and there is no internal
@@ -1655,31 +1483,31 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
         -- the DESTINATION's own declaration, never by a source factor's.
         let destDtype := dtypeOfDecl (declEnv[nm]?)
         let computePlan ←
-          residualizeAssignment sizes warnings nm { outputUids := srcUids }
+          residualizeAssignment sizes nm { outputUids := srcUids }
             resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
             { slot := destSlot, shape := srcShape, dtype := destDtype } rhs
         -- The compute half's reads are range-checked exactly as the plain branch checks its own
         -- (the reference checks every `.plain` statement, scatters included).
-        checkPlainStatePins warnings stateSlotInfo stmtIdx computePlan
+        checkPlainStatePins stateSlotInfo stmtIdx computePlan
         let (outCoeffs, outBias, destShape) ←
-          liftShape warnings (scatterPlacementOrFail srcUids srcShape slots)
-        liftShape warnings (scatterRangeOrFail nm srcShape outCoeffs outBias destShape)
+          Except.mapError PlanCompileCause.shape (scatterPlacementOrFail srcUids srcShape slots)
+        Except.mapError PlanCompileCause.shape (scatterRangeOrFail nm srcShape outCoeffs outBias destShape)
         tensorSigsAcc := tensorSigsAcc.push { shape := destShape, dtype := destDtype }
         stepsAcc := stepsAcc.push (.scatter
           { compute := computePlan, destShape, outCoeffs, outBias })
         materializedAcc := materializedAcc.push { name := nm, slot := destSlot }
         slotOf := slotOf.insert nm destSlot
     | .plain s =>
-        let (nm, slots, rhs) ← liftCapability warnings (assignPartsOrFail "stmt" s)
-        let retainedUids ← liftCapability warnings (slots.mapM (freeUidOrFail "lhs"))
+        let (nm, slots, rhs) ← Except.mapError PlanCompileCause.capability (assignPartsOrFail "stmt" s)
+        let retainedUids ← Except.mapError PlanCompileCause.capability (slots.mapM (freeUidOrFail "lhs"))
         let outputShape ←
-          liftShape warnings (retainedUids.toArray.mapM (resolveSizeOrFail sizes (.assignOutput nm)))
+          Except.mapError PlanCompileCause.shape (retainedUids.toArray.mapM (resolveSizeOrFail sizes (.assignOutput nm)))
         -- Thread 4: resolve the statement's `Nonlin` against its own LHS slots BEFORE allocating
         -- any slot, so a rejection (masked axiswise, no/multiple markers, a marker on a non-
         -- axiswise statement) throws before any `PlanStep`/`TensorSignature` is built at all —
         -- `some p` indexes directly into `outputShape`/`retainedUids` per `resolveNonlinAxis`'s own
         -- doc comment (`freeUidOrFail` drops no slots, so the two lists stay 1:1 with `slots`).
-        let axisPos? ← liftNonlin warnings (resolveNonlinAxis nm rhs.nonlin slots)
+        let axisPos? ← Except.mapError PlanCompileCause.nonlin (resolveNonlinAxis nm rhs.nonlin slots)
         -- Every read name must ALREADY be resolvable in `slotOf`, checked before the destination
         -- slot is allocated and before `residualizeAssignment` builds anything — otherwise
         -- `resolveSource`'s `getD` below would silently resolve it to slot ZERO, aliasing whatever
@@ -1688,7 +1516,7 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
         -- fail-loud assertion that its checked invariant agrees with actual slot publication.
         for (rn, _) in rhs.readFactors do
           unless slotOf.contains rn do
-            throw { cause := .sourceInvariant (.undeclaredName rn), warnings }
+            throw (.sourceInvariant (.undeclaredName rn))
         -- name-environment mutation (`slotOf`/`tensorSigsAcc`/`materializedAcc`) is this plain
         -- caller's own publication policy — `residualizeAssignment` only builds the `AssignPlan`
         -- value, per its own doc comment.
@@ -1708,13 +1536,13 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
         -- plain assignment: empty scan context, no pins — reproduces this Step D's pre-extraction
         -- behavior exactly (Task 2's whole point; see `residualizeAssignment`'s doc comment).
         let assignPlan ←
-          residualizeAssignment sizes warnings nm { outputUids := retainedUids }
+          residualizeAssignment sizes nm { outputUids := retainedUids }
             resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
             { slot := destSlot, shape := outputShape, dtype := dtypeOfDecl (declEnv[nm]?) } rhs
         -- A pinned literal on a scan state's ADVANCING dimension names a history slot, so outside
         -- `[0, extent)` it is an error rather than a zero-pad (free, shifted and non-advancing-
         -- dimension reads keep the pad). `statePinOutOfRange` is the pure rule.
-        checkPlainStatePins warnings stateSlotInfo stmtIdx assignPlan
+        checkPlainStatePins stateSlotInfo stmtIdx assignPlan
         match rhs.nonlin with
         | .identity =>
             -- Byte-for-byte unchanged for a REAL destination (Thread 4 regression gate): single
@@ -1776,10 +1604,10 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
             slotOf := slotOf.insert nm publishedSlot
     | .scan scanName axes base recur _ =>
         let compiled ←
-          compileScan sizes warnings declEnv scanName axes base recur tensorSigsAcc slotOf
+          compileScan sizes declEnv scanName axes base recur tensorSigsAcc slotOf
         -- a pinned out-of-range read of an EARLIER scan's state from this scan's blocks (this scan's
         -- own states are not in `stateSlotInfo` yet)
-        checkScanBlockStatePins warnings stateSlotInfo stmtIdx compiled.raw
+        checkScanBlockStatePins stateSlotInfo stmtIdx compiled.raw
         stepsAcc := stepsAcc.push (.scan compiled.raw)
         -- All state histories publish together, AFTER the scan step (§4.6): the outer signatures
         -- must land at exactly the destination slots `compileScan` already fixed
@@ -1801,26 +1629,180 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
   -- compiler-generated plan, that is a bug in the compiler above, not a legitimate rejection.
   -- This is also where every compiled scan meets `checkScanPlan`: `checkPlan` already dispatches
   -- `.scan` steps to it and reports a failure as `PlanStepError.scan stepIndex cause`, which
-  -- `liftPlanError` tags `invalidPlan` — exactly the internal-bug channel proposal §7.5 specifies,
+  -- `Except.mapError PlanCompileCause.invalidPlan` tags `invalidPlan` — exactly the internal-bug channel proposal §7.5 specifies,
   -- with the step locator already attached. Calling `checkScanPlan` a second time inside
   -- `compileScan` would duplicate that check without adding a locator it does not already carry.
   let raw : RawEvalPlan :=
     { tensorSigs := tensorSigsAcc, inputSlots := inputSlotsAcc
     , steps := stepsAcc }
-  let checked ← liftPlanError warnings (checkPlan raw)
+  let checked ← Except.mapError PlanCompileCause.invalidPlan (checkPlan raw)
   -- Step F: assemble PreparedPlan. `requiredInputsAcc`/`inputSlotsAcc` were built positionally
   -- (hence also as a permutation) in lockstep by the same Step D loop above, so `checkBindings`
   -- should never actually reject compiler-produced input — same "this should ALWAYS succeed" spirit
-  -- as `checkPlan` just above, wired through the same `lift*` pattern regardless.
-  let requiredInputs ← liftBindings warnings (checkBindings inputSlotsAcc requiredInputsAcc)
+  -- as `checkPlan` just above, wired through the same `Except.mapError PlanCompileCause.<arm>` pattern regardless.
+  let requiredInputs ← Except.mapError PlanCompileCause.bindings (checkBindings inputSlotsAcc requiredInputsAcc)
   -- Every publication site above pushes into `materializedAcc` unconditionally; the split of the
   -- collector's private names off it is made once, here, so no push site can forget it.
   let isPrivate (b : SlotBinding) : Bool := privateNames.contains b.name
-  return { plan := checked
-         , bindings := { requiredInputs
-                       , materializedNames := materializedAcc.filter (fun b => !isPrivate b)
-                       , privateSlots := (materializedAcc.filter isPrivate).map (·.slot)
-                       , definedNames := definedNames.toArray }
-         , warnings }
+  return (checked, { requiredInputs
+                   , materializedNames := materializedAcc.filter (fun b => !isPrivate b)
+                   , privateSlots := (materializedAcc.filter isPrivate).map (·.slot)
+                   , definedNames := definedNames.toArray })
+
+/-- A failure raised before shape inference has produced any warnings. -/
+private def bare (cause : PlanCompileCause) : PlanCompileFailure := { cause, warnings := [] }
+
+def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
+    Except PlanCompileFailure PreparedPlan := do
+  -- Step 0: source invariants, defensively re-established for a DIRECT schedule.
+  -- `sched.decls` and `sched.stmts` are authoritative; `sched.env` and `sched.explicitSizes` are
+  -- cached pipeline products and are never consulted. This runs BEFORE capability preflight, shape
+  -- inference, and signature validation: an invalid source combination (a name declared
+  -- tensor-bearing twice, a read whose arity contradicts its declaration, or a predicate output carrying a nonlinearity or a non-sum
+  -- aggregation) is not a valid-but-unsupported backend capability, so it must not surface as one.
+  -- The ORDER of the four checks below is the source
+  -- pipeline's own — `resolveDecls`, `checkReadRanks`, `checkDtypes`, `schedule` (`DSL/Compile.lean`)
+  -- — so a schedule violating several reports what the source compiler would report: a duplicate
+  -- declaration before a rank mismatch, then each statement's predicate check, followed by the
+  -- statement-order invariant. This preserves source
+  -- order and scan `base ++ recur` order exactly as `checkDtypes` does; within a predicate statement,
+  -- nonlinearity still precedes aggregation. All scheduled statement-level checks share
+  -- `ScanStmt.sourceStmts`.
+  let checked ← match validateScheduled sched with
+    | .ok checked => pure checked
+    | .error e => throw (bare (.sourceInvariant e))
+  let sched := checked.program
+  let declEnv := checked.declEnv
+  -- The pinned axis sizes Step C seeds shape inference with are DERIVED from `sched.decls` here,
+  -- through the same `declaredAxisSizes` rule `schedule` itself uses, rather than read out of the
+  -- cached `sched.explicitSizes` field. Same authority rule, and same reason, as `orderedExtNames`
+  -- below (which re-derives instead of filtering through `sched.extNames`) and Step 0's own
+  -- `buildDeclEnv` (which ignores `sched.env`): on a hand-built `ScheduledProgram` nothing ties the
+  -- cached map to the declarations, so `axis i : ℕ = 3` paired with a cached `i ↦ 4` would seed
+  -- inference with an extent the source never declares — silently allocating and indexing every
+  -- `i`-shaped tensor at the WRONG size wherever no input shape contradicts it, with no diagnostic.
+  -- Re-deriving is preferred to comparing-and-rejecting for the same reason it is there: the
+  -- declarations already say everything the map can say, so a disagreement has no information to
+  -- report, and an entry with no declaration behind it (an unsized `axis a : ℕ` with a cached size)
+  -- is dropped rather than honored — leaving that axis to ordinary inference, which fails loud if it
+  -- cannot be determined.
+  let explicitSizes := checked.explicitSizes
+  -- Read ARITY is the second source invariant, in the source pipeline's own position: `resolveDecls`
+  -- (duplicate declarations) then `checkReadRanks` then `checkDtypes` (the predicate rule below),
+  -- so a schedule violating both a rank rule and a predicate rule reports the rank. Neither direct
+  -- entry checked it before: a `tensor X(i, j)` declaration read as `X[i]` reached Step D, which
+  -- resolved the read against whatever rank-1 signature the caller supplied for `X` and compiled a
+  -- plan the source pipeline rejects outright (`CompileError.rankMismatch`) — the two entries
+  -- disagreeing about the same program, which is the defect class this Step exists to close. The
+  -- shared `checkScheduledReadRanks` (`Structural.lean`) is the same rule AND the same
+  -- `.plain`/scan-`base ++ recur` traversal `checkScheduledDtypes` uses, over `sched.stmts`
+  -- as presented, with `extNames` re-derived rather than read from the cached field.
+  -- Statement ORDER is the third source invariant, and the one `orderedExtNames` below silently
+  -- depends on: "reads minus produced" is order-INSENSITIVE, so a read whose producer comes LATER
+  -- is classified internal (no input slot, no signature demanded) while `resolveSource`'s `getD`
+  -- then resolves it to slot ZERO — a same-shaped input aliased, a wrong answer, no diagnostic.
+  -- `schedule` establishes the order (`topoSort`) and fails loud on what it cannot order
+  -- (`isTopoOrdered` ⇒ `cyclicDataflow`); a hand-built schedule bypasses both, so re-establish it
+  -- here with the SAME predicate and the same error, over `sched.stmts` as presented. Rejecting is
+  -- the whole point: reordering here would silently accept a schedule whose statement order —
+  -- `ScheduledProgram.stmts`' own documented "producers precede consumers" — is already wrong.
+  -- Step 0b: schedule-wide STORAGE KIND, derived from the same authoritative `sched.decls` through
+  -- `scheduleStorageKind` (`DSL/Pipeline/ScheduledValidation.lean`) — one scan in USED-NAME order
+  -- (external reads first, then every written name, scan scratch included), never declaration
+  -- order, and never `ScanStmt.outputs` (which omits a scan's recurrence-only scratch).
+  --
+  -- A MIXED f32/f64 schedule is rejected outright, naming the first used name that disagrees with
+  -- the kind an earlier used name established: nothing in this compiler or either worker expresses
+  -- a per-tensor precision boundary, so a mixed graph has no defined meaning to compile. An
+  -- UNDECLARED external is a real f32 tensor (`storageConstraintOfName?`, `DSL/Ast.lean`, mirroring
+  -- `dtypeOfDecl none = .f32`), so an f64 graph reading one is mixed and is rejected here — every
+  -- real external in an f64 graph must be declared `tensor f64`.
+  --
+  -- A HOMOGENEOUS f32 schedule is now ADMITTED and specialized through the binary32 checker (the f32
+  -- slice's Task 2 replaced Task 1's temporary blanket stop here). `storage` selects Step B's
+  -- signature-admission rule below, Step D's destination algebra (`algebraForDest`), and Step E's
+  -- graph checker (`checkPlan` derives the same kind from the plan it builds: its outer signature
+  -- table, or — when that table is bool-only — its scan blocks' tables, where scan scratch lives).
+  let storage ← match scheduleStorageKind declEnv sched.stmts with
+    | .error nm =>
+        -- A private per-writer clone `T#k` is reported as the user's tensor `T` (as `evalScheduled`).
+        let shown := if checked.privateNames.contains nm then collectorOwner nm else nm
+        throw (bare (.capability
+                  (.unsupportedDtype s!"{shown}: mixed f32/f64 storage in one schedule")))
+    | .ok k => pure k
+  -- Step A: capability preflight.
+  match capabilityPreflight sched with
+  | .error e => throw (bare (.capability e))
+  | .ok () => pure ()
+  -- Step B: input signature validation, in first-seen-read order, now STORAGE-AWARE.
+  --
+  -- For a `.float64` schedule the rule is unchanged: every dtype the binary64 checker admits at all
+  -- (`dtypeAdmitted`, `Check.lean`) is checked first, THEN the declaration-derived expectation
+  -- (`dtypeOfDecl declEnv[nm]?`, Task 4.3). The two checks are deliberately separate: an
+  -- inadmissible dtype (`f32` — which has no checked binary64 carrier and, until the f32 slice's
+  -- Task 3, no worker at all) is `dtypeNotAdmitted` regardless of what the declaration expects,
+  -- while an admitted-but-wrong dtype (e.g. `bool` supplied for a non-predicate name) is
+  -- `dtypeMismatch`, carrying both dtypes so a caller does not have to re-derive either.
+  --
+  -- For a `.float32` schedule the admission gate is SKIPPED, not re-pointed at `dtypeAdmittedF32`.
+  -- Every real external of an f32 schedule is declared `tensor f32`, declared plain `tensor`, or
+  -- undeclared, and every Boolean one is `predicate`-declared, so `dtypeOfDecl` commits every
+  -- name here to `.f32` or `.bool` and the expectation check below is already exhaustive. Pointing the gate at
+  -- `dtypeAdmittedF32` would only relabel the one interesting case, a supplied `.f64` signature for
+  -- an f32-declared name, from the informative `dtypeMismatch nm .f32 .f64` (two known sides
+  -- disagreeing about precision) to a bare "not admitted", losing the expectation.
+  -- B3 (prepare-time half): a signature entry naming a tensor the program DEFINES is refused FIRST,
+  -- before any required-input check, mirroring the run-time `inputIsDefined` refusals. `sched` is the
+  -- COLLECTED schedule, so this covers public outputs, private `T#k` clones, collectors and scan
+  -- scratch. Iterated in schedule write order (not the signature map) so the first offender is
+  -- deterministic; the final `PlanBindings` construction reuses this binding for `definedNames`.
+  let definedNames := (sched.stmts.flatMap ScanStmt.writes).eraseDups
+  match definedNames.find? (fun nm => sig.tensors.contains nm) with
+  | some nm => throw (bare (.inputSignature (.definedName nm)))
+  | none => pure ()
+  let extOrder := checked.extNames
+  for nm in extOrder do
+    match sig.tensors[nm]? with
+    | none => throw (bare (.inputSignature (.missingSignature nm)))
+    | some ts =>
+        match storage with
+        | .float64 =>
+            unless dtypeAdmitted ts.dtype do
+              throw (bare (.inputSignature (.dtypeNotAdmitted nm ts.dtype)))
+        | .float32 => pure ()
+        let expected := dtypeOfDecl (declEnv[nm]?)
+        unless ts.dtype == expected do
+          throw (bare (.inputSignature (.dtypeMismatch nm expected ts.dtype)))
+  -- Step C: shape inference.
+  -- Plain, base, and recurrence assignments in SOURCE order (plan §4.5), interleaved exactly as
+  -- `sched.stmts` presents them. Scan-local scatters are presented to size inference as assignments:
+  -- their LHS describes placement into persistent state, not a standalone scatter-produced tensor
+  -- whose `.iterAt` extent should constrain a later state read. Their RHS reads still contribute the
+  -- same size constraints. Top-level scatters remain unchanged so downstream scatter-output shape
+  -- inference continues to work.
+  let padded := boxedScratchNames checked.shapeObligations
+  let flatStmts : List Stmt := sched.stmts.flatMap (fun
+    | .plain s => [sizingView padded s]
+    | .scan _ _ base recur _ =>
+        (base ++ recur).map (fun
+          | .scatter nm slots rhs => .assign nm slots rhs
+          | s => s))
+  let (sizes, warnings) ← match inferAxisSizesFromSignature explicitSizes sig flatStmts with
+    | .ok r => pure r
+    | .error f =>
+        match f.error with
+        | .shape cause => throw { cause := .shape cause, warnings := f.warnings }
+        | _ =>
+            -- Unreachable given the current implementation (every throw site in `SizeInfer.lean`/
+            -- `SizeSolve.lean` is `.shape`-tagged) — narrow fallback rather than widening
+            -- `PlanCompileCause.shape`'s field type, which would destroy `DecidableEq`/`BEq` on
+            -- every `PlanCompileCause` arm, not just this one.
+            throw { cause := .shape (.solveFailure { kind := .inconsistent, detail? := some "unreachable: non-.shape EvalError from shape inference" })
+                   , warnings := f.warnings }
+  -- Steps D-F fail with a bare cause; the warnings from shape inference are attached once, here.
+  let (plan, bindings) ←
+    (compileSteps sched sig declEnv sizes extOrder definedNames checked).mapError
+      (fun cause => { cause, warnings })
+  return { plan, bindings, warnings }
 
 end LeanNCD.Eval.Plan
