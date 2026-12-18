@@ -222,6 +222,18 @@ inductive PositionalInputError
                                (slot : TensorSlot)
   deriving DecidableEq, BEq, Repr, Inhabited
 
+/-- Whether one runtime tensor, given as its `shape` and native buffer length `dataSize`, conforms to
+    the `expected` shape the checker validated for `slot`: shape equality first
+    (`shapeMismatch`), then the buffer length (`storageMismatch`). Carrier-free, so the binary64 and
+    binary32 workers, the block runner and the store validators all share this one rule and one
+    order. (`Adapter.pack` has its own error type that also names the binding, so it keeps its own
+    pair of throws.) -/
+def checkTensorFits (slot : TensorSlot) (expected : Array Nat) (shape : List Nat) (dataSize : Nat) :
+    Except PositionalInputError Unit := do
+  unless shape == expected.toList do throw (.shapeMismatch slot expected shape)
+  unless dataSize == expected.toList.foldl (· * ·) 1 do
+    throw (.storageMismatch slot shape dataSize)
+
 /-- Wave C capability rejection (proposal §3.1/§3.2): which construct in the initial scan-free `f64`
     fragment boundary a source `ScheduledProgram` falls outside of, with the source-level context
     (statement/decl name, or a short description) that failed. Ported from C0's test-only

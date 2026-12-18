@@ -321,7 +321,7 @@ theorem mixed_inference_fst (swapped : Bool) :
       (mixedSource.stmts.flatMap ScanStmt.sourceStmts)).map Prod.fst = .ok mixedSizes := by
   obtain ⟨r, hr, hfst⟩ :=
     inferAxisSizesCore_of_sized _ _ _ mixed_scatterFree (mixed_readsSized swapped)
-  unfold inferAxisSizesFromSignature
+  unfold inferAxisSizesFromSignature InputSignature.shapeOf
   rw [hr]
   exact congrArg Except.ok hfst
 

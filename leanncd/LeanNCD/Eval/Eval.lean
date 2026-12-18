@@ -1,6 +1,5 @@
 import LeanNCD.Eval.Scan        -- (transitively brings Contract/Nonlin/Gather/Slots/Tensor)
 import LeanNCD.Eval.Scatter
-import LeanNCD.Eval.SizeInfer   -- `inferAxisSizes`, called directly below
 import LeanNCD.Eval.Error
 import LeanNCD.Eval.CollectorShape
 import LeanNCD.Eval.Report      -- `EvalReport` (C4): moved to a neutral leaf shared with `Plan/Adapter.lean`
@@ -142,24 +141,14 @@ def evalScheduled (sched : ScheduledProgram) (inputs : HashMap String DenseTenso
   match (sched.stmts.flatMap ScanStmt.writes).find? inputs.contains with
   | some nm => .error { error := .inputIsDefined nm, warnings := [] }
   | none =>
-  -- A scan-local scatter's LHS describes placement into persistent state, not a standalone scatter
-  -- output whose placement extent should constrain later reads of that state.
-  let padded := boxedScratchNames checked.shapeObligations
-  let allStmts : List Stmt := sched.stmts.flatMap (fun
-    | .plain s => [sizingView padded s]
-    | .scan _ _ base recur _ =>
-        (base ++ recur).map (fun
-          | .scatter nm slots rhs => .assign nm slots rhs
-          | s => s))
-  match inferAxisSizes checked.explicitSizes inputs allStmts with
+  -- Sizing (inference, then the collector shape obligations) is the one pipeline `sizeSchedule`
+  -- shares with `prepareEvalPlan`.
+  match sizeSchedule checked (fun nm => (inputs[nm]?).map (·.shape)) with
   | .error failure => .error failure
   | .ok (sizes, warnings) =>
       -- Execute under the workers' narrow `Except EvalError` type, then attach the already-known
       -- inference warnings to either outcome at this orchestration boundary.
       let execution : Except EvalError (HashMap String DenseTensor) := do
-        match checkCollectorShapes checked.shapeObligations sizes with
-        | .ok () => pure ()
-        | .error e => throw (.shape e)
         let mut env := inputs
         -- published scan state -> its advancing dimensions, for the plain-read pin check below
         let mut stateAdv : HashMap String (List Nat) := {}

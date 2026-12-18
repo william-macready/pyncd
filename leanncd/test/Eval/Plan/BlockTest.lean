@@ -409,3 +409,14 @@ run_cmd do
         throwError s!"f32 fixture 19b: wrong error {repr e}"
 
 end LeanNCD.Eval.Plan.BlockTest
+
+/-! `checkTensorFits`, the one tensor-vs-signature check the five positional entry points share:
+the shape is judged first, so a tensor wrong in both shape and buffer length reports the shape. -/
+section CheckTensorFitsPins
+open LeanNCD.Eval.Plan
+
+#guard checkTensorFits 3 #[2, 3] [2, 3] 6 matches .ok ()
+#guard checkTensorFits 3 #[2, 3] [3, 2] 5 matches .error (.shapeMismatch 3 #[2, 3] [3, 2])
+#guard checkTensorFits 3 #[2, 3] [2, 3] 5 matches .error (.storageMismatch 3 [2, 3] 5)
+
+end CheckTensorFitsPins
