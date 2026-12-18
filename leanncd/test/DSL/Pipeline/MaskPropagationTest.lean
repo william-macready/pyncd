@@ -32,7 +32,6 @@ private def stmtsOf (stmts : List ScanStmt) : List Stmt :=
   stmts.flatMap fun
     | .plain s => [s]
     | .scan _ _ b r _ => b ++ r
-    | .scanPre .. => []
 
 private def hasScan (stmts : List ScanStmt) : Bool :=
   stmts.any fun | .scan .. => true | _ => false

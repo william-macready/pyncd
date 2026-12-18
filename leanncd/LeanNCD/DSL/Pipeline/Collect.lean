@@ -75,7 +75,7 @@ private def plainAt? (stmts : List ScanStmt) (i : Nat) : Option Stmt :=
   | _ => none
 
 /-- The first name (in first-writer order) written by two or more nodes of which at least one is a
-    scan node (`.scan`/`.scanPre`): plain + scan, or scan + scan. Writers are counted per NODE
+    scan node (`.scan`): plain + scan, or scan + scan. Writers are counted per NODE
     (`stmts.filter … sc.writes.contains nm`), so one scan node that writes a name in both
     its base and recurrence halves is a single writer; `ScanStmt.writes`' own `eraseDups` only
     dedups the names within one node, and the `eraseDups` here only dedups the candidate names. -/
@@ -85,9 +85,8 @@ def scanWriterConflict? (stmts : List ScanStmt) : Option String :=
     writers.length ≥ 2 && writers.any fun sc => match sc with | .plain _ => false | _ => true
 
 /-- The names with two or more writers that this pass collects, in first-writer order. A name is
-    skipped when one of its writers is a `.recurMorphism` (the escape hatch every entry rejects on
-    its own terms) or a scan node (`desugarMultiWriters` rejects such multi-writer names first,
-    through `scanWriterConflict?`). -/
+    skipped when one of its writers is a scan node (`desugarMultiWriters` rejects such multi-writer
+    names first, through `scanWriterConflict?`). -/
 def writerGroups (stmts : List ScanStmt) : List WriterGroup :=
   let names := (stmts.flatMap ScanStmt.writes).eraseDups
   names.filterMap fun nm =>
@@ -103,7 +102,6 @@ def WriterGroup.needsB5 (g : WriterGroup) (stmts : List ScanStmt) : Bool :=
   g.writers.length == 1 || (g.writers.filterMap (plainAt? stmts)).any fun
     | .scatter .. => true
     | .assign _ ls _ => slotsBecomeScatter ls
-    | _ => false
 
 def Decl.tensorAxes? : Decl → Option (List AxisSpec)
   | .tensor _ ax | .typedTensor _ _ ax | .predicate _ ax
@@ -204,7 +202,6 @@ def checkWriterGroup (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
         if slotsBecomeScatter ls ||
             (g.needsB5 stmts && ls.any (fun s => s.freeUID?.isNone)) then
           throw (.multiWriterScatter g.name)
-    | .recurMorphism .. => pure ()
   let agreed ← match writerSort? env ws with
     | none => throw (.multiWriterAlgebra g.name)
     | some a => pure a

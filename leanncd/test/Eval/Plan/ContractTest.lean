@@ -93,12 +93,10 @@ def classifyStmt : Stmt → Classification
                   | some c => .rejected c
                   | none => .accepted
   | .scatter .. => .rejected "scatterOrAffineLhs"
-  | .recurMorphism .. => .rejected "recurrenceOrCallback"
 
 def classifyScanStmt : ScanStmt → Classification
   | .plain s  => classifyStmt s
   | .scan ..  => .rejected "scanNode"
-  | .scanPre .. => .rejected "scanNode"
 
 /-- The total order in which `prepareEvalPlan`'s checks run (§4.2, A.4 item 2): the first phase
     whose check fails determines the reported failure category, with no other interleaving

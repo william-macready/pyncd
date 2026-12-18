@@ -228,7 +228,7 @@ inductive PositionalInputError
     `PlanContract.Classification` category names (`test/Eval/Plan/ContractTest.lean`) into a real,
     closed error type a real function can throw — no `unsupported : String` escape hatch (§3.2). -/
 inductive CapabilityError
-  | scanNode             (context : String)  -- ScanStmt.scan / .scanPre
+  | scanNode             (context : String)  -- ScanStmt.scan
   | scatterOrAffineLhs   (context : String)  -- scatter statements, affine LHS slots
   | unsupportedLhsSlot   (context : String)  -- freeNorm, iterAt, iterNext
   | unsupportedNonlin    (context : String)  -- pointwise/axiswise nonlinearities

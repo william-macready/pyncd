@@ -108,10 +108,9 @@ def annotationSort : AggOp → MSort
 
 def annotationOf : Stmt → AggOp
   | .assign _ _ r | .scatter _ _ r => r.agg
-  | .recurMorphism .. => .sum
 
 private def destOf : Stmt → String
-  | .assign n .. | .scatter n .. | .recurMorphism n .. => n
+  | .assign n .. | .scatter n .. => n
 
 private def isPlainAssign : Stmt → Bool
   | .assign .. => true
@@ -128,11 +127,9 @@ private def hasNonBareSlot : Stmt → Bool
         | .free a | .freeNorm a => some a.uid
         | _ => none)
       ls.any (fun l => !bareSlot l) || freeUIDs.length != freeUIDs.eraseDups.length
-  | .recurMorphism .. => false
 
 private def slotsOf : Stmt → List LHSSlot
   | .assign _ ls _ | .scatter _ ls _ => ls
-  | .recurMorphism .. => []
 
 /-- Test-side normalization, deliberately independent of the DSL's affine helpers. -/
 private def coefficients : IdxExpr → Int × List (Int × UID)
@@ -182,11 +179,9 @@ private def bareReads : Stmt → List String
       r.body.terms.flatMap (fun t => t.factors.filterMap (fun
         | .read n _ => some n
         | _ => none))
-  | .recurMorphism .. => []
 
 private def nonlinOf : Stmt → Nonlin
   | .assign _ _ r | .scatter _ _ r => r.nonlin
-  | .recurMorphism .. => .identity
 
 private def predicateNames (decls : List Decl) : List String :=
   decls.filterMap (fun | .predicate n _ => some n | _ => none)
@@ -311,9 +306,7 @@ private def singleBoxed (decls : List Decl) (n : String) (ws : List Stmt) : Bool
         | _ => []
       -- an `.assign` with an affine or repeated slot is a scatter after lowering, so one rule covers
       -- both statement forms: bounded slots
-      let shaped := match w with
-        | .recurMorphism .. => false
-        | _ => slots.all bounded
+      let shaped := slots.all bounded
       !declUIDs.isEmpty && pinnedBox decls n && !(predicateNames decls).contains n && shaped &&
         !sourceUIDs.any declUIDs.contains
   | _, _ => false

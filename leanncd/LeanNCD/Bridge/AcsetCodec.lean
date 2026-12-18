@@ -62,7 +62,7 @@ def parseWireLabel (s : String) : Option Wire := some (wireOfCode (unaryToNat s)
 @[simp] theorem parseWireLabel_wireLabel (w : Wire) : parseWireLabel (wireLabel w) = some w := by
   simp [parseWireLabel, wireLabel]
 
-/-- The constructor index of a `BrOp` (0..14) — a systematic internal tag, NOT a mapping into
+/-- The constructor index of a `BrOp` (0..13) — a systematic internal tag, NOT a mapping into
     Python's unrelated `Acset.OpTag` (which has different cardinality/semantics; see the Design
     Decision in the plan doc). -/
 def brOpIdx : BrOp → Nat
@@ -74,15 +74,14 @@ def brOpIdx : BrOp → Nat
   | .normalize  => 5
   | .scan       => 6
   | .scanAffine => 7
-  | .scanPre    => 8
-  | .minreduce  => 9
-  | .sigmoid    => 10
-  | .tanh       => 11
-  | .gelu       => 12
-  | .leakyrelu  => 13
-  | .l2normalize => 14
+  | .minreduce  => 8
+  | .sigmoid    => 9
+  | .tanh       => 10
+  | .gelu       => 11
+  | .leakyrelu  => 12
+  | .l2normalize => 13
 
-/-- Partial inverse of `brOpIdx`: `some op` on `0..14`, `none` outside. **This is the honest
+/-- Partial inverse of `brOpIdx`: `some op` on `0..13`, `none` outside. **This is the honest
     decoder** — an out-of-range tag from untrusted data (a hand-edited CSV, a truncated acset) is
     NOT a `BrOp`, and saying so is the point. Prefer this at any boundary that can report failure.
 
@@ -98,13 +97,12 @@ def brOpOfIdx? : Nat → Option BrOp
   | 5 => some .normalize
   | 6 => some .scan
   | 7 => some .scanAffine
-  | 8 => some .scanPre
-  | 9 => some .minreduce
-  | 10 => some .sigmoid
-  | 11 => some .tanh
-  | 12 => some .gelu
-  | 13 => some .leakyrelu
-  | 14 => some .l2normalize
+  | 8 => some .minreduce
+  | 9 => some .sigmoid
+  | 10 => some .tanh
+  | 11 => some .gelu
+  | 12 => some .leakyrelu
+  | 13 => some .l2normalize
   | _ => none
 
 /-- Total inverse of `brOpIdx`, **derived from `brOpOfIdx?`** so the two cannot drift — there is
@@ -126,8 +124,8 @@ def brOpOfIdx (n : Nat) : BrOp := (brOpOfIdx? n).getD .contract
 -- The two tables are mutual inverses on the whole valid range, and out-of-range is rejected by the
 -- partial decoder. These fire at build time, so adding a `BrOp` constructor without extending BOTH
 -- tables fails the build rather than silently widening the `.contract` default.
-#guard (List.range 15).map (brOpIdx ∘ brOpOfIdx) == List.range 15
-#guard brOpOfIdx? 15 == none
+#guard (List.range 14).map (brOpIdx ∘ brOpOfIdx) == List.range 14
+#guard brOpOfIdx? 14 == none
 #guard brOpOfIdx? 99 == none
 
 /-! ### `fromThreadedComposed` — the encode direction -/

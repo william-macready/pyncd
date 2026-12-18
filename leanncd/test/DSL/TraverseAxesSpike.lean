@@ -36,9 +36,9 @@
 -- first time since IdxExpr itself; `lhsAxisUID?`/`freeAxisUIDs` are explicitly out of scope
 -- (classify-and-filter, not a collector) — see
 -- docs/superpowers/specs/2026-07-16-e1-traverseaxes-lhsslot-design.md.
--- Stmt slice (3 constructors; first production-file change on this branch): `.assign`/`.scatter`
--- combine a `List LHSSlot` traversal with `RHSExpr.traverseAxesWithMask`, conditional remap on
--- one hypothesis; `.recurMorphism` unconditional. `Stmt.uids` is public but built entirely from
+-- Stmt slice (originally 3 constructors, `.recurMorphism` since removed; first production-file change
+-- on this branch): `.assign`/`.scatter` combine a `List LHSSlot` traversal with
+-- `RHSExpr.traverseAxesWithMask`, conditional remap on one hypothesis. `Stmt.uids` is public but built entirely from
 -- `private` helpers Lean can't delta-reduce through even via the public wrapper — resolved by
 -- adding `Stmt.uids_eq` plus six bridge lemmas to `Structural.lean` itself (marked
 -- `SPIKE EXCEPTION`, revertible) — see
@@ -334,7 +334,6 @@ theorem traverseAxes_const_eq_specsLHS (s : LHSSlot) :
 private def specsStmt' : Stmt → List AxisSpec
   | .assign _ ls r => ls.flatMap specsLHS' ++ specsRHS' r
   | .scatter _ ls r => ls.flatMap specsLHS' ++ specsRHS' r
-  | .recurMorphism _ ax _ => [ax]
 
 theorem traverseAxes_const_eq_specsStmt (s : Stmt) :
     (Stmt.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) s).run = specsStmt' s := by
@@ -360,7 +359,6 @@ theorem traverseAxes_const_eq_specsStmt (s : Stmt) :
           (RHSExpr.traverseAxesWithMask (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) r).run
         = ls.flatMap specsLHS' ++ specsRHS' r
       rw [core ls, traverseAxes_const_eq_specsRHS r]
-  | recurMorphism nm ax tc => rfl
 
 -- ===== Decl =====
 

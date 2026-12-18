@@ -867,7 +867,6 @@ run_cmd do
 --   (f) shape 4 over 5: two bases both pinned at index 1 (so also overlapping each other).
 --   (g) shape 8 over 10: a base reading the state whose extent (2) differs from the result's (5).
 --   (h) shape 9 over 8: a zero-scale base against a result of a different extent.
---   (i) `baseMustBeAssign` over shape 6: a non-assign base AND a duplicated result.
 run_cmd do
   let j := ax "j" 1; let k := ax "k" 2; let l := ax "l" 9
   let env : HashMap String DenseTensor := ({} : HashMap String DenseTensor).insert "X0" (tensorOf [2] [1, 10])
@@ -917,10 +916,6 @@ run_cmd do
   match scanOf [zeroBase] [stepK] with
   | .error (.scanWriteRowNotAdmitted "scn" "S" true 0 0) => pure ()
   | .error e => throwError s!"order (h): wrong rejection: {e}"
-  | .ok outs => throwError (raAccepted outs)
-  match scanOf [.recurMorphism "S" l default] [step, step] with
-  | .error (.invalidScanNode .baseMustBeAssign) => pure ()
-  | .error e => throwError s!"order (i): wrong rejection: {e}"
   | .ok outs => throwError (raAccepted outs)
 
 -- Strided overlap (shape 5, REJECT). Donor: the S-B 3 even/odd interleave (`S[2*j,0]`/`S[2*j+1,0]`,

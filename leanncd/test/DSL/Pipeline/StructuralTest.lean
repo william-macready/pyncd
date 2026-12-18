@@ -340,7 +340,7 @@ run_cmd do
   let lp : LoweredProgram := { decls := [], stmts := [gBase, gRec, hBase, hRec], env := {}, extNames := ∅ }
   match finalizeScans lp |>.run 0 with
   | .ok sp _ =>
-      let scans := sp.stmts.filterMap (fun | .scan _ _ b r _ => some (b, r) | .plain _ => none | .scanPre _ _ _ => none)
+      let scans := sp.stmts.filterMap (fun | .scan _ _ b r _ => some (b, r) | .plain _ => none)
       match scans with
       | [(base, recur)] =>
           unless recur.length == 2 do throwError s!"coupled scan recur should have 2 steps, got {recur.length}"
@@ -377,7 +377,6 @@ private def renderLayout (sp : ScanProgram) : List String :=
   sp.stmts.map fun
     | .plain s => s!"plain {s.lhsName}"
     | .scan _ _ b r _ => s!"scan base={b.map Stmt.lhsName} body={r.map Stmt.lhsName}"
-    | .scanPre nm _ _ => s!"pre {nm}"
 
 private def layoutOf (p : TLProgram) : Except CompileError (List String) :=
   match (finalizedOf p).run 0 with

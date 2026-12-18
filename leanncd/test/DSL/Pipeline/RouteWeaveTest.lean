@@ -91,7 +91,6 @@ private def sameScanStmt : ScanStmt → ScanStmt → Bool
   | .plain a, .plain b => a == b
   | .scan n₁ ax₁ b₁ r₁ f₁, .scan n₂ ax₂ b₂ r₂ f₂ =>
       n₁ == n₂ && ax₁ == ax₂ && b₁ == b₂ && r₁ == r₂ && f₁ == f₂
-  | .scanPre n₁ ax₁ t₁, .scanPre n₂ ax₂ t₂ => n₁ == n₂ && ax₁ == ax₂ && t₁ == t₂
   | _, _ => false
 
 private def sameScanStmts (xs ys : List ScanStmt) : Bool :=

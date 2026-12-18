@@ -22,9 +22,8 @@ one traversal: by name (`TLProgram.axisNames`, de-duplicated) or by uid (`Stmt.u
 private def specsNonlin (n : Nonlin) : List AxisSpec :=
   (Nonlin.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) n).run
 
-/-- Every `AxisSpec` occurring in a statement: its LHS slots and RHS (`assign`/`scatter`), or its
-    recur axis (`recurMorphism`). The `ConstL (List AxisSpec)` instantiation of
-    `Stmt.traverseAxes`. -/
+/-- Every `AxisSpec` occurring in a statement: its LHS slots and RHS. The
+    `ConstL (List AxisSpec)` instantiation of `Stmt.traverseAxes`. -/
 private def specsStmt (s : Stmt) : List AxisSpec :=
   (Stmt.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) s).run
 
@@ -298,8 +297,7 @@ def reclassifyIterSlots (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   let iterUids := iterDeclUids rp.decls
   let stmts' ← rp.stmts.mapM (fun s => match s with
     | .assign nm ls rhs      => return Stmt.assign nm (← ls.mapM (reclassifyLHSSlot iterUids)) rhs
-    | .scatter nm ls rhs => return Stmt.scatter nm (← ls.mapM (reclassifyLHSSlot iterUids)) rhs
-    | .recurMorphism _ _ _   => return s)
+    | .scatter nm ls rhs => return Stmt.scatter nm (← ls.mapM (reclassifyLHSSlot iterUids)) rhs)
   return { rp with stmts := stmts' }
 
 /-! ## The `checkReadRanks` phase
@@ -311,9 +309,7 @@ with `nm`'s declaration. Two cases:
   all reads of the same external name must agree on arity (first read wins as the expected rank).
   Declared assignment and scatter destinations likewise require their raw LHS slot count to equal
   the declaration's axis count.
-
-`recurMorphism` stmts are invisible here (their reads are empty), consistent with how the
-rest of the pipeline treats that escape hatch. -/
+ -/
 
 private def Decl.axisCount : Decl → Nat
   | .tensor _ ax | .typedTensor _ _ ax | .predicate _ ax | .linear _ ax _
@@ -334,7 +330,6 @@ private def stmtLhsRank (s : Stmt) : Nat :=
   | .assign _ ls _ | .scatter _ ls _ =>
       if slotsBecomeScatter ls then ls.length
       else (ls.filterMap (·.axisUID?)).eraseDups.length
-  | .recurMorphism _ _ _ => 0
 
 /-- The read-arity rule itself, extracted as one pure function over an explicit `(env, extNames,
     stmts)` triple so the source pipeline (`checkReadRanks`, below) and the two direct
@@ -382,7 +377,6 @@ def checkReadRanksIn (env : DeclEnv) (extNames : Finset String) (stmts : List St
             let expected := decl.axisCount
             if slots.length != expected then throw (.rankMismatch nm expected slots.length)
         | none => pure ()
-    | .recurMorphism _ _ _ => pure ()
 
 def checkReadRanks (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   liftExcept (checkReadRanksIn rp.env rp.extNames rp.stmts)
@@ -395,7 +389,7 @@ def checkReadRanks (rp : ResolvedProgram) : FreshM ResolvedProgram := do
 
     The TRAVERSAL is shared for the same reason the rule is, and it is deliberately the SAME
     traversal `checkScheduledDtypes` uses (`.plain` → its one statement; `.scan` → `base ++ recur`;
-    `.scanPre` → nothing, rejected on each entry's own terms): every scan-block statement carries
+    every scan-block statement carries
     the read-arity obligation exactly as a top-level one does, and the flattened list is precisely
     what the source pipeline's own `checkReadRanks` saw before `finalizeScans` grouped those very
     statements into a scan node. Neither direct entry checked read ranks at all before this round,
@@ -425,7 +419,7 @@ A stmt writing to a `predicate`-declared tensor carries {0,1} values; applying r
 to such an output is a semantic error. Reading a predicate tensor on the RHS is intentionally valid
 (the indicator-function pattern); only the output-nonlin combination is rejected.
 
-`recurMorphism` stmts and `.affine`/`.free` slots are unconstrained and pass through. -/
+`.affine`/`.free` slots are unconstrained and pass through. -/
 
 /-- Check B, extracted as one pure rule so the source pipeline (`checkDtypes`, below) and the
     checked backend's direct-schedule entry (`Eval.Plan.prepareEvalPlan`) enforce the SAME
@@ -437,8 +431,7 @@ to such an output is a semantic error. Reading a predicate tensor on the RHS is 
     `Combine.bool`'s OR cannot make such a value one (`exp(-1)` would be stored as `0.3679`, `E / D`
     as `0.5`), so the program is refused rather than silently diverging from the declared sort; the
     rule is syntactic, so it also refuses the cases (`sqrt` of a 0/1 source) that happen to stay
-    Boolean. `.recurMorphism` carries no predicate obligation here
-    (`checkDtypes` rejects it outright for an unrelated reason — see its own arm). -/
+    Boolean. -/
 def checkPredicateOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :=
   match s with
   | .assign nm _ rhs | .scatter nm _ rhs =>
@@ -457,7 +450,6 @@ def checkPredicateOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :
                     throw (CompileError.predicateNonBoolean nm shown)
                 | _ => pure ()
       | _ => pure ()
-  | .recurMorphism _ _ _ => pure ()
 
 /-- A tropical-sort statement (non-predicate destination with `agg` max/min, `Stmt.algebra`) may
     carry only the identity nonlinearity (S3b decision A8). Per-statement and map-free, so the two
@@ -470,15 +462,13 @@ def checkTropicalOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :=
       if (s.algebra env).isTropical && !(rhs.nonlin == .identity) then
         throw (CompileError.tropicalNonlin nm)
       else pure ()
-  | .recurMorphism _ _ _ => pure ()
 
 /-- The source `checkDtypes` statement checks lifted over a schedule: predicate-output semantics
     then the tropical rule for each statement, preserving top-level source order and each scan
     node's `base ++ recur` order. `validateScheduled` is the one caller, so `prepareEvalPlan` and
     `evalScheduled` reach it through that entry and report the same statement's violation. The
     source pipeline reaches the rule through `checkDtypes` instead, because it runs before
-    `groupScans` has produced any `ScanStmt`. `.scanPre` carries no `Stmt` and is skipped by
-    `sourceStmts`. -/
+    `groupScans` has produced any `ScanStmt`. -/
 def checkScheduledDtypes (env : DeclEnv) (stmts : List ScanStmt) : Except CompileError Unit := do
   for sc in stmts do
     for s in sc.sourceStmts do
@@ -492,17 +482,6 @@ def checkDtypes (rp : ResolvedProgram) : FreshM ResolvedProgram := do
     | .assign _ _ _ | .scatter _ _ _ =>
         liftExcept (checkPredicateOutput rp.env s)
         liftExcept (checkTropicalOutput rp.env s)
-    | .recurMorphism nm _ _ =>
-        -- Audit finding #4 (probed 2026-07-30): `compile` accepted this and emitted
-        -- `ops=[BrOp.scanPre]`, while `eval` reported "scanPre unsupported" — and `toBrBaseP`
-        -- DISCARDED the supplied `ThreadedComposed` entirely (empty degree/weaves/reindexings, and
-        -- the iteration axis dropped too). Accepted-then-partially-inspected-then-discarded is the
-        -- worst of the three options, so reject it here, before it can become a look-alike primitive.
-        -- Supporting it properly means one of: an opaque validated primitive whose semantics reach
-        -- routing/realization/eval, or an inlined subgraph with explicit boundary ports. Its payload
-        -- is also a required `EvalPlan` scan-step field (base plan + step plan), so the real fix
-        -- belongs with that IR.
-        throw (.unsupportedRecurMorphism nm)
   return rp
 
 /-! ## The `checkScatterNonlin` phase
@@ -520,9 +499,8 @@ Nonlin.identity`, NOT a match on `Nonlin`'s constructors — written this way so
 survived Spike 3a's restructuring of `Nonlin` unchanged. Checks BOTH shapes of the AST at
 this point in the pipeline: an `.assign` whose LHS `slotsBecomeScatter` (the surface-compiled
 case — `lowerArith`, Phase 4, is what reclassifies such an `.assign` into `Stmt.scatter`, and
-that phase runs AFTER this one) and an already-`.scatter` stmt (the `recurMorphism`-style
-escape hatch, §12.2 — a programmatic caller can build a `Stmt.scatter` directly, bypassing the
-surface compiler entirely). -/
+that phase runs AFTER this one) and an already-`.scatter` stmt (a programmatic caller can build a
+`Stmt.scatter` directly, bypassing the surface compiler entirely). -/
 def checkScatterNonlin (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   for s in rp.stmts do
     match s with
@@ -532,7 +510,6 @@ def checkScatterNonlin (rp : ResolvedProgram) : FreshM ResolvedProgram := do
     | .scatter nm _ rhs =>
         if rhs.nonlin ≠ Nonlin.identity then
           throw (.unsupportedNonlinScatter nm)
-    | .recurMorphism _ _ _ => pure ()
   return rp
 
 /-! ## The `lowerArith` phase (Phase 4 — affine index arithmetic)
@@ -604,8 +581,7 @@ def lowerArith (rp : ResolvedProgram) : FreshM LoweredProgram := do
     | .scatter nm slots rhs =>
         -- A hand-built `.scatter` gets the same constant-slot lowering; collisions ⊕-accumulate (S3a).
         let (slots', ds) ← lowerConstSlots slots
-        return (Stmt.scatter nm slots' rhs, ds)
-    | .recurMorphism _ _ _ => return (s, []))   -- no affine LHS; passes through unchanged
+        return (Stmt.scatter nm slots' rhs, ds))
   return { decls := rp.decls ++ (pairs.map (·.2)).flatten, stmts := pairs.map (·.1), env := rp.env,
            extNames := rp.extNames, scanSeeds := rp.scanSeeds }
 
@@ -649,7 +625,6 @@ def Stmt.adoptBaseIterAxes (base step : Stmt) : Stmt :=
   match base with
   | .assign nm ls r    => .assign  nm (remap ls) r
   | .scatter nm ls r => .scatter nm (remap ls) r
-  | .recurMorphism _ _ _ => base
 
 /-- The scan-dependency map of a statement list: each produced tensor name to the set of scan
     iteration-axis UIDs it (transitively) depends on. Every name written by a statement with an
@@ -696,12 +671,7 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
       | none      => s
     else s)
   let lp := { lp with stmts := stmts0 }
-  -- recurMorphism stmts convert directly to `.scanPre` (NOT grouped with iterAt/iterNext).
-  let preNodes : List ScanStmt := lp.stmts.filterMap (fun s => match s with
-    | .recurMorphism nm ax tc => some (ScanStmt.scanPre nm ax tc)
-    | _                       => none)
-  let nonPre     := lp.stmts.filter (fun s => match s with | .recurMorphism _ _ _ => false | _ => true)
-  let iterStmts  := nonPre.filter (fun s => !s.iterInfo.isEmpty)
+  let iterStmts  := lp.stmts.filter (fun s => !s.iterInfo.isEmpty)
   -- DEPENDENCY ANALYSIS (the per-step-intermediate fix). Map each produced tensor name to the set
   -- of scan iteration-axis UIDs it (transitively) depends on: seed every scan-state name with ALL
   -- of its own iteration axes, then propagate through reads to a fixpoint. A NON-iter stmt whose LHS
@@ -709,7 +679,7 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
   -- Q/K/V/S/…, recomputed from the layer state every step — and belongs in the recurrence body. A
   -- non-iter stmt with the empty set is genuinely loop-invariant and stays `.plain` (evaluated once,
   -- the original behaviour). Bounded fixpoint: `dep` grows monotonically, capped by #stmts passes.
-  let dep := scanDependence nonPre lp.scanSeeds
+  let dep := scanDependence lp.stmts lp.scanSeeds
   -- CONNECTED COMPONENTS over iteration-axis UIDs: two iter-stmts are coupled iff their axis-sets
   -- share a UID (the §12.1 `G`/`H` coupled scan, and each axis of a genuine multi-axis scan). One
   -- `ScanStmt.scan` per component. Bounded union-find: repeated merge, capped by #stmts passes.
@@ -740,24 +710,24 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
   let fedIn : List UID → List String := fun comp => Id.run do
     let inComp : Stmt → Bool := fun s => (axSet s).any (fun u => comp.contains u)
     let states : List String :=
-      (nonPre.filter (fun s => inComp s && s.iterInfo.any (·.isRecur))).map (·.lhsName)
+      (lp.stmts.filter (fun s => inComp s && s.iterInfo.any (·.isRecur))).map (·.lhsName)
     let mut fed : List String :=
       (states ++ (iterStmts.filter inComp).flatMap (·.readNames)).eraseDups
-    for _ in List.range (nonPre.length + 1) do
-      let grown := (fed ++ nonPre.flatMap (fun s =>
+    for _ in List.range (lp.stmts.length + 1) do
+      let grown := (fed ++ lp.stmts.flatMap (fun s =>
         if s.iterInfo.isEmpty && isScanDep s.lhsName && fed.contains s.lhsName
         then s.readNames else [])).eraseDups
       if grown.length == fed.length then break
       fed := grown
     return fed
   let fedPer : List (List UID × List String) := comps.map (fun c => (c, fedIn c))
-  let stateNames : List String := (nonPre.filter (fun s => s.iterInfo.any (·.isRecur))).map (·.lhsName)
+  let stateNames : List String := (lp.stmts.filter (fun s => s.iterInfo.any (·.isRecur))).map (·.lhsName)
   let isPost : Stmt → Bool := fun s => s.iterInfo.isEmpty && isScanDep s.lhsName &&
     !fedPer.any (fun cf => cf.2.contains s.lhsName && touches cf.1 s.lhsName)
   -- A per-step (fed) non-iter intermediate whose scan-axis deps span more than ONE component is an unsupported
   -- cross-scan coupling (no §12.1 example needs it); fail loud. Within a single (possibly
   -- multi-axis) component it is a normal per-step intermediate.
-  for s in nonPre do
+  for s in lp.stmts do
     if s.iterInfo.isEmpty && !isPost s then
       let d := dep.getD s.lhsName []
       if !d.isEmpty && !comps.any (fun c => d.all (fun u => c.contains u)) then
@@ -765,15 +735,15 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
           s!"{s.lhsName}: per-step intermediate spans multiple scan components" "a single scan component")
   let mut nodes : List ScanStmt := []
   for comp in comps do
-    -- membership tested against the ORIGINAL `nonPre` order so the recurrence body keeps source
+    -- membership tested against the ORIGINAL `lp.stmts` order so the recurrence body keeps source
     -- order (producers before consumers — exactly what `evalScan`'s step loop relies on).
     let inComp  : Stmt → Bool := fun s => (axSet s).any (fun u => comp.contains u)
     let isBase  : Stmt → Bool := fun s => inComp s && s.iterInfo.all (fun t => t.isRecur == false)
     let isState : Stmt → Bool := fun s => inComp s && s.iterInfo.any (fun t => t.isRecur == true)
     let isInter : Stmt → Bool := fun s => s.iterInfo.isEmpty && !isPost s &&
       (let d := dep.getD s.lhsName []; !d.isEmpty && d.all (fun u => comp.contains u))
-    let baseStmts  := nonPre.filter (fun s => !s.iterInfo.isEmpty && isBase s)
-    let stateRecur := nonPre.filter isState
+    let baseStmts  := lp.stmts.filter (fun s => !s.iterInfo.isEmpty && isBase s)
+    let stateRecur := lp.stmts.filter isState
     -- axis list in step slot order, from a representative step (each advancing slot ⇒ one axis).
     let axes : List AxisSpec := (stateRecur.head?.map (fun st =>
       ((st.iterInfo.filter (·.isRecur)).mergeSort (fun a b => a.pos ≤ b.pos)).map (·.axis))).getD []
@@ -796,7 +766,7 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
         if readsIterAhead r u then throw (CompileError.causalityViolation r.lhsName)
     -- the same causality rule holds for a per-step INTERMEDIATE: it is recomputed at the current step, so a look-ahead read
     -- (`E[o] := U[o, t + 1] · Z[o, t]`) has no value to see. (Only fed intermediates: a post-scan statement ranges over the axis.)
-    for s in nonPre do
+    for s in lp.stmts do
       if isInter s then
         for u in comp do
           if readsIterAhead s u then throw (CompileError.causalityViolation s.lhsName)
@@ -807,12 +777,12 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
     -- reference `l` on their own LHS, are supported here). Reject rather than silently discard. A
     -- statement that does not feed the recurrence is post-scan (classified above, `.plain` after the
     -- scan) and never reaches this loop, so this fires only for a fed statement.
-    for s in nonPre do
+    for s in lp.stmts do
       if isInter s then
         if (s.slots.filterMap (·.axisUID?)).any (fun u => comp.contains u) then
           throw (CompileError.scanProjectionUnsupported s.lhsName)
     -- recurrence body = per-step intermediates ++ state recurrences, in source order.
-    let recurStmts := nonPre.filter (fun s => isInter s || isState s)
+    let recurStmts := lp.stmts.filter (fun s => isInter s || isState s)
     let repName := ((recurStmts.head?.orElse (fun _ => baseStmts.head?)).map Stmt.lhsName).getD ""
     -- ScanAffine (Prop 8.7): affine only for a genuine 1-axis component (multi-axis ⇒ sequential)
     -- whose every recurrence stmt (intermediates included) is identity-nonlin.
@@ -820,18 +790,18 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
     nodes := nodes ++ [ ScanStmt.scan repName axes baseStmts recurStmts isAffine ]
   -- A post statement may not read a per-step intermediate. Checked after the component loop so a
   -- program with a scan defect (`missingBaseCase`, `causalityViolation`, ...) reports that first.
-  for s in nonPre do
+  for s in lp.stmts do
     if isPost s then
       for r in s.readNames do
         if !stateNames.contains r &&
-            nonPre.any (fun t => t.iterInfo.isEmpty && isScanDep r && t.lhsName == r && !isPost t) then
+            lp.stmts.any (fun t => t.iterInfo.isEmpty && isScanDep r && t.lhsName == r && !isPost t) then
           throw (CompileError.readsPerStepIntermediate s.lhsName r)
   -- A statement with an iteration slot may not read a per-step intermediate of ANOTHER component: the
   -- intermediate is block-local to its own scan and never published, so there is no value for the reader
   -- to see. (`schedule`'s readiness rule would refuse it anyway, but as a generic `cyclicDataflow`; this
   -- reports the cause.) Its own component's intermediates and state names are fine.
   let interOwner : String → Option (List UID) := fun r =>
-    if nonPre.any (fun t => t.iterInfo.isEmpty && t.lhsName == r && isScanDep r && !isPost t)
+    if lp.stmts.any (fun t => t.iterInfo.isEmpty && t.lhsName == r && isScanDep r && !isPost t)
     then comps.find? (fun c => (dep.getD r []).all (fun u => c.contains u)) else none
   for s in iterStmts do
     for r in s.readNames do
@@ -858,7 +828,7 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
       let d := dep.getD s.lhsName []
       if d.isEmpty then [] else (comps.find? (fun c => d.all (fun u => c.contains u))).getD []
     else []
-  for s in nonPre do
+  for s in lp.stmts do
     let outs : List UID := s.slots.filterMap (fun sl => match sl with
       | .free a | .freeNorm a => some a.uid
       | _ => none)
@@ -867,11 +837,11 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
     | some a => throw (CompileError.maskAxisNotOutput s.lhsName a.name)
     | none => pure ()
   -- plain = non-iter stmts with NO scan dependency (loop-invariant; evaluated once).
-  let plainStmts := nonPre.filter (fun s => s.iterInfo.isEmpty && (dep.getD s.lhsName []).isEmpty)
+  let plainStmts := lp.stmts.filter (fun s => s.iterInfo.isEmpty && (dep.getD s.lhsName []).isEmpty)
   -- post = statements that do not feed the recurrence, after every scan node (source order).
-  let postStmts := nonPre.filter isPost
+  let postStmts := lp.stmts.filter isPost
   return { decls := lp.decls,
-           stmts := plainStmts.map ScanStmt.plain ++ preNodes ++ nodes ++ postStmts.map ScanStmt.plain,
+           stmts := plainStmts.map ScanStmt.plain ++ nodes ++ postStmts.map ScanStmt.plain,
            env := lp.env, extNames := lp.extNames }
 
 end LeanNCD

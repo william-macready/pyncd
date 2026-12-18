@@ -364,7 +364,6 @@ private theorem rawStatement_fields {raw : TLProgram} {memo : Std.HashMap String
   obtain ⟨name, slots, rhs, he, hi, hagg, hnonlin, ht, hn, hs, ho, hterms⟩ := h
   cases ast with
   | scatter _ _ _ => cases he
-  | recurMorphism _ _ _ => cases he
   | assign nm original r =>
     change Stmt.assign nm
       (Traversable.traverse (LHSSlot.traverseAxes

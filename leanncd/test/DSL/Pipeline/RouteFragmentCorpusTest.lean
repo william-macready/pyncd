@@ -509,11 +509,11 @@ run_cmd do
   unless distinctRoutes.length == 16 do
     throwError s!"G26: expected 16 distinct routed presentations, got {distinctRoutes.length}"
 
-/-! ## §4 The 21-case named payload matrix (slice T2 Task 2)
+/-! ## §4 The 19-case named payload matrix (slice T2 Task 2)
 
-Twenty-one **named** fixtures, each a clone of a specific existing donor with **exactly one field
+Nineteen **named** fixtures, each a clone of a specific existing donor with **exactly one field
 changed**, counted entirely separately from §1's 145 generated cases. `fixtures` and `corpus` are
-disjoint lists with disjoint guards (`fixtures.length == 21` is P1; `corpus.length == 145` is G1);
+disjoint lists with disjoint guards (`fixtures.length == 19` is P1; `corpus.length == 145` is G1);
 neither may ever be allowed to inflate the other's count.
 
 Donors (§0.5 of the slice plan verified each one's visibility):
@@ -528,10 +528,9 @@ Donors (§0.5 of the slice plan verified each one's visibility):
 | `tensor-metadata`, `predicate-metadata`, `typed-tensor-metadata`, `typed-linear-metadata` | `CompileTest.acceptedSched`'s decl/env shape (public) | the `Decl` → `.tensor` / `.predicate` / `.typedTensor .f32` / `.typedLinear .f32` |
 | `scale-read`, `shift-read` | `LoweringTest`'s strided read | the `IdxExpr` |
 | `general-affine-read` | `AcsetCodecTest` fixture 3's strided convolution read | the `IdxExpr` |
-| `scan-pre-operation`, `scan-pre-output-weave` | `RecurMorphismTest.stepTC` (**private** — CLONED, not imported) | the nested `op` / the nested output weave |
 
-`ParsePredicatesTest.band` and `RecurMorphismTest.stepTC` are `private def`s, so they are
-unreachable by import and are reproduced here by construction; the remaining donors are public and
+`ParsePredicatesTest.band` is a `private def`, so it is
+unreachable by import and is reproduced here by construction; the remaining donors are public and
 this section reproduces their *construction*, not their identity — nothing under `papers/` is
 imported and no donor module is edited.
 
@@ -540,7 +539,7 @@ imported and no donor module is edited.
 * **Represented** (11 fixtures — the pointwise/axiswise tags, aggregation, affine reads): the field
   survives physicalization *and* reaches the categorical output, so the old split leg and production
   `route` must agree exactly (P3).
-* **Opaque** (10 fixtures — masks, Iverson predicates, dtype metadata, nested `scanPre` bodies; 4
+* **Opaque** (8 fixtures — masks, Iverson predicates, dtype metadata; 3
   PAIRS plus `typed-tensor-metadata` and `typed-linear-metadata`, whose own opacity claims are §4.6's): the field survives
   physicalization (P2) but the *current* categorical projection does not carry it, so the two
   members of each pair route identically (P4).
@@ -582,7 +581,6 @@ inductive PayloadClass
   | opaqueMask
   | opaqueIverson
   | opaqueMetadata
-  | opaqueScanPre
   deriving DecidableEq, Repr
 
 structure NamedPayloadFixture where
@@ -659,25 +657,6 @@ def affineFixture (name : String) (idx : IdxExpr) : NamedPayloadFixture :=
     logical := one (.plain (.assign "Y" [.free i]
       { body := readBody "X" [idx], nonlin := .pointwise .relu })) }
 
-/-- Clones of `RecurMorphismTest.stepTC` (`private` there — `{ op := .contract, outputWeaves :=
-    [[.tiled]], ... }`). `nestedStepA` changes only the `op` (`.contract` → `.relu`), keeping the
-    donor's `outputWeaves`. `nestedStepB` changes only `outputWeaves` (`[[.tiled]]` → `[[]]`),
-    keeping the donor's `op`. Each differs from the donor in exactly one field, and from each
-    other in both — which is exactly what `scan-pre-operation`/`scan-pre-output-weave`'s names
-    claim to isolate. -/
-def nestedStepA : BrBaseP :=
-  { op := .relu, degree := [], inputWeaves := [], outputWeaves := [[.tiled]], reindexings := [] }
-
-def nestedStepB : BrBaseP :=
-  { op := .contract, degree := [], inputWeaves := [], outputWeaves := [[]], reindexings := [] }
-
-def nestedA : ThreadedComposed := { steps := [nestedStepA], routing := [[]], nExternal := 0 }
-def nestedB : ThreadedComposed := { steps := [nestedStepB], routing := [[]], nExternal := 0 }
-
-def scanPreFixture (name : String) (nested : ThreadedComposed) : NamedPayloadFixture :=
-  { name, payloadClass := .opaqueScanPre
-    logical := one (.scanPre "S" i nested) [] {} ∅ }
-
 def causalMaskFixture := masked "causal-mask" causal
 def negatedMaskFixture := masked "negated-causal-mask" antiCausal
 def bandIversonFixture := iversonFixture "band-iverson" band
@@ -692,18 +671,8 @@ def typedTensorMetadataFixture :=
     declaration (same element type, same name and axes). Its own guard is below (§4.6). -/
 def typedLinearMetadataFixture :=
   metadataFixture "typed-linear-metadata" (.typedLinear .f32 "Meta" [i] false)
--- These two fixtures assert that the CURRENT categorical projection omits the nested `.scanPre`
--- body (P4 below) — NOT that this was always a benign design choice. `RecurMorphismTest.lean`
--- records audit finding #4 (2026-07-30): a routed `.scanPre` step used to have empty
--- degree/inputWeaves/reindexings and a dropped iteration axis, a real payload-loss bug severe
--- enough that `TLProgram.compile` now REJECTS every surface `.scanPre` construction outright
--- (`unsupportedRecurMorphism`) — this class is reachable only via a hand-built schedule, same
--- as this fixture. The opacity claim below is real and independently verified, but it is about
--- an unreachable-from-surface-syntax class whose only prior history at this boundary was a bug.
-def scanPreOperationFixture := scanPreFixture "scan-pre-operation" nestedA
-def scanPreWeaveFixture := scanPreFixture "scan-pre-output-weave" nestedB
 
-/-- The 21. **Kept out of `corpus` deliberately** — P1 and G1 are independent counts. -/
+/-- The 19. **Kept out of `corpus` deliberately** — P1 and G1 are independent counts. -/
 def fixtures : List NamedPayloadFixture := [
   pointwise "sigmoid" .sigmoid,
   pointwise "tanh" .tanh,
@@ -723,9 +692,7 @@ def fixtures : List NamedPayloadFixture := [
   typedLinearMetadataFixture,
   affineFixture "scale-read" (.scale 2 i),
   affineFixture "shift-read" (.shift i 1),
-  affineFixture "general-affine-read" (.affine 1 [(2, i), (-1, j)]),
-  scanPreOperationFixture,
-  scanPreWeaveFixture
+  affineFixture "general-affine-read" (.affine 1 [(2, i), (-1, j)])
 ]
 
 /-! ### §4.2 The physical leg and the payload-conservation predicates
@@ -777,24 +744,12 @@ def metadataConserved (logical physical : ScheduledProgram) : Bool :=
   logical.explicitSizes.toList == physical.explicitSizes.toList &&
   logical.env.toList == physical.env.toList
 
-/-- A `.scanPre` node is opaque: name, iteration axis, and the whole nested `ThreadedComposed` are
-    copied byte-for-byte. -/
-def scanPreConserved (logical physical : ScheduledProgram) : Bool :=
-  match logical.stmts, physical.stmts with
-  | [.scanPre logicalName logicalAxis logicalBody],
-      [.scanPre physicalName physicalAxis physicalBody] =>
-      logicalName == physicalName && logicalAxis == physicalAxis &&
-        logicalBody == physicalBody
-  | _, _ => false
-
 def payloadConserved (fixture : NamedPayloadFixture) : Bool :=
   match physicalOf fixture.logical with
   | none => false
   | some physical =>
       metadataConserved fixture.logical physical &&
-        match fixture.logical.stmts with
-        | [.scanPre ..] => scanPreConserved fixture.logical physical
-        | _ => plainPayloadConserved fixture.logical physical
+        plainPayloadConserved fixture.logical physical
 
 /-- P3's per-fixture body: for a `.represented` payload the old split leg and production `route`
     must produce the identical `ThreadedComposed`, the identical ACSet encoding, and a decode∘encode
@@ -815,10 +770,10 @@ private def fixtureNames : List String := fixtures.map (·.name)
 
 -- `fixtures` is a separate list of a separate type from `corpus`; the two counts are pinned
 -- independently and neither list may ever absorb the other's members.
-#guard fixtures.length == 21                                                          -- P1
-#guard fixtureNames.eraseDups.length == 21                                            -- P1
+#guard fixtures.length == 19                                                          -- P1
+#guard fixtureNames.eraseDups.length == 19                                            -- P1
 #guard (fixtures.filter (·.payloadClass == .represented)).length == 11                -- P1
-#guard (fixtures.filter (·.payloadClass != .represented)).length == 10                -- P1
+#guard (fixtures.filter (·.payloadClass != .represented)).length == 8                -- P1
 -- G23's third-class-6-door guard, extended to the payload matrix (plan §5's "0 of the payload
 -- fixtures" requirement, written when the plan listed 19 of them; the list is longer now) -- not a P1 shape/count guard, tagged separately.
 #guard fixtures.all fun f => !plainIterSlots f.logical                          -- door guard
@@ -834,15 +789,15 @@ private def checkFixtures (label : String) (p : NamedPayloadFixture → Bool) :
   unless bad.isEmpty do
     throwError s!"{label}: {bad.length} FAILURES, fixtures {bad}"
 
-run_cmd checkFixtures "P2 physical payload conservation (21 fixtures)" payloadConserved
+run_cmd checkFixtures "P2 physical payload conservation (19 fixtures)" payloadConserved
 run_cmd checkFixtures "P3 represented route/ACSet agreement (11)" representedMatchesOld
 
-/-! ### §4.5 P4 — the four opacity pairs, as TWO separate claims
+/-! ### §4.5 P4 — the three opacity pairs, as TWO separate claims
 
 For each pair the guard asserts, independently and with independently reported failures:
 
 * **(a) the physical payloads DIFFER** in the named field — the mask, the Iverson predicate, the
-  declaration metadata, or the nested `scanPre` body really is a different value after production
+  or the declaration metadata really is a different value after production
   `physicalizeForRoute`; and
 * **(b) the routed presentations and their ACSet encodings are EQUAL** — *the current categorical
   projection omits that field*.
@@ -861,11 +816,6 @@ private def consumerNonlin? (sp : ScheduledProgram) : Option Nonlin :=
 private def producerBody? (sp : ScheduledProgram) : Option SumExpr :=
   match sp.stmts with
   | [.plain (.assign _ _ rhs), .plain _] => some rhs.body
-  | _ => none
-
-private def scanPreBody? (sp : ScheduledProgram) : Option ThreadedComposed :=
-  match sp.stmts with
-  | [.scanPre _ _ nested] => some nested
   | _ => none
 
 structure OpacityPair where
@@ -897,25 +847,15 @@ def opacityPairs : List OpacityPair := [
     field := "the physical program's `decls` and `env`"
     left := tensorMetadataFixture, right := predicateMetadataFixture
     physicalPayloadsDiffer := fun a b =>
-      a.decls != b.decls && a.env.toList != b.env.toList },
-  { label := "scan-pre-operation vs scan-pre-output-weave"
-    field := "the nested `ThreadedComposed` carried by the physical `.scanPre` node"
-    left := scanPreOperationFixture, right := scanPreWeaveFixture
-    physicalPayloadsDiffer := fun a b =>
-      match scanPreBody? a, scanPreBody? b with
-      | some na, some nb => na != nb
-      | _, _ => false }
+      a.decls != b.decls && a.env.toList != b.env.toList }
 ]
 
-#guard opacityPairs.length == 4
+#guard opacityPairs.length == 3
 
--- P4's fourth pair positively asserts scan-body opacity only for `.scanPre` (class 10) — the class
--- `TLProgram.compile` cannot reach (see the note above `scanPreOperationFixture`). The classes
--- surface syntax CAN reach, `.scan`/`.scanAffine` (8/9), get only INDIRECT evidence elsewhere in
--- this slice (B8's `steps.map (·.op) == [BrOp.scan]`, plus a negative mutation observation in the
--- ledger). Assert the positive claim directly, on the reachable class, from surface syntax: two
--- scans differing ONLY in the recurrence nonlinearity route identically -- the projection omits
--- the scan body here too, not only for the unreachable `.scanPre` construct.
+-- The scan classes (`.scan`/`.scanAffine`, 8/9) get only INDIRECT evidence elsewhere in this slice
+-- (B8's `steps.map (·.op) == [BrOp.scan]`, plus a negative mutation observation in the ledger).
+-- Assert the positive claim directly, from surface syntax: two scans differing ONLY in the
+-- recurrence nonlinearity route identically -- the projection omits the scan body.
 #guard (tl!{ iter l = 3
              G[j, 0]    := X[j]
              G[j, l +1] := relu(G[j, l] · W_G[j, k]) })

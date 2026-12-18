@@ -19,6 +19,7 @@ Usage: check-sorry-ledger.py [leanncd-dir] | --selftest        Exit: 0 ok, 1 mis
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -74,8 +75,15 @@ def count_tokens(text: str) -> int:
     return len(TOKEN.findall(ALLOWING.sub("", strip_code(text))))
 
 
+def git_env() -> dict[str, str]:
+    """The environment without `GIT_*`: a git hook (the pre-merge-commit gate) exports `GIT_INDEX_FILE`
+    and friends, which would redirect every `git` call here at the real merge index."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def tracked(root: Path) -> list[str]:
-    r = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.lean"], cwd=root, capture_output=True, text=True)
+    r = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.lean"], cwd=root, capture_output=True,
+                       text=True, env=git_env())
     if r.returncode != 0:
         raise RuntimeError(f"git ls-files failed: {r.stderr.strip()}")
     return sorted(p for p in r.stdout.splitlines() if p.split("/")[0] in SCAN_ROOTS or p == "LeanNCD.lean")
@@ -134,7 +142,7 @@ def selftest() -> int:
     assert count_tokens("theorem t' := by sorry  -- h' \"x\" sorry") == 1                          # prime in an identifier
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
-        run = lambda *a: subprocess.run(a, cwd=root, check=True, capture_output=True)  # noqa: E731
+        run = lambda *a: subprocess.run(a, cwd=root, check=True, capture_output=True, env=git_env())  # noqa: E731
         run("git", "init", "-q")
         (root / "scripts").mkdir()
         (root / "LeanNCD").mkdir()

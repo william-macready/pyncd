@@ -201,8 +201,6 @@ inductive LHSSlot
 inductive Stmt
   | assign  : String → List LHSSlot → RHSExpr → Stmt
   | scatter : String → List LHSSlot → RHSExpr → Stmt
-  | recurMorphism : String → AxisSpec → ThreadedComposed → Stmt
-    -- escape hatch (§12.2): tensor name, iteration axis, a pre-built step morphism (programmatic-only)
   deriving DecidableEq, Repr, Lean.ToExpr
 
 structure TLProgram where
@@ -342,14 +340,13 @@ def storageConstraintOfName? (env : DeclEnv) (nm : String) : Option StorageKind 
 
 /-- The tensor name a stmt writes to (its LHS). -/
 def Stmt.lhsName : Stmt → String
-  | .assign n _ _ => n | .scatter n _ _ => n | .recurMorphism n _ _ => n
+  | .assign n _ _ => n | .scatter n _ _ => n
 
 /-- The LHS slots of a statement. -/
 def Stmt.slots : Stmt → List LHSSlot
-  | .assign _ ls _ => ls | .scatter _ ls _ => ls | .recurMorphism _ _ _ => []
+  | .assign _ ls _ => ls | .scatter _ ls _ => ls
 
-/-- The nonlinearity wrapping a stmt's step. A `recurMorphism` is pre-built (already-lowered),
-    so it is affine-neutral (`identity`). Used by `finalizeScans` to detect ScanAffine (Prop 8.7):
+/-- The nonlinearity wrapping a stmt's step. Used by `finalizeScans` to detect ScanAffine (Prop 8.7):
     a scan whose every recurrence stmt is `identity`-nonlin carries no nonlinearity and is thus
     associative/parallel-prefix-able. This MUST be checked here, at the unsplit `RHSExpr.nonlin` —
     the nonlinearity is only ever split into a separate step privately at the `route` boundary
@@ -357,7 +354,6 @@ def Stmt.slots : Stmt → List LHSSlot
 def Stmt.nonlinOf : Stmt → Nonlin
   | .assign _ _ r => r.nonlin
   | .scatter _ _ r => r.nonlin
-  | .recurMorphism _ _ _ => .identity
 
 /-- One iteration slot of a stmt: its axis, whether it advances a recurrence (`iterNext`),
     and its slot position. Replaces the old anonymous `UID × AxisSpec × Bool × Nat` tuple
@@ -564,10 +560,9 @@ def Factor.read? : Factor → Option (String × List IdxExpr)
 def RHSExpr.readFactors (r : RHSExpr) : List (String × List IdxExpr) :=
   r.body.terms.flatMap (fun t => t.factors.filterMap Factor.read?)
 
-/-- The read factors of a stmt, in order (`recurMorphism` reads are not introspected). -/
+/-- The read factors of a stmt, in order. -/
 def Stmt.readFactors : Stmt → List (String × List IdxExpr)
   | .assign _ _ r | .scatter _ _ r => r.readFactors
-  | .recurMorphism _ _ _ => []
 
 /-- The tensor names a stmt reads (from `.read`/`.unaryFn` factors; iverson reads nothing). -/
 def Stmt.readNames (s : Stmt) : List String := s.readFactors.map (·.1)
@@ -580,13 +575,12 @@ def DeclEnv.declAlgebra (env : DeclEnv) (nm : String) : SortAlgebra :=
   | _ => .real
 
 /-- Statement sort `S(stmt)`: `bool` if the destination is declared `predicate`; else the sort
-    of the statement's own `agg` annotation. A `recurMorphism` carries no annotation (`real`). -/
+    of the statement's own `agg` annotation. -/
 def Stmt.algebra (env : DeclEnv) : Stmt → SortAlgebra
   | .assign nm _ r | .scatter nm _ r =>
       match env[nm]? with
       | some (.predicate _ _) => .bool
       | _ => r.agg.algebra
-  | .recurMorphism _ _ _ => .real
 
 /-- The axis UIDs one LHS slot names. -/
 def LHSSlot.axisUids : LHSSlot → List UID
@@ -618,7 +612,6 @@ def Stmt.isSortNeutral : Stmt → Bool
               | none => false
           | _ => false
       | _ => false
-  | .recurMorphism _ _ _ => false
 
 /-- A statement's own sort, or `none` for a sort-neutral writer (`Stmt.isSortNeutral`: nothing to
     combine, so no annotation of its own). A `predicate` destination is `bool` whatever the shape. -/
@@ -658,11 +651,10 @@ def scanStateSorts (env : DeclEnv) (ss : List Stmt) (nm : String) : List SortAlg
 def scanStateAlgebra (env : DeclEnv) (ss : List Stmt) (nm : String) : SortAlgebra :=
   (scanStateSorts env ss nm).headD .real
 
-/-- Replace a statement's aggregation annotation (`recurMorphism` carries none). -/
+/-- Replace a statement's aggregation annotation. -/
 def Stmt.withAgg (a : AggOp) : Stmt → Stmt
   | .assign nm sl r => .assign nm sl { r with agg := a }
   | .scatter nm sl r => .scatter nm sl { r with agg := a }
-  | s => s
 
 /-- A scan's statements with every sort-neutral writer evaluated in its destination's sort: its
     annotation becomes the one `scanStateAlgebra` selects (S3b design §3, decision 3). A neutral

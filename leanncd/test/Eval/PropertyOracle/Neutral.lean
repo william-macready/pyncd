@@ -31,7 +31,6 @@ private def oracleSlotUids : LHSSlot → List UID
     so `ScanOracle` can pin its agreement with production on the scan corpus. -/
 def oracleNeutral (s : Stmt) : Bool :=
   match s with
-  | .recurMorphism _ _ _ => false
   | .assign _ ls r | .scatter _ ls r =>
       let factorCounts := r.body.terms.map (fun t => t.factors.length)
       let readAxes := r.body.terms.flatMap (fun t => t.factors.flatMap (fun

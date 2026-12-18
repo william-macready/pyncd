@@ -42,7 +42,7 @@ unchanged, so the two `enumScanCases`
 templates F4 rejects as capability failures (`relu` steps, tropical aggregation) are still unrollable
 and still checked against the legacy evaluator. S-B adds positive one-axis affine placement in any
 non-advancing state dimension, including multiple distinct affine dimensions and disjoint base
-contributions. Everything outside the fragment (`recurMorphism`, non-literal history coordinates,
+contributions. Everything outside the fragment (non-literal history coordinates,
 scatter-shaped scratch, and an axiswise reduction along an ELIMINATED scan coordinate —
 `fragment.eliminatedNormalizationAxis`) is rejected with a message rather than silently mis-unrolled.
 -/
@@ -217,7 +217,6 @@ private def partsOf (s : Stmt) : Except String StmtParts :=
   match s with
   | .assign _ _ r         => .ok ⟨r, false⟩
   | .scatter _ _ r        => .ok ⟨r, true⟩
-  | .recurMorphism nm _ _ => .error s!"recurMorphism `{nm}` inside a scan is outside the fragment"
 
 /-- Oracle-local copy of §2's extent rule. This deliberately does not call `LHSSlot.outExtent` or
     either checked-plan extent helper: production and oracle must be able to disagree. -/
@@ -347,7 +346,6 @@ def analyzeScan (sizes : HashMap UID Nat) (decls : List Decl) (sc : ScanStmt) :
            , advScratch := locals.filterMap Prod.snd
            , base, recur }
   | .plain _        => .error "analyzeScan: not a scan node"
-  | .scanPre nm _ _ => .error s!"`.scanPre` node {nm} is outside the oracle's fragment"
 
 /-! ## Leaf names
 
@@ -663,7 +661,6 @@ private def predicateLeafDecl (decls : List Decl) (sourceName : String)
     match leaf with
     | .assign leafName slots _ => some (.predicate leafName (slots.filterMap (·.axisSpec?)))
     | .scatter leafName _ _ => some (.predicate leafName fallbackAxes)
-    | .recurMorphism .. => none
   else none
 
 structure LeafEmission where
@@ -729,11 +726,9 @@ def localStateAgg (g : ScanGeom) (nm : String) : AggOp :=
   let mine := (g.base ++ g.recur).filter (fun s => s.lhsName == nm)
   match (mine.filter (fun s => !oracleNeutral s)).head? with
   | some (.assign _ _ r) | some (.scatter _ _ r) => r.agg
-  | some _ => .sum
   | none =>
       match mine.find? (fun s => match s with
-          | .assign _ _ r | .scatter _ _ r => r.agg != .sum
-          | .recurMorphism _ _ _ => false) with
+          | .assign _ _ r | .scatter _ _ r => r.agg != .sum) with
       | some (.assign _ _ r) | some (.scatter _ _ r) => r.agg
       | _ => .sum
 
@@ -942,7 +937,6 @@ def independentRun (sched : ScheduledProgram) (inputs : HashMap String DenseTens
         for st in un.geom.states do
           let h ← reconstructHistory un st leafEnv
           env := env.insert st.name h
-    | .scanPre nm _ _ => .error s!"independent run: `.scanPre` node {nm} is outside the fragment"
   pure env
 
 /-- The persistent-state names a schedule's scans publish, in scan-then-base order. -/

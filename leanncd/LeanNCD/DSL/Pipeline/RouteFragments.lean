@@ -16,7 +16,7 @@ The module imports **only** `Pipeline/Types` (where `ScanStmt.writes`/`outputs`/
 deliberately does not depend on `Lowering`'s `buildNameToStep` or `routableInOrder`: `Lowering`
 imports this module, not the other way round.
 
-## The ten input classes (§2.4)
+## The input classes (§2.4: ten numbered; 7 and 10 retired)
 
 Every `ScanStmt` constructor shape is classified by `fragmentClass` — there is no catch-all.
 `physicalizeOne` and `fragmentWidth` classify **independently**: `fragmentWidth` dispatches on
@@ -217,13 +217,11 @@ def fragmentClass : ScanStmt → FragmentClass
       | .identity              => .copy                  -- 5
       | .pointwise _           => .rejectNonlinScatter   -- 6  REJECT, never a silent copy
       | .axiswise _ _          => .rejectNonlinScatter   -- 6
-  | .plain (.recurMorphism _ _ _) => .copy               -- 7  (carries no RHSExpr)
   | .scan _ _ _ _ _              => .copy                -- 8/9  (verbatim, incl. affine scans)
-  | .scanPre _ _ _               => .copy                -- 10 (opaque pre-built morphism)
 
 /-- Physicalize one top-level logical node — one arm per §2.4 class, same order as
     `fragmentClass`. `Except`-valued because class 6 must **reject**: emitting nothing, or a
-    one-step copy, would both be wrong. Scans and `scanPre` are opaque one-step fragments. -/
+    one-step copy, would both be wrong. Scans are opaque one-step fragments. -/
 def physicalizeOne (sourceNames : List String) (logicalIndex firstStep : Nat)
     (sc : ScanStmt) : Except CompileError (List ScanStmt × RouteFragment) :=
   let copyOne : Except CompileError (List ScanStmt × RouteFragment) :=
@@ -249,9 +247,7 @@ def physicalizeOne (sourceNames : List String) (logicalIndex firstStep : Nat)
       match rhs.nonlin with
       | .identity => copyOne                                                        -- 5
       | .pointwise _ | .axiswise _ _ => throw (.unsupportedNonlinScatter nm)        -- 6
-  | .plain (.recurMorphism _ _ _) => copyOne                                        -- 7
   | .scan _ _ _ _ _ => copyOne                                                      -- 8/9
-  | .scanPre _ _ _ => copyOne                                                       -- 10
 
 /-- The number of physical steps a class occupies, read off `fragmentClass`.
     `.rejectNonlinScatter`'s `0` is unreachable past `physicalizeOne`'s rejection; it is stated

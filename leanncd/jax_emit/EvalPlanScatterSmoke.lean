@@ -143,8 +143,7 @@ def dirTag : TropicalDir → String
 def withDir (d : TropicalDir) (p : TLProgram) : TLProgram :=
   { p with stmts := p.stmts.map fun
       | .scatter n l r => .scatter n l { r with agg := dirAgg d }
-      | .assign n l r => .assign n l { r with agg := dirAgg d }
-      | s => s }
+      | .assign n l r => .assign n l { r with agg := dirAgg d } }
 
 -- A Boolean (predicate) source read under the tropical algebra (donor: `BoolCastTest` scatter): a
 -- true edge casts to `0_⊗ = 0`, a false edge to the algebra's zero, cells 1, 3, 5 are never written.

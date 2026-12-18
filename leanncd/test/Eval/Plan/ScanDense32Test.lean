@@ -192,7 +192,6 @@ def oracle32 (p : ScheduledProgram) (inputs : NamedDenseEnv32) : Except String (
       let axesOf : Stmt → List AxisSpec := fun
         | .assign _ slots _ => slots.filterMap (fun | .free a => some a | .freeNorm a => some a | _ => none)
         | .scatter nm .. => (stateFor nm).sliceAxes
-        | _ => []
       let leafDecls := un.stmts.filterMap (fun s =>
         if declared.contains s.lhsName then none else some (Decl.typedTensor .f32 s.lhsName (axesOf s)))
       let leafStmts := un.stmts.map ScanStmt.plain

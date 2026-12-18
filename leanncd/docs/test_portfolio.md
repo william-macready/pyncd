@@ -547,7 +547,6 @@ gap is closed — a built-in regression alarm. Cross-referenced above by `KG-*`.
 | KG-min | min aggregation (`minreduce`, tropical min-plus `(+, min, +∞, 0)` since S3b-i — see TR5/TR6/TR7, RC7) is supported; the additive within-term combine gap is closed. Still open: **argmin** (index output, cf. KG-idxvalue) | k-means (needs argmin); (shortest path, Viterbi, DTW now expressible via min-plus, TR5) | `[F]` (partial) |
 | KG-gather | data-dependent gather/scatter with an **index tensor** (indices must be affine) — see [§19.1](#191-kg-gather--data-dependent-gatherscatter) for a fix design & proof-burden analysis | embedding lookup by ids, edge-list scatter-add, top-k | `[F]` |
 | KG-scale | free scalar literal on the RHS (e.g. `· 0.5`) | 1/√d attention scaling (workaround: rank-0 tensor, see AT6) | `[F]`? |
-| KG-recur | `recurMorphism` / `scanPre` escape hatch (AST-only) | programmatic recurrences | `[F]` |
 | KG-scanprojection (CLOSED for read-outs) | a scan read-out (e.g. `y[j,l] := C[j,k]·h[k,l]`) written next to its state `h` used to be rejected (`scanProjectionUnsupported`); a statement that does not feed the recurrence is now a post-scan plain statement and gives the whole table (UF5, SS2). The error still fires for a PER-STEP statement (it feeds the recurrence, or is written under a state's name) with the scan axis on its own LHS (`nbScan`) | a per-step statement that tracks scan state across every step | `[R]` |
 
 > **Design direction — general semiring notation (planned, not yet implemented).** The remaining
@@ -667,7 +666,6 @@ them (there is no expressible program to test). Priority order for practical ML 
 | Lower | **KG-datamask** — `where` clauses are index predicates only | GAT data-driven masked softmax |
 | Lower | **KG-reshape** — multi-axis-into-one-slot LHS now parses (slice B); reshape/flatten, Kronecker, im2col programs are untested here | Reshape/flatten, Kronecker, im2col |
 | Lower | **KG-functor** — axes are flat `Fin n` only | Generalized transformers over non-sequence data |
-| Lower | **KG-recur** — `recurMorphism`/`scanPre` AST-only | Programmatic recurrences |
 
 ### D. How to track progress
 
@@ -755,7 +753,7 @@ fix's cost differs sharply between them:
 **Two implementation options, if/when this is picked up:**
 
 - **Cheap:** support `.gather` in `Eval/` only; reject it explicitly in `Lowering` (one new
-  error branch, no proof rework) — treating it like `recurMorphism` already is, an `Eval`-only
+  error branch, no proof rework) — an `Eval`-only
   escape hatch not compiled to `StMatP`. Gather-using programs simply can't be compiled to the
   matrix backend.
 - **Expensive:** generalize `Lowering`/`Target` to represent non-affine reindexing, which has

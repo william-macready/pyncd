@@ -32,7 +32,6 @@ def renameRhs (f : String → String) (r : RHSExpr) : RHSExpr :=
 def renameStmt (f : String → String) : Stmt → Stmt
   | .assign n s r => .assign (f n) s (renameRhs f r)
   | .scatter n s r => .scatter (f n) s (renameRhs f r)
-  | s => s
 
 def renameTensors (f : String → String) (p : TLProgram) : TLProgram :=
   { decls := p.decls.map (renameDecl f), stmts := p.stmts.map (renameStmt f) }
@@ -64,10 +63,9 @@ private def liftRhs (r : RHSExpr) : RHSExpr :=
 private def liftStmt : Stmt → Option Stmt
   | .assign n s r => some (.assign n (.free batchAxis :: s) (liftRhs r))
   | .scatter n s r => some (.scatter n (.free batchAxis :: s) (liftRhs r))
-  | .recurMorphism .. => none
 
 /-- Add a leading batch axis of extent `n` to every tensor declaration, write and read. `none` when the
-    program is not liftable (shared `linear` weights, a `recurMorphism`). -/
+    program is not liftable (shared `linear` weights). -/
 def batchLift (n : Nat) (p : TLProgram) : Option TLProgram := do
   let decls ← p.decls.mapM liftDecl
   let stmts ← p.stmts.mapM liftStmt

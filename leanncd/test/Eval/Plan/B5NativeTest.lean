@@ -391,8 +391,7 @@ def withSecondPlacement (slot : LHSSlot) : TLProgram :=
     match s with
     | .assign nm _ r | .scatter nm _ r =>
         .scatter nm [if n == 1 then slot
-          else .affine (.scale 2 { name := "i", uid := 0, kind := .nat })] r
-    | s => s }
+          else .affine (.scale 2 { name := "i", uid := 0, kind := .nat })] r }
 def offsetWriter : TLProgram :=
   withSecondPlacement (.affine (.affine 2 [(1, { name := "i", uid := 0, kind := .nat })]))
 def negativeWriter : TLProgram :=

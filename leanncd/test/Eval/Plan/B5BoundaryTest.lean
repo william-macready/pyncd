@@ -8,8 +8,7 @@ private def j : AxisSpec := ⟨"j", 91, .nat⟩
 
 private def withPlacement (p : TLProgram) (slot : LHSSlot) : TLProgram :=
   { p with stmts := p.stmts.map fun
-    | .assign n _ r | .scatter n _ r => .scatter n [slot] r
-    | s => s }
+    | .assign n _ r | .scatter n _ r => .scatter n [slot] r }
 
 -- Clone overlap; the extra source axis cancels before geometry classification.
 def cancellation : TLProgram :=

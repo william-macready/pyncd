@@ -60,7 +60,6 @@ inductive BrOp
   | normalize  -- normalize (with optional mask)
   | scan       -- recurrent scan (general)
   | scanAffine -- nonlinearity-free scan (Prop 8.7, O(log N) parallel prefix)
-  | scanPre    -- scan step from recurMorphism escape hatch
   | minreduce  -- min-plus contraction (+, min, +∞)
   | sigmoid    -- sigmoid nonlinearity
   | tanh       -- tanh nonlinearity
@@ -79,7 +78,6 @@ def BrOp.toString : BrOp → String
   | .normalize  => "normalize"
   | .scan       => "scan"
   | .scanAffine => "scan_affine"
-  | .scanPre    => "scan_pre"
   | .sigmoid    => "sigmoid"
   | .tanh       => "tanh"
   | .gelu       => "gelu"
@@ -137,7 +135,7 @@ def ThreadedComposed.externalPort (tc : ThreadedComposed) (k : Nat) : Option (Na
     slot `< nExternal` is referenced, and all ports consuming a slot agree on RANK (count of
     `fixed` axes). Bound-name differences across reads are allowed; unreferenced slots and genuine
     rank conflicts are rejected. Holds for any compiled `tc` (`checkReadRanks` pins external arity,
-    `extNames ⊆ reads` pins referencedness); an explicit guard for hand-built `recurMorphism`
+    `extNames ⊆ reads` pins referencedness); an explicit guard for hand-built
     graphs that bypass the pipeline. Validated by `route` so a compiled `tc` satisfies it. -/
 def ThreadedComposed.wellFormedDom (tc : ThreadedComposed) : Bool :=
   (List.range tc.nExternal).all fun k =>

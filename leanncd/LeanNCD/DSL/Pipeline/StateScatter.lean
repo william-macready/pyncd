@@ -49,7 +49,7 @@ several writers to one name, so the merge is the hand-written single row. A LONE
 (a free, strided single-axis or lowered constant row) keeps it. A repeated-axis BASE row (`Z[j, j, 0]`) is not rewritten and stays refused by the plan. The group is rewritten WHOLE or not at all (no half rewrite). It is left as written when:
 the state is not a `tensor` / `typedTensor` / `predicate` declaration of matching rank (a `linear` declaration),
 a writer's slots are not the declaration's rank or place the iteration slot differently, a slot is a scan slot
-other than `.iterNext`, a writer of the name is not an `.assign` (hand-built `.scatter`, `recurMorphism`), the
+other than `.iterNext`, a writer of the name is not an `.assign` (hand-built `.scatter`), the
 writers' votes conflict (`writerSort?` is `none`: a mixed sort keeps `scanStateAlgebraMismatch`, this phase must
 not second-guess it), or a writer has a SOURCE-FREE affine slot (`Z[0 * j, t +1]`, `Z[0 * j + 2, t +1]`, `Z[0 * j + 0 * k, t +1]`: an `.affine` slot, not the
 constant `[=n]`, whose net coefficients are all zero; the reference and the plan refuse such a row, so a group holding one stays whole and a

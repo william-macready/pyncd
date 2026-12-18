@@ -143,7 +143,6 @@ def scheduleAlgebras (env : DeclEnv) (stmts : List ScanStmt) :
     | _ => pure ()
   for sc in stmts do
     match sc with
-    | .scanPre .. => pure ()
     | .plain s =>
         let nm := s.lhsName
         let writers := stmts.filter (fun n => n.writes.contains nm)
@@ -193,7 +192,6 @@ def checkSortCasts (env : DeclEnv) (algebras : Std.HashMap String SortAlgebra)
                       if a.isTropical && (k == .bool || (k.isTropical && a != k)) then
                         throw (.sortCastUnsupported nm src)
                   | .iverson _ | .unaryFn .. => pure ()
-      | .recurMorphism _ _ _ => pure ()
 
 /-- A scheduled program whose source invariants and derived authority have been checked.
 

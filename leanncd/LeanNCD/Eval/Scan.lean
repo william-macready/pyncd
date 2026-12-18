@@ -78,7 +78,6 @@ def evalStmtSliceSeeded (decls : List Decl) (env : HashMap String DenseTensor) (
   -- Marker agreement covers the scatter arm too, which never reaches `resolveNonlin`.
   match s with
   | .assign nm slots rhs | .scatter nm slots rhs => checkNormMarkers nm rhs.nonlin slots
-  | .recurMorphism .. => pure ()
   match s with
   | .assign nm slots rhs =>
       let (_, slice) ← evalAssignDtypedSeeded decls env sizes seed nm slots rhs
@@ -90,7 +89,6 @@ def evalStmtSliceSeeded (decls : List Decl) (env : HashMap String DenseTensor) (
         throw (.unsupportedScatterNonlin nm)
       let sourceAxes := (scanScatterSourceAxes slots).filter (fun a => ! seed.contains a.uid)
       evalAssignDtypedSeeded decls env sizes seed nm (sourceAxes.map LHSSlot.free) rhs
-  | .recurMorphism _ _ _ => throw (.invalidScanNode .onlyAssignInSlice)
 
 /-- Full persistent-state shape for one scan statement. Iteration slots retain their declared
     history extent; every other slot uses the shared scatter-output extent rule. -/
@@ -144,7 +142,6 @@ def writeScanStmtSlice (c : Combine) (nm : String) (out : DenseTensor) (seed : H
     | .scatter _ slots _ =>
         ((scanScatterSourceAxes slots).filter
           (fun a => ! seed.contains a.uid)).map AxisSpec.uid
-    | .recurMorphism _ _ _ => []
   (DenseTensor.allCoords slice.shape).foldlM (fun cur scoord => do
     let coord := (sliceUids.zip scoord).foldl
       (fun m (u, v) => m.insert u (Int.ofNat v)) seed
@@ -242,9 +239,7 @@ private def affineWithoutSource : LHSSlot → Bool
 private def checkStatePlacements (scanName : String) (sizes : HashMap UID Nat)
     (stateNames : List String) (base recur : List Stmt) : Except EvalError Unit := do
   for st in stateNames do
-    let result := (recur.zipIdx.filter (fun (s, _) => s.lhsName == st && match s with
-      | .recurMorphism .. => false
-      | _ => true)).take 1
+    let result := (recur.zipIdx.filter (fun (s, _) => s.lhsName == st)).take 1
     let placements : List (Bool × Nat × Stmt) :=
       (base.zipIdx.filter (fun (s, _) => s.lhsName == st)).map (fun (s, i) => (true, i, s)) ++
       result.map (fun (s, i) => (false, i, s))
@@ -309,7 +304,6 @@ private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes 
     every rejection precedes evaluation. A scan with several faults reports the FIRST of these, in
     this order (it mirrors the checked backend's phase order in `Plan/Compile.lean`: recurrence
     classification, then per-state geometry, then base-block reads, then base-write placement):
-    0. a non-assign base statement (`baseMustBeAssign`, hoisted here so it keeps precedence);
     1. `duplicateStateResult` / `duplicateScratchProducer`, over the `recur` list in order (the
        repeat at the lowest later index wins, whichever kind it is);
     1b. `scanSeededAxisAsOutput`, over `base` then `recur` in order: a `.free`/`.freeNorm` slot on
@@ -331,10 +325,6 @@ private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes 
 def checkScanStructure (scanName : String) (axes : List AxisSpec) (sizes : HashMap UID Nat)
     (denv : DeclEnv) (stateNames : List String) (base recur : List Stmt) : Except EvalError Unit := do
   let axUids := axes.map (·.uid)
-  for s in base do
-    match s with
-    | .recurMorphism .. => throw (.invalidScanNode .baseMustBeAssign)
-    | _ => pure ()
   checkRecurProducers scanName stateNames recur
   -- A `.free`/`.freeNorm` slot on an axis the reference seeds for that statement (its own base
   -- pins, any iteration axis of a step) would be dropped from the slice and written at the seed.
@@ -423,7 +413,6 @@ def checkPlainStateReads (stateAdv : HashMap String (List Nat)) (env : HashMap S
 def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : HashMap UID Nat) :
     ScanStmt → Except EvalError (List (String × DenseTensor))
   | .plain _      => .error (.invalidScanNode .plainNotHandledHere)
-  | .scanPre nm _ _ => .error (.unsupportedRecurMorphism .evalScanNode nm)
   | .scan scanName axes base recur _ => do
       rejectUnsupportedStorage decls ((base ++ recur).flatMap stmtStorageNames)
       -- Sort-neutral writers adopt their destination's sort (`scanStateStmts`); the state init
@@ -461,7 +450,6 @@ def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Has
             let stateShape ← scanStateShape sizes slots
             let zeroK := (stateCombine nm).unit0
             work := work.insert nm ⟨stateShape, Array.replicate (DenseTensor.sizeOf stateShape) zeroK⟩
-        | _ => throw (.invalidScanNode .baseMustBeAssign)
       -- 2. fill boundaries from base stmts: each base pins a subset of axes to their literal index
       --    and fills that slice over its free axes (e.g. `G[r,0]` fills the c=0 column for all r).
       for s in base do

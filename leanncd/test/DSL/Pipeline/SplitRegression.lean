@@ -71,7 +71,6 @@ def splitStmt (s : Stmt) : FreshM (List Stmt) := do
             nonlin := rhs.nonlin, agg := .sum }
         return [linStep, nlStep]
   | .scatter .. => return [s]   -- always identity-nonlin here (rejected upstream otherwise)
-  | .recurMorphism .. => return [s]   -- pre-built morphism: nothing to split
 
 /-- Split nonlinearities within a `ScanStmt`. For `.scan`, split each stmt in `base`/`recur`
     and flatten back into the base/recur lists, keeping the node coupled. -/
@@ -82,7 +81,6 @@ def splitScan (sc : ScanStmt) : FreshM (List ScanStmt) := do
       let base'  ← base.flatMapM splitStmt
       let recur' ← recur.flatMapM splitStmt
       return [ ScanStmt.scan nm ax base' recur' isAff ]
-  | .scanPre nm ax tc => return [ ScanStmt.scanPre nm ax tc ]
 
 /-- Isolate every relu/softmax/normalize into its own step across the whole program.
     **Regression-only** — not on the production chain (see the section header). Returns the same

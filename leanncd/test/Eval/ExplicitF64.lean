@@ -26,7 +26,7 @@ Three consequences to know:
   numeric UIDs it mints may change; which axes SHARE a UID cannot (UIDs are minted per distinct
   axis name).
 * A name with no derivable axis (its use site has a position with no axis and the statements
-  mention no axis anywhere, e.g. `Y[0] := X[0]`, or a name only a `recurMorphism` writes) stays
+  mention no axis anywhere, e.g. `Y[0] := X[0]`) stays
   UNDECLARED, so a later refusal stays loud rather than a wrong-rank declaration.
 * The declared rank is the name's FIRST write's slot count and is then enforced on every access.
   A contrived undeclared name written twice with different slot counts, or a non-scatter LHS read at
@@ -67,7 +67,6 @@ private def stmtAxes (stmts : List Stmt) : List AxisSpec :=
 private def useSiteAxes (stmts : List Stmt) (nm : String) : Option (List AxisSpec) :=
   let write := stmts.findSome? fun s => match s with
     | .assign n ls _ | .scatter n ls _ => if n == nm then some (ls.map slotAxes) else none
-    | .recurMorphism _ _ _ => none
   let read := (stmts.flatMap Stmt.readFactors).findSome? fun (n, es) =>
     if n == nm then some (es.map idxAxes) else none
   (write <|> read).bind (positionAxes (stmtAxes stmts).head?)

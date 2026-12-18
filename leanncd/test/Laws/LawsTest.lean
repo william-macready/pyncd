@@ -122,7 +122,6 @@ def desugarIdempotent (p : TLProgram) : Option Bool :=
 def mayScatter : Stmt → Bool
   | .scatter .. => true
   | .assign _ slots _ => slots.any (fun | .affine _ => true | _ => false)
-  | _ => false
 
 /-- Off its precondition (no scatter, no affine LHS slot anywhere) `desugarStateScatter` changes nothing. -/
 def desugarIdentityOff (p : TLProgram) : Option Bool :=
@@ -135,7 +134,6 @@ def desugarIdentityOff (p : TLProgram) : Option Bool :=
 def scanStmtEq : ScanStmt → ScanStmt → Bool
   | .plain a, .plain b => a == b
   | .scan n ax b r f, .scan n' ax' b' r' f' => n == n' && ax == ax' && b == b' && r == r' && f == f'
-  | .scanPre n ax tc, .scanPre n' ax' tc' => n == n' && ax == ax' && tc == tc'
   | _, _ => false
 
 def masksIdempotent (p : TLProgram) : Option Bool :=

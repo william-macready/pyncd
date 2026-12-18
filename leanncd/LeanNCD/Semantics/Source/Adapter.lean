@@ -28,7 +28,7 @@ inductive TensorRole
 
 inductive UnsupportedSource
   | iteration | predicate | complex
-  | scatter | recurMorphism | marked | scanSlot | affine
+  | scatter | marked | scanSlot | affine
   | nonSum | nonIdentity | iverson | unary
   deriving DecidableEq, Repr
 
