@@ -375,6 +375,12 @@ def PlanCompileCause.render : PlanCompileCause → String
   | .nonlin c          => s!"nonlin: {repr c}"
   | .sourceInvariant c => s!"sourceInvariant: {repr c}"
 
+/-- Show the user's tensor, not a generated state-scatter scratch (`ShapeError.renameScratch`; C8b). The only cause a
+scratch raises under its own name is the shape one, so the other arms are unchanged. -/
+def PlanCompileCause.renameScratch (own : String → String) : PlanCompileCause → PlanCompileCause
+  | .shape c => .shape (c.renameScratch own)
+  | c => c
+
 /-- Same finding applies here: `EvalWarning` also has no `Repr`, so this likewise derives
     `DecidableEq, BEq, Inhabited` but not `Repr`. `#guard`-based equality testing is unaffected —
     `DecidableEq`/`BEq` are exactly what `==` needs, and both derive cleanly. -/

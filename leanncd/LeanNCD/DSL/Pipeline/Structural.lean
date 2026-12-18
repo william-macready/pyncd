@@ -577,7 +577,7 @@ def lowerArith (rp : ResolvedProgram) : FreshM LoweredProgram := do
         let (slots', ds) ← lowerConstSlots slots
         return (Stmt.scatter nm slots' rhs, ds))
   return { decls := rp.decls ++ (pairs.map (·.2)).flatten, stmts := pairs.map (·.1), env := rp.env,
-           extNames := rp.extNames, scanSeeds := rp.scanSeeds }
+           extNames := rp.extNames, scanSeeds := rp.scanSeeds, scratchOwners := rp.scratchOwners }
 
 /-! ## The `finalizeScans` phase (Phase 5 — recurrence → Scan nodes)
 
@@ -592,11 +592,14 @@ step of the same name (else `missingBaseCase`); and a recur step may not read it
 def Stmt.rhsReads (s : Stmt) : List IdxExpr := s.readFactors.flatMap (·.2)
 
 /-- Conservative causality check: does any RHS read reference iteration axis `u` with a
-    strictly-positive look-ahead offset (`shift a n`, `n > 0`)? -/
+    strictly-positive look-ahead offset, i.e. is its NET form `u + n` with `n > 0`? The net form
+    (`idxAffineForm` folded by `normalizeCoeffs`) is what is tested, so `U[o, 2*t - t + 1]` is the
+    same read as `U[o, t + 1]` (C8a / probe P-3: the unmerged spelling used to slip through). A
+    constant read (`A[=1]`, no axis) and a scaled one (`2*t + 1`) are not this shape and stay as before. -/
 def readsIterAhead (s : Stmt) (u : UID) : Bool :=
-  s.rhsReads.any (fun
-    | .shift a n => a.uid == u && n > 0
-    | _          => false)
+  s.rhsReads.any (fun e =>
+    let (n, cf) := idxAffineForm e
+    normalizeCoeffs cf == [(1, u)] && n > 0)
 
 /-- Map slot-position → iteration axis, read from a step (`iterNext`) stmt. -/
 def Stmt.stepAxisAt (step : Stmt) : Nat → Option AxisSpec := fun p =>
@@ -725,8 +728,10 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
     if s.iterInfo.isEmpty && !isPost s then
       let d := dep.getD s.lhsName []
       if !d.isEmpty && !comps.any (fun c => d.all (fun u => c.contains u)) then
+        -- names the user's state when the intermediate is a generated state-scatter scratch (C8b, `scratchOwnerName`)
         throw (CompileError.shapeMismatch
-          s!"{s.lhsName}: per-step intermediate spans multiple scan components" "a single scan component")
+          s!"{scratchOwnerName lp.scratchOwners s.lhsName}: per-step intermediate spans multiple scan components"
+          "a single scan component")
   let mut nodes : List ScanStmt := []
   for comp in comps do
     -- membership tested against the ORIGINAL `lp.stmts` order so the recurrence body keeps source
@@ -836,6 +841,6 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
   let postStmts := lp.stmts.filter isPost
   return { decls := lp.decls,
            stmts := plainStmts.map ScanStmt.plain ++ nodes ++ postStmts.map ScanStmt.plain,
-           env := lp.env, extNames := lp.extNames }
+           env := lp.env, extNames := lp.extNames, scratchOwners := lp.scratchOwners }
 
 end LeanNCD

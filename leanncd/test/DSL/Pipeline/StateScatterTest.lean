@@ -530,9 +530,10 @@ def crossScan : TLProgram := tlprog!{
   Z[2 * p + k, t +1] := S[p, 2] · U[p, t]
 }
 #guard scanSeedNames crossScan == some ["Z__scatter"]
--- the refusal is the loud cross-component one, not some other failure
+-- the refusal is the loud cross-component one, not some other failure; it names the user's `Z`, not the generated scratch
+-- `Z__scatter` the check actually ran on (C8b, `scratchOwnerName`)
 #guard schedError crossScan ==
-  some "LeanNCD.CompileError.shapeMismatch \"Z__scatter: per-step intermediate spans multiple scan components\" \"a single scan component\""
+  some "LeanNCD.CompileError.shapeMismatch \"Z: per-step intermediate spans multiple scan components\" \"a single scan component\""
 
 /-- A look-ahead read (`U[j, t + 1]`, `Z[j, j, t + 1]`) is a `causalityViolation` that `finalizeScans` reports for a state recurrence only, never
 for a per-step intermediate; the rewrite turns the writer into an intermediate, so it must leave a look-ahead writer as written. -/

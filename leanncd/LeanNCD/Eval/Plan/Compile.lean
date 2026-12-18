@@ -1741,10 +1741,11 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
             -- every `PlanCompileCause` arm, not just this one.
             throw { cause := .shape (.solveFailure { kind := .inconsistent, detail? := some "unreachable: non-.shape EvalError from shape inference" })
                    , warnings := f.warnings }
-  -- Steps D-F fail with a bare cause; the warnings from shape inference are attached once, here.
+  -- Steps D-F fail with a bare cause; the warnings from shape inference are attached once, here, and a generated
+  -- state-scatter scratch is reported as the user's state (C8b: `scatterImageOutOfRange` is the one shape cause it raises).
   let (plan, bindings) ←
     (compileSteps sched sig declEnv sizes extOrder definedNames checked).mapError
-      (fun cause => { cause, warnings })
+      (fun cause => { cause := cause.renameScratch (scratchOwnerName sched.scratchOwners), warnings })
   return { plan, bindings, warnings }
 
 end LeanNCD.Eval.Plan
