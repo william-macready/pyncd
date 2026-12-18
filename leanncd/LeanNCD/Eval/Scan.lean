@@ -92,17 +92,23 @@ def evalStmtSliceSeeded (decls : List Decl) (env : HashMap String DenseTensor) (
 
 /-- Full persistent-state shape for one scan statement. Iteration slots retain their declared
     history extent; every other slot uses the shared scatter-output extent rule. -/
-def scanStateShape (sizes : HashMap UID Nat) (slots : List LHSSlot) :
-    Except EvalError (List Nat) :=
+def scanStateShapeOrFail (sizes : HashMap UID Nat) (slots : List LHSSlot) :
+    Except ShapeError (List Nat) :=
   slots.mapM (fun sl => match sl with
     | .iterAt a _ | .iterNext a =>
         match sizes[a.uid]? with
         | some n => pure n
-        | none   => throw (.shape (.unsizedAxis a.uid (.scanIteration a.name)))
+        | none   => throw (.unsizedAxis a.uid (.scanIteration a.name))
     | _ =>
         match sl.outExtent (fun u => sizes[u]?) with
         | some n => pure n
-        | none   => throw (.shape (.unsizedScatterOutput sl)))
+        | none   => throw (.unsizedScatterOutput sl))
+
+/-- `scanStateShapeOrFail` at the reference evaluator's error type. The plan compiler calls the
+    `ShapeError` form directly, so the reference and the plan share ONE extent rule. -/
+def scanStateShape (sizes : HashMap UID Nat) (slots : List LHSSlot) :
+    Except EvalError (List Nat) :=
+  (scanStateShapeOrFail sizes slots).mapError EvalError.shape
 
 /-- Place a completed dense source slice into a persistent scan state. Ordinary assignments retain
     their slot-order source basis; scatters use their first-seen LHS source-axis basis. In both cases

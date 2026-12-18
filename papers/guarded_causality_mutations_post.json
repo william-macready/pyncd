@@ -130,11 +130,11 @@
     ]
   },
   {
-    "label": "GC12 (compile Phase 5 ignores the step mask)",
+    "label": "GC12 (the shared causality loop ignores the step mask; re-anchored by C3, it was compile Phase 5)",
     "task": "GC",
-    "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "          stepMaskOf := stepMaskOf.push (lowered.map (fun e => (e, maskCtx.length)))",
-    "new": "          stepMaskOf := stepMaskOf.push none",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "        let mask? := soleConsumerMask raw.stepBlock raw.stepWrites a.destinationSlot",
+    "new": "        let mask? : Option (PosBoolExpr × Nat) := none",
     "targets": [
       "Eval.Plan.NonlinCompileTest"
     ],
@@ -143,11 +143,11 @@
     ]
   },
   {
-    "label": "GC13 (compile Phase 5 drops the Iverson guards)",
+    "label": "GC13 (the shared causality loop drops the Iverson guards; re-anchored by C3, it was compile Phase 5)",
     "task": "GC",
-    "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f a.algebra (stateInitOf si)",
-    "new": "            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) { t with factors := #[] } f a.algebra (stateInitOf si)",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "                let guards := termCausalityGuards a.outputShape.size mask? t f a.algebra st.initValue",
+    "new": "                let guards := termCausalityGuards a.outputShape.size mask? { t with factors := #[] } f a.algebra st.initValue",
     "targets": [
       "Eval.Plan.NonlinCompileTest"
     ],

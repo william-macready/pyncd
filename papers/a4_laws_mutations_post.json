@@ -52,11 +52,11 @@
   ]
  },
  {
-  "label": "A4-L4 (plan admits any state read: the causality check bypassed)",
+  "label": "A4-L4 (plan admits any state read: the shared causality loop is bypassed; re-anchored by C3)",
   "task": "a4",
-  "file": "LeanNCD/Eval/Plan/Compile.lean",
-  "old": "            unless stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f",
-  "new": "            unless true || stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f",
+  "file": "LeanNCD/Eval/Plan/Scan.lean",
+  "old": "                unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do",
+  "new": "                unless true || stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do",
   "targets": [
    "Laws.LawsTest"
   ],
@@ -81,8 +81,8 @@
   "label": "A4-L6 (a scan's states all take the first state's initial value)",
   "task": "a4",
   "file": "LeanNCD/Eval/Plan/Compile.lean",
-  "old": "    , initValue := stateInitOf si })",
-  "new": "    , initValue := stateInitOf 0 })",
+  "old": "    , initValue := s.init })",
+  "new": "    , initValue := (states.getD 0 default).init })",
   "targets": [
    "Laws.LawsTest"
   ],
@@ -94,8 +94,8 @@
   "label": "A4-L6b (a scan's states all take the first state's advancing dimensions)",
   "task": "a4",
   "file": "LeanNCD/Eval/Plan/Compile.lean",
-  "old": "advancingDims := stateAdvDims.getD si #[]",
-  "new": "advancingDims := stateAdvDims.getD 0 #[]",
+  "old": "advancingDims := s.advDims",
+  "new": "advancingDims := (states.getD 0 default).advDims",
   "targets": [
    "Laws.LawsTest"
   ],

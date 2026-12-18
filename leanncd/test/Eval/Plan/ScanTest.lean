@@ -3316,4 +3316,17 @@ def gcInitGuards (alg : ContractionAlgebra) (init : StateInit) : List PosBoolExp
 #guard (termCausalityGuards 1 (some (mhMask, 1)) termGj
   { mhRead with unary := some .log } admittedAlgebra .posInf).length == 1
 
+-- C3: the extent LOCATOR the source compiler reports (`firstExtentMismatch`) and the checker's
+-- predicate (`outputRowExtentsAgree`) read the one `outputRowExtent`, so on every computable row
+-- they agree: no mismatch exactly when the rows agree, and the first mismatch names the dimension
+-- with the state extent and the extent the row implies.
+#guard firstExtentMismatch #[2,2] #[2] faceRows == none
+#guard firstExtentMismatch #[2,2] #[5] faceRows == some (1, 2, 5)
+#guard firstExtentMismatch #[4, 6] #[3] stridedBaseRows == none
+#guard firstExtentMismatch #[4, 5] #[3] stridedBaseRows == some (1, 5, 6)
+#guard [(#[2,2], #[2]), (#[2,2], #[5])].all fun (st, out) =>
+  (firstExtentMismatch st out faceRows).isNone == outputRowExtentsAgree st out faceRows
+#guard [(#[4,6], #[3]), (#[4,5], #[3])].all fun (st, out) =>
+  (firstExtentMismatch st out stridedBaseRows).isNone == outputRowExtentsAgree st out stridedBaseRows
+
 end LeanNCD.Eval.Plan.ScanTest

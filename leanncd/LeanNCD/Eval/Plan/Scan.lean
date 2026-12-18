@@ -118,6 +118,18 @@ def stepWriteRowsOk (advancingDims : Array Nat) (outputShapeSize : Nat)
       if advancingDims.contains d then none else outputPosOfRow r))
     == List.range outputShapeSize)
 
+/-- The state-dimension extent an output-bearing write row implies, over the write's output tensor
+    shape: a free row takes its output axis's extent, a strided row delegates to `scatterDestExtent`;
+    a pinned, advancing or unclassified row implies none. The ONE place this is decided: both
+    `outputRowExtentsAgree` (the checker) and `firstExtentMismatch` (the source compiler's locator)
+    read it. -/
+def outputRowExtent (outputShape : Array Nat) : Option WriteRowKind → Option Nat
+  | some (.free p) => some (outputShape.getD p 0)
+  | some (.strided p scale offset) =>
+      let row := (Array.range outputShape.size).map (fun q => if q == p then scale else 0)
+      scatterDestExtent outputShape row offset
+  | some (.pinned _) | some (.advancing _) | none => none
+
 /-- Every output-bearing row must imply exactly its state dimension's extent. Free rows use the
     identity extent; strided rows delegate to `scatterDestExtent`, which in turn delegates to the
     global `LHSSlot.outExtent` contract. This runs only after geometry admission has proved the
@@ -125,11 +137,20 @@ def stepWriteRowsOk (advancingDims : Array Nat) (outputShapeSize : Nat)
 def outputRowExtentsAgree (stateShape : Array Nat) (outputShape : Array Nat)
     (rows : Array (Option WriteRowKind)) : Bool :=
   rows.toList.zipIdx.all (fun (r, d) => match r with
-    | some (.free p) => stateShape.getD d 0 == outputShape.getD p 0
-    | some (.strided p scale offset) =>
-       let row := (Array.range outputShape.size).map (fun q => if q == p then scale else 0)
-       scatterDestExtent outputShape row offset == some (stateShape.getD d 0)
+    | some (.free _) | some (.strided ..) => outputRowExtent outputShape r == some (stateShape.getD d 0)
     | some (.pinned _) | some (.advancing _) | none => true)
+
+/-- The first dimension whose output-bearing row implies an extent different from the state's, as
+    `(dimension, state extent, implied extent)`: the LOCATOR the source compiler reports
+    (`inconsistentStateExtent`). A strided row whose extent is not computable has no implied extent
+    here, though `outputRowExtentsAgree` still refuses it, so `(firstExtentMismatch …).isNone` is
+    weaker than `outputRowExtentsAgree`; the checker uses the latter. -/
+def firstExtentMismatch (stateShape : Array Nat) (outputShape : Array Nat)
+    (rows : Array (Option WriteRowKind)) : Option (Nat × Nat × Nat) :=
+  (rows.toList.zipIdx.filterMap (fun (r, d) =>
+    match outputRowExtent outputShape r with
+    | some actual => if stateShape.getD d 0 == actual then none else some (d, stateShape.getD d 0, actual)
+    | none => none)).head?
 
 /-- Every `.pinned` row's literal must be a valid in-range coordinate for its own state dimension —
     proposal §7.3's write-result signature agreement extended to pinned (not just free) positions.
@@ -359,6 +380,36 @@ def soleConsumerMask (blk : RawPlanBlock) (writes : Array StateWriteMap) (slot :
   match (blk.steps.filter (fun s => s.sourceSlots.contains slot)).toList with
   | [.axiswise ax] => ax.mask.map (fun m => (m, ax.maskContextRank))
   | _ => none
+
+/-- The first step-block read of a captured state that guarded causality does not certify, as
+    `(state index, block step index, term index, factor index)`; `none` when every such read is
+    certified. The ONE causality loop: `checkScanCore` throws `causalityFailure` from it, and the
+    source compiler (`compileScan`) calls it on its own emitted plan and re-keys the block step
+    index to the recurrence index. The loop enumerates the UNFILTERED `steps` array (so the step
+    index is a position in `stepBlock.steps`) and walks an assignment and a scratch scatter's
+    compute half alike; the mask guard comes from the step that is the preactivation's sole
+    consumer (`soleConsumerMask`), the initialization guard from the state's `initValue`. -/
+def stepCausalityViolation (raw : RawScanPlan) : Option (Nat × Nat × Nat × Nat) := Id.run do
+  let stateCaptureFor : TensorSlot → Option Nat := fun inputSlot =>
+    (raw.stepCaptures.find? (fun c => c.inputSlot == inputSlot)).bind (fun c => match c.source with
+      | .state si => some si | .external _ => none)
+  for h : ai in [0 : raw.stepBlock.steps.size] do
+    match raw.stepBlock.steps[ai] with
+    | .pointwise _ | .axiswise _ => pure ()
+    -- a scratch scatter's compute half reads captures exactly like an assignment does.
+    | .assign a | .scatter { compute := a, .. } =>
+        let mask? := soleConsumerMask raw.stepBlock raw.stepWrites a.destinationSlot
+        for h2 : ti in [0 : a.terms.size] do
+          let t := a.terms[ti]
+          for (fi, f) in t.readFactorsIndexed do
+            match stateCaptureFor f.sourceSlot with
+            | none => pure ()
+            | some si =>
+                let st := raw.states.getD si default
+                let guards := termCausalityGuards a.outputShape.size mask? t f a.algebra st.initValue
+                unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do
+                  return some (si, ai, ti, fi)
+  return none
 
 /-- A raw `RawScanPlan` violates a scan-level invariant. Indices identify the offending
     state/write/capture so a failure is locatable without re-deriving it (proposal §7.5). -/
@@ -775,25 +826,9 @@ private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
     | _ =>
         throw (.multipleStepWritesForState si (stateStepWrites.getD 0 (0, #[])).1
           (stateStepWrites.getD 1 (0, #[])).1)
-  let stateCaptureFor : TensorSlot → Option Nat := fun inputSlot =>
-    (raw.stepCaptures.find? (fun c => c.inputSlot == inputSlot)).bind (fun c => match c.source with
-      | .state si => some si | .external _ => none)
-  for h : ai in [0 : raw.stepBlock.steps.size] do
-    match raw.stepBlock.steps[ai] with
-    | .pointwise _ | .axiswise _ => pure ()
-    -- a scratch scatter's compute half reads captures exactly like an assignment does.
-    | .assign a | .scatter { compute := a, .. } =>
-        let mask? := soleConsumerMask raw.stepBlock raw.stepWrites a.destinationSlot
-        for h2 : ti in [0 : a.terms.size] do
-          let t := a.terms[ti]
-          for (fi, f) in t.readFactorsIndexed do
-            match stateCaptureFor f.sourceSlot with
-            | none => pure ()
-            | some si =>
-                let st := raw.states.getD si default
-                let guards := termCausalityGuards a.outputShape.size mask? t f a.algebra st.initValue
-                unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do
-                  throw (.causalityFailure si ai ti fi)
+  match stepCausalityViolation raw with
+  | some (si, ai, ti, fi) => throw (.causalityFailure si ai ti fi)
+  | none => pure ()
   return CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents kind
 
 /-- Check a scan for the binary64 carrier. -/
