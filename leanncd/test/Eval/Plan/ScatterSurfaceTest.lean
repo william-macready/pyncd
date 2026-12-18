@@ -300,13 +300,38 @@ def scanMultiStepTwin : TLProgram := tlprog!{
   G[j, l +1] := S[j]
 }
 #guard compErr scanMultiStep == none
+-- C8b: all three layers name the user's `G`, not the generated scratch `G__scatter` the write was placed through.
 #guard refErr scanMultiStep ==
-  some "evalScatter G__scatter: write to output coord [3] (from source coord [2, 1]) is outside the destination extent"
-#guard planErr64 scanMultiStep == some (some (.shape (.scatterImageOutOfRange "G__scatter" 0 0 3 3)))
-#guard planErr32 scanMultiStep == some (some (.shape (.scatterImageOutOfRange "G__scatter" 0 0 3 3)))
+  some "evalScatter G: write to output coord [3] (from source coord [2, 1]) is outside the destination extent"
+#guard planErr64 scanMultiStep == some (some (.shape (.scatterImageOutOfRange "G" 0 0 3 3)))
+#guard planErr32 scanMultiStep == some (some (.shape (.scatterImageOutOfRange "G" 0 0 3 3)))
 #guard refErr scanMultiStepTwin ==
   some "evalScatter S: write to output coord [3] (from source coord [2, 1]) is outside the destination extent"
 #guard planErr64 scanMultiStepTwin == some (some (.shape (.scatterImageOutOfRange "S" 0 0 3 3)))
+-- The accept-neighbours of C8b: the rename follows the program's record of what it GENERATED (`scratchOwners`), not the
+-- spelling `<state>__scatter`. (1) A tensor the user wrote under that name is reported under it, there being no entry for it.
+def scanMultiStepUserScratch : TLProgram := tlprog!{
+  iter l = 3
+  tensor f32 G(j, l), G__scatter(j), X(j), W(j, k)
+  G[j, 0] := X[j]
+  G__scatter[j + k] := G[j, l] · W[j, k]
+  G[j, l +1] := G__scatter[j]
+}
+#guard refErr scanMultiStepUserScratch ==
+  some "evalScatter G__scatter: write to output coord [3] (from source coord [2, 1]) is outside the destination extent"
+#guard planErr64 scanMultiStepUserScratch == some (some (.shape (.scatterImageOutOfRange "G__scatter" 0 0 3 3)))
+-- (2) With such a user tensor present the generated scratch is `G__scatter_`; it is reported as `G`, and the user's own
+-- `G__scatter` is not what the diagnostic names.
+def scanMultiStepClash : TLProgram := tlprog!{
+  iter l = 3
+  tensor f32 G(j, l), G__scatter(j), X(j), W(j, k)
+  G__scatter[j] := X[j]
+  G[j, 0] := G__scatter[j]
+  G[j + k, l +1] := G[j, l] · W[j, k]
+}
+#guard refErr scanMultiStepClash ==
+  some "evalScatter G: write to output coord [3] (from source coord [2, 1]) is outside the destination extent"
+#guard planErr64 scanMultiStepClash == some (some (.shape (.scatterImageOutOfRange "G" 0 0 3 3)))
 -- The accept-neighbour: an image NARROWER than the declaration stays legal (`m` has extent 1, so `G[m + k]` covers rows 0 and 1 of
 -- the 3-row `G`; row 2 keeps the identity 0). By hand (X = [1, 2, 3], V = [[2, 3]]): step 1 = [2, 3, 0], step 2 = [4, 6, 0].
 def scanMultiNarrow : TLProgram := tlprog!{

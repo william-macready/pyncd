@@ -577,7 +577,7 @@ def lowerArith (rp : ResolvedProgram) : FreshM LoweredProgram := do
         let (slots', ds) ← lowerConstSlots slots
         return (Stmt.scatter nm slots' rhs, ds))
   return { decls := rp.decls ++ (pairs.map (·.2)).flatten, stmts := pairs.map (·.1), env := rp.env,
-           extNames := rp.extNames, scanSeeds := rp.scanSeeds }
+           extNames := rp.extNames, scanSeeds := rp.scanSeeds, scratchOwners := rp.scratchOwners }
 
 /-! ## The `finalizeScans` phase (Phase 5 — recurrence → Scan nodes)
 
@@ -728,8 +728,10 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
     if s.iterInfo.isEmpty && !isPost s then
       let d := dep.getD s.lhsName []
       if !d.isEmpty && !comps.any (fun c => d.all (fun u => c.contains u)) then
+        -- names the user's state when the intermediate is a generated state-scatter scratch (C8b, `scratchOwnerName`)
         throw (CompileError.shapeMismatch
-          s!"{s.lhsName}: per-step intermediate spans multiple scan components" "a single scan component")
+          s!"{scratchOwnerName lp.scratchOwners s.lhsName}: per-step intermediate spans multiple scan components"
+          "a single scan component")
   let mut nodes : List ScanStmt := []
   for comp in comps do
     -- membership tested against the ORIGINAL `lp.stmts` order so the recurrence body keeps source
@@ -839,6 +841,6 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
   let postStmts := lp.stmts.filter isPost
   return { decls := lp.decls,
            stmts := plainStmts.map ScanStmt.plain ++ nodes ++ postStmts.map ScanStmt.plain,
-           env := lp.env, extNames := lp.extNames }
+           env := lp.env, extNames := lp.extNames, scratchOwners := lp.scratchOwners }
 
 end LeanNCD

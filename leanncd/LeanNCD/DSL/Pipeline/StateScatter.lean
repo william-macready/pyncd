@@ -76,7 +76,10 @@ the state, is given the state's `agg` explicitly: the commit of a one-writer gro
 all-neutral state is voted by the annotations of its neutral writers.
 
 **Names.** The scratch is `<state>__scatter` (the second `<state>__scatter2`, ...), with `_` appended until it
-equals no declared, written or read name of the program. -/
+equals no declared, written or read name of the program. Each scratch is recorded with its state in `scratchOwners`
+(carried to `ScheduledProgram`), so the three diagnostics a scratch can raise under its own name (the front end's
+multi-component refusal, the plan's `scatterImageOutOfRange`, the reference's `scatterWriteOutOfRange`) name the user's
+state (`scratchOwnerName`); a tensor the user happened to call `Z__scatter` has no entry and keeps its name. -/
 
 namespace LeanNCD
 
@@ -151,6 +154,7 @@ private structure GroupRewrite where
   legs  : List (List Stmt)
   terms : List ProdTerm
   seeds : List (String × List UID) := []
+  owners : List (String × String) := []   -- (scratch, the state it stands for), for diagnostics (`scratchOwnerName`)
 
 /-- The rewrite of the whole group `ws` of recurrence writers of `nm` (state declaration `decl`, sort
 annotation `agg`): the scratch declarations and per-writer replacements, and the one commit. `none`, leaving the
@@ -190,6 +194,7 @@ private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl 
       -- a sort-neutral writer abstains from the vote: its scratch must carry the state's sort explicitly
       acc := { used := tmp :: acc.used, decls := acc.decls ++ [tmpDecl]
                seeds := acc.seeds ++ (if seed then [(tmp, first.iterInfo.map (·.axis.uid))] else [])
+               owners := acc.owners ++ [(tmp, nm)]
                legs := acc.legs ++ [[if s.isSortNeutral then scratch.withAgg agg else scratch]]
                terms := acc.terms ++ [{ factors := [.read tmp (keptAxes.map IdxExpr.axis)] }] }
   let commitSlots := (first.slots.zip axes).map (fun (sl, ax) => if sl.isIterNext then sl else .free ax)
@@ -212,6 +217,7 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
   let mut env := rp.env
   let mut repl : List (Nat × List Stmt) := []
   let mut seeds := rp.scanSeeds
+  let mut owners := rp.scratchOwners
   for nm in names do
     let idxs := (List.range rp.stmts.length).filter (fun i => (rp.stmts[i]?.map (isStateRecurOf nm)).getD false)
     let allWriters := rp.stmts.filter (·.lhsName == nm)
@@ -223,6 +229,7 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
           | some (r, commit) =>
               used := r.used
               seeds := seeds ++ r.seeds
+              owners := owners ++ r.owners
               decls := decls ++ r.decls
               env := r.decls.foldl (fun e d => e.insert d.name d) env
               repl := repl ++ (idxs.zip r.legs).map
@@ -239,6 +246,6 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
     match repl.find? (·.1 == i) with
     | some (_, ss) => ss
     | none => [s]
-  return { rp with decls := decls, stmts := out, env := env, scanSeeds := seeds }
+  return { rp with decls := decls, stmts := out, env := env, scanSeeds := seeds, scratchOwners := owners }
 
 end LeanNCD

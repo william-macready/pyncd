@@ -169,6 +169,13 @@ coefficients in all reads; sources: {sources}); add an explicit axis declaration
 
 instance : ToString ShapeError := ⟨ShapeError.render⟩
 
+/-- Show the user's tensor, not a generated state-scatter scratch, in the one shape diagnostic a scratch can raise on its
+own (`own` is `scratchOwnerName` over the program's `scratchOwners`; C8b). Applied once, at the `prepareEvalPlan` boundary. -/
+def ShapeError.renameScratch (own : String → String) : ShapeError → ShapeError
+  | .scatterImageOutOfRange name dimension minImage maxImage extent =>
+      .scatterImageOutOfRange (own name) dimension minImage maxImage extent
+  | e => e
+
 /-- The one non-fatal diagnostic `inferAxisSizes` can emit (Issue H: a fully-known multi-term
     read whose max index reaches or exceeds its tensor's dimension — valid under padded semantics,
     but often surprising). `EvalWarning` is a single-variant enum rather than a bare `String`
@@ -479,6 +486,12 @@ statement marks exactly one"
       s!"evalScheduled: supplied input {name} names a tensor the program defines"
 
 instance : ToString EvalError := ⟨EvalError.render⟩
+
+/-- Show the user's tensor, not a generated state-scatter scratch, in the one runtime diagnostic a scratch can raise on its
+own (`own` is `scratchOwnerName` over the schedule's `scratchOwners`; C8b). Applied once, where `evalScheduled` reports. -/
+def EvalError.renameScratch (own : String → String) : EvalError → EvalError
+  | .scatterWriteOutOfRange nm outCoord sourceCoord => .scatterWriteOutOfRange (own nm) outCoord sourceCoord
+  | e => e
 
 /-- A fatal evaluation outcome together with every non-fatal warning discovered before it.
     Defined beside the diagnostic types rather than the scheduled worker because shape inference

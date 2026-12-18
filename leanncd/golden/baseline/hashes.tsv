@@ -3875,21 +3875,21 @@ lean/group5/scratchToScratchToState	32f29c44dd7f43521e1e79c320c653392aaf01b8a3e5
 lean/group6/coupledScan	6cc14088b036168f27bfb4664a95b1b117ee6add68ccd885d0d75ab3f091d499
 lean/pin/P1/C1 S[j,l+1] := S[j,2*l]	eefc5fe04af685d923cf69f50d054da75d06e99d663305923c4e00b42eac72cc
 lean/pin/P1/C2 B[j,l+1] := A[j,2*l] (A written earlier in step)	96d703610ab688e7807a6155a7245e1c9bb114aceda97f84d00802a5de0c0cd1
-lean/pin/P1/C3 B[j,l+1] := A[j,2*l-l+1]	1cae8aa6068d47e0b5b60288a750a6caa092824739cd3158059effdd818dc415
-lean/pin/P1/C4 2-D non-causal G[r+2,c] (unmerged)	0fc6db99c14dbcb3fd7ddad69daa32fb1bbbc12be9de961ea8520f6f6aae9a5f
-lean/pin/P1/C5 2-D causal G[r+1,c] (unmerged)	833d0b7f2eeb2509f5350c49f8c6d5271147b96f6235d5b59ff6eacd77e2102b
-lean/pin/P1/C6 2-D non-causal G[r,c+2] (unmerged)	3d58088cefc2876cff2151ac533843665993ed21489739c418a2a46d05c74aa7
-lean/pin/P3/coupledAheadUnmerged	005d8051479682ee6b7d72c0690d745a97ffda889b9a31809ff49e2b6e13ed9e
+lean/pin/P1/C3 B[j,l+1] := A[j,2*l-l+1]	cf52055bd4b866591b9c3ee827812deb6f02e5e62fc6627c646fdffe43ca6e5e
+lean/pin/P1/C4 2-D non-causal G[r+2,c] (unmerged)	e71c754dddafae3102f873ba15321b13ca59323af66282b9a7b0ab8b9333be87
+lean/pin/P1/C5 2-D causal G[r+1,c] (unmerged)	1f1846578e2eaee048f6d226dcd506460de4182896adb6f6e5a6e509c391f4ec
+lean/pin/P1/C6 2-D non-causal G[r,c+2] (unmerged)	d49a064859be8f7b80df7dcfed2d9868fb98f4da3d0dd86df939bec0e15ff265
+lean/pin/P3/coupledAheadUnmerged	980783bbe10ba297dc9dabfc87e6bd5948eb3f33080e3da7e011964a064829b4
 lean/pin/P3/extAheadShift	7e70a54384d7ecb3e01fd434ed7cbf35d58dae23d68b8270786c5731f396efbd
-lean/pin/P3/extAheadUnmerged	accc1e405973e21021d26846fe09d6af174716b82c35604f28579f7ad3d6912c
+lean/pin/P3/extAheadUnmerged	fc9d3a58c3747365d3d4faa8598dec8051d40b67cbee38094f39d1c9dba5e2eb
 lean/pin/P3/stateAheadShift	b69cb0fab4474e1de4e8b9cf9f765272c92f3e35b479b255453a19abc56733d8
-lean/pin/P3/stateAheadUnmerged	3cd22688cb110ef84fdb2116bff909894e1644206b9ea4fadc8100e3b9adb31e
+lean/pin/P3/stateAheadUnmerged	b0116f2617bf00aed93ec56c76d156ec0974250ec897e68a270422950384b0b0
 lean/pin/P4/oneOrphan	d54b9d9d04a1ea544f6129592434a4544aa6f6a2c1323f992641aa33fffb4cc0
 lean/pin/P4/orphansBesideScan	cfdb478ebb08d966e21277ca96a8580b4470e2c13cd00ba6c299d5ecf5abcd0b
 lean/pin/P4/twoOrphans	656e040f2307fd708880c93777d828ec7638190e69e9856ff392246224c07741
 lean/pin/P4/twoOrphansSized	28ec8e36d13371987094210c6fd4a6a7c282f20dfaf1d756f8e36e7c8d654b29
-lean/pin/P6/crossScan	0150d378fa833e233b6ba260036868c47401ae734c227f389d9407caded4032d
-lean/pin/P6/scanMultiStep	30484a14266cb20e4c27150e0710b17da8fad346d734a9bbf4caa6ea3391cdfd
+lean/pin/P6/crossScan	cf2dec021b6357870c410cd74b634d472d9b30b17a5a01e4f0e77f17c536ffa1
+lean/pin/P6/scanMultiStep	522cd203670c11c0d08f79c272e8ba495d6561faba2848b9df3aa8ec8b86bbbe
 lean/pin/P6/scanMultiStepTwin	ff0c621fbb0b80daa8b7e6f55034b0dcce8300862ba10f432333b4517d223dd2
 lean/scanScatter/SB1 strided base	d0fc5e1ea4b8becb6a343c48c4cb740076f0bb671e3a3f68b4a77e3f788645d5
 lean/scanScatter/SB2 strided recurrence	929ad0a22583fee008595a0ab4889d578686a40b25e954f30243cd2e60f4a431

@@ -170,6 +170,7 @@ def evalScheduled (sched : ScheduledProgram) (inputs : HashMap String DenseTenso
       match execution with
       -- Private per-writer tensors of additive collection are not part of the reported result.
       | .ok env => .ok { env := checked.privateNames.foldl (·.erase ·) env, warnings }
-      | .error error => .error { error, warnings }
+      -- a generated state-scatter scratch is reported as the user's state (C8b)
+      | .error error => .error { error := error.renameScratch (scratchOwnerName sched.scratchOwners), warnings }
 
 end LeanNCD.Eval

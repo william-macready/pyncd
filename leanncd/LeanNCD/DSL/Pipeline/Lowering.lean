@@ -38,7 +38,7 @@ def schedule (lp : ScanProgram) : FreshM ScheduledProgram := do
   let liveExtNames : Finset String :=
     (orderedExternalNames ordered).foldl (fun s n => insert n s) ∅
   return { decls := lp.decls, stmts := ordered, env := lp.env, extNames := liveExtNames,
-           explicitSizes }
+           explicitSizes, scratchOwners := lp.scratchOwners }
 
 /-! ## Phase 8 — `route`
 

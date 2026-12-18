@@ -62,6 +62,12 @@ structure LabeledProgram where
   decls : List Decl
   stmts : List Stmt           -- every AxisSpec.uid is fresh & non-zero
 
+/-- The name a diagnostic should show for `nm`: the user's state when `nm` is a scratch `desugarStateScatter` generated for
+it (`owners` pairs each scratch with its state), else `nm` itself. A name-pattern rule cannot do this: `Z__scatter` is a
+legal user name (a user tensor called that makes the generated scratch `Z__scatter_`). -/
+def scratchOwnerName (owners : List (String × String)) (nm : String) : String :=
+  (owners.lookup nm).getD nm
+
 structure ResolvedProgram where
   decls      : List Decl
   stmts      : List Stmt
@@ -70,6 +76,8 @@ structure ResolvedProgram where
   /-- Scan-dependence MARKERS (`desugarStateScatter`): a generated scratch name with the iteration axes it must be
   treated as depending on, though its right-hand side reads no scan-dependent name (an externally driven state scatter). -/
   scanSeeds  : List (String × List UID) := []
+  /-- Each scratch `desugarStateScatter` generated, with the user's state it stands for (see `scratchOwnerName`). -/
+  scratchOwners : List (String × String) := []
 
 structure LoweredProgram where
   decls    : List Decl
@@ -77,12 +85,14 @@ structure LoweredProgram where
   env      : DeclEnv
   extNames : Finset String
   scanSeeds : List (String × List UID) := []  -- carried from `ResolvedProgram` unchanged
+  scratchOwners : List (String × String) := []  -- carried from `ResolvedProgram` unchanged
 
 structure ScanProgram where
   decls    : List Decl
   stmts    : List ScanStmt     -- iterAt/iterNext grouped
   env      : DeclEnv
   extNames : Finset String
+  scratchOwners : List (String × String) := []  -- carried unchanged
 
 structure ScheduledProgram where
   decls    : List Decl
@@ -90,6 +100,9 @@ structure ScheduledProgram where
   env      : DeclEnv
   extNames : Finset String
   explicitSizes : HashMap UID Nat  -- axis sizes pinned by `axis … = n` or `iter … = n` decls (seed for inferAxisSizes)
+  /-- Generated state-scatter scratch -> the user's state, so a diagnostic names the tensor the user wrote
+  (`scratchOwnerName`). Display only: nothing but error rendering reads it. Defaults to none for a hand-built schedule. -/
+  scratchOwners : List (String × String) := []
 
 example : ScanStmt := .plain (.assign "x" [] { body := { terms := [] }, nonlin := .identity })
 
