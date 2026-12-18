@@ -3,7 +3,8 @@
 
 Lean manifests: `mutation-manifest.sh --check` (schema, files, every `old` occurs exactly once; no build).
 Python manifests (`*_python.json`, run by experiments/jax_bridge/mutation_python_manifest.py, which has no
-check mode): the same file/`old`-exactly-once test, done here. History manifests (every other
+check mode): the same file/`old`-exactly-once test, done here. Lean manifests' located `expect` strings
+(`File.lean:LINE:COL: Kind`) are also checked against the current tree (`check_expects`). History manifests (every other
 `papers/**/*mutations*.json`) are not examined. Exit 1 on any failure.
 
 Usage: check-live-manifests.py [repo-root]   (default: two levels above this script)
@@ -11,6 +12,7 @@ Usage: check-live-manifests.py [repo-root]   (default: two levels above this scr
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +30,37 @@ def check_python(repo: Path, manifest: Path) -> list[str]:
             errs.append(f"entry {i} ({e['label']}): no such file {e['file']}")
         elif (n := f.read_text().count(e["old"])) != 1:
             errs.append(f"entry {i} ({e['label']}): old-string occurs {n} times in {e['file']} (expected 1)")
+    return errs
+
+
+LOCATED = re.compile(r"([A-Za-z0-9_./]+\.lean):(\d+):(\d+): (\S+)")
+
+
+def check_expects(repo: Path, manifest: Path) -> list[str]:
+    """Every located `expect` (`File.lean:LINE:COL: Kind`) must point at a real spot in the CURRENT tree.
+
+    `mutation-manifest.sh --check` ignores `expect`, so a line shift (an edit above a guard) used to leave a manifest
+    green here yet unable to see its mutant fail. Static test, no build: the file resolves uniquely by path suffix among
+    tracked leanncd sources, the line exists, and a `COL = 0` `Expression` failure (a failing `#guard`) sits on a line
+    that starts with `#guard`. Necessary, not sufficient: a line that shifted onto a NEIGHBOURING `#guard` passes
+    (f32c Q11/Q12 did), and prose `expect` strings are not examined; only `mutation-manifest.sh` proves an entry.
+    A mutation that itself moves lines inside the guard's own file is not modelled."""
+    tracked = subprocess.run(["git", "-C", str(repo), "ls-files", "leanncd/*.lean"], capture_output=True, text=True).stdout.split()
+    errs = []
+    for i, e in enumerate(json.loads(manifest.read_text())):
+        for x in e.get("expect", []):
+            for f, line, col, kind in LOCATED.findall(x):
+                hits = [t for t in tracked if t == f or t.endswith("/" + f)]
+                if len(hits) != 1:
+                    errs.append(f"entry {i} ({e['label']}): expect `{f}` resolves to {len(hits)} tracked files")
+                    continue
+                lines = (repo / hits[0]).read_text().split("\n")
+                n = int(line)
+                if not 1 <= n <= len(lines):
+                    errs.append(f"entry {i} ({e['label']}): expect {f}:{line} is past the end ({len(lines)} lines)")
+                elif int(col) == 0 and kind == "Expression" and not lines[n - 1].startswith("#guard"):
+                    errs.append(f"entry {i} ({e['label']}): expect {f}:{line}:0 is not a `#guard` line "
+                                f"(found {lines[n - 1][:40]!r})")
     return errs
 
 
@@ -56,6 +89,7 @@ def main() -> int:
             r = subprocess.run(["bash", str(lean_dir / "scripts/mutation-manifest.sh"), "--check", str(lean_dir), str(m)],
                                capture_output=True, text=True)
             errs = [] if r.returncode == 0 else (r.stdout + r.stderr).strip().splitlines()
+            errs += check_expects(repo, m)
         if m.is_file():
             for e in errs:
                 print(f"FAIL {path}: {e}")
