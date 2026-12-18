@@ -83,8 +83,8 @@
     "label": "Q7 (f32 scan checks its blocks as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "    | .float32 => checkPlanBlockF32\n",
-    "new": "    | .float32 => checkPlanBlock\n",
+    "old": "  let checkedBase ← (checkPlanBlockCore kind raw.baseBlock).mapError .baseBlockError\n  let checkedStep ← (checkPlanBlockCore kind raw.stepBlock).mapError .stepBlockError\n",
+    "new": "  let checkedBase ← (checkPlanBlockCore .float64 raw.baseBlock).mapError .baseBlockError\n  let checkedStep ← (checkPlanBlockCore .float64 raw.stepBlock).mapError .stepBlockError\n",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -111,8 +111,8 @@
     "label": "Q9 (f32 block assignment checked as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "| .float32 => checkAssignF32 block.tensorSigs a) with",
-    "new": "| .float32 => checkAssign block.tensorSigs a) with",
+    "old": "match checkAssignCore kind block.tensorSigs a none with",
+    "new": "match checkAssignCore .float64 block.tensorSigs a none with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -125,8 +125,8 @@
     "label": "Q10 (f32 block pointwise checked as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "| .float32 => checkPointwiseF32 block.tensorSigs p) with",
-    "new": "| .float32 => checkPointwise block.tensorSigs p) with",
+    "old": "match checkPointwiseCore kind block.tensorSigs p with",
+    "new": "match checkPointwiseCore .float64 block.tensorSigs p with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -139,8 +139,8 @@
     "label": "Q11 (f32 block axiswise checked as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "| .float32 => checkAxiswiseF32 block.tensorSigs a block.contextShape.size) with",
-    "new": "| .float32 => checkAxiswise block.tensorSigs a block.contextShape.size) with",
+    "old": "match checkAxiswiseCore kind block.contextShape.size block.tensorSigs a with",
+    "new": "match checkAxiswiseCore .float64 block.contextShape.size block.tensorSigs a with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -167,8 +167,8 @@
     "label": "Q13 (checkPlan checks an f32 scan with the binary64 checker)",
     "task": "2",
     "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
-    "old": "| .float32 => checkScanPlanF32 raw.tensorSigs s) with",
-    "new": "| .float32 => checkScanPlan raw.tensorSigs s) with",
+    "old": "match checkScanCore storageKind raw.tensorSigs s with",
+    "new": "match checkScanCore .float64 raw.tensorSigs s with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],

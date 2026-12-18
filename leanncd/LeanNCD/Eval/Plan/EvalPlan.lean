@@ -258,15 +258,13 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
                 | some false => throw (.assign (.invalidForwardRead ni 0 0 src))
       , localCheck := match step with
           -- The graph's own storage kind selects the assignment checker. `checkAssignF32` is a
-          -- SIBLING of `checkAssign` through one shared private core (`Check.lean`), not a relaxed
+          -- SIBLING of `checkAssign` through one shared kind-parametric core (`Check.lean`), not a relaxed
           -- mode of it: it admits `.f32`/`.bool` instead of `.f64`/`.bool`, requires an f32 algebra,
           -- and stamps `.float32` on the evidence it returns. Every other clause — shape,
           -- partition, affine, policy, all-factor indices, and (since F32-B Task 2) admission of an
           -- inline unary read factor — is literally the same code, so the two cannot drift.
           | .assign a =>
-              match (match storageKind with
-                     | .float64 => checkAssign raw.tensorSigs a
-                     | .float32 => checkAssignF32 raw.tensorSigs a) with
+              match checkAssignCore storageKind raw.tensorSigs a none with
               | .error e => throw (.assign (.nodeError ni e))
               | .ok c => pure (.assign c)
           -- The graph's own storage kind selects the scatter checker, exactly as `.assign` above.
@@ -277,31 +275,24 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
           -- domain, and the resulting `.assign` evidence would make `runDensePlan` publish the
           -- source-shaped compute result under the destination slot instead of the scattered tensor.
           | .scatter s =>
-              match (match storageKind with
-                     | .float64 => checkScatter raw.tensorSigs s
-                     | .float32 => checkScatterF32 raw.tensorSigs s) with
+              match checkScatterCore storageKind raw.tensorSigs s with
               | .error e => throw (.assign (.nodeError ni e))
               | .ok c => pure (.scatter c)
           | .scan s =>
-              match (match storageKind with
-                     | .float64 => checkScanPlan raw.tensorSigs s
-                     | .float32 => checkScanPlanF32 raw.tensorSigs s) with
+              match checkScanCore storageKind raw.tensorSigs s with
               | .error e => throw (.scan ni e)
               | .ok c => pure (.scan c)
           -- The two nonlinearity arms select their checker by the graph's storage kind exactly as
           -- `.assign` does: `checkPointwiseF32`/`checkAxiswiseF32` are siblings of the binary64
-          -- checkers through one shared private core (`Nonlin.lean`), and stamp `.float32` on the
+          -- checkers through one shared kind-parametric core (`Nonlin.lean`), and stamp `.float32` on the
           -- evidence they return.
           | .pointwise p =>
-              match (match storageKind with
-                     | .float64 => checkPointwise raw.tensorSigs p
-                     | .float32 => checkPointwiseF32 raw.tensorSigs p) with
+              match checkPointwiseCore storageKind raw.tensorSigs p with
               | .error e => throw (.nonlin ni e)
               | .ok c => pure (.pointwise c)
+          -- The `0` is the context rank: a top-level graph node has no enclosing scan context.
           | .axiswise a =>
-              match (match storageKind with
-                     | .float64 => checkAxiswise raw.tensorSigs a
-                     | .float32 => checkAxiswiseF32 raw.tensorSigs a) with
+              match checkAxiswiseCore storageKind 0 raw.tensorSigs a with
               | .error e => throw (.nonlin ni e)
               | .ok c => pure (.axiswise c)
       }
