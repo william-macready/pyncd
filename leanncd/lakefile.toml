@@ -25,11 +25,7 @@ name = "LeanNCD"
 [[lean_lib]]
 name = "Tests"
 srcDir = "test"
-globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
-         "Seam.AdapterTest", "Core.GradedTest", "Core.WeaveTest",
-         "Mixins.TemporalTest", "Mixins.StubsTest", "Grothendieck.SplitTest",
-         "Algebra.AlgebraTest", "Algebra.ConstructTest",
-         "Props.GenericTest", "Instances.StBrTest",
+globs = ["Base.NumericTest",
          "Exec.UidTest",
          "DSL.SizeExprTest", "DSL.AstTest", "DSL.TraverseAxesSpike", "DSL.TraverseAxesEquiv", "DSL.SyntaxTest", "DSL.ParseLayer1Test",
          "DSL.ParseLayer34Test", "DSL.ParseNaryTest", "DSL.ParseProgramTest",
@@ -42,12 +38,7 @@ globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
          "DSL.Pipeline.RouteWeaveTest", "DSL.Pipeline.CollectTest",
          "DSL.Pipeline.MaskPropagationTest", "DSL.Pipeline.StateScatterTest",
          "DSL.Pipeline.RouteFragmentDiagnosticTest",
-         "DSL.Pipeline.RouteFragmentCorpusTest",
          "DSL.CompileExamplesTest", "DSL.ComplexElementTypeTest",
-         "Bridge.RealizeTest", "Bridge.SBrTest", "Bridge.AgreementTest",
-         "Bridge.AcsetCodecTest",
-         "Acset.SBrInstanceTest", "Acset.CsvTest", "Acset.IoTest",
-         "Acset.FixtureTest",
          "Eval.TensorTest", "Eval.ShapeTest", "Eval.GatherTest",
          "Eval.ContractTest", "Eval.NonlinTest", "Eval.Nonlin32Test", "Eval.ScatterTest",
          "Eval.WaveBRegressionTest",
@@ -139,6 +130,36 @@ globs = ["Base.NumericTest", "Base.StTest", "Base.BrTest", "Base.BrWiringTest",
          "Semantics.SourceDifferentialCorpusTest",
          "Semantics.SourceDifferentialTest",
          "Laws.Syntax", "Laws.LawsTest"]
+
+# The categorical stack (refactor program D1/B6): the uninstantiated math tower (`Base` St/Br/ColoredPROP, `Seam`,
+# `Core`, `Mixins`, `Grothendieck`, `Algebra`, `Props`, `Instances`), the `Bridge` (`realize`, `compile_wellFormed`,
+# the codec round trip) and the `Acset` CSV path. Historical: nothing in `DSL`, `Eval` or `Semantics` imports it, and it
+# carries the library's `sorry`s. Deliberately absent from `defaultTargets`; `full-build.sh` builds it. Module paths are
+# unchanged (the files stay under `LeanNCD/`); only `Base.Numeric` and `Base.SizeExpr` stay in `LeanNCD`.
+[[lean_lib]]
+name = "CategoricalSpec"
+globs = ["LeanNCD.Base.ColoredPROP", "LeanNCD.Base.St", "LeanNCD.Base.Br", "LeanNCD.Base.BrWiring",
+         "LeanNCD.Seam.Adapter", "LeanNCD.Core.Graded", "LeanNCD.Core.Weave",
+         "LeanNCD.Mixins.Temporal", "LeanNCD.Mixins.Stubs", "LeanNCD.Grothendieck.Split",
+         "LeanNCD.Algebra.Target", "LeanNCD.Algebra.Algebra", "LeanNCD.Algebra.Construct",
+         "LeanNCD.Props.Generic", "LeanNCD.Instances.StBr",
+         "LeanNCD.Bridge.Realize", "LeanNCD.Bridge.SBr", "LeanNCD.Bridge.AcsetCodec", "LeanNCD.Bridge.Agreement",
+         "LeanNCD.Acset.SBrInstance", "LeanNCD.Acset.Csv", "LeanNCD.Acset.Io"]
+
+# Tests of `CategoricalSpec` (nondefault, built by the full gate).
+[[lean_lib]]
+name = "CategoricalSpecTests"
+srcDir = "test"
+globs = ["Base.StTest", "Base.BrTest", "Base.BrWiringTest",
+         "Seam.AdapterTest", "Core.GradedTest", "Core.WeaveTest",
+         "Mixins.TemporalTest", "Mixins.StubsTest", "Grothendieck.SplitTest",
+         "Algebra.AlgebraTest", "Algebra.ConstructTest",
+         "Props.GenericTest", "Instances.StBrTest",
+         "Bridge.RealizeTest", "Bridge.SBrTest", "Bridge.AgreementTest",
+         "Bridge.AcsetCodecTest", "Bridge.StMatSeamTest",
+         "Acset.SBrInstanceTest", "Acset.CsvTest", "Acset.IoTest",
+         "Acset.FixtureTest",
+         "DSL.Pipeline.RouteFragmentCorpusTest"]
 
 # Non-default experimental JAX-bridge codegen library. Deliberately absent from
 # `defaultTargets`: it only builds when explicitly requested (`lake build JaxExperiment`, as the

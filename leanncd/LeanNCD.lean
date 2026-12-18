@@ -1,6 +1,12 @@
 /-
 # LeanNCD — a Lean 4 encoding of the D-graded colored PROP framework
 
+> **Build note (refactor program B6).** This root no longer imports Track 1 (`Base/{ColoredPROP,St,Br,BrWiring}`,
+> `Seam`, `Core`, `Mixins`, `Grothendieck`, `Algebra`, `Props`, `Instances`) nor the bridge and `Acset/*` below:
+> they are historical (decision D1), carry the library's `sorry`s, and are built by the nondefault
+> `CategoricalSpec` library (tests: `CategoricalSpecTests`) in `lakefile.toml`, which the full gate builds.
+> The sections below still describe them; only `Base/Numeric` and `Base/SizeExpr` stay in this library.
+
 The library has **two tracks** that meet at a **bridge**. Internalising that split first makes
 every individual module easier to read; the import list below is grouped to match it.
 
@@ -98,20 +104,6 @@ of a runnable artifact is therefore the principal open seam. `SORRY_INVENTORY.md
 authoritative, milestone-by-milestone record of exactly what is proved.
 -/
 import LeanNCD.Base.Numeric
-import LeanNCD.Base.ColoredPROP
-import LeanNCD.Base.St
-import LeanNCD.Base.Br
-import LeanNCD.Seam.Adapter
-import LeanNCD.Core.Graded
-import LeanNCD.Core.Weave
-import LeanNCD.Mixins.Temporal
-import LeanNCD.Mixins.Stubs
-import LeanNCD.Grothendieck.Split
-import LeanNCD.Algebra.Target
-import LeanNCD.Algebra.Algebra
-import LeanNCD.Algebra.Construct
-import LeanNCD.Props.Generic
-import LeanNCD.Instances.StBr
 import LeanNCD.Exec.Uid
 import LeanNCD.Base.SizeExpr
 import LeanNCD.DSL.Ast
@@ -129,12 +121,6 @@ import LeanNCD.DSL.Pipeline.StateScatter
 import LeanNCD.DSL.Pipeline.Lowering
 import LeanNCD.DSL.Pipeline.RouteSpec
 import LeanNCD.DSL.Compile
-import LeanNCD.Bridge.Realize
-import LeanNCD.Bridge.SBr
-import LeanNCD.Bridge.Agreement
-import LeanNCD.Acset.SBrInstance
-import LeanNCD.Acset.Csv
-import LeanNCD.Acset.Io
 import LeanNCD.Eval.Error
 import LeanNCD.Eval.Tensor
 import LeanNCD.Eval.Slots
