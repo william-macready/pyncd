@@ -421,13 +421,6 @@ private def scanPlacementRows (ctxUids outputUids : List UID) (isBase : Bool)
         (ctxPrefix ++ row.toArray, bias))
   (rows.map (·.1) |>.toArray, rows.map (·.2) |>.toArray)
 
-private def scanOutputRowExtent (outputShape : Array Nat) : Option WriteRowKind → Option Nat
-  | some (.free p) => some (outputShape.getD p 0)
-  | some (.strided p scale offset) =>
-      let row := (Array.range outputShape.size).map (fun q => if q == p then scale else 0)
-      scatterDestExtent outputShape row offset
-  | some (.pinned _) | some (.advancing _) | none => none
-
 /-- One top-level scatter's placement map AND destination extent, in LHS-slot order: the scatter
     analogue of `freeUidOrFail`, and deliberately not an extension of it. A plain assignment's slot
     list collapses to ONE retained axis UID per slot (`freeUidOrFail`); a scatter's collapses to one
@@ -784,6 +777,25 @@ private structure CompiledScan where
   stateNames  : Array String
   stateSigs   : Array TensorSignature
 
+/-- One persistent scan state, established ONCE by `compileScan` Phase 2 and read by every later
+    phase: its source name, its declared dtype (shared by the state capture and the published
+    complete-history signature), its complete-history shape, its advancing dimensions
+    (`advDims[i]` is the state dimension carrying context axis `i`) and the `0_K` it starts from
+    (the destination sort's `reduceId`, through `scanStateAlgebra`). Replaces four parallel arrays
+    that every consumer had to index with a default. -/
+private structure StateInfo where
+  name    : String
+  dtype   : ScalarDType
+  shape   : Array Nat
+  advDims : Array Nat
+  init    : StateInit
+
+private instance : Inhabited StateInfo :=
+  ⟨{ name := "", dtype := .f32, shape := #[], advDims := #[], init := .zero }⟩
+
+/-- The complete-history signature of a state, as published after its scan. -/
+private def StateInfo.sig (s : StateInfo) : TensorSignature := { shape := s.shape, dtype := s.dtype }
+
 /-- Specialize one admitted source `.scan` node into a `RawScanPlan` (proposal §8.3-§8.5).
 
     **Classification is name-blind and accessor-blind** (plan §4.2). `scanName` is the scheduled
@@ -929,15 +941,13 @@ private def compileScan (sizes : HashMap UID Nat)
   ---------------------------------------------------------------------------
   -- Phase 2: per-state geometry — rank, UID-to-dimension mapping, complete-history shape.
   ---------------------------------------------------------------------------
-  let mut stateAdvDims : Array (Array Nat) := #[]
-  let mut stateShapes : Array (Array Nat) := #[]
-  -- one-time-per-state dtype derivation (Task 4.4), shared unchanged by state capture (Phase 4)
-  -- and the published complete-history signature the caller reads off `CompiledScan.stateSigs` —
-  -- there is no second, independently-drifting derivation of a state's dtype anywhere else.
-  let mut stateDtypes : Array ScalarDType := #[]
+  -- one `StateInfo` per state, in persistent-state order. Its dtype is the one-time-per-state
+  -- derivation (Task 4.4), shared unchanged by state capture (Phase 4) and the published
+  -- complete-history signature the caller reads off `CompiledScan.stateSigs` — there is no second,
+  -- independently-drifting derivation of a state's dtype anywhere else.
+  let mut states : Array StateInfo := #[]
   for h : si in [0 : stateNames.size] do
     let st := stateNames[si]
-    stateDtypes := stateDtypes.push (dtypeOfDecl (declEnv[st]?))
     -- every placement of this state, in source order: its base statements first (so the BASE list
     -- establishes rank/geometry and the result is checked against it), then its one result.
     let placements : Array (Bool × Nat × List LHSSlot) :=
@@ -983,26 +993,12 @@ private def compileScan (sizes : HashMap UID Nat)
             unless prev.getD i 0 == dims.getD i 0 do
               throw (PlanCompileCause.scan (.inconsistentAdvancingDim scanName st
                 ((axesA.getD i default).uid) (prev.getD i 0) (dims.getD i 0)))
-      -- complete-history extent per dimension: a context axis contributes its FULL history extent,
-      -- every other placement dimension uses the shared LHS-slot extent contract.
-      let mut dimShape : Array Nat := #[]
-      for p in [0 : slotsA.size] do
-        match slotsA[p]? with
-        | none => pure ()
-        | some sl =>
-            match sl.axisUID?.bind ctxIndexOf with
-            | some i =>
-                match sl with
-                | .iterAt .. | .iterNext _ =>
-                    dimShape := dimShape.push (historyExtents.getD i 0)
-                | _ =>
-                    match sl.outExtent (fun uid => sizes[uid]?) with
-                    | some n => dimShape := dimShape.push n
-                    | none => throw (.shape (.unsizedScatterOutput sl))
-            | none =>
-                match sl.outExtent (fun uid => sizes[uid]?) with
-                | some n => dimShape := dimShape.push n
-                | none => throw (.shape (.unsizedScatterOutput sl))
+      -- complete-history extent per dimension: the reference evaluator's own rule
+      -- (`scanStateShapeOrFail`): an iteration slot keeps its declared history extent (a context
+      -- axis was sized in Phase 0, so `historyExtents` agrees with `sizes`), every other slot
+      -- uses the shared LHS-slot extent contract.
+      let dimShape : Array Nat ←
+        Except.mapError PlanCompileCause.shape ((scanStateShapeOrFail sizes slots).map List.toArray)
       match shape? with
       | none => shape? := some dimShape
       | some prev =>
@@ -1010,8 +1006,13 @@ private def compileScan (sizes : HashMap UID Nat)
             unless prev.getD p 0 == dimShape.getD p 0 do
               throw (PlanCompileCause.scan
                 (.inconsistentStateExtent scanName st p (prev.getD p 0) (dimShape.getD p 0)))
-    stateAdvDims := stateAdvDims.push (advDims?.getD #[])
-    stateShapes := stateShapes.push (shape?.getD #[])
+    states := states.push
+      { name := st, dtype := dtypeOfDecl (declEnv[st]?), shape := shape?.getD #[]
+      , advDims := advDims?.getD #[]
+      , init := match (scanStateAlgebra declEnv (base ++ recur) st).ops.contraction.reduceId with
+          | .negInf => .negInf
+          | .posInf => .posInf
+          | .zero => .zero }
   ---------------------------------------------------------------------------
   -- Phase 3: base block — captures, assignments, and one `StateWriteMap` per base statement.
   ---------------------------------------------------------------------------
@@ -1138,18 +1139,13 @@ private def compileScan (sizes : HashMap UID Nat)
     (fun m i => m.insert (stepCapNames.getD i ("", .state 0)).1 i) {}
   let mut stepSigs : Array TensorSignature := stepCapNames.map (fun (_, src) => match src with
     -- Task 4.4: a captured STATE's dtype comes from the shared per-state derivation (Phase 2's
-    -- `stateDtypes`), not a hardcoded `.f64` — a Boolean state's pre-step snapshot must itself carry
-    -- `.bool`, or `checkCaptures`' full-`TensorSignature` comparison against the (later-published)
-    -- outer state signature would reject every predicate-state recurrence as `captureSignatureMismatch`.
-    | .state si => { shape := stateShapes.getD si #[], dtype := stateDtypes.getD si .f32 }
+    -- `StateInfo.dtype`), not a hardcoded `.f64` — a Boolean state's pre-step snapshot must itself
+    -- carry `.bool`, or `checkCaptures`' full-`TensorSignature` comparison against the
+    -- (later-published) outer state signature would reject every predicate-state recurrence as
+    -- `captureSignatureMismatch`.
+    | .state si => (states.getD si default).sig
     | .external outerSlot => outerSigs.getD outerSlot { shape := #[], dtype := .f64 })
   let mut stepSteps : Array BlockStep := #[]
-  let mut stepAssignPlans : Array AssignPlan := #[]
-  -- Per recurrence (same index as `stepAssignPlans`): the LOWERED mask and its context rank when the
-  -- recurrence is a masked axiswise statement, for Phase 5's guarded causality. Its preactivation's
-  -- sole consumer is that masked step by construction (`resolveSource` maps a scratch name to its
-  -- RESULT slot, and write maps use result slots).
-  let mut stepMaskOf : Array (Option (PosBoolExpr × Nat)) := #[]
   let mut resultSlotOf : HashMap String TensorSlot := {}
   let mut scratchSlotOf : HashMap String TensorSlot := {}
   for h : ri in [0 : recurParts.size] do
@@ -1193,9 +1189,7 @@ private def compileScan (sizes : HashMap UID Nat)
       Except.mapError PlanCompileCause.shape (scatterRangeOrFail nm srcShape outCoeffs outBias limit)
       let destShape := limit
       stepSigs := stepSigs.push { shape := destShape, dtype := destDtype }
-      stepAssignPlans := stepAssignPlans.push computePlan
       stepSteps := stepSteps.push (.scatter { compute := computePlan, destShape, outCoeffs, outBias })
-      stepMaskOf := stepMaskOf.push none
       scratchSlotOf := scratchSlotOf.insert nm destSlot
       continue
     let outputUids := scanOutputUids slots
@@ -1224,13 +1218,11 @@ private def compileScan (sizes : HashMap UID Nat)
       resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
       { slot := preSlot, shape := outputShape, dtype := destDtype } rhs
     stepSigs := stepSigs.push { shape := outputShape, dtype := destDtype }
-    stepAssignPlans := stepAssignPlans.push plan
     -- one `.assign` for identity (published under `preSlot`); preactivation `.assign` plus one
     -- nonlinear step for pointwise/axiswise (published under a freshly allocated result slot).
     let resultSlot : TensorSlot ← match rhs.nonlin with
       | .identity => do
           stepSteps := stepSteps.push (.assign plan)
-          stepMaskOf := stepMaskOf.push none
           pure preSlot
       | .pointwise pf => do
           let resSlot := stepSigs.size
@@ -1238,7 +1230,6 @@ private def compileScan (sizes : HashMap UID Nat)
           stepSteps := stepSteps.push (.assign plan)
           stepSteps := stepSteps.push (.pointwise
             { sourceSlot := preSlot, destinationSlot := resSlot, shape := outputShape, fn := pf })
-          stepMaskOf := stepMaskOf.push none
           pure resSlot
       | .axiswise fn m => do
           let axisPos := retainedAxisPos slots (axisPos?.getD 0)
@@ -1260,7 +1251,6 @@ private def compileScan (sizes : HashMap UID Nat)
             { sourceSlot := preSlot, destinationSlot := resSlot, shape := outputShape, axisPos, fn
             , mask := lowered
             , maskContextRank := maskCtx.length })
-          stepMaskOf := stepMaskOf.push (lowered.map (fun e => (e, maskCtx.length)))
           pure resSlot
     if stateNames.contains nm then resultSlotOf := resultSlotOf.insert nm resultSlot
     else scratchSlotOf := scratchSlotOf.insert nm resultSlot
@@ -1276,15 +1266,12 @@ private def compileScan (sizes : HashMap UID Nat)
     let (coeffs, biasArr) := scanPlacementRows ctxUids (scanOutputUids slots) false slots
     stepWrites := stepWrites.push
       { outputSlot := outSlot, stateIndex := si, map := { coeffs, bias := biasArr } }
-  let stateInitOf (si : Nat) : StateInit :=
-    match (scanStateAlgebra declEnv (base ++ recur) (stateNames.getD si "")).ops.contraction.reduceId with
-    | .negInf => .negInf
-    | .posInf => .posInf
-    | .zero => .zero
   ---------------------------------------------------------------------------
-  -- Phase 5: source-facing validation of base-write placement and step-read causality.
+  -- Phase 5: source-facing validation of base-write placement and state extents. (Step-read
+  -- causality is the last check, after Phase 6 has assembled the plan: it runs the checker's own
+  -- `stepCausalityViolation` on it.)
   ---------------------------------------------------------------------------
-  -- Reuses F3's own recognizers (`writeRowKinds`/`writesCollide`/`stateReadCausalGuarded`) rather than
+  -- Reuses F3's own recognizers (`writeRowKinds`/`writesCollide`/`firstExtentMismatch`) rather than
   -- restating their rules: what this pass adds is SOURCE locators. `checkScanPlan` re-checks all of
   -- it later (Step E) as the internal safety net — a rejection there is a compiler bug reported as
   -- `invalidPlan`, which is exactly why the source-facing rejection has to happen here first.
@@ -1293,24 +1280,19 @@ private def compileScan (sizes : HashMap UID Nat)
   -- pass. `writeRowKinds` is total, so computing every write's rows up front cannot change which
   -- rejection fires first.
   let baseWriteRows : Array (Array (Option WriteRowKind)) := baseWrites.map (fun w =>
-    writeRowKinds (stateShapes.getD w.stateIndex #[]).size 0 w)
+    writeRowKinds (states.getD w.stateIndex default).shape.size 0 w)
   for h : wi in [0 : baseWrites.size] do
     let w := baseWrites[wi]
-    let st := stateNames.getD w.stateIndex ""
-    let stateShape := stateShapes.getD w.stateIndex #[]
+    let state := states.getD w.stateIndex default
+    let st := state.name
+    let stateShape := state.shape
     let rows := baseWriteRows.getD wi #[]
-    unless baseWriteTouchesBoundary (stateAdvDims.getD w.stateIndex #[]) rows do
+    unless baseWriteTouchesBoundary state.advDims rows do
       throw (PlanCompileCause.scan (.baseWriteNotAtBoundary scanName st wi))
     let outputShape :=
       (baseSigs.getD w.outputSlot { shape := #[], dtype := .f64 }).shape
-    unless outputRowExtentsAgree stateShape outputShape rows do
-      for d in [0 : rows.size] do
-        match scanOutputRowExtent outputShape (rows.getD d none) with
-        | some actual =>
-            unless stateShape.getD d 0 == actual do
-              throw (PlanCompileCause.scan
-                (.inconsistentStateExtent scanName st d (stateShape.getD d 0) actual))
-        | none => pure ()
+    if let some (d, expected, actual) := firstExtentMismatch stateShape outputShape rows then
+      throw (PlanCompileCause.scan (.inconsistentStateExtent scanName st d expected actual))
     for d in [0 : rows.size] do
       match rows.getD d none with
       | some (.pinned lit) =>
@@ -1340,45 +1322,21 @@ private def compileScan (sizes : HashMap UID Nat)
             throw (PlanCompileCause.scan (.baseWritesOverlap scanName st wa.1 wb.1))
   for wi in [0 : stepWrites.size] do
     let w := stepWrites.getD wi default
-    let st := stateNames.getD w.stateIndex ""
-    let stateShape := stateShapes.getD w.stateIndex #[]
+    let state := states.getD w.stateIndex default
     let outputShape :=
       (stepSigs.getD w.outputSlot { shape := #[], dtype := .f64 }).shape
-    let rows := writeRowKinds stateShape.size numAxes w
-    unless outputRowExtentsAgree stateShape outputShape rows do
-      for d in [0 : rows.size] do
-        match scanOutputRowExtent outputShape (rows.getD d none) with
-        | some actual =>
-            unless stateShape.getD d 0 == actual do
-              throw (PlanCompileCause.scan
-                (.inconsistentStateExtent scanName st d (stateShape.getD d 0) actual))
-        | none => pure ()
-  let capturedState : Array (Option Nat) := stepCapNames.map (fun (_, src) => match src with
-    | .state si => some si | .external _ => none)
-  for ri in [0 : stepAssignPlans.size] do
-    let a := stepAssignPlans.getD ri default
-    for ti in [0 : a.terms.size] do
-      let t := a.terms.getD ti default
-      -- guarded causality (`stateReadCausalGuarded`): this term's Iverson factors (bare reads
-      -- with compatible state initialization), plus the recurrence's own mask.
-      for (fi, f) in t.readFactorsIndexed do
-        match (capturedState.getD f.sourceSlot none) with
-        | none => pure ()
-        | some si =>
-            let guards := termCausalityGuards a.outputShape.size (stepMaskOf.getD ri none) t f a.algebra (stateInitOf si)
-            unless stateReadCausalGuarded t.iterationShape (stateAdvDims.getD si #[]) t.contextPos f
-                guards do
-              throw (PlanCompileCause.scan
-                (.stateReadNotCausal scanName (stateNames.getD si "") ri ti fi))
+    let rows := writeRowKinds state.shape.size numAxes w
+    if let some (d, expected, actual) := firstExtentMismatch state.shape outputShape rows then
+      throw (PlanCompileCause.scan (.inconsistentStateExtent scanName state.name d expected actual))
   ---------------------------------------------------------------------------
   -- Phase 6: assemble. Every closed policy is Wave F's single admitted value.
   ---------------------------------------------------------------------------
-  let states : Array StateSlot := (Array.range stateNames.size).map (fun si =>
-    { destSlot := outerSigs.size + si, advancingDims := stateAdvDims.getD si #[]
+  let stateSlots : Array StateSlot := states.mapIdx (fun si s =>
+    { destSlot := outerSigs.size + si, advancingDims := s.advDims
     , materialization := .completeHistory
-    , initValue := stateInitOf si })
+    , initValue := s.init })
   let raw : RawScanPlan :=
-    { states
+    { states := stateSlots
     , baseBlock :=
         { contextShape := #[], tensorSigs := baseSigs, inputs := Array.range baseInputCount
         , steps := baseSteps
@@ -1397,9 +1355,16 @@ private def compileScan (sizes : HashMap UID Nat)
     , iterationOrder := .axisZeroFastest
     , boundaryPolicy := .zeroThenBaseOverlay
     , snapshotPolicy := .immutablePreStep }
-  let stateSigs : Array TensorSignature := (Array.range stateNames.size).map (fun si =>
-    { shape := stateShapes.getD si #[], dtype := stateDtypes.getD si .f32 })
-  return { raw, stateNames, stateSigs }
+  -- Guarded causality, over the plan just assembled: the checker's own loop
+  -- (`stepCausalityViolation`), run here only to attach SOURCE locators. It reports the offending
+  -- BLOCK step; each recurrence statement emits exactly one `.assign`/`.scatter`, so the
+  -- recurrence index is the number of such steps before it.
+  if let some (si, ai, ti, fi) := stepCausalityViolation raw then
+    let ri := (stepSteps.extract 0 ai).foldl (fun n s => match s with
+      | .assign _ | .scatter _ => n + 1
+      | .pointwise _ | .axiswise _ => n) 0
+    throw (PlanCompileCause.scan (.stateReadNotCausal scanName (states.getD si default).name ri ti fi))
+  return { raw, stateNames, stateSigs := states.map StateInfo.sig }
 
 /-- Steps D-F of `prepareEvalPlan`: slot allocation, per-statement compilation, `checkPlan`, bindings.
     Everything here fails with a bare `PlanCompileCause`; `prepareEvalPlan` attaches the shape-inference
