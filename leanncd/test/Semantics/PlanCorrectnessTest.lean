@@ -115,8 +115,4 @@ def missingPub : taggedOut.Plan :=
 example : missingPub.checkPlan = false := by decide
 example : missingPub.checkCov1Complete = true := by decide
 
-#print axioms tagged_model_unique
-#print axioms scalar_bad_no_model
-#print axioms tagged_has_model
-
 end LeanNCD.Semantics.PlanFixtures

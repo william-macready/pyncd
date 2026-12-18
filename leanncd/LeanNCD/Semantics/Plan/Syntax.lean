@@ -319,10 +319,4 @@ theorem coverage_iff_schedule :
         cases hy
       · exact (List.mem_map_of_injective Ann.pubKey_injective).mp h
 
-#print axioms DefAddr.addr_injective
-#print axioms coverage_iff_schedule
-#print axioms ret_zero
-#print axioms live_input
-#print axioms expand_allocation
-
 end LeanNCD.Semantics.Program.Plan

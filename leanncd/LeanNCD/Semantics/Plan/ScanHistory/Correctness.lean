@@ -164,13 +164,5 @@ theorem scan_denotation_history (f : RegisteredF r d) (N : Nat)
   (program f N).denotation_of_model ops η (scan_admInput f N ops η)
     (historyStore f N η) (historyStore_models f N ops η)
 
-#print axioms scan_done
-#print axioms scan_decode_history
-#print axioms scan_admInput
-#print axioms scan_denotation_history
-#print axioms prefix_done_R
-#print axioms history_retained
-#print axioms history_retained_later
-
 end ScanHistory
 end LeanNCD.Semantics.Program.Plan

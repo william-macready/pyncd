@@ -299,7 +299,4 @@ example : emptyRun = .done 0 (finalMemory emptyRun) := rfl
     (canonicalLayout []).count)
   (true, 0, 0, 0, true, 1)
 
-#print axioms reuse_R
-#print axioms typed_R
-
 end LeanNCD.Semantics.PlanReuseStorage

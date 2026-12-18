@@ -656,52 +656,6 @@ theorem independent_empty_output_pin (N : Nat) :
   funext c
   exact Fin.elim0 c.1
 
-#print axioms generic_history_model_pin
-#print axioms generic_command_lookup_pin
-#print axioms generic_prefix_phase_lists_pin
-#print axioms generic_boundary_pin
-#print axioms generic_retirement_pin
-#print axioms generic_command_index_pin
-#print axioms generic_endpoint_lists_pin
-#print axioms empty_zero_commands_pin
-#print axioms no_transition_commands_pin
-#print axioms empty_dimension_commands_pin
-#print axioms generic_history_output_pin
-#print axioms independent_scalar_model_pin
-#print axioms independent_vector_model_pin
-#print axioms independent_scalar_output_pin
-#print axioms independent_vector_output_pin
-#print axioms independent_no_transition_model_pin
-#print axioms independent_no_transition_output_pin
-#print axioms independent_empty_model_pin
-#print axioms independent_empty_zero_model_pin
-#print axioms independent_empty_output_pin
-#print axioms selectedF_arrayExpr_pin
-#print axioms selectedF_recurrence_pin
-#print axioms validatedInput_pin
-#print axioms directScalarInput_pin
-#print axioms directEmptyInput_pin
-#print axioms guard_partition_pin
-#print axioms classification_pin
-#print axioms target_partition_pin
-#print axioms same_size_wrong_tag_pin
-#print axioms no_transition_guard_pin
-#print axioms empty_history_occurrence_pin
-#print axioms empty_zero_occurrence_pin
-#print axioms generic_coverage_pin
-#print axioms scalar_coverage_pin
-#print axioms vector_coverage_pin
-#print axioms no_transition_coverage_pin
-#print axioms empty_history_coverage_pin
-#print axioms empty_zero_coverage_pin
-#print axioms generic_admEnv_pin
-#print axioms generic_collect_pin
-#print axioms collected_scalar_zero_pin
-#print axioms collected_scalar_succ_pin
-#print axioms collected_vector_zero_pin
-#print axioms collected_vector_succ_pin
-#print axioms collected_empty_admEnv_pin
-
 #eval check "scan-prototype-history-before-and-after-pub"
   (scalarPlan.readPub 2 (scalarMemory 2) (historyAddress 1 2 0 0),
   scalarPlan.readPub 3 (scalarMemory 3) (historyAddress 1 2 0 0),
@@ -799,13 +753,6 @@ theorem empty_history_roles_pin (N : Nat) :
     (program (registered 0 id) N).output .H = true ∧
     (plan (registered 0 id) N).commands.length = 3 * (N + 1) :=
   ⟨rfl, rfl, rfl, rfl, rfl, plan_length _ N⟩
-
-#print axioms generic_prefix_membership_pin
-#print axioms generic_history_live_pin
-#print axioms generic_input_live_pin
-#print axioms generic_history_endpoints_pin
-#print axioms no_transition_history_live_pin
-#print axioms empty_history_roles_pin
 
 theorem generic_side_conditions_pin {V : Type} {d : Nat}
     {r : Registry (Carrier V)} (f : RegisteredF r d) (N : Nat) :
@@ -905,13 +852,6 @@ def wrongTagsPlan :=
     wrongTagsPlan.checkPlan, scalarPlan.checkPlan)
   (false, true, false, true, false, true)
 
-#print axioms generic_side_conditions_pin
-#print axioms scalar_side_conditions_pin
-#print axioms vector_side_conditions_pin
-#print axioms no_transition_side_conditions_pin
-#print axioms empty_history_side_conditions_pin
-#print axioms empty_zero_side_conditions_pin
-
 theorem generic_source_footprints_pin {V : Type} {d : Nat}
     {r : Registry (Carrier V)} (f : RegisteredF r d) (N : Nat)
     (i : Fin d) (k : Fin (N + 1)) (l : Fin N) :
@@ -958,14 +898,6 @@ theorem generic_zero_bounds_validity_pin {V : Type} {r : Registry (Carrier V)}
     (f : RegisteredF r 0) :
     (plan f 0).ReadyOK 1 [] ∧ (plan f 0).Valid ∧ (plan f 0).checkPlan = true :=
   ⟨(generic_zero_dimension_validity_pin f 0).1 0, plan_valid f 0, plan_checkPlan f 0⟩
-
-#print axioms generic_source_footprints_pin
-#print axioms generic_readyOK_pin
-#print axioms generic_valid_pin
-#print axioms generic_checkPlan_pin
-#print axioms generic_zero_transition_validity_pin
-#print axioms generic_zero_dimension_validity_pin
-#print axioms generic_zero_bounds_validity_pin
 
 theorem generic_prefix_done_R_pin {V : Type} [AddCommMonoid V] {d : Nat}
     {r : Registry (Carrier V)} (f : RegisteredF r d) (N : Nat)
@@ -1046,13 +978,6 @@ theorem zero_bounds_prefix_done_R_pin {V : Type} [AddCommMonoid V]
         ((plan f 0).commands.take pc) = .done pc M ∧
       (plan f 0).refState ops η pc = some c ∧ (plan f 0).R ops η pc M c :=
   zero_transition_prefix_done_R_pin f ops η pc hpc
-
-#print axioms generic_prefix_done_R_pin
-#print axioms generic_history_retained_all_boundaries_pin
-#print axioms generic_history_retained_later_pin
-#print axioms zero_transition_prefix_done_R_pin
-#print axioms zero_dimension_prefix_done_R_pin
-#print axioms zero_bounds_prefix_done_R_pin
 
 /-- Keep the actual typed Option: empty coordinate tables must not mask failure. -/
 def decodedOutput {d : Nat} (F : State ℚ d → State ℚ d) (N : Nat) (X Z : State ℚ d) :
@@ -1147,16 +1072,6 @@ def terminalOnlyHistory : List (List ℚ) := [[26]]
     decoded doubleState 2 scalarX scalarZ == some terminalOnlyHistory)
   (true, false, false)
 
-#print axioms decodedOutput_history
-#print axioms scalar_full_decode_pin
-#print axioms nonlinear_full_decode_pin
-#print axioms scalar_decode_function_pin
-#print axioms nonlinear_decode_function_pin
-#print axioms no_transition_decode_function_pin
-#print axioms empty_decode_function_pin
-#print axioms combined_zero_decode_pin
-#print axioms combined_zero_decode_function_pin
-
 theorem generic_scan_done_pin {V : Type} [AddCommMonoid V] {d : Nat}
     {r : Registry (Carrier V)} (f : RegisteredF r d) (N : Nat)
     (ops : (s : Unit) → ScalarOps (Carrier V s)) (η : (program f N).Input) :
@@ -1203,13 +1118,6 @@ theorem zero_bounds_scan_decode_history_pin {V : Type} [AddCommMonoid V]
     ∃ M, (plan f 0).runPlan ops ((plan f 0).Start η) = .done 3 M ∧
       (plan f 0).Decode 3 M = some (history_output f 0 η : (program f 0).Output) :=
   zero_dimension_scan_decode_history_pin f 0 ops η
-
-#print axioms generic_scan_done_pin
-#print axioms generic_scan_decode_history_pin
-#print axioms generic_scan_denotation_history_pin
-#print axioms zero_transition_scan_decode_history_pin
-#print axioms zero_dimension_scan_decode_history_pin
-#print axioms zero_bounds_scan_decode_history_pin
 
 def rawRoleInput {d : Nat} (N : Nat) (X Z : State ℚ d)
     (hasX hasZ hasH : Bool) : InputBinding (K := Carrier ℚ) (σ := declarations d N) :=
@@ -1358,11 +1266,6 @@ theorem mixed_decode_function_pin :
   cases u
   change history crossNonlinear vectorX vectorZ l.val i = _
   exact congrFun (congrFun nonlinear_full_history_pin l) i
-
-#print axioms extended_nonlinear_decode_function_pin
-#print axioms mixed_selected_scan_decode_pin
-#print axioms mixed_decoded_history_pin
-#print axioms mixed_decode_function_pin
 
 end LeanNCD.Semantics.PlanScanHistoryTest
 

@@ -179,14 +179,4 @@ theorem successful_schedules_agree (η : P.Input) (c d : P.Running)
     P.finalStore c hc.2 = P.finalStore d hd.2 :=
   P.successful_unique ops η d hd _ (P.successful_model ops η c hc)
 
-#print axioms ranked_progress
-#print axioms ranked_not_blocked
-#print axioms terminal_extension
-#print axioms maximal_extension
-#print axioms maximal_dichotomy
-#print axioms model_maximal_success
-#print axioms no_model_maximal_failure
-#print axioms initialization_iff_singleton
-#print axioms successful_schedules_agree
-
 end LeanNCD.Semantics.Program

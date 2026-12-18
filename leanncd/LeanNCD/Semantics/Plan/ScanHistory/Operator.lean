@@ -34,8 +34,4 @@ theorem recurrenceBody_footprint {Γ : Type} (f : RegisteredF r d)
   simp only [footprint]
   exact (arrayExpr_footprint f (priorSlice l) γ).trans (priorSlice_footprint l γ)
 
-#print axioms footprint_cast
-#print axioms arrayExpr_footprint
-#print axioms recurrenceBody_footprint
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

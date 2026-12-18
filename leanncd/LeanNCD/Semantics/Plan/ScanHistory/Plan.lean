@@ -84,14 +84,4 @@ theorem history_live_at_slice_boundary (f : RegisteredF r d) (N k : Nat)
     · exact List.mem_map.mpr ⟨i, List.mem_finRange i, rfl⟩
   · simp [Ret, plan_retList]
 
-#print axioms block_length
-#print axioms group_length
-#print axioms zero_dim_group
-#print axioms plan_length
-#print axioms plan_singleton
-#print axioms plan_layout
-#print axioms plan_retList
-#print axioms plan_pubList_boundary
-#print axioms history_live_at_slice_boundary
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

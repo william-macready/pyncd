@@ -137,18 +137,4 @@ theorem singleton_of_scheduleCommands {ι : Type} (π : P.Plan) (slices : List �
   simp only [sliceCommands, List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl | rfl <;> exact ⟨_, rfl⟩
 
-#print axioms scheduleCommands_length
-#print axioms take_flatMap_three
-#print axioms scheduleCommands_take
-#print axioms getElem?_flatMap_three
-#print axioms scheduleCommands_pubs
-#print axioms pubList_at_slice_boundary
-#print axioms scheduleCommands_groups
-#print axioms consList_at_slice_boundary
-#print axioms scheduleCommands_inits
-#print axioms matList_at_slice_boundary
-#print axioms scheduleCommands_rets
-#print axioms retList_at_any_boundary
-#print axioms singleton_of_scheduleCommands
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

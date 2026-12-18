@@ -130,10 +130,4 @@ theorem reuseFused_wrapper_model_unique : ∃ ρ,
     done_correct_FE ops reuseFused_valid (fun _ => none) chainInput hrun
   exact ⟨_, hmod, hd⟩
 
-#print axioms reuseFused_R_every_pc
-#print axioms reuseFused_error_R
-#print axioms reuseFused_noFault_parity
-#print axioms reuseFused_done_iff_model
-#print axioms reuseFused_wrapper_model_unique
-
 end LeanNCD.Semantics.PlanFixtures

@@ -287,12 +287,4 @@ theorem runPlan_agree (M : Memory K π.allocation) :
   rw [e0] at h
   exact h
 
-#print axioms execAnns_R
-#print axioms execAnns_failed
-#print axioms R_transport
-#print axioms step_R_command
-#print axioms step_failed_command
-#print axioms stepCommand_not_stuck
-#print axioms runFrom_agree
-
 end LeanNCD.Semantics.Program.Plan

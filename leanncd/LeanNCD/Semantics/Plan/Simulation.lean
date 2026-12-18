@@ -888,30 +888,4 @@ theorem step_failed_no_model {a : Ann P} {o : OccRef P} (hR : π.R ops η pc M c
 
 end Steps
 
-#print axioms refState_succ_single
-#print axioms refState_R2
-#print axioms accFlat_complete
-#print axioms acc_zero_of_unconsumed
-#print axioms writeDef_ne
-#print axioms writeDef_self
-#print axioms execInit_not_mem
-#print axioms execInit_mem
-#print axioms execRet_none
-#print axioms commit_other
-#print axioms commit_def
-#print axioms live_succ_of
-#print axioms ret_succ
-#print axioms readPub_le
-#print axioms execRet_not_mem
-#print axioms execRet_mem
-#print axioms evalReady_of_le
-#print axioms delta_congr
-#print axioms step_init
-#print axioms step_acc
-#print axioms step_pub
-#print axioms step_retire
-#print axioms step_R
-#print axioms step_failed
-#print axioms step_failed_no_model
-
 end LeanNCD.Semantics.Program.Plan

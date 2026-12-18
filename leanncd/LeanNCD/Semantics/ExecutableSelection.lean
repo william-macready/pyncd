@@ -117,6 +117,4 @@ def observations (schedule : Schedule P) (c : P.Running) : List (Observation P) 
         | .evaluated value => some (.ready t o value)
       else none
 
-#print axioms select_none_iff
-
 end LeanNCD.Semantics.Program.Executor

@@ -173,15 +173,4 @@ theorem transport_right (v : UIDVal reversed) :
 
 end V3
 
-#print axioms V1.first_lookup
-#print axioms V1.second_lookup
-#print axioms V2.shared_assignment
-#print axioms V3.original_coord_left
-#print axioms V3.original_coord_right
-#print axioms V3.reversed_coord_left
-#print axioms V3.reversed_coord_right
-#print axioms V3.transport_left
-#print axioms V3.transport_right
-#print axioms Context.reenumerateTransport
-
 end LeanNCD.Semantics.Source.BindingUIDFixtures

@@ -189,13 +189,4 @@ theorem block_execution (c : P.Running) (B : List (DefAddr P)) (nodup : B.Nodup)
     · intro y hy
       exact finished y (List.mem_cons_of_mem _ hy)
 
-#print axioms Executor.Execution.append
-#print axioms consume_accumulators
-#print axioms accumulateBatch_accumulators
-#print axioms accumulateBatch_pending
-#print axioms accumulateBatch_perm
-#print axioms batch_execution
-#print axioms batch_execution_perm
-#print axioms block_execution
-
 end LeanNCD.Semantics.Program.Plan

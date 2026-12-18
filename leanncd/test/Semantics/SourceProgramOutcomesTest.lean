@@ -283,12 +283,4 @@ private theorem scalarDefault_not_exhausted (source : AdmittedSource)
 #guard P11
 #guard P12
 
-#print axioms boundaryKeys_nodup
-#print axioms boundaryKeys_complete
-#print axioms boundaryTensors_nodup
-#print axioms boundaryTensors_complete
-#print axioms boundaryCoordinates_nodup
-#print axioms boundaryCoordinates_complete
-#print axioms scalarDefault_not_exhausted
-
 end SourceProgramOutcomesTest

@@ -64,8 +64,4 @@ theorem extended_nonlinear_full_history_pin :
   fin_cases l <;> fin_cases i <;>
     norm_num [history, crossNonlinear, vectorX, vectorZ]
 
-#print axioms extended_nonlinear_full_history_pin
-#print axioms scalar_full_history_pin
-#print axioms nonlinear_full_history_pin
-
 end LeanNCD.Semantics.PlanScanHistoryOracleTest

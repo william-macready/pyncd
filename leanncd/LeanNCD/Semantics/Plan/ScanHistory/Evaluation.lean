@@ -115,13 +115,4 @@ theorem recurrenceBody_interpret {Γ : Type} (f : RegisteredF r d)
   recurrenceBody_eval f ops (fun a => some (ρ a)) i l γ
     (fun j => ρ (historyAddress d N j (l γ))) (fun _ => rfl)
 
-#print axioms input_reconstruct
-#print axioms evalWith_cast_some
-#print axioms arrayExpr_output
-#print axioms arrayExpr_eval
-#print axioms priorSlice_eval
-#print axioms recurrenceBody_eval
-#print axioms priorSlice_interpret
-#print axioms recurrenceBody_interpret
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

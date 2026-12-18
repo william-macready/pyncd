@@ -310,8 +310,5 @@ def readinessLabel {V : Type} : ReadyResult V → String
   readinessLabel (evalReady ops w0.published (waitingBad.body wt wo.1) wo.2),
   readinessLabel (evalReady ops b0.published (badP.body bt bo.1) bo.2)]
 #eval [readyObservation zeroStrict, readyObservation remapRead]
-#print axioms duplicate_model_without_witness
-#print axioms failure_excludes_models
-#print axioms cycle_blocked
 
 end LeanNCD.Semantics.ReferenceMachineFixtures

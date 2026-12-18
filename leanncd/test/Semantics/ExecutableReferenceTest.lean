@@ -513,7 +513,6 @@ def failureAfterResult := run (program 2 failureAfterBody) ops failureAfterSched
     ((program 2 failureAfterBody).initial
       (noInput (program 2 failureAfterBody) (fun _ => rfl)))).map observationRow)
   [("ready", 7, 0, 0, 0, [], some 2), ("ready", 7, 1, 0, 0, [], none)]
-#print axioms chainCertificate
 
 def replay {P : Program Carrier declarations registry} (start : P.MachineState) :
     List (Event P) → P.MachineState

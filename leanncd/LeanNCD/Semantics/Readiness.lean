@@ -90,8 +90,4 @@ theorem notReady_iff (ops : (s : S) → ScalarOps (K s))
     evalReady ops p e γ = .notReady ↔ ¬ Ready p e γ := by
   simp [evalReady, Ready, ← checkReads_iff]
 
-#print axioms evalWith_stable
-#print axioms interpret_stable
-#print axioms ready_consistent
-
 end LeanNCD.Semantics

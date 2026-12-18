@@ -433,14 +433,6 @@ example : chainMem rtInitAfter 5 (place rtInitAfter.allocation (cAddr 2).addr) =
 #eval check "retire-net-neighbour-acc-ran" (chainMem rtNeighbour 5 (place rtNeighbour.allocation (cAddr 2).addr)) (some 4)
 #eval check "retire-net-init-after-acc-ran" (chainMem rtInitAfter 6 (place rtInitAfter.allocation (cAddr 2).addr)) (some 4)
 
-#print axioms R_every_pc_of
-#print axioms R_every_pc_F_of
-#print axioms rtChain_retired_slot_free
-#print axioms rtMulti_retired_slots_free
-#print axioms rtFusedOk_retired_slot_free
-#print axioms rtNeighbour_dead_after_acc
-#print axioms rtInitAfter_dead_after_init_and_acc
-
 /-! ### 10. Component observations for proof-free retirement mutation probes -/
 
 #eval check "retire-kernel-members-and-neighbour"

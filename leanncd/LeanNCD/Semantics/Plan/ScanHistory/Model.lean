@@ -280,17 +280,4 @@ theorem history_output_coord (f : RegisteredF r d) (N : Nat)
     history_output f N η ⟨.H, rfl⟩ (historyCoord i l) =
       history f.transition (inputX η) (inputZ η) l.val i := rfl
 
-#print axioms historyStore_models
-#print axioms models_iff_historyStore
-#print axioms history_output_coord
-#print axioms persistent_outcome
-#print axioms initial_outcome
-#print axioms recurrence_outcome
-#print axioms program_admEnv
-#print axioms history_destination_iff
-#print axioms zero_fibre_iff
-#print axioms succ_fibre_iff
-#print axioms collect_zero
-#print axioms collect_succ
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

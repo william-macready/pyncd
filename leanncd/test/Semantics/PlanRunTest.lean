@@ -45,8 +45,4 @@ theorem scalar_bad_matched :
     obtain ⟨rfl, rfl, rfl⟩ := PlanOutcome.failed.inj h
     exact ⟨_, _, c', ev, hrun, rfl, hex⟩
 
-#print axioms plan_valid
-#print axioms tagged_run_R
-#print axioms scalar_bad_matched
-
 end LeanNCD.Semantics.PlanFixtures

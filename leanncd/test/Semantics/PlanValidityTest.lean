@@ -323,11 +323,4 @@ theorem pubDupIn_pubOK_fails :
   fun h => pubDupIn_not_nodup
     (pubFlat_nodup_of_pubOK _ (singleton_of_checkSingleton _ (by decide)) h)
 
-#print axioms accSplit_nodup
-#print axioms pubDupIn_pubOK_fails
-#print axioms pubSplit_nodup
-#print axioms dupWithin_accOK_fails
-#print axioms dupGroup_accOK_fails
-#print axioms pubTwice_pubOK_fails
-
 end LeanNCD.Semantics.PlanFixtures

@@ -136,9 +136,4 @@ theorem fused_error_R : ∃ c', fused.refState ops η0 1 = some c' ∧
       -- memory (command 1 is `pub`, which writes nothing)
       rfl)
 
-#print axioms fused_beyond_errorFree
-#print axioms fused_done_iff_model_beyond
-#print axioms fused_error_despite_model
-#print axioms fused_error_R
-
 end LeanNCD.Semantics.PlanFixtures
