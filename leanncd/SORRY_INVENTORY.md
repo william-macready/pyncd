@@ -1,6 +1,11 @@
 # Milestone A — intentional `sorry` inventory
 
-> **Lean 4.37 toolchain bump (2026-12-17) — 14 `sorry`s outside `LeanNCD/`; none in `LeanNCD/` or `LeanNCD.Semantics`.**
+> **Total today (2026-12-17): 28 sorry declarations in two groups.** 14 are the category-tower sorries in the census box below
+> (source files under `LeanNCD/`, built only by the nondefault `CategoricalSpec` library since B6; the default `LeanNCD` library and
+> `LeanNCD.Semantics` have none). 14 are the Lean 4.37 `cbv` sorries in this box (10 in the frozen `IndexedExecutionExperiment`
+> library, 4 declarations in `test/Semantics/SourceRawCorrespondenceTest.lean`, which is in the default `Tests` library).
+>
+> **Lean 4.37 toolchain bump (2026-12-17) — 14 `sorry`s outside `LeanNCD/` source files (10 in `experiments/indexed_execution/`, 4 in the default `Tests` library); none in the default `LeanNCD` library or `LeanNCD.Semantics`.**
 > The bump to Lean 4.37.0 / Mathlib v4.37.0 made `cbv` pathologically slow on the compile-pipeline evaluations
 > (`Std.HashMap` / `forIn`-heavy): each frozen `IndexedAffineScan*CompilerCertificate*` module ran 3 h 53 m (151 CPU-min each)
 > without finishing, against 128–133 s on Lean 4.30. Those proofs were replaced by `sorry` (marker comment
@@ -19,7 +24,8 @@
 > tactic type-correctness checks stricter; the frozen experiment proofs predate that). Re-proving these on a later release is parked.
 
 > **Current census (verified 2026-12-14, code state 097db840).** The body below is a milestone-by-milestone history
-> (Milestones A-I) and is **historical**; where it disagrees with this box, this box wins. Non-comment `sorry`s in `LeanNCD/`:
+> (Milestones A-I) and is **historical**; where it disagrees with this box, this box wins. Non-comment `sorry`s in `LeanNCD/`
+> source files (re-checked 2026-12-17: unchanged; since B6 these files build only in the nondefault `CategoricalSpec` library):
 >
 > | Where | Count | What |
 > |---|---|---|
