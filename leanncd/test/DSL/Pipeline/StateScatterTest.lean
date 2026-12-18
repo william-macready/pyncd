@@ -566,6 +566,19 @@ def aheadState : TLProgram := tlprog!{
 #guard schedError aheadMulti == some "LeanNCD.CompileError.causalityViolation \"Z\""
 #guard schedError aheadState == some "LeanNCD.CompileError.causalityViolation \"Z\""
 #guard scanSeedNames aheadDiag == some []
+/-- C9: the same, for a STATE read at a scaled index (`Z[p, 2 * t + 1]`): the checked plan refuses it, so the front end must too, and
+the rewrite must not have run (the error would then name the generated scratch). -/
+def aheadScaled : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), V(p, k)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := V[p, k] · Z[p, 2 * t + 1]
+}
+#guard schedError aheadScaled == some "LeanNCD.CompileError.causalityViolation \"Z\""
+#guard scanSeedNames aheadScaled == some []
 
 /-! ### A hand-written per-step intermediate that reads its iteration axis ahead
 

@@ -591,15 +591,27 @@ step of the same name (else `missingBaseCase`); and a recur step may not read it
 /-- All `IdxExpr`s read on the RHS of a stmt (concatenated per factor, in order). -/
 def Stmt.rhsReads (s : Stmt) : List IdxExpr := s.readFactors.flatMap (·.2)
 
-/-- Conservative causality check: does any RHS read reference iteration axis `u` with a
-    strictly-positive look-ahead offset, i.e. is its NET form `u + n` with `n > 0`? The net form
-    (`idxAffineForm` folded by `normalizeCoeffs`) is what is tested, so `U[o, 2*t - t + 1]` is the
-    same read as `U[o, t + 1]` (C8a / probe P-3: the unmerged spelling used to slip through). A
-    constant read (`A[=1]`, no axis) and a scaled one (`2*t + 1`) are not this shape and stay as before. -/
-def readsIterAhead (s : Stmt) (u : UID) : Bool :=
-  s.rhsReads.any (fun e =>
+/-- The scan STATES that advance over iteration axis `u`: the names of the statements in `stmts` that carry a
+    recurrence (`iterNext`) slot on `u`. A read of one of these at the step being computed sees only what the
+    recurrence has already written, so its index on `u` is held to the checked plan's rule (`readsIterAhead`). -/
+def scanStatesOver (stmts : List Stmt) (u : UID) : List String :=
+  (stmts.filter fun s => s.iterInfo.any fun it => it.isRecur && it.axis.uid == u).map Stmt.lhsName
+
+/-- Causality check on the NET form of each RHS read of iteration axis `u` (`idxAffineForm` folded by
+    `normalizeCoeffs`, so `U[o, 2*t - t + 1]` is the read `U[o, t + 1]`; C8a / probe P-3). A read whose net form is
+    `c*u + n` is refused when
+    * it is `u + n` with `n > 0` (a look-ahead), for any tensor: external data is refused too, conservatively; or
+    * the tensor is one of `states` (`scanStatesOver`) and `c ≠ 1`: the checked plan admits a state read only with
+      coefficient exactly 1 (`causalAdvancingRowIn`), so `S[2*t + 1]`, `S[2*t]`, `S[3 - t]` and `S[t + t + 1]` are refused
+      there as `stateReadNotCausal`, while the reference used to run them (C9). A read of an EXTERNAL tensor at a
+      scaled index (`X[2*t]`, `X[2*t + 1]`) is a strided read of given data, which both backends admit and agree on,
+      so it stays legal. A constant read (`A[=1]`, no axis) is not this shape and is never refused. -/
+def readsIterAhead (states : List String) (s : Stmt) (u : UID) : Bool :=
+  s.readFactors.any fun (nm, es) => es.any fun e =>
     let (n, cf) := idxAffineForm e
-    normalizeCoeffs cf == [(1, u)] && n > 0)
+    match normalizeCoeffs cf with
+    | [(c, v)] => v == u && (if states.contains nm then c != 1 || n > 0 else c == 1 && n > 0)
+    | _ => false
 
 /-- Map slot-position → iteration axis, read from a step (`iterNext`) stmt. -/
 def Stmt.stepAxisAt (step : Stmt) : Nat → Option AxisSpec := fun p =>
@@ -762,13 +774,13 @@ def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
       unless baseStmts.any (fun b => b.lhsName == r.lhsName) do
         throw (CompileError.missingBaseCase r.lhsName)
       for u in comp do
-        if readsIterAhead r u then throw (CompileError.causalityViolation r.lhsName)
+        if readsIterAhead (scanStatesOver lp.stmts u) r u then throw (CompileError.causalityViolation r.lhsName)
     -- the same causality rule holds for a per-step INTERMEDIATE: it is recomputed at the current step, so a look-ahead read
     -- (`E[o] := U[o, t + 1] · Z[o, t]`) has no value to see. (Only fed intermediates: a post-scan statement ranges over the axis.)
     for s in lp.stmts do
       if isInter s then
         for u in comp do
-          if readsIterAhead s u then throw (CompileError.causalityViolation s.lhsName)
+          if readsIterAhead (scanStatesOver lp.stmts u) s u then throw (CompileError.causalityViolation s.lhsName)
     -- FAIL LOUD (KG-scanprojection): an `isInter` statement (a per-step intermediate with no
     -- base case, or one written under a state's name) whose OWN LHS references the component's
     -- iteration axis is ambiguous — it looks like the user wants a per-step read-out tracked across

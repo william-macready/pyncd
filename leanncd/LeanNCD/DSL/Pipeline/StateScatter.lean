@@ -77,8 +77,8 @@ all-neutral state is voted by the annotations of its neutral writers.
 
 **Names.** The scratch is `<state>__scatter` (the second `<state>__scatter2`, ...), with `_` appended until it
 equals no declared, written or read name of the program. Each scratch is recorded with its state in `scratchOwners`
-(carried to `ScheduledProgram`), so the three diagnostics a scratch can raise under its own name (the front end's
-multi-component refusal, the plan's `scatterImageOutOfRange`, the reference's `scatterWriteOutOfRange`) name the user's
+(carried to `ScheduledProgram`), so every diagnostic a scratch can raise under its own name (the front end's
+multi-component refusal; and, through `renameScratch` over the whole failure, each reference and plan refusal) names the user's
 state (`scratchOwnerName`); a tensor the user happened to call `Z__scatter` has no entry and keeps its name. -/
 
 namespace LeanNCD
@@ -160,9 +160,9 @@ private structure GroupRewrite where
 annotation `agg`): the scratch declarations and per-writer replacements, and the one commit. `none`, leaving the
 group untouched, if ANY writer cannot be rewritten (the state is not a `tensor` / `typedTensor` / `predicate`,
 a rank mismatch, a scan slot other than `.iterNext`, an iteration slot placed differently from the first writer's,
-a writer with a source-free affine slot (`hasSourceFreeSlot`), or a writer that reads its iteration axis ahead, which keeps its
+a writer with a source-free affine slot (`hasSourceFreeSlot`), or a writer that reads its iteration axis ahead (`readsIterAhead` with `stmts`' states, so `Z[p, 2*t + 1]` counts), which keeps its
 `causalityViolation`). -/
-private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl : Decl) (nm : String)
+private def rewriteGroup (stmts : List Stmt) (joinsScan : Stmt → Bool) (used : List String) (decl : Decl) (nm : String)
     (agg : AggOp) (ws : List Stmt) : Option (GroupRewrite × Stmt) := do
   let axes ← scatterableAxes? decl
   let first ← ws.head?
@@ -178,7 +178,7 @@ private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl 
     guard (!hasSourceFreeSlot ls)
     -- `finalizeScans` checks causality (`readsIterAhead`) on a state RECURRENCE only, never on a per-step intermediate, which
     -- the rewritten writer becomes: a look-ahead writer is left as written so it still reports `causalityViolation`
-    guard (!(s.iterInfo.any fun it => readsIterAhead s it.axis.uid))
+    guard (!(s.iterInfo.any fun it => readsIterAhead (scanStatesOver stmts it.axis.uid) s it.axis.uid))
     if !s.needsStateScratch && isTermWriter axes ls rhs then
       acc := { acc with legs := acc.legs ++ [[]], terms := acc.terms ++ rhs.body.terms }
     else
@@ -225,7 +225,7 @@ def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
     if allWriters.all (fun | .assign .. => true | _ => false) then
       match rp.env[nm]?, writerSort? rp.env allWriters with
       | some decl, some sort =>
-          match rewriteGroup joinsScan used decl nm sort.stateAgg (idxs.filterMap (rp.stmts[·]?)) with
+          match rewriteGroup rp.stmts joinsScan used decl nm sort.stateAgg (idxs.filterMap (rp.stmts[·]?)) with
           | some (r, commit) =>
               used := r.used
               seeds := seeds ++ r.seeds

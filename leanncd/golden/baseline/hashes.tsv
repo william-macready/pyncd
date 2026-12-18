@@ -3873,8 +3873,8 @@ lean/group3/persistentNonlinRecur	9234682452b418ad29a3957f43c730d39b1b967e980f62
 lean/group4/nonlinearBase	8edae72bb4202e04f13fd44aa867d3764d607970e7cd24dfb05c4edf452cda30
 lean/group5/scratchToScratchToState	32f29c44dd7f43521e1e79c320c653392aaf01b8a3e5339482778fc6ed762c26
 lean/group6/coupledScan	6cc14088b036168f27bfb4664a95b1b117ee6add68ccd885d0d75ab3f091d499
-lean/pin/P1/C1 S[j,l+1] := S[j,2*l]	eefc5fe04af685d923cf69f50d054da75d06e99d663305923c4e00b42eac72cc
-lean/pin/P1/C2 B[j,l+1] := A[j,2*l] (A written earlier in step)	96d703610ab688e7807a6155a7245e1c9bb114aceda97f84d00802a5de0c0cd1
+lean/pin/P1/C1 S[j,l+1] := S[j,2*l]	035bfbbb2bed23cfcf855ad7d411dad0acc4d23e23e2369f16b2f57847a62bd2
+lean/pin/P1/C2 B[j,l+1] := A[j,2*l] (A written earlier in step)	8282bb4413f11fe79011079ce9db7630280fc55774b8ff9002ac15af8afb9788
 lean/pin/P1/C3 B[j,l+1] := A[j,2*l-l+1]	cf52055bd4b866591b9c3ee827812deb6f02e5e62fc6627c646fdffe43ca6e5e
 lean/pin/P1/C4 2-D non-causal G[r+2,c] (unmerged)	e71c754dddafae3102f873ba15321b13ca59323af66282b9a7b0ab8b9333be87
 lean/pin/P1/C5 2-D causal G[r+1,c] (unmerged)	1f1846578e2eaee048f6d226dcd506460de4182896adb6f6e5a6e509c391f4ec

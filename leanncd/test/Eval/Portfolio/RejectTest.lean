@@ -123,6 +123,59 @@ run_cmd do
   | .ok _ _ => pure ()
   | .error e _ => throwError s!"SS4b accept (behind the step, long form): refused {repr e}"
 
+-- SS4c (C9)  a read of a scan STATE at an index whose net coefficient on the iteration axis is not 1 (`S[2*l + 1]`,
+--   `S[2*l]`, `S[3 - l]`, `S[l + l + 1]`) is refused by the front end as `causalityViolation`, in a state recurrence and
+--   in a per-step intermediate alike. The checked plan has always refused these (`stateReadNotCausal`: a state read needs
+--   coefficient exactly 1) but the front end and the reference evaluator admitted them, so the two backends disagreed.
+--   A read of EXTERNAL data at a scaled index is a strided read both backends admit and agree on, and stays legal, as
+--   does a read of a FINISHED state of another scan (its axis is not this scan's).
+def refusesAhead (p : TLProgram) (who : String) : Bool :=
+  match p.compile.run 0 with
+  | .error (.causalityViolation w) _ => w == who
+  | _ => false
+def compiles (p : TLProgram) : Bool :=
+  match p.compile.run 0 with
+  | .ok _ _ => true
+  | .error .. => false
+
+#guard refusesAhead (tlprog!{ iter l = 3
+                              S[j, 0]    := X[j, 0]
+                              S[j, l +1] := S[j, 2 * l + 1] + X[j, l] }) "S"
+#guard refusesAhead (tlprog!{ iter l = 3
+                              S[j, 0]    := X[j, 0]
+                              S[j, l +1] := S[j, 2 * l] + X[j, l] }) "S"
+#guard refusesAhead (tlprog!{ iter l = 3
+                              S[j, 0]    := X[j, 0]
+                              S[j, l +1] := S[j, 3 - l] + X[j, l] }) "S"
+#guard refusesAhead (tlprog!{ iter l = 3
+                              S[j, 0]    := X[j, 0]
+                              S[j, l +1] := S[j, l + l + 1] + X[j, l] }) "S"
+-- the per-step intermediate reading the state is named, not the state
+#guard refusesAhead (tlprog!{ iter l = 3
+                              S[j, 0]    := X[j, 0]
+                              E[j]       := S[j, 2 * l + 1]
+                              S[j, l +1] := S[j, l] + E[j] }) "E"
+-- accept-neighbours: external reads at a scaled index, the current step spelled the long way, a read behind the step,
+-- and a finished state of ANOTHER scan read at a scaled index of the later scan's axis
+#guard compiles (tlprog!{ iter l = 3
+                          S[j, 0]    := X[j, 0]
+                          S[j, l +1] := S[j, l] + X[j, 2 * l + 1] })
+#guard compiles (tlprog!{ iter l = 3
+                          S[j, 0]    := X[j, 0]
+                          S[j, l +1] := S[j, l] + X[j, 2 * l] })
+#guard compiles (tlprog!{ iter l = 3
+                          S[j, 0]    := X[j, 0]
+                          S[j, l +1] := S[j, 2 * l - l] + X[j, l] })
+#guard compiles (tlprog!{ iter l = 3
+                          S[j, 0]    := X[j, 0]
+                          S[j, l +1] := S[j, 2 * l - l - 1] + X[j, l] })
+#guard compiles (tlprog!{ iter l = 3
+                          iter m = 3
+                          S[j, 0]    := X[j, 0]
+                          S[j, l +1] := S[j, l] + X[j, l]
+                          T[j, 0]    := X[j, 0]
+                          T[j, m +1] := T[j, m] + S[j, 2 * m] })
+
 -- UF1  unknown tensor referenced ONLY via a `.unaryFn` factor (`log(Missing[i])`) ⇒ the same
 --   up-front "unknown tensor" eval error as a plain `.read` would give — regression test for
 --   `readNames` treating `.unaryFn` exactly like `.read` (§19 test_portfolio discussion).

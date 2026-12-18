@@ -262,13 +262,10 @@ def coupledAheadUnmerged : TLProgram := tlprog!{
 
 def Xp : DenseTensor := ⟨[2], #[1.0, 10.0]⟩
 
-/-- Every program here reads a scan state at a coordinate its own step has not yet produced, in a spelling the
-    FRONT END admits (`2*l` is not a net `l + n`). The look-ahead spelled as unmerged `l + n` terms (`c3`, `c4`, `c6`,
-    `stateAheadUnmerged`, `coupledAheadUnmerged`) is refused by the front end since C8a (`readsIterAhead` works on the net
-    coefficients); `handAheadCases` below rebuilds those at the scheduled level so the PLAN's checker stays exercised. -/
-def all : List ValueCase :=
-  [ ("C1 S[j,l+1] := S[j,2*l]", c1, HashMap.ofList [("X", X2)])
-  , ("C2 B reads A[j,2*l] written earlier in the step", c2, HashMap.ofList [("X", X2)]) ]
+/- Every look-ahead program here is refused by the FRONT END: the unmerged `l + n` spelling (`c3`, `c4`, `c6`,
+   `stateAheadUnmerged`, `coupledAheadUnmerged`) since C8a (`readsIterAhead` works on the net coefficients), and the
+   scaled read of a scan state (`c1`, `c2`: `S[j, 2*l]`) since C9 (a state read needs coefficient exactly 1).
+   `handAheadCases` below rebuilds all of them at the scheduled level so the PLAN's checker stays exercised. -/
 
 /-- The twins of the unmerged look-ahead programs: the same program with the non-causal read replaced by a read of the
     placeholder external `W` at the current step, so the front end admits it (`handAheadCases` retargets the read). -/
@@ -340,20 +337,16 @@ def refusedSched (sched : ScheduledProgram) (inp : HashMap String DenseTensor) :
   | .error f => (match f.cause with | .scan (.stateReadNotCausal ..) => true | _ => false)
   | .ok _ => false
 
-def refusedNonCausal (c : ValueCase) : Option Bool :=
-  let (_, p, inp) := c
-  (schedOf p).map (refusedSched · inp)
-
 /-- C8a: the front end refuses a look-ahead written as unmerged affine terms, so the plan-level cases are built by hand:
     compile `twin` (which reads the placeholder `marker` at the current step), then retarget every read of `marker` to
     `target` at the marker read's own indices with the one at position `pos` (an iteration axis) replaced by the
     unmerged `axis + n`. -/
-def handAhead (twin : TLProgram) (marker target : String) (pos : Nat) (n : Int) :
+def handAhead (twin : TLProgram) (marker target : String) (pos : Nat) (n : Int) (scaled : Bool := false) :
     Option ScheduledProgram :=
   (schedOf twin).map fun sched =>
     let bump (xs : List IdxExpr) : List IdxExpr :=
       match xs[pos]? with
-      | some (.axis a) => xs.set pos (.affine n [(2, a), (-1, a)])
+      | some (.axis a) => xs.set pos (.affine n (if scaled then [(2, a)] else [(2, a), (-1, a)]))
       | _ => xs
     let fac : Factor → Factor := fun
       | .read nm xs => if nm == marker then .read target (bump xs) else .read nm xs
@@ -366,23 +359,24 @@ def handAhead (twin : TLProgram) (marker target : String) (pos : Nat) (n : Int) 
         | .plain s => .plain (stmt s)
         | .scan nm ax b r a => .scan nm ax (b.map stmt) (r.map stmt) a }
 
-/-- The five look-aheads the front end used to admit as unmerged affine terms (A0 probes P-1, P-3). Each must still
-    compile through the twin and be refused by the plan. -/
+/-- The seven look-aheads the front end used to admit (A0 probes P-1, P-3; unmerged affine terms, and C1/C2's scaled
+    `2*l` that C9 refuses). Each must still compile through the twin and be refused by the plan. -/
 def handAheadCases : List (String × ScheduledProgram × HashMap String DenseTensor) :=
-  ([ ("C3 B reads A[j,2*l-l+1]", NonCausal.c3Twin, "A", 1, 1, NonCausal.X2)
-   , ("C4 2-D G[r+2,c]", NonCausal.c4Twin, "G", 1, 2, NonCausal.X1)
-   , ("C6 2-D G[r,c+2]", NonCausal.c4Twin, "G", 2, 2, NonCausal.X1)
-   , ("P3a Z[o,2*t-t+1]", NonCausal.stateTwin, "Z", 1, 1, NonCausal.Xp)
-   , ("P3c coupled A[o,2*t-t+1]", NonCausal.coupledTwin, "A", 1, 1, NonCausal.Xp) ]
-   : List (String × TLProgram × String × Nat × Int × DenseTensor)).filterMap
-    fun (name, twin, target, pos, n, x) =>
-      (handAhead twin "W" target pos n).map (name, ·, HashMap.ofList [("X", x)])
+  ([ ("C1 S[j,l+1] := S[j,2*l]", NonCausal.stateTwin, "Z", 1, 0, true, NonCausal.Xp)
+   , ("C2 B reads A[j,2*l] written earlier in the step", NonCausal.coupledTwin, "A", 1, 0, true, NonCausal.Xp)
+   , ("C3 B reads A[j,2*l-l+1]", NonCausal.c3Twin, "A", 1, 1, false, NonCausal.X2)
+   , ("C4 2-D G[r+2,c]", NonCausal.c4Twin, "G", 1, 2, false, NonCausal.X1)
+   , ("C6 2-D G[r,c+2]", NonCausal.c4Twin, "G", 2, 2, false, NonCausal.X1)
+   , ("P3a Z[o,2*t-t+1]", NonCausal.stateTwin, "Z", 1, 1, false, NonCausal.Xp)
+   , ("P3c coupled A[o,2*t-t+1]", NonCausal.coupledTwin, "A", 1, 1, false, NonCausal.Xp) ]
+   : List (String × TLProgram × String × Nat × Int × Bool × DenseTensor)).filterMap
+    fun (name, twin, target, pos, n, scaled, x) =>
+      (handAhead twin "W" target pos n scaled).map (name, ·, HashMap.ofList [("X", x)])
 
 run_cmd do
-  let r := NonCausal.all.filterMap fun c => (refusedNonCausal c).map (c.1, ·)
   let h := handAheadCases.map fun (n, s, i) => (n, refusedSched s i)
-  requireLaw "L4 admission (non-causal state reads are refused)" 7 (r ++ h).length
-    ((r ++ h).filterMap fun (n, ok) => if ok then none else some n)
+  requireLaw "L4 admission (non-causal state reads are refused)" 7 h.length
+    (h.filterMap fun (n, ok) => if ok then none else some n)
 
 -- C8a: the unmerged spelling of those look-aheads is a `causalityViolation` in the FRONT END, as the merged one always was
 -- (A0 probe P-3). `c5` (a causal 2-D read) is refused too: the check is conservative on the net form, like its merged twin.
@@ -391,11 +385,11 @@ def refusedAhead (p : TLProgram) : Bool :=
   | .error (.causalityViolation _) _ => true
   | _ => false
 
-#guard [NonCausal.c3, NonCausal.c4, NonCausal.c5, NonCausal.c6, NonCausal.stateAheadUnmerged,
-        NonCausal.coupledAheadUnmerged, NonCausal.extAheadUnmerged, NonCausal.stateAheadShift,
-        NonCausal.extAheadShift].all refusedAhead
--- the twins (and C1/C2, whose `2*l` is no net `l + n`) are admitted by the front end
-#guard [NonCausal.c1, NonCausal.c2, NonCausal.c3Twin, NonCausal.c4Twin, NonCausal.stateTwin,
+#guard [NonCausal.c1, NonCausal.c2, NonCausal.c3, NonCausal.c4, NonCausal.c5, NonCausal.c6,
+        NonCausal.stateAheadUnmerged, NonCausal.coupledAheadUnmerged, NonCausal.extAheadUnmerged,
+        NonCausal.stateAheadShift, NonCausal.extAheadShift].all refusedAhead
+-- the twins are admitted by the front end
+#guard [NonCausal.c3Twin, NonCausal.c4Twin, NonCausal.stateTwin,
         NonCausal.coupledTwin].all fun p => !(refusedAhead p)
 
 /-! ## L3: permuting a scan's iteration axes leaves admitted results unchanged -/
@@ -525,7 +519,7 @@ def orderExtra : List (String × TLProgram × HashMap String DenseTensor) :=
 
 def orderCorpus : List (String × ScheduledProgram × HashMap String DenseTensor) :=
   (handScheds.map fun (n, s, i) => (n, ScanCompileTest.explicitF64Sched s, i))
-  ++ ((valueCorpus ++ NonCausal.all).filterMap fun (n, p, i) => (schedOf p).map (n, ·, i))
+  ++ (valueCorpus.filterMap fun (n, p, i) => (schedOf p).map (n, ·, i))
   ++ (orderExtra.filterMap fun (n, p, i) => (schedOf p).map (n, ·, i))
 
 -- The programs of `orderExtra` are meant to be ADMITTED; one the plan refuses would silently drop out of L3.
