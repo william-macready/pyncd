@@ -89,6 +89,40 @@ run_cmd do
   | .error e _ => throwError s!"SS4: wrong CompileError: {repr e}"
   | .ok _ _    => throwError "SS4: expected causalityViolation, compile succeeded"
 
+-- SS4b (C8a / probe P-3)  the same look-ahead written as UNMERGED affine terms (`2*l - l + 1`) is the same read as `l + 1`:
+--   the check works on the net coefficients, so it is refused like the merged form (it used to compile, and an external
+--   read then silently read ahead of the loop). The neighbours that stay legal are the read of the current step spelled
+--   the long way (`2*l - l`) and a read BEHIND the step (`2*l - l - 1`).
+run_cmd do
+  match TLProgram.compile (tlprog!{ iter l = 3
+                                    S[j, 0]    := X[j, 0]
+                                    S[j, l +1] := S[j, l] + X[j, 2 * l - l + 1] }) |>.run 0 with
+  | .error (.causalityViolation "S") _ => pure ()
+  | .error e _ => throwError s!"SS4b external: wrong CompileError: {repr e}"
+  | .ok _ _    => throwError "SS4b external: expected causalityViolation, compile succeeded"
+
+run_cmd do
+  match TLProgram.compile (tlprog!{ iter l = 3
+                                    S[j, 0]    := X[j, 0]
+                                    S[j, l +1] := S[j, 2 * l - l + 1] + X[j, l] }) |>.run 0 with
+  | .error (.causalityViolation "S") _ => pure ()
+  | .error e _ => throwError s!"SS4b state: wrong CompileError: {repr e}"
+  | .ok _ _    => throwError "SS4b state: expected causalityViolation, compile succeeded"
+
+run_cmd do
+  match TLProgram.compile (tlprog!{ iter l = 3
+                                    S[j, 0]    := X[j, 0]
+                                    S[j, l +1] := S[j, l] + X[j, 2 * l - l] }) |>.run 0 with
+  | .ok _ _ => pure ()
+  | .error e _ => throwError s!"SS4b accept (current step, long form): refused {repr e}"
+
+run_cmd do
+  match TLProgram.compile (tlprog!{ iter l = 3
+                                    S[j, 0]    := X[j, 0]
+                                    S[j, l +1] := S[j, l] + X[j, 2 * l - l - 1] }) |>.run 0 with
+  | .ok _ _ => pure ()
+  | .error e _ => throwError s!"SS4b accept (behind the step, long form): refused {repr e}"
+
 -- UF1  unknown tensor referenced ONLY via a `.unaryFn` factor (`log(Missing[i])`) ⇒ the same
 --   up-front "unknown tensor" eval error as a plain `.read` would give — regression test for
 --   `readNames` treating `.unaryFn` exactly like `.read` (§19 test_portfolio discussion).

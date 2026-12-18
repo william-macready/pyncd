@@ -89,5 +89,12 @@
     "old": "        if c' == 0 then rest else (c', v) :: rest",
     "new": "        (c', v) :: rest",
     "targets": ["DSL.SlotViewTest"],
-    "expect": ["SlotViewTest.lean:63:0"] }
+    "expect": ["SlotViewTest.lean:63:0"] },
+  { "label": "C8-AHEAD (the look-ahead check goes back to the syntactic `shift` form only)",
+    "task": "c8",
+    "file": "LeanNCD/DSL/Pipeline/Structural.lean",
+    "old": "    normalizeCoeffs cf == [(1, u)] && n > 0)",
+    "new": "    (match e with | .shift a _ => a.uid == u | _ => false) && n > 0)",
+    "targets": ["Eval.Portfolio.RejectTest"],
+    "expect": ["RejectTest.lean:96:0", "RejectTest.lean:104:0"] }
 ]
