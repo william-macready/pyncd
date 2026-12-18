@@ -157,29 +157,37 @@ structure Combine where
   unit0   : Float
   unit1   : Float
 
+/-- The reference evaluator's `Combine` for a sort's contraction. The sort → `Combine` table is not written
+    here: the owner (`SortAlgebra.ops.contraction`) states ⊗/⊕ and their identities as neutral tags, and this
+    is the reference layer's one mapping from them to its own `Float` primitives. The primitives themselves
+    (`minNaN`/`maxNaN`, `+`, `*`) stay this layer's own, so the reference remains an independent oracle for
+    VALUES; only the choice of sort ↔ operations is shared. -/
+def Combine.ofContraction (c : Contraction) : Combine :=
+  let opFn : ContractOp → Float → Float → Float
+    | .add => (· + ·) | .mul => (· * ·) | .min => minNaN | .max => maxNaN
+  { mul := opFn c.factorOp
+    combine := opFn c.reduceOp
+    unit0 := match c.reduceId with
+      | .zero => 0.0 | .negInf => -1.0 / 0.0 | .posInf => 1.0 / 0.0
+    unit1 := match c.factorId with
+      | .zero => 0.0 | .one => 1.0 }
+
 /-- The ℝ contraction `(×, Σ)`: multiply factors, then sum. -/
-def Combine.real : Combine := ⟨(· * ·), (· + ·), 0.0, 1.0⟩
+def Combine.real : Combine := Combine.ofContraction SortAlgebra.real.ops.contraction
 
 /-- The Boolean contraction `(∧, ∃)` on 0/1 Floats: `min` factors (∧), `max` terms (∃). Both are the
     NaN-propagating `minNaN`/`maxNaN` (identical to `min`/`max` on 0/1 values; they differ only on a
     non-binary NaN input). -/
-def Combine.bool : Combine := ⟨minNaN, maxNaN, 0.0, 1.0⟩
-
-/-- The shared shape of the two tropical semirings: ⊗ = `+` with identity `1_K = 0.0`, ⊕ = `op`
-    (NaN-propagating `max`/`min`) with identity `0_K = zero` (`−∞` for max-plus, `+∞` for min-plus).
-    `Combine.max` and `Combine.min` instantiate it once each, so the two directions share code and
-    differ only in `(op, zero)`. -/
-def Combine.tropical (op : Float → Float → Float) (zero : Float) : Combine :=
-  ⟨(· + ·), op, zero, 0.0⟩
+def Combine.bool : Combine := Combine.ofContraction SortAlgebra.bool.ops.contraction
 
 /-- Max-plus `(+, max, −∞, 0)`: ADD factors within a term, then take the NaN-propagating max across
     terms and contracted axes. `unit0 = −∞` (`0_K`) so all-negative inputs reduce correctly;
     `unit1 = 0` is the empty product. -/
-def Combine.max : Combine := Combine.tropical maxNaN (-1.0 / 0.0)
+def Combine.max : Combine := Combine.ofContraction SortAlgebra.maxPlus.ops.contraction
 
 /-- Min-plus `(+, min, +∞, 0)`: ADD factors within a term, then take the NaN-propagating min across
     terms and contracted axes. `unit0 = +∞` (`0_K`) so all-positive inputs reduce correctly. -/
-def Combine.min : Combine := Combine.tropical minNaN (1.0 / 0.0)
+def Combine.min : Combine := Combine.ofContraction SortAlgebra.minPlus.ops.contraction
 
 /-- Whether `nm`'s declaration is a `predicate`, i.e. its values are Boolean {0,1}. Searches
     TENSOR-BEARING declarations only (everything but `.axis`/`.iter`: `.tensor`, `.typedTensor`,
@@ -195,13 +203,10 @@ def isPredicateDest (decls : List Decl) (nm : String) : Bool :=
   | _                     => false
 
 /-- Pick the `Combine` for an output given its decl and the RHS aggregation op.
-    Priority: `agg = .max` ⇒ tropical max; `agg = .min` ⇒ tropical min; `predicate` ⇒ bool; else real.
-    The `.sum` arm's predicate lookup is `isPredicateDest`. -/
+    Priority: `agg = .max` ⇒ tropical max; `agg = .min` ⇒ tropical min; `predicate` ⇒ bool; else real. That
+    is `SortAlgebra.select`'s, shared with `Stmt.algebra`; the predicate lookup is `isPredicateDest`. -/
 def combineFor (decls : List Decl) (nm : String) (agg : AggOp) : Combine :=
-  match agg with
-  | .max => Combine.max
-  | .min => Combine.min
-  | .sum => if isPredicateDest decls nm then Combine.bool else Combine.real
+  Combine.ofContraction (SortAlgebra.select (isPredicateDest decls nm) agg).ops.contraction
 
 /-- The per-source READ CAST of a statement, as a per-source-name map for `gatherCast` (applied to
     BARE in-bounds reads only: never a unary-function read, never the out-of-range pad).
@@ -217,13 +222,13 @@ def combineFor (decls : List Decl) (nm : String) (agg : AggOp) : Combine :=
     bit-identical and a bool -> bool read is unchanged. -/
 def boolReadCast (decls : List Decl) (nm : String) (c : Combine) (agg : AggOp) :
     String → Float → Float :=
-  match agg with
-  | .sum => fun src v =>
+  if (SortAlgebra.select (isPredicateDest decls nm) agg).isTropical then
+    fun src v => if isPredicateDest decls src then (if v != 0.0 then c.unit1 else c.unit0) else v
+  else
+    fun src v =>
       if isPredicateDest decls nm && !isPredicateDest decls src then
         (if v != 0.0 then c.unit1 else c.unit0)
       else v
-  | .max | .min => fun src v =>
-      if isPredicateDest decls src then (if v != 0.0 then c.unit1 else c.unit0) else v
 
 /-! ## The storage boundary of the reference evaluator
 

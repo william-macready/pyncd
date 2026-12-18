@@ -153,7 +153,7 @@ def boxedSingleGroups (env : DeclEnv) (pinned : Std.HashMap UID Nat) (stmts : Li
     match writers, (env[nm]?).bind Decl.tensorAxes? with
     | [i], some ax =>
         let declUIDs := ax.map (·.uid)
-        let boxed := !ax.isEmpty && ax.all (fun a => pinned.contains a.uid) && env.declAlgebra nm != .bool
+        let boxed := !ax.isEmpty && ax.all (fun a => pinned.contains a.uid) && !(env.declAlgebra nm).isPredicate
         let sourceUIDs (ls : List LHSSlot) : List UID :=
           ls.flatMap fun sl => (idxAffineForm sl.outIdx).2.map (·.2)
         let collected := match plainAt? stmts i with
@@ -196,7 +196,7 @@ def checkWriterGroup (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
   for s in ws do
     match s with
     | .scatter _ ls _ =>
-        unless ls.all LHSSlot.collectable && env.declAlgebra g.name != .bool do
+        unless ls.all LHSSlot.collectable && !(env.declAlgebra g.name).isPredicate do
           throw (.multiWriterScatter g.name)
     | .assign _ ls _ =>
         if slotsBecomeScatter ls ||

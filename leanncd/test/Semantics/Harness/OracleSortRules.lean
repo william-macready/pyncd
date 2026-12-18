@@ -49,8 +49,11 @@ def productionVerdict (decls : List Decl) (stmts : List Stmt) :
       let entries := c.algebras.toList.map (fun (n, s) => (n, ofAlgebra s))
       .ok (entries.toArray.qsort (fun x y => x.1 < y.1)).toList
 where
-  ofAlgebra : SortAlgebra → MSort
-    | .real => .real | .maxPlus => .maxPlus | .minPlus => .minPlus | .bool => .bool
+  -- `SortAlgebra` is opaque outside `DSL/SortAlgebra.lean` (no `match`): an independent oracle names
+  -- production's sorts by comparing with the public constants.
+  ofAlgebra (s : SortAlgebra) : MSort :=
+    if s == .maxPlus then .maxPlus else if s == .minPlus then .minPlus
+    else if s == .bool then .bool else .real
   refusalOf (e : CompileError) : String × String :=
     let s := (toString (repr e)).replace "\n" " "
     let tokens := (s.splitOn " ").filter (· ≠ "")

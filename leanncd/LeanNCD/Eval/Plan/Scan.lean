@@ -328,10 +328,10 @@ def maskGuardOnTerm (outRank : Nat) (t : TermPlan) (mask : PosBoolExpr) (ctxRank
     Boolean) at `zero`. Keyed on the two operations, the same recognition `checkAssign`'s scatter
     arm uses for a tropical algebra; the algebra tables admit exactly these shapes. -/
 def algebraStateInit (alg : ContractionAlgebra) : StateInit :=
-  match alg.factorOp, alg.reduceOp with
-  | .add, .max => .negInf
-  | .add, .min => .posInf
-  | _, _ => .zero
+  match alg.sort? with
+  | some s => match s.ops.contraction.reduceId with
+      | .negInf => .negInf | .posInf => .posInf | .zero => .zero
+  | none => .zero
 
 /-- Iverson adapter plus mask adapter: the guards that may certify read `f` of term `t`, each
     holding at every iteration point of `t` whose value can reach the result. Each Iverson factor of

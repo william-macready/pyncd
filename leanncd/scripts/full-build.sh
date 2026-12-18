@@ -10,9 +10,11 @@
 #   4. live-manifests   every live mutation manifest (scripts/live-manifests.txt) still anchors on the source
 #   5. hygiene          ratcheted lint (check-hygiene.py): no new process markers, library #guard/#eval, or escape hatches
 #   6. sorry-ledger     every sorry/admit token is on scripts/sorry.ledger, exactly (check-sorry-ledger.py)
+#   7. sort-fence       negative probes: the `SortAlgebra` ownership fence still refuses a rogue match, constructor,
+#                       update, tag access and a `decide` about a sort, and an `Ops` missing a field (check-sort-fence.py)
 #
 # Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
-# --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4, 5 and 6 plus `lake build` of the DEFAULT
+# --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4, 5, 6 and 7 plus `lake build` of the DEFAULT
 # targets (LeanNCD, Tests) plus the quarantined CategoricalSpec libraries (they import live DSL code). Without it this is the stage-boundary gate (all six libraries + drivers).
 
 set -uo pipefail
@@ -53,6 +55,8 @@ else
   step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxEmit IndexedExecutionExperiment
   step lean-drivers bash "$ROOT/jax_emit/check-lean-drivers.sh"
 fi
+# needs the built `LeanNCD.DSL.SortAlgebra` olean, so it runs after the build
+step sort-fence python3 "$HERE/check-sort-fence.py" "$ROOT"
 
 echo
 echo "full-build summary ($ROOT; logs in $LOG)"

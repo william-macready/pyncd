@@ -1,4 +1,5 @@
 import Std.Data.HashMap
+import LeanNCD.DSL.SortAlgebra   -- the one owner of the per-sort contraction
 
 /-!
 # Wave C plan-layer static vocabulary (C1)
@@ -101,5 +102,63 @@ structure ContractionAlgebra where
   reduceOp : ScalarBinOp
   reduceId : ScalarConst
   deriving DecidableEq, BEq, Repr, Inhabited
+
+/-! ## Deriving the algebra table from the sort owner
+
+The sort → algebra table is NOT written here. `SortAlgebra.ops.contraction` (`DSL/SortAlgebra.lean`) owns it
+as layer-neutral tags; this section is the plan layer's one mapping from those tags to its own
+representation. Every named algebra constant (`admittedAlgebra*`, `Check.lean`), selector
+(`algebraForAgg*`, `Compile.lean`) and recognizer (`algebraStateInit`, `Scan.lean`) derives from it. -/
+
+namespace ContractionAlgebra
+
+/-- The plan's operation for a neutral contraction op. -/
+def binOf : LeanNCD.ContractOp → ScalarBinOp
+  | .add => .add | .mul => .mul | .min => .min | .max => .max
+
+/-- The factor identity (`1_K`) in a dtype's constant form. -/
+def factorConst : ScalarDType → LeanNCD.FactorId → ScalarConst
+  | .f64,  .zero => .f64 (Float.toBits 0.0)
+  | .f64,  .one  => .f64 (Float.toBits 1.0)
+  | .f32,  .zero => .f32 0x00000000
+  | .f32,  .one  => .f32 0x3f800000
+  | .bool, .zero => .bool false
+  | .bool, .one  => .bool true
+
+/-- The reduce identity (`0_K`) in a dtype's constant form. A predicate sort's `0_K` is `zero`; the two
+    infinities have no Boolean form and are mapped to `false` only so the function is total (a law test
+    pins that no predicate-class sort uses them). -/
+def reduceConst : ScalarDType → LeanNCD.ZeroKind → ScalarConst
+  | .f64,  .zero   => .f64 (Float.toBits 0.0)
+  | .f64,  .negInf => .f64 (Float.toBits (-1.0 / 0.0))
+  | .f64,  .posInf => .f64 (Float.toBits (1.0 / 0.0))
+  | .f32,  .zero   => .f32 0x00000000
+  | .f32,  .negInf => .f32 0xff800000
+  | .f32,  .posInf => .f32 0x7f800000
+  | .bool, _       => .bool false
+
+/-- The contraction algebra of sort `s` over the carrier of `dtype`. -/
+def ofSort (dtype : ScalarDType) (s : LeanNCD.SortAlgebra) : ContractionAlgebra :=
+  let c := s.ops.contraction
+  { factorOp := binOf c.factorOp, factorId := factorConst dtype c.factorId
+  , reduceOp := binOf c.reduceOp, reduceId := reduceConst dtype c.reduceId }
+
+/-- The sort an algebra belongs to, recognised by its two operations alone (the same recognition the
+    checker has always used; the admitted sorts have pairwise distinct operation pairs, pinned by a law
+    test). `none` for any other pair. -/
+def sort? (alg : ContractionAlgebra) : Option LeanNCD.SortAlgebra :=
+  LeanNCD.SortAlgebra.all.find? fun s =>
+    binOf s.ops.contraction.factorOp == alg.factorOp && binOf s.ops.contraction.reduceOp == alg.reduceOp
+
+/-- The destination class a dtype belongs to. -/
+def destClassOf : ScalarDType → LeanNCD.DestClass
+  | .f64 | .f32 => .numeric
+  | .bool       => .predicate
+
+/-- Every algebra whose sort runs on destination dtype `dtype`, in `SortAlgebra.all` order. -/
+def forDtype (dtype : ScalarDType) : List ContractionAlgebra :=
+  (LeanNCD.SortAlgebra.all.filter (·.ops.destClass == destClassOf dtype)).map (ofSort dtype)
+
+end ContractionAlgebra
 
 end LeanNCD.Eval.Plan

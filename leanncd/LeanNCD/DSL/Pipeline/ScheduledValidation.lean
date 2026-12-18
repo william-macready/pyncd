@@ -189,7 +189,7 @@ def checkSortCasts (env : DeclEnv) (algebras : Std.HashMap String SortAlgebra)
                   match f with
                   | .read src _ =>
                       let a := algebras[src]?.getD (env.declAlgebra src)
-                      if a.isTropical && (k == .bool || (k.isTropical && a != k)) then
+                      if a.isTropical && (k.isPredicate || (k.isTropical && a != k)) then
                         throw (.sortCastUnsupported nm src)
                   | .iverson _ | .unaryFn .. => pure ()
 

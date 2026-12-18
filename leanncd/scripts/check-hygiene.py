@@ -9,6 +9,11 @@ into the tree. Each rule counts hits per file under LeanNCD/ and compares with s
   library-check    `#eval`, `#guard`, `#guard_msgs`, `run_cmd` in a library file: tests live in test/
   escape-hatch     `unseal`, `semireducible`, `unsafe`, `implemented_by`, `extern`: each one defeats an
                    owner's fence or the kernel; baseline is empty, a new use needs a reason in review
+  sort-compare     `== SortAlgebra.<sort>` / `!= ...` or a comparison on `.ops.display` outside the owner
+                   (`DSL/SortAlgebra.lean`): the type fence refuses a `match` on a sort but not a comparison, so
+                   a decision re-made by `==` is caught here (ask the owner for a predicate instead). A
+                   leading-dot comparison (`== .bool`) cannot be told from another enum's by a regex; the four
+                   that existed were replaced by owner predicates (`isPredicate`, `AggOp.sum.algebra`)
 
 The baseline is a RATCHET: a count above its baseline fails (new residue), and a count BELOW it also fails
 (an improvement must be locked in by `--update`, which only ever lowers counts and refuses to raise one;
@@ -30,6 +35,11 @@ MARKER = re.compile(
 )
 CHECK = re.compile(r"^\s*(?:#eval|#guard_msgs|#guard|run_cmd)\b", re.M)
 ESCAPE = re.compile(r"\b(?:unseal|semireducible|implemented_by)\b|^\s*(?:@\[[^\]]*\]\s*)?unsafe\b|@\[extern\b", re.M)
+SORT_OWNER = "LeanNCD/DSL/SortAlgebra.lean"
+SORT_COMPARE = re.compile(
+    r"(?:==|!=|≠)\s*SortAlgebra\.\w+|SortAlgebra\.\w+\s*(?:==|!=|≠)"
+    r"|\.display\s*(?:==|!=|≠)|(?:==|!=|≠)\s*[\w.]*\.display\b"
+)
 
 
 def comments(text):
@@ -74,6 +84,7 @@ def scan(root):
             "process-marker": sum(len(MARKER.findall(c)) for c in comments(text)),
             "library-check": len(CHECK.findall(text)),
             "escape-hatch": len(ESCAPE.findall(text)),
+            "sort-compare": 0 if rel == SORT_OWNER else len(SORT_COMPARE.findall(text)),
         }
         for rule, k in hits.items():
             if k:
@@ -128,6 +139,9 @@ def selftest():
             "run_cmd in library": "run_cmd pure ()\n",
             "unseal": "unseal Foo in\n",
             "unsafe def": "unsafe def f := 1\n",
+            "sort constant comparison": "def g (s : SortAlgebra) := s == SortAlgebra.real\n",
+            "sort constant on the left": "def g (s : SortAlgebra) := SortAlgebra.bool == s\n",
+            "branch on ops.display": 'def g (s : SortAlgebra) := s.ops.display == "bool"\n',
         }
         base = lib.read_text()
         for name, text in plants.items():
@@ -136,7 +150,7 @@ def selftest():
         lib.write_text(base)
         (root / "scripts" / BASELINE_NAME).write_text("process-marker LeanNCD/A.lean 1\n")
         assert check(root)[1], "a baseline above reality must demand a ratchet"
-    print("selftest: clean tree passes, all 8 plants and a stale baseline fail")
+    print("selftest: clean tree passes, all 11 plants and a stale baseline fail")
 
 
 def main(argv):

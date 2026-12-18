@@ -627,19 +627,13 @@ def lowerMaskPredicate (outputUids : List UID) (mask : BoolExpr) (contextUids : 
     (`⊗ = +` with identity `0`; `⊕` = NaN-propagating `max`/`min` with identity `−∞`/`+∞`), matching
     the reference `Combine.max`/`Combine.min`. The `zeroPad` out-of-bounds pad of a bare read is
     the algebra's `reduceId` (0_K: `-inf` for max-plus, `+inf` for min-plus); a unary read pads with `0` (then applies its function) in a real or Boolean statement, and with that same 0_K, unapplied, in a tropical one. -/
-def algebraForAgg : AggOp → ContractionAlgebra
-  | .sum => admittedAlgebra
-  | .max => admittedAlgebraMax
-  | .min => admittedAlgebraMin
+def algebraForAgg (agg : AggOp) : ContractionAlgebra := ContractionAlgebra.ofSort .f64 agg.algebra
 
 /-- The binary32 counterpart of `algebraForAgg`: the same three aggregations over the `f32` algebra
     table (`admittedAlgebrasF32`, `Check.lean`), whose identities are `ScalarConst.f32` bit patterns.
     A separate function rather than a dtype parameter on `algebraForAgg` so each table stays
     independently readable against `checkAssignF32`'s own admission list. -/
-def algebraForAggF32 : AggOp → ContractionAlgebra
-  | .sum => admittedAlgebraF32
-  | .max => admittedAlgebraF32Max
-  | .min => admittedAlgebraF32Min
+def algebraForAggF32 (agg : AggOp) : ContractionAlgebra := ContractionAlgebra.ofSort .f32 agg.algebra
 
 /-- Select the checked contraction algebra a TOP-LEVEL destination compiles to (Task 4.3): the
     DESTINATION's dtype (`dtypeOfDecl`, `Signature.lean`) selects the algebra, not any source
@@ -652,26 +646,36 @@ def algebraForAggF32 : AggOp → ContractionAlgebra
     schedule's real algebra is chosen; selecting `algebraForAgg` there would build an `AssignPlan`
     carrying `.f64` identities under an `.f32` destination, which `checkAssignF32` then rejects as
     `algebraNotAdmitted` at Step E — the compiler-bug channel — rather than executing it, but the
-    honest fix is to select the right table here. Kept as a separate function, applied by OVERRIDING
-    `residualizeAssignment`'s returned
-    `AssignPlan.algebra` at its top-level call site, rather than threading a `destDtype` parameter
-    through `residualizeAssignment` itself — the scan base/step call sites stay byte-for-byte
-    unchanged (Task 4.4 scope, not this one), and this function's own selection logic stays
-    independently mutation-testable from the destination-dtype DERIVATION it consumes.
+    honest fix is to select the right table here. `residualizeAssignment` calls it with its destination's
+    dtype, so every `AssignPlan` it builds carries the destination's algebra (the sort is
+    `SortAlgebra.select`, the priority the reference's `combineFor` shares: annotation first).
 
-    Called on the plain-`.assign` branch AND the `.plain (.scatter …)` branch. The `.bool` arm is
-    Reached from the scatter branch with a `bool` destination too: a `predicate`-declared scatter
-    destination runs `admittedAlgebraBool`, matching the reference's `Combine.bool`. -/
+    The `.bool` arm is reached from the scatter branch with a `bool` destination too: a
+    `predicate`-declared scatter destination runs `admittedAlgebraBool`, matching the reference's
+    `Combine.bool`. -/
 def algebraForDest (destDtype : ScalarDType) (agg : AggOp) : ContractionAlgebra :=
-  match destDtype with
-  | .bool => admittedAlgebraBool
-  | .f64  => algebraForAgg agg
-  | .f32  => algebraForAggF32 agg
+  ContractionAlgebra.ofSort destDtype (SortAlgebra.select (destDtype == .bool) agg)
+
+/-- Where a statement sits for `residualizeAssignment`: its scan context (empty outside a scan step),
+    its output (retained) basis and its validated pins. -/
+structure ResidualSite where
+  contextUids  : List UID := []
+  contextShape : Array Nat := #[]
+  outputUids   : List UID
+  pins         : HashMap UID Int := {}
+
+/-- The destination `residualizeAssignment` fills: an already-allocated slot, its shape and its dtype
+    (which selects the algebra and the real -> bool read cast). -/
+structure ResidualDest where
+  slot  : TensorSlot
+  shape : Array Nat
+  dtype : ScalarDType
 
 /-- The common per-statement assignment residualization core (Wave F F4 Task 2): given a
     statement's scan context (empty outside a scan step), its output (retained) basis, validated
     pins, a source-name-to-`(slot, shape)` resolver, and an already-allocated destination
-    slot/shape, lower `terms` into an `AssignPlan`. Per proposal §4.4's ordered-basis table, each
+    slot/shape/dtype (the dtype selects the plan's algebra, `algebraForDest`), lower the statement's
+    terms into an `AssignPlan`. Per proposal §4.4's ordered-basis table, each
     term's basis is `context ++ output ++ reduction`, where `reduction` is THAT TERM's own
     contracted axes (`termAxisUIDs` minus context/output — per-term, not per-statement, exactly as
     `prepareEvalPlan`'s Step D always computed it) with any pinned axis substituted out via
@@ -689,15 +693,17 @@ def algebraForDest (destDtype : ScalarDType) (agg : AggOp) : ContractionAlgebra 
     would desync `outputPos`/`reductionPos` (computed from `outputUids`/`reduction`'s own lengths)
     from `iterationShape` (computed from the pin-filtered residual basis). -/
 private def residualizeAssignment (sizes : HashMap UID Nat) (warnings : List EvalWarning)
-    (stmtName : String) (contextUids : List UID) (contextShape : Array Nat)
-    (outputUids : List UID) (pins : HashMap UID Int)
+    (stmtName : String) (site : ResidualSite)
     (resolveSource : String → TensorSlot × Array Nat) (isBoolSlot : TensorSlot → Bool)
-    (destIsBool : Bool) (destSlot : TensorSlot) (outputShape : Array Nat) (agg : AggOp) (terms : List ProdTerm) :
+    (dest : ResidualDest) (rhs : RHSExpr) :
     Except PlanCompileFailure AssignPlan := do
-  -- S3b design §3: a statement is tropical iff its aggregation is `max`/`min` (the same selector
-  -- `algebraForAgg` uses), and a BARE read of a `.bool` source slot in such a statement is cast
+  let { contextUids, contextShape, outputUids, pins } := site
+  let terms := rhs.body.terms
+  let destIsBool := dest.dtype == .bool
+  -- S3b design §3: a statement is tropical iff its sort is (the same selector `algebraForDest`
+  -- uses), and a BARE read of a `.bool` source slot in such a statement is cast
   -- (`ReadPlan.boolToTropical`). A `.unaryFn` read is never cast (it takes real input).
-  let tropical : Bool := match agg with | .sum => false | .max | .min => true
+  let tropical : Bool := (SortAlgebra.select destIsBool rhs.agg).isTropical
   -- S3b-ii D1: a bare read of a NON-`.bool` source slot into a `.bool` DESTINATION (a Boolean
   -- statement; `agg = .sum` is forced by `checkPredicateOutput`) is the real -> bool cast
   -- (`ReadPlan.realToBool`: stored != 0). Never a `.unaryFn` read, never the out-of-range pad.
@@ -752,8 +758,8 @@ private def residualizeAssignment (sizes : HashMap UID Nat) (warnings : List Eva
                    , oobPolicy := .zeroPad, unary := some op })
     termsAcc := termsAcc.push
       { iterationShape, contextPos, outputPos, reductionPos, factors := factorsAcc }
-  return { contextShape, destinationSlot := destSlot, outputShape, terms := termsAcc
-          , algebra := algebraForAgg agg }
+  return { contextShape, destinationSlot := dest.slot, outputShape := dest.shape, terms := termsAcc
+          , algebra := algebraForDest dest.dtype rhs.agg }
 
 /-- Resolve which output-slot position (if any) is the axiswise reduction axis, checking it
     agrees with the statement's own `Nonlin`. `slots` is the statement's LHS slot list — the
@@ -1081,14 +1087,12 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     let resolveSource (name : String) : TensorSlot × Array Nat :=
       let s := baseLocalOf.getD name 0
       (s, (sigsNow.getD s { shape := #[], dtype := .f64 }).shape)
-    let plan ← residualizeAssignment sizes warnings nm [] #[] outputUids pins resolveSource
-      (fun s => (sigsNow[s]?).any (·.dtype == .bool)) (dtypeOfDecl (declEnv[nm]?) == .bool)
-      preSlot outputShape rhs.agg rhs.body.terms
     -- Task 4.4: this statement's OWN destination (`nm`, a state or block-local scratch —
     -- classification happens later, once `stateNames.contains nm` is checked in Phase 1 above) may
     -- be `.predicate`-declared exactly like a top-level destination (`Compile.lean`'s `prepareEvalPlan`
-    -- Step D, Task 4.3). `destDtype` selects the preactivation slot's dtype AND (via `algebraForDest`)
-    -- the `.assign` step's own algebra — `checkPredicateOutput` (re-established at `prepareEvalPlan`'s
+    -- Step D, Task 4.3). `destDtype` selects the preactivation slot's dtype AND (via `algebraForDest`,
+    -- inside `residualizeAssignment`) the `.assign` step's own algebra — `checkPredicateOutput`
+    -- (re-established at `prepareEvalPlan`'s
     -- Step 0 for every base/recurrence statement) already forces a predicate destination's own
     -- statement to `nonlin = .identity`, so the `.pointwise`/`.axiswise` branches below can never
     -- actually be reached with `destDtype = .bool`. Their OWN result-slot pushes also take
@@ -1096,7 +1100,9 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     -- still gets `.f64` — the common case, reached by every `enumScanCases` template-2/relu-scan
     -- fixture).
     let destDtype := dtypeOfDecl (declEnv[nm]?)
-    let plan := { plan with algebra := algebraForDest destDtype rhs.agg }
+    let plan ← residualizeAssignment sizes warnings nm { outputUids, pins } resolveSource
+      (fun s => (sigsNow[s]?).any (·.dtype == .bool))
+      { slot := preSlot, shape := outputShape, dtype := destDtype } rhs
     baseSigs := baseSigs.push { shape := outputShape, dtype := destDtype }
     -- identity emits one `.assign` publishing under `preSlot`; a nonlinear statement emits the
     -- preactivation `.assign` (internal `preSlot`) followed by one `.pointwise`/`.axiswise` step
@@ -1206,10 +1212,10 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
           | none => scratchNow.getD name 0
         (s, (sigsNow.getD s { shape := #[], dtype := .f64 }).shape)
       let destDtype := dtypeOfDecl (declEnv[nm]?)
-      let computePlan ← residualizeAssignment stepSizes warnings nm ctxUids stepExtents srcUids
-        ({} : HashMap UID Int) resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
-        (destDtype == .bool) destSlot srcShape rhs.agg rhs.body.terms
-      let computePlan := { computePlan with algebra := algebraForDest destDtype rhs.agg }
+      let computePlan ← residualizeAssignment stepSizes warnings nm
+        { contextUids := ctxUids, contextShape := stepExtents, outputUids := srcUids }
+        resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
+        { slot := destSlot, shape := srcShape, dtype := destDtype } rhs
       let (outCoeffs, outBias, destShape) ←
         liftShape warnings (scatterPlacementOrFail srcUids srcShape slots)
       -- the image must stay within the DECLARED extent (`scratchImageLimit`, shared with the reference),
@@ -1239,16 +1245,16 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
         | some c => c
         | none => scratchNow.getD name 0
       (s, (sigsNow.getD s { shape := #[], dtype := .f64 }).shape)
-    let plan ← residualizeAssignment stepSizes warnings nm ctxUids stepExtents outputUids
-      ({} : HashMap UID Int) resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
-      (dtypeOfDecl (declEnv[nm]?) == .bool) preSlot outputShape rhs.agg rhs.body.terms
     -- Task 4.4: same per-statement destination-dtype derivation as the base block above — `nm`
     -- here may be a persistent state's recurrence result OR block-local scratch (classification is
     -- still `stateNames.contains nm`, decided below, AFTER this push — "shared by recurrence and
     -- scratch" is exactly this: one allocation site serving both, since a scratch destination may
     -- ALSO be `.predicate`-declared, e.g. `ScanCompileTest.scratchPredicateSched`'s `T`).
     let destDtype := dtypeOfDecl (declEnv[nm]?)
-    let plan := { plan with algebra := algebraForDest destDtype rhs.agg }
+    let plan ← residualizeAssignment stepSizes warnings nm
+      { contextUids := ctxUids, contextShape := stepExtents, outputUids }
+      resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
+      { slot := preSlot, shape := outputShape, dtype := destDtype } rhs
     stepSigs := stepSigs.push { shape := outputShape, dtype := destDtype }
     stepAssignPlans := stepAssignPlans.push plan
     -- one `.assign` for identity (published under `preSlot`); preactivation `.assign` plus one
@@ -1303,10 +1309,10 @@ private def compileScan (sizes : HashMap UID Nat) (warnings : List EvalWarning)
     stepWrites := stepWrites.push
       { outputSlot := outSlot, stateIndex := si, map := { coeffs, bias := biasArr } }
   let stateInitOf (si : Nat) : StateInit :=
-    match scanStateAlgebra declEnv (base ++ recur) (stateNames.getD si "") with
-    | .maxPlus => .negInf
-    | .minPlus => .posInf
-    | .real | .bool => .zero
+    match (scanStateAlgebra declEnv (base ++ recur) (stateNames.getD si "")).ops.contraction.reduceId with
+    | .negInf => .negInf
+    | .posInf => .posInf
+    | .zero => .zero
   ---------------------------------------------------------------------------
   -- Phase 5: source-facing validation of base-write placement and step-read causality.
   ---------------------------------------------------------------------------
@@ -1645,14 +1651,13 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
         let resolveSource (name : String) : TensorSlot × Array Nat :=
           let sourceSlot := slotsNow.getD name 0
           (sourceSlot, (sigsNow.getD sourceSlot { shape := #[], dtype := .f64 }).shape)
-        let computePlan ←
-          residualizeAssignment sizes warnings nm [] #[] srcUids ({} : HashMap UID Int)
-            resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
-            (dtypeOfDecl (declEnv[nm]?) == .bool) destSlot srcShape rhs.agg rhs.body.terms
         -- Destination dtype and algebra are selected exactly as the plain branch selects them: by
         -- the DESTINATION's own declaration, never by a source factor's.
         let destDtype := dtypeOfDecl (declEnv[nm]?)
-        let computePlan := { computePlan with algebra := algebraForDest destDtype rhs.agg }
+        let computePlan ←
+          residualizeAssignment sizes warnings nm { outputUids := srcUids }
+            resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
+            { slot := destSlot, shape := srcShape, dtype := destDtype } rhs
         -- The compute half's reads are range-checked exactly as the plain branch checks its own
         -- (the reference checks every `.plain` statement, scatters included).
         checkPlainStatePins warnings stateSlotInfo stmtIdx computePlan
@@ -1703,9 +1708,9 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
         -- plain assignment: empty scan context, no pins — reproduces this Step D's pre-extraction
         -- behavior exactly (Task 2's whole point; see `residualizeAssignment`'s doc comment).
         let assignPlan ←
-          residualizeAssignment sizes warnings nm [] #[] retainedUids ({} : HashMap UID Int)
+          residualizeAssignment sizes warnings nm { outputUids := retainedUids }
             resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
-            (dtypeOfDecl (declEnv[nm]?) == .bool) destSlot outputShape rhs.agg rhs.body.terms
+            { slot := destSlot, shape := outputShape, dtype := dtypeOfDecl (declEnv[nm]?) } rhs
         -- A pinned literal on a scan state's ADVANCING dimension names a history slot, so outside
         -- `[0, extent)` it is an error rather than a zero-pad (free, shifted and non-advancing-
         -- dimension reads keep the pad). `statePinOutOfRange` is the pure rule.
@@ -1717,13 +1722,14 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
             -- allocated. Task 4.3: the destination's OWN declaration (never any source factor's)
             -- selects both its `TensorSignature.dtype` and its `AssignPlan.algebra` — a `.predicate`
             -- declaration compiles to `bool`/`admittedAlgebraBool`, everything else to `f64`/
-            -- `algebraForAgg rhs.agg` exactly as before this task. `checkPredicateOutput`
+            -- `algebraForAgg rhs.agg` exactly as before this task; `assignPlan` already carries that
+            -- algebra (`residualizeAssignment` selects it, `algebraForDest`). `checkPredicateOutput`
             -- (re-established at Step 0) already forces a predicate destination's own statement to
             -- have `agg = .sum`, so `algebraForDest` never has to reconcile a predicate `nm` with a
             -- disagreeing `agg` here.
             let destDtype := dtypeOfDecl (declEnv[nm]?)
             tensorSigsAcc := tensorSigsAcc.push { shape := outputShape, dtype := destDtype }
-            stepsAcc := stepsAcc.push (.assign { assignPlan with algebra := algebraForDest destDtype rhs.agg })
+            stepsAcc := stepsAcc.push (.assign assignPlan)
             materializedAcc := materializedAcc.push { name := nm, slot := destSlot }
             slotOf := slotOf.insert nm destSlot
         | .pointwise pf =>
@@ -1740,7 +1746,7 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
             tensorSigsAcc := tensorSigsAcc.push { shape := outputShape, dtype := destDtype }
             let publishedSlot := tensorSigsAcc.size
             tensorSigsAcc := tensorSigsAcc.push { shape := outputShape, dtype := destDtype }
-            stepsAcc := stepsAcc.push (.assign { assignPlan with algebra := algebraForDest destDtype rhs.agg })
+            stepsAcc := stepsAcc.push (.assign assignPlan)
             stepsAcc := stepsAcc.push (.pointwise
               { sourceSlot := destSlot, destinationSlot := publishedSlot
               , shape := outputShape, fn := pf })
@@ -1758,7 +1764,7 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
             tensorSigsAcc := tensorSigsAcc.push { shape := outputShape, dtype := destDtype }
             let publishedSlot := tensorSigsAcc.size
             tensorSigsAcc := tensorSigsAcc.push { shape := outputShape, dtype := destDtype }
-            stepsAcc := stepsAcc.push (.assign { assignPlan with algebra := algebraForDest destDtype rhs.agg })
+            stepsAcc := stepsAcc.push (.assign assignPlan)
             -- Mask policy: local non-seeded output basis (`retainedUids` — a top-level statement has
             -- no seeded scan axes, so these are exactly its output axes), empty pins, both internal
             -- to `lowerMaskPredicate`.
