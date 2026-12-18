@@ -81,7 +81,7 @@
  {
   "label": "JS-L-e2 (buildScanWriteIndex returns the table step-minor instead of step-major)",
   "task": "scan",
-  "file": "jax_emit/EvalPlanCodegen.lean",
+  "file": "LeanNCD/Eval/Plan/Tables.lean",
   "old": "    idxs := idxs ++ slice\n  return idxs",
   "new": "    idxs := idxs ++ slice\n  let T := ctxs.length\n  let L := idxs.size / T\n  return (Array.range idxs.size).map fun k => idxs[(k % T) * L + k / T]!",
   "targets": [
@@ -120,8 +120,8 @@
  {
   "label": "JS-L-e5 (buildScanWriteIndex: the out-of-range backstop dropped)",
   "task": "scan",
-  "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "      unless inBoundsPerDim stateShape coord do\n        throw (.scanWriteOutOfRange nodeIndex stateIndex coord)\n",
+  "file": "LeanNCD/Eval/Plan/Tables.lean",
+  "old": "      unless inBoundsPerDim stateShape coord do\n        throw (.outOfRange coord)\n",
   "new": "",
   "targets": [
    "JaxEmit"
@@ -133,7 +133,7 @@
  {
   "label": "JS-L-c1 (buildScanWriteIndex: the scanWriteCollision test replaced by if false)",
   "task": "scan",
-  "file": "jax_emit/EvalPlanCodegen.lean",
+  "file": "LeanNCD/Eval/Plan/Tables.lean",
   "old": "      if sorted[i]! == sorted[i - 1]! then",
   "new": "      if false then",
   "targets": [

@@ -1,4 +1,3 @@
-import Batteries.Tactic.OpenPrivate
 import LeanNCD.Eval.Plan.Adapter
 import LeanNCD.Eval.Plan.Executable
 
@@ -86,7 +85,7 @@ inductive JaxCodegenError
   -- and the dense worker fails loud the same way), so this is the codegen's own backstop: the
   -- table is never emitted with an out-of-range entry. Carries the node and both coordinates.
   | scatterPlacementOutOfRange (nodeIndex : Nat) (destCoord sourceCoord : List Int)
-  -- The dense worker's own mask handling (`axiswiseIncludedPredicate`) refuses an axiswise step's
+  -- The dense worker's own mask handling (`axiswiseIncludeEntries`) refuses an axiswise step's
   -- mask — in practice a leaf whose width is not the step's rank (`predicateWidthMismatch`).
   -- Unreachable for a `CheckedAxiswisePlan` (`checkAxiswise`'s `maskWidthMismatch`), so this is the
   -- codegen's own backstop: the include table is never built from a mask the worker would refuse.
@@ -264,24 +263,10 @@ def pyTensorEntry (t : DenseTensor) : String :=
 
 /-! ## 3. `einsumOnly`: projection-row recognition and subscript construction -/
 
-/-- Subscript letters are assigned to iteration-basis positions `0, 1, …` in order, one term at a
-    time (each term restarts from `a`). -/
-def labelTable : Array Char := "abcdefghijklmnopqrstuvwxyz".toList.toArray
-
--- Drift guard: `Executable.lean`'s `validateEinsum` certifies exactly the ranks this table can
--- label, using its own mirrored `einsumLabelLimit` (it cannot import this experimental module —
--- `jax_emit` depends on `LeanNCD`, never the reverse). If this table ever grows or
--- shrinks, the two must be changed together or the validator would start certifying a rank
--- `lowerTerm` rejects (or rejecting one it renders).
-#guard labelTable.size == einsumLabelLimit
-
-/-- Whether one `AffineMap` row is a pure single-`1` projection, and onto which position. `none`
-    covers every non-projection shape at once. -/
-def rowProjectionTarget (row : Array Int) : Option Nat :=
-  let nonzero := (List.range row.size).zip row.toList |>.filter (fun (_, c) => c != 0)
-  match nonzero with
-  | [(p, 1)] => some p
-  | _ => none
+-- Subscript letters (`einsumLabels`) and the projection-row recognizer (`rowProjectionTarget`) are
+-- production (`Tables.lean`): `Executable.lean`'s `validateEinsum` certifies exactly the ranks that
+-- alphabet can label and recomputes every operand row with the same recognizer, so the validator
+-- and this lowering cannot drift apart.
 
 /-- One factor's derived `einsum` input subscript (one label per source dimension) and the set of
     iteration-basis positions it covers. Fails loud on any nonzero bias or non-projection row.
@@ -300,7 +285,7 @@ private def lowerFactor (nodeIndex termIndex factorIndex : Nat) (f : ReadPlan) :
     match rowProjectionTarget row with
     | none => throw (.nonProjectionRow nodeIndex termIndex factorIndex rowIndex row)
     | some p =>
-        match labelTable[p]? with
+        match einsumLabels[p]? with
         | some c =>
             labels := labels.push c
             covered := covered.push p
@@ -319,7 +304,7 @@ structure TermLowering where
 private def lowerTerm (nodeIndex termIndex : Nat) (t : TermPlan) :
     Except JaxCodegenError TermLowering := do
   unless t.factors.size > 0 do throw (.emptyTerm nodeIndex termIndex)
-  unless t.iterationShape.size ≤ labelTable.size do
+  unless t.iterationShape.size ≤ einsumLabelLimit do
     throw (.rankTooLarge nodeIndex termIndex t.iterationShape.size)
   let mut factorSubs : Array String := #[]
   let mut factorSlots : Array TensorSlot := #[]
@@ -337,7 +322,7 @@ private def lowerTerm (nodeIndex termIndex : Nat) (t : TermPlan) :
     unless coveredAll[p] do throw (.uncoveredPosition nodeIndex termIndex p)
   let mut outLabels : Array Char := #[]
   for p in t.outputPos do
-    match labelTable[p]? with
+    match einsumLabels[p]? with
     | some c => outLabels := outLabels.push c
     | none => throw (.labelTableExhausted nodeIndex termIndex p)
   return { factorSubscripts := factorSubs, factorSlots
@@ -523,49 +508,15 @@ def renderExpectedOutputConstants (name : String) (t : DenseTensor) : String :=
 
 /-! ## 6. `affineReference`: exact per-factor lookup tables from the shared coordinate primitives -/
 
-/-- For one factor and its term's iteration basis, enumerate the basis in Dense row-major order
-    (`allCoords`) and precompute, per iteration coordinate:
-
-    * a safe in-range flat source index (`flatIndex`) when EVERY source dimension is in range
-      (`inBoundsPerDim`), or the placeholder `0` otherwise; and
-    * a parallel validity mask, `true` exactly when the entry is in range.
-
-    Composes only the shared coordinate primitives, byte-for-byte the pullback
-    `Dense.gatherFactorWith` computes — the per-dimension bounds test happens BEFORE flattening, so
-    a distinct invalid coordinate can never alias a valid flat address (proposal §8.3). The runtime
-    gathers only through safe indices and re-zeros via the mask, so it never depends on JAX's own
-    out-of-bounds gather (which may clamp rather than zero-pad). -/
-def buildFactorTable (iterationShape : Array Nat) (f : ReadPlan) : Array Nat × Array Bool :=
-  (allCoords iterationShape.toList).foldl
-    (fun (acc : Array Nat × Array Bool) iter =>
-      let (idxs, masks) := acc
-      let src := applyAffine f.map iter
-      let shape := f.sourceShape.toList
-      if inBoundsPerDim shape src then
-        (idxs.push (flatIndex shape (src.map Int.toNat)), masks.push true)
-      else
-        (idxs.push 0, masks.push false))
-    (#[], #[])
-
-/-- One Iverson factor's static include table: for every coordinate of its term's FULL iteration basis
-    (`allCoords` over `iterationShape`, in the term's own positional order — for a compiled plan the
-    compiler builds that basis as context, then output, then reduction positions, but
-    `positionsPartition` lets a hand-built raw plan use any permutation; exactly the order and length
-    of every sibling `buildFactorTable` table, so a step block's table is stacked step-major like
-    theirs), `1` where the predicate holds and `0` where it does not, decided by the
-    dense worker's own evaluator (`evalPosBool`, the very call `Dense`'s Iverson arm makes). The
-    runtime evaluates no predicate. The evaluator's only error (`predicateWidthMismatch`) is
-    unreachable for a checked plan; it throws the located `iversonPredicateFailed` rather than emit
-    a guessed entry. -/
+/-- One Iverson factor's static include table (`iversonIncludeEntries`, `Tables.lean`, which owns the
+    ordering and the evaluator contract). The runtime evaluates no predicate. The evaluator's only
+    error (`predicateWidthMismatch`) is unreachable for a checked plan; it throws the located
+    `iversonPredicateFailed` rather than emit a guessed entry. -/
 def iversonIncludeTable (nodeIndex termIndex factorIndex : Nat) (iterationShape : Array Nat)
-    (b : PosBoolExpr) : Except JaxCodegenError (Array Nat) := do
-  let mut out : Array Nat := #[]
-  for iter in allCoords iterationShape.toList do
-    match evalPosBool iter b with
-    | .ok true => out := out.push 1
-    | .ok false => out := out.push 0
-    | .error _ => throw (.iversonPredicateFailed nodeIndex termIndex factorIndex)
-  return out
+    (b : PosBoolExpr) : Except JaxCodegenError (Array Nat) :=
+  match iversonIncludeEntries iterationShape b with
+  | some out => .ok out
+  | none => .error (.iversonPredicateFailed nodeIndex termIndex factorIndex)
 
 /-- The name the Python runtime dispatches an inline unary read on. Total, no wildcard arm. -/
 def unaryOpName : UnaryOp → String
@@ -659,25 +610,15 @@ def requireJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
   | .ok _ => .ok ()
   | .error e => .error (codegenErrorOfSupport e)
 
-/-- A scatter's static placement table: for every SOURCE coordinate, in the dense worker's own order
-    (`allCoords s.compute.outputShape`, row-major), the flat offset of its destination cell. Composed
-    from the very primitives `runDenseScatterWith` composes — `applyAffine` over the placement map,
-    `inBoundsPerDim` BEFORE `flatIndex` (a flat-offset test can alias distinct invalid coordinates,
-    proposal §8.3). An out-of-range placement is unreachable for a checked plan (`checkScatter`'s
-    `scatterRangeViolation`); here it throws `scatterPlacementOutOfRange` rather than emit an index
-    the runtime would silently clamp or alias. Takes the raw `ScatterPlan` so the backstop is
-    testable on a hand-built out-of-range plan. -/
+/-- A scatter's static placement table (`scatterPlacementIndices`, `Tables.lean`, which owns the
+    order and the bounds-before-flatten discipline). An out-of-range placement is unreachable for a
+    checked plan (`checkScatter`'s `scatterRangeViolation`); here it throws
+    `scatterPlacementOutOfRange` rather than emit an index the runtime would silently clamp or alias.
+    Takes the raw `ScatterPlan` so the backstop is testable on a hand-built out-of-range plan. -/
 def buildScatterPlacement (nodeIndex : Nat) (s : ScatterPlan) :
-    Except JaxCodegenError (Array Nat) := do
-  let destShape := s.destShape.toList
-  let placement : AffineMap := { coeffs := s.outCoeffs, bias := s.outBias }
-  let mut idxs : Array Nat := #[]
-  for sc in allCoords s.compute.outputShape.toList do
-    let dc := applyAffine placement sc
-    unless inBoundsPerDim destShape dc do
-      throw (.scatterPlacementOutOfRange nodeIndex dc sc)
-    idxs := idxs.push (flatIndex destShape (dc.map Int.toNat))
-  return idxs
+    Except JaxCodegenError (Array Nat) :=
+  (scatterPlacementIndices s).mapError fun (dc, sc) =>
+    .scatterPlacementOutOfRange nodeIndex dc sc
 
 /-- The gate-free scatter record shared by an outer scatter (`renderScatterNode`) and a scan block's
     scratch scatter (`renderScanBlockNodes`, which appends `extra`, its `"context_pos"` field). The
@@ -709,42 +650,18 @@ def pointwiseFnName : PointwiseFn → String
 def axiswiseFnName : AxiswiseFn → String
   | .softmax => "softmax" | .normalize => "normalize" | .l2normalize => "l2normalize"
 
-open private axiswiseIncluded from LeanNCD.Eval.Plan.Nonlin in
-/-- An axiswise step's static include table: `none` for an unmasked step (every coordinate
-    included), otherwise one `1`/`0` per coordinate of `shape` in row-major order
-    (`DenseTensor.allCoords`, the order the dense worker's `perRowCoreWith` walks), decided by the
-    SAME predicate the worker applies (`axiswiseIncludedPredicate`, a delegation to the worker's own
-    `axiswiseIncluded`: width check, then `evalPosBool`, an evaluation error counting as included).
-    The runtime never sees the mask. A refusal by the worker's handling (a width-mismatched mask,
-    unreachable for a checked step) throws the located `axiswiseIncludeRefused` instead of an
-    unmasked or partial table. Takes the raw step so the backstop is testable on a hand-built plan.
-    A step with a nonzero `maskContextRank` (a step-aware mask, which reads the live scan step) needs
-    the step contexts `stepCtxs` of its scan's step block (`some`, one context per step, in
-    `mixedRadixUnrank stepExtents` order, the order `runDenseScanWith` hands `ctx` to the worker);
-    without them (`none`: top level or a base block, where the checker already forces rank `0`) it is
-    refused FIRST, as the located `axiswiseContextMask`. With them the table is STACKED step-major,
-    `steps × prod(shape)` entries: entry `r * prod(shape) + j` is the worker's own `axiswiseIncluded`
-    under context `stepCtxs[r]` at coordinate `j` (a delegation via `open private`, not a copy; its
-    context-length check fails loud as `axiswiseIncludeRefused`). A rank-0 table is unchanged. -/
+/-- An axiswise step's static include table (`axiswiseIncludeEntries`, `Nonlin.lean`, which owns the
+    order, the worker-identical predicate and the step-major stacking of a step-aware mask). The
+    runtime never sees the mask. A step-aware mask with no step contexts is refused FIRST, as the
+    located `axiswiseContextMask`; a refusal by the worker's own mask handling (a width-mismatched
+    mask, unreachable for a checked step) throws the located `axiswiseIncludeRefused` instead of an
+    unmasked or partial table. Takes the raw step so the backstop is testable on a hand-built plan. -/
 def buildAxiswiseInclude (nodeIndex : Nat) (a : RawAxiswisePlan)
     (stepCtxs : Option (List (List Int)) := none) :
-    Except JaxCodegenError (Option (Array Nat)) := do
-  if a.maskContextRank != 0 && stepCtxs.isNone then
-    throw (.axiswiseContextMask nodeIndex a.maskContextRank)
-  match a.mask with
-  | none => return none
-  | some _ =>
-    let coords := (DenseTensor.allCoords a.shape.toList).toArray
-    if a.maskContextRank == 0 then
-      match axiswiseIncludedPredicate a with
-      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)
-      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)
-    let mut out : Array Nat := #[]
-    for ctx in stepCtxs.getD [] do
-      match axiswiseIncluded a ctx with
-      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)
-      | .ok inc => out := out ++ coords.map fun c => if inc c then 1 else 0
-    return some out
+    Except JaxCodegenError (Option (Array Nat)) :=
+  (axiswiseIncludeEntries a stepCtxs).mapError fun
+    | .contextMask rank => .axiswiseContextMask nodeIndex rank
+    | .refused e => .axiswiseIncludeRefused nodeIndex e
 
 /-- One pointwise node's static record: `"source"`/`"dest"` slots, the (shape-preserving) `"shape"`,
     and the function name. No support gate: the evidence's own checker (`checkPlan` under the very
@@ -790,33 +707,17 @@ private def renderAffineNode (sigs : Array TensorSignature) (nodeIndex : Nat)
   requireJaxSupport sigs nodeIndex checked (allowUnary := true) (profile := .booleanReach)
   return "{" ++ (← renderAffineFields nodeIndex checked.plan) ++ "}"
 
-/-- A scan write's static placement table: for every context coordinate in `ctxs` (in the order given:
-    `[[]]` for a base write, every step context in rank order for a step write), then every
-    coordinate `oc` of the write's block output tensor (`outShape`, `allCoords` order), the flat offset
-    in the complete state (`stateShape`) of `applyAffine w.map (ctx ++ oc)` — the very composition
-    `commitWrite` (`Plan/Scan.lean`) performs, `inBoundsPerDim` BEFORE `flatIndex` (a flat-offset test
-    can alias distinct invalid coordinates, proposal §8.3). An out-of-range placement is unreachable
-    for a `CheckedScanPlan` (`checkWrites`' extent and range checks); here it throws
-    `scanWriteOutOfRange` rather than emit an index the runtime would silently clamp or alias. Takes
-    the raw `StateWriteMap` so the backstop is testable on a hand-built out-of-range write. -/
+/-- A scan write's static placement table (`scanWriteIndices`, `Tables.lean`, which owns the order,
+    the `commitWrite` composition and the per-slice injectivity rule). An out-of-range placement is
+    unreachable for a `CheckedScanPlan` (`checkWrites`' extent and range checks); here it throws
+    `scanWriteOutOfRange` (and a repeated offset inside one slice `scanWriteCollision`) rather than
+    emit an index the runtime would silently clamp or alias. Takes the raw `StateWriteMap` so the
+    backstop is testable on a hand-built out-of-range write. -/
 def buildScanWriteIndex (nodeIndex stateIndex : Nat) (stateShape outShape : List Nat)
-    (w : StateWriteMap) (ctxs : List (List Int)) : Except JaxCodegenError (Array Nat) := do
-  let mut idxs : Array Nat := #[]
-  for ctx in ctxs do
-    let mut slice : Array Nat := #[]
-    for oc in allCoords outShape do
-      let coord := applyAffine w.map (ctx ++ oc)
-      unless inBoundsPerDim stateShape coord do
-        throw (.scanWriteOutOfRange nodeIndex stateIndex coord)
-      slice := slice.push (flatIndex stateShape (coord.map Int.toNat))
-    -- one step's (or the base write's) slice must be injective: the runtime scatter is unspecified
-    -- for duplicate indices; duplicates ACROSS steps are different carries and are fine.
-    let sorted := slice.qsort (· < ·)
-    for i in [1 : sorted.size] do
-      if sorted[i]! == sorted[i - 1]! then
-        throw (.scanWriteCollision nodeIndex stateIndex sorted[i]!)
-    idxs := idxs ++ slice
-  return idxs
+    (w : StateWriteMap) (ctxs : List (List Int)) : Except JaxCodegenError (Array Nat) :=
+  (scanWriteIndices stateShape outShape w ctxs).mapError fun
+    | .outOfRange coord => .scanWriteOutOfRange nodeIndex stateIndex coord
+    | .collision flat => .scanWriteCollision nodeIndex stateIndex flat
 
 /-- The node records of one scan block, in block-step order. Assignments render through the SAME
     `renderAffineFields` path as an outer assignment (gate-free: `checkJaxScanSupport` already ran);

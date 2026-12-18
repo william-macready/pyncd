@@ -267,8 +267,8 @@ algebra: a term must have at least one factor (`emptyTerm`), its iteration rank 
 subscript alphabet (`rankTooLarge`), and every iteration position must be covered by some factor's
 projection (`uncoveredPosition`). `affineReference` renders all three shapes, which is why the curated
 affine corpus can and does contain empty-factor/empty-term cases. `Executable.lean`'s `validateEinsum`
-mirrors exactly these preconditions (`einsumTermRenderable`, sharing `einsumLabelLimit` with
-`labelTable` through a `#guard`), so an einsum candidate is certified only if `lowerAssign` really
+mirrors exactly these preconditions (`einsumTermRenderable`; `einsumLabelLimit` is the size of the
+one alphabet `einsumLabels`, both in `Tables.lean`), so an einsum candidate is certified only if `lowerAssign` really
 renders it — before the Task 4.5 re-review it could be certified and then rejected at emission.
 
 A fourth `einsumOnly`-only restriction is about MEANING rather than structure: label extents. A
@@ -405,7 +405,7 @@ transformer (attention, causal softmax, `normalize`, relu feed-forward) runs end
 emits `"kind": "pointwise"`, the source and destination slots, the shape and the function name;
 `renderAxiswiseNode` adds `"axis_pos"` and, for a MASKED step only, a static `"include"` table: one `0`/`1`
 per coordinate in row-major order, decided in Lean by the dense worker's own predicate
-(`axiswiseIncludedPredicate`, a delegation to the worker's mask handling), so the runtime never sees a
+(`axiswiseIncludeEntries`, a delegation to the worker's mask handling), so the runtime never sees a
 predicate. A mask the worker refuses is unreachable for a checked plan (`maskWidthMismatch`); the codegen
 still refuses it (`axiswiseIncludeRefused`) rather than emit an unmasked table. There is no separate support
 gate: `checkPlan` already ran the nonlinearity checkers under the plan's own signature table, and these

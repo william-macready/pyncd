@@ -1,6 +1,6 @@
 import LeanNCD.Eval.Plan.Check
 import LeanNCD.Eval.Plan.Prepared
-import LeanNCD.Eval.Plan.Coordinates
+import LeanNCD.Eval.Plan.Tables
 
 /-!
 # JAX evidence-indexed executable kernels — Stage A candidate/validator/executable types (Thread 5)
@@ -20,9 +20,9 @@ not merely shape-checked.
 No lowering logic lives here — `EvalPlanCodegen.lean`'s `einsumOnly`/`affineReference` modes
 already exist, and so is the routing in that file's `loweringToAffineTableCandidate`
 /`loweringToEinsumCandidate`/`lowerCheckPlanToCandidate`. This file only imports
-`LeanNCD.Eval.Plan.Coordinates` for `validateAffineTable`'s own recomputation check (below), the
-same shared row-major primitives `EvalPlanCodegen.lean`'s `buildFactorTable` composes — no
-JAX/lookup-table/source-name/codegen concept is introduced here.
+`LeanNCD.Eval.Plan.Tables` for `validateAffineTable`'s own recomputation check (below): the
+SAME `buildFactorTable` the emitter builds a candidate's table with, so the validator's semantic
+source and the builder are one function — no JAX/source-name/codegen concept is introduced here.
 
 Task 4.5 (Boolean/predicate outputs) added the SUPPORT half of the gate and the signature-context
 ownership the completed spike selected (`papers/jax_signature_evidence_ownership_spike_results.md`,
@@ -58,9 +58,8 @@ same-rank, in-range permutation or duplicate is not a valid candidate. It also m
 three TERM-level structural preconditions (`einsumTermRenderable`: non-empty factors, rank within
 `einsumLabelLimit`, complete iteration-position coverage), so acceptance here implies the einsum
 lowering actually renders — previously a factor-free, over-rank, or partially-covered candidate was
-certified by the validator and then rejected by `lowerTerm`. `einsumLabelLimit` is the one
-codegen-derived constant this file states (the emitter's subscript-alphabet size, mirrored not
-imported for the dependency-direction reason below, and pinned by a `#guard` on the emitter's side).
+certified by the validator and then rejected by `lowerTerm`. `einsumLabelLimit` (`Tables.lean`) is
+the size of the one subscript alphabet both sides use, so the limit cannot drift from the emitter.
 Renderability alone is not the standard — agreement is: `einsumTermLabelExtents` additionally
 requires every source extent to equal the iteration extent of the label it is emitted with, because
 a zero-padded read shorter than its iteration basis renders perfectly well (`a->a`) and returns a
@@ -80,7 +79,7 @@ does NOT name `JaxKernelCandidate`, `AffineTableReadCandidate`, `OrderedAffineTa
 `EinsumExperimentKernelCandidate`, `SomeJaxExecutable`, `JaxKernelWellFormed`,
 `candidateEvidenceLabel`, `validateAndConstructKernel`, `validateAndConstructExecutable`, or any of
 `kernelWellFormedBool`/`validateAffineTable`/`validateEinsum`/`affineFactorTableValid`/
-`affineTermTablesValid`/`recomputeAffineFactorTable` (this file) or `lowerCheckPlanToCandidate`/
+`affineTermTablesValid` (this file) or `lowerCheckPlanToCandidate`/
 `loweringToAffineTableCandidate`/`loweringToEinsumCandidate` (`EvalPlanCodegen.lean`) — this is
 expected, not a gap: Appendix D is
 explicitly this thread's Spec-line "non-copy-ready sketch needing translation to real types" (its
@@ -500,40 +499,19 @@ private def jaxSupportOk (sigs : Array TensorSignature) (checked : CheckedAssign
   | .ok _ => true
   | .error _ => false
 
-/-- Recompute the correct `(safeIndex, validMask)` pair for one factor against a given iteration
-    basis, straight from the shared coordinate primitives (`Coordinates.lean`): enumerate the basis
-    in row-major order (`allCoords`), apply the factor's own affine map (`applyAffine`), and either
-    flatten to a safe index (`flatIndex`) when every source dimension is in range
-    (`inBoundsPerDim`), or record `0`/`false`. Byte-for-byte the same fold as
-    `EvalPlanCodegen.lean`'s `buildFactorTable` (the exact primitive `loweringToAffineTableCandidate`
-    calls to build a candidate's table in the first place) — duplicated here, not imported, because
-    `jax_emit` depends on `LeanNCD`, not the reverse, so this production module cannot
-    import that experimental one. This is the semantic source `validateAffineTable` below checks a
-    candidate's stored table AGAINST, not merely a shape/bounds sanity check on the stored table
-    itself. -/
-private def recomputeAffineFactorTable (iterationShape : Array Nat) (factor : ReadPlan) :
-    Array Nat × Array Bool :=
-  (allCoords iterationShape.toList).foldl
-    (fun (acc : Array Nat × Array Bool) iter =>
-      let (idxs, masks) := acc
-      let src := applyAffine factor.map iter
-      let shape := factor.sourceShape.toList
-      if inBoundsPerDim shape src then
-        (idxs.push (flatIndex shape (src.map Int.toNat)), masks.push true)
-      else
-        (idxs.push 0, masks.push false))
-    (#[], #[])
-
 /-- Whether one factor's precomputed table is the CORRECT table for its own term's iteration basis
     and its own source: the table's `source` matches the factor's own `sourceSlot`, and its stored
     `safeIndex`/`validMask` are exactly (`Array`'s derived `BEq`, i.e. equal length and pointwise
-    equal) the pair `recomputeAffineFactorTable` derives independently from `factor` itself. A table
+    equal) the pair `buildFactorTable` (`Tables.lean`, the very function the emitter builds a
+    candidate's table with) derives from `factor` itself. That recomputation, from the checked
+    factor's own geometry, is the semantic source a candidate's stored table is checked AGAINST,
+    not merely a shape/bounds sanity check on the stored table itself. A table
     with every `safeIndex` entry replaced by `0` (but otherwise the right length and in-bounds) used
     to still pass here before this check existed — length/bounds alone cannot tell a genuinely wrong
     gather from a right one; equality against the recomputed table can. -/
 private def affineFactorTableValid (iterationShape : Array Nat) (factor : ReadPlan)
     (table : AffineTableReadCandidate) : Bool :=
-  let (expectedIndex, expectedMask) := recomputeAffineFactorTable iterationShape factor
+  let (expectedIndex, expectedMask) := buildFactorTable iterationShape factor
   table.source == factor.sourceSlot &&
   table.safeIndex == expectedIndex &&
   table.validMask == expectedMask
@@ -570,27 +548,11 @@ def validateAffineTable (sigs : Array TensorSignature)
   kernel.tables.size == terms.size &&
   (terms.zip kernel.tables).all (fun (term, tableRow) => affineTermTablesValid term tableRow)
 
-/-- Whether one `AffineMap` row is a pure single-`1` projection, and onto which iteration position.
-    `none` covers every non-projection shape at once (a zero row, a non-unit coefficient, or more
-    than one nonzero entry).
-
-    Deliberately a PRIVATE, production-local copy of `EvalPlanCodegen.lean`'s `rowProjectionTarget`
-    rather than an import of it: `jax_emit` depends on `LeanNCD`, never the reverse, so
-    importing the experimental recognizer here would invert the dependency direction. Same
-    duplicate-for-dependency-direction rationale as `recomputeAffineFactorTable` above (which mirrors
-    that module's `buildFactorTable`), and the same consequence: this copy is the SEMANTIC SOURCE
-    `validateEinsum` recomputes a candidate's operand row from, not a re-use of the builder's own
-    output. -/
-private def rowProjectionPosition (row : Array Int) : Option Nat :=
-  let nonzero := (List.range row.size).zip row.toList |>.filter (fun (_, c) => c != 0)
-  match nonzero with
-  | [(p, 1)] => some p
-  | _ => none
-
 /-- The iteration positions one checked read factor's coefficient rows project onto, in
     coefficient-row order — i.e. the labels `lowerFactor` (`EvalPlanCodegen.lean`) would emit for it.
     `none` — no valid einsum operand at all — when any coefficient row is not a pure single-`1`
-    projection (`rowProjectionPosition`) or any bias entry is nonzero, exactly the two shapes that
+    projection (`rowProjectionTarget`, `Tables.lean`, the recognizer `lowerFactor` itself calls) or
+    any bias entry is nonzero, exactly the two shapes that
     function rejects as `.nonProjectionRow`/`.nonzeroAffineBias`.
 
     Split out of `expectedEinsumOperandRow` below because the same recomputation answers two
@@ -599,7 +561,7 @@ private def rowProjectionPosition (row : Array Int) : Option Nat :=
 private def einsumFactorPositions (f : ReadPlan) : Option (Array Nat) :=
   if f.map.bias.all (· == 0) then
     f.map.coeffs.foldl
-      (fun (acc : Option (Array Nat)) row => match acc, rowProjectionPosition row with
+      (fun (acc : Option (Array Nat)) row => match acc, rowProjectionTarget row with
         | some ps, some p => some (ps.push p)
         | _, _ => none)
       (some #[])
@@ -627,16 +589,6 @@ private def expectedEinsumOperandRow (f : ReadPlan) : Option (Array Nat) :=
 def einsumStorageAdmitted : LeanNCD.StorageKind → Bool
   | .float64 => true
   | .float32 => false
-
-/-- How many distinct subscript labels one einsum term may use: the size of the emitter's own
-    subscript alphabet (`EvalPlanCodegen.lean`'s `labelTable`, `'a'`–`'z'`).
-
-    Mirrored here rather than imported, for the same dependency-direction reason as
-    `rowProjectionPosition`/`recomputeAffineFactorTable` (`jax_emit` depends on
-    `LeanNCD`, never the reverse) — but PUBLIC, unlike those two, precisely so the emitter can pin
-    its own table against it (`#guard labelTable.size == einsumLabelLimit`) rather than letting the
-    two drift apart silently. -/
-def einsumLabelLimit : Nat := 26
 
 /-- Every structural precondition `EvalPlanCodegen.lean`'s `lowerTerm` imposes on ONE checked term,
     over and above the per-factor row shape `expectedEinsumOperandRow` already recomputes. Each
