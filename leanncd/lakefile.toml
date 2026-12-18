@@ -169,7 +169,8 @@ globs = ["Base.StTest", "Base.BrTest", "Base.BrWiringTest",
 [[lean_lib]]
 name = "JaxExperiment"
 srcDir = "experiments/jax_bridge"
-globs = ["EvalPlanCodegen", "ScanAffineEmitTest", "ScanIversonRefusalTest", "ScanEmptyBaseTest"]
+globs = ["EvalPlanCodegen", "JaxFixtures", "EvalPlanCodegenTest", "ScanAffineEmitTest", "ScanIversonRefusalTest",
+         "ScanEmptyBaseTest"]
 
 # Non-default execution experiment; certified reference fixtures stay outside LeanNCD.
 [[lean_lib]]

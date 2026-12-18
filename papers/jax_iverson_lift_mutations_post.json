@@ -6,7 +6,7 @@
     "old": "    | .iverson b =>\n        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
     "new": "    | .iverson b =>\n        unless boolean do throw (.iversonFactor nodeIndex termIndex fi)\n        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
     "targets": [
-      "EvalPlanCodegen"
+      "EvalPlanCodegenTest"
     ],
     "expect": [
       "testIversonAffineAccepted",
@@ -20,7 +20,7 @@
     "old": "        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
     "new": "        let inc := (← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b).map fun _ => 1",
     "targets": [
-      "EvalPlanCodegen"
+      "EvalPlanCodegenTest"
     ],
     "expect": [
       "gridPin",

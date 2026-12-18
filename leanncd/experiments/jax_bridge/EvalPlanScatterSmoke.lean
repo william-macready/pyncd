@@ -297,7 +297,7 @@ def emptyProg : TLProgram := tlprog!{
   tensor f64 A(i), Y(i)
   Y[2 * i] := A[i]
 }
--- B5 interleave (donor: `EvalPlanCodegen.b5ScatterScheduled`): two writers, a collector, private slots.
+-- B5 interleave (donor: `EvalPlanCodegenTest.b5ScatterScheduled`): two writers, a collector, private slots.
 def b5Prog : TLProgram := tlprog!{
   axis i : ℕ = 2
   axis k : ℕ = 4

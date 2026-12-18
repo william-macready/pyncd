@@ -9,9 +9,9 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:2601:0: Expression",
-      "EvalPlanCodegen.lean:2616:0: Expression",
-      "EvalPlanCodegen.lean:2636:0: Expression"
+      "EvalPlanCodegenTest.lean:1342:0: Expression",
+      "EvalPlanCodegenTest.lean:1357:0: Expression",
+      "EvalPlanCodegenTest.lean:1377:0: Expression"
     ]
   },
   {
@@ -24,7 +24,7 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:3080:0: Expression"
+      "EvalPlanCodegenTest.lean:1821:0: Expression"
     ]
   },
   {

@@ -1,6 +1,7 @@
 import LeanNCD.Eval.Entry
 import LeanNCD.Eval.Plan.Adapter32
 import EvalPlanCodegen
+import JaxFixtures
 
 namespace JaxBridge.MaxPlusSmoke
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std JaxBridge
