@@ -1611,7 +1611,7 @@ private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (decl
 /-- A failure raised before shape inference has produced any warnings. -/
 private def bare (cause : PlanCompileCause) : PlanCompileFailure := { cause, warnings := [] }
 
-def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
+private def prepareEvalPlanCore (sched : ScheduledProgram) (sig : InputSignature) :
     Except PlanCompileFailure PreparedPlan := do
   -- Step 0: source invariants, defensively re-established for a DIRECT schedule.
   -- `sched.decls` and `sched.stmts` are authoritative; `sched.env` and `sched.explicitSizes` are
@@ -1741,11 +1741,20 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
             -- every `PlanCompileCause` arm, not just this one.
             throw { cause := .shape (.solveFailure { kind := .inconsistent, detail? := some "unreachable: non-.shape EvalError from shape inference" })
                    , warnings := f.warnings }
-  -- Steps D-F fail with a bare cause; the warnings from shape inference are attached once, here, and a generated
-  -- state-scatter scratch is reported as the user's state (C8b: `scatterImageOutOfRange` is the one shape cause it raises).
+  -- Steps D-F fail with a bare cause; the warnings from shape inference are attached once, here
   let (plan, bindings) ←
     (compileSteps sched sig declEnv sizes extOrder definedNames checked).mapError
-      (fun cause => { cause := cause.renameScratch (scratchOwnerName sched.scratchOwners), warnings })
+      (fun cause => { cause, warnings })
   return { plan, bindings, warnings }
+
+/-- THE entry point: every refusal, from whichever step raised it, names the user's tensor and not a generated state-scatter
+scratch (`<state>__scatter`, recorded in `sched.scratchOwners`). Renamed once, here, over the whole failure (C8b for the scatter
+shape error; C9 for every other cause and the warnings), so no step has to remember to do it. -/
+def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
+    Except PlanCompileFailure PreparedPlan :=
+  let own := scratchOwnerName sched.scratchOwners
+  match prepareEvalPlanCore sched sig with
+  | .ok pp => .ok { pp with warnings := pp.warnings.map (·.renameScratch own) }
+  | .error f => .error (f.renameScratch own)
 
 end LeanNCD.Eval.Plan

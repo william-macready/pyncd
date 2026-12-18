@@ -1384,5 +1384,179 @@ def srcFreeLone : TLProgram := tlprog!{
 #guard isRowNotAdmitted (planErr64 srcFreeLone (gsIn64 sfX sfExtra))
 #guard isRowNotAdmitted (planErr32 srcFreeLone (gsIn32 sfX sfExtra))
 
+/-! ### C9: no diagnostic names a generated scratch
+
+C8b renamed the two diagnostics a state-scatter scratch raises most directly. A sweep of faulty scratch-bearing programs found
+more that still showed `Z__scatter`: every scan-level error (the scan node is labelled by its first body statement, the scratch),
+`unsizedAxis` (the scratch's own output axis), and the marker refusals. Every name field of every diagnostic now goes through
+`renameScratch` (the whole failure is renamed once, at `evalScheduled` and `prepareEvalPlan`; the node's label is kept). The
+sweep below is the contract: each program is refused by at least one backend, and no front-end, reference or plan diagnostic of it
+quotes a name ending `__scatter`. -/
+
+def sweepIn64 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[4], #[1, 2, 3, 4]⟩ |>.insert "W" ⟨[2, 2], #[1, 2, 3, 4]⟩
+    |>.insert "U" ⟨[2], #[1, 2]⟩ |>.insert "Y" ⟨[4, 2], #[1, 2, 3, 4, 5, 6, 7, 8]⟩
+def mentionsScratch (s : String) : Bool := (s.splitOn "__scatter").length > 1
+/-- Every diagnostic of `p` (front end, reference, checked binary64 plan) as one text. -/
+def sweepText (p : TLProgram) : String :=
+  s!"{compErr p} | {refErr p sweepIn64} | {(planErr64 p sweepIn64).map (·.map PlanCompileCause.render)}"
+/-- `p` is refused somewhere, and nothing it reports names a scratch. -/
+def sweepClean (p : TLProgram) : Bool :=
+  ((compErr p).isSome || (refErr p sweepIn64).isSome || (planErr64 p sweepIn64).any (·.isSome)) &&
+  !mentionsScratch (sweepText p)
+
+def sweepBase : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), W(p, k), U(p)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := W[p, k] · U[p]
+}
+-- the fault-free program is accepted by every backend: the sweep's faults are the only reason below
+#guard compErr sweepBase == none && refErr sweepBase sweepIn64 == none && planErr64 sweepBase sweepIn64 == some none
+
+-- scan-level refusals: the scan node is labelled by the scratch heading its body, and every such diagnostic quotes the label
+def sweepBaseOff : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), W(p, k), U(p)
+  Z[o, 1] := X[o]
+  Z[2 * p + k, t +1] := W[p, k] · U[p]
+}
+def sweepBaseOverlap : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), W(p, k), U(p)
+  Z[o, 0] := X[o]
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := W[p, k] · U[p]
+}
+def sweepBaseReads : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), W(p, k), U(p)
+  Z[o, 0] := Z[o, 1]
+  Z[2 * p + k, t +1] := W[p, k] · U[p]
+}
+def sweepExtent : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), W(p, k), U(p)
+  Z[2 * o, 0] := X[o]
+  Z[2 * p + k, t +1] := W[p, k] · U[p]
+}
+-- sizing: the scratch's own output axis `q` is read nowhere (the second writer's scratch is `Z__scatter2`)
+def sweepUnsized : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), W(p, k), U(p)
+  Z[o, 0] := X[o]
+  Z[2 * p + q, t +1] := W[p, k] · U[p]
+}
+def sweepUnsized2 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), W(p, k), U(p)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := W[p, k] · U[p]
+  Z[3 * p + q, t +1] := W[p, k] · U[p]
+}
+-- reduction markers: a nonlinear writer beside a carry gets a scratch that keeps both marked slots
+def sweepMarks : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis c : ℕ = 2
+  tensor f64 Z(o, c, t), X(o, c), Y(o, c)
+  Z[o, c, 0] := X[o, c]
+  Z[o., c., t +1] := softmax(Y[o, c])
+  Z[o, c, t +1] := Z[o, c, t]
+}
+-- the scatter image out of range (C8b), still clean
+def sweepImage : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 3
+  axis k : ℕ = 2
+  tensor f64 Z(o, t), X(o), W(p, k), U(p)
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := W[p, k] · U[p]
+}
+#guard sweepClean sweepBaseOff
+#guard sweepClean sweepBaseOverlap
+#guard sweepClean sweepBaseReads
+#guard sweepClean sweepExtent
+#guard sweepClean sweepUnsized
+#guard sweepClean sweepUnsized2
+#guard sweepClean sweepMarks
+#guard sweepClean sweepImage
+-- the typed values, as the user sees them: the state `Z`, never `Z__scatter`
+#guard planErr64 sweepBaseOff sweepIn64 == some (some (.scan (.baseWriteNotAtBoundary "Z" "Z" 0)))
+#guard planErr64 sweepBaseOverlap sweepIn64 == some (some (.scan (.baseWritesOverlap "Z" "Z" 0 1)))
+#guard planErr64 sweepBaseReads sweepIn64 == some (some (.scan (.stateReadInBaseBlock "Z" 0 "Z")))
+#guard planErr64 sweepMarks sweepIn64 == some (some (.nonlin (.multipleMarkedReductionAxes "Z" 0 1)))
+#guard refErr sweepBaseOff sweepIn64 ==
+  some "evalScan Z: base statement 0 for state Z writes no scan boundary (no scan-axis slot is pinned at index 0)"
+#guard refErr sweepMarks sweepIn64 ==
+  some "Z: LHS slots 0 and 1 are both marked (·) as reduction axes; an axiswise statement marks exactly one"
+#guard (planErr64 sweepUnsized sweepIn64).any (·.any fun c => (c.render.splitOn "evalAssign Z: output axis").length > 1)
+#guard (planErr64 sweepUnsized2 sweepIn64).any (·.any fun c => (c.render.splitOn "evalAssign Z: output axis").length > 1)
+-- accept-neighbour: the same refusals for a state the USER named `Z__scatter` (no scratch generated, so no entry) keep that name
+def sweepUserNamed : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  tensor f64 Z__scatter(o, t), X(o)
+  Z__scatter[o, 0] := Z__scatter[o, 1]
+  Z__scatter[o, t +1] := Z__scatter[o, t]
+}
+#guard refErr sweepUserNamed sweepIn64 ==
+  some "evalScan Z__scatter: base statement 0 reads scan state Z__scatter"
+#guard planErr64 sweepUserNamed sweepIn64 == some (some (.scan (.stateReadInBaseBlock "Z__scatter" 0 "Z__scatter")))
+-- a warning's read label, and the solver's source labels, are free text quoting the tensor: renamed token by token
+#guard (EvalWarning.paddedAccess "Z__scatter[o]" 3 3).renameScratch (fun s => if s == "Z__scatter" then "Z" else s) ==
+  EvalWarning.paddedAccess "Z[o]" 3 3
+#guard (ShapeError.solveFailure { kind := .inconsistent, detail? := some "Z__scatter[o] > 3", sourceRefs := ["Z__scatter[o]"] }).renameScratch
+    (fun s => if s == "Z__scatter" then "Z" else s) ==
+  ShapeError.solveFailure { kind := .inconsistent, detail? := some "Z[o] > 3", sourceRefs := ["Z[o]"] }
+-- `renameIdents` works on whole tokens: `G__scatter_` is not `G__scatter` followed by `_`
+#guard renameIdents (fun s => if s == "G__scatter" then "G" else s) "G__scatter[x], G__scatter_[y] G__scatter#1" ==
+  "G[x], G__scatter_[y] G__scatter#1"
+-- the token alphabet is the DSL's: a primed or Greek state's scratch (`h'__scatter`, `Δ__scatter`) is one token, and a quoted
+-- name (`'Z__scatter'`) is renamed although its closing quote joins the token
+#guard renameIdents (fun s => if s == "h'__scatter" then "h'" else if s == "Δ__scatter" then "Δ" else if s == "Z__scatter" then "Z" else s)
+    "h'__scatter[o] Δ__scatter[o] 'Z__scatter' " == "h'[o] Δ[o] 'Z' "
+
+-- a warning on a SUCCESSFUL plan is renamed too, not only a failure (`prepareEvalPlan` wraps both arms). `X` plays the scratch:
+-- the schedule says it belongs to `Q`; `X` is undersized (needs index 8, has 6), which warns on its read.
+def warnProg : TLProgram := tlprog!{
+  axis i : ℕ = 4
+  axis j : ℕ = 3
+  axis m : ℕ = 6
+  tensor f64 Y(i, j), X(m)
+  Y[i, j] := X[2 * i + j]
+}
+def warnIn : NamedDenseEnv := ({} : NamedDenseEnv).insert "X" ⟨[6], #[1, 2, 3, 4, 5, 6]⟩
+def warnSources (own : List (String × String)) : Option (List String × List String) :=
+  (scheduled (as64 warnProg)).bind fun s =>
+    let s := { s with scratchOwners := own }
+    let src (ws : List EvalWarning) := ws.map fun | .paddedAccess n _ _ => n
+    match prepareEvalPlan s (InputSignature.ofDenseInputs warnIn), evalScheduled s warnIn with
+    | .ok pp, .ok r => some (src pp.warnings, src r.warnings)
+    | _, _ => none
+#guard (warnSources []).map (fun (a, b) => !a.isEmpty && a == b) == some true
+#guard (warnSources [("X", "Q")]).map (fun (a, b) => !a.isEmpty && a == b && a.all (·.startsWith "Q[")) == some true
 
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

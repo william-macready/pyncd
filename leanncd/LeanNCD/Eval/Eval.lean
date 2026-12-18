@@ -124,7 +124,7 @@ def evalPlain (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Ha
     `T#k`, a collector output, scan scratch) is refused as `EvalError.inputIsDefined` (decision
     note B3): inputs and defined tensors are disjoint, so an input never silently stands in for a
     write. On success the private names are erased from the reported environment. -/
-def evalScheduled (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
+private def evalScheduledCore (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
     Except EvalFailure EvalReport :=
   match validateScheduled sched with
   | .error e => .error { error := .compile e, warnings := [] }
@@ -170,7 +170,16 @@ def evalScheduled (sched : ScheduledProgram) (inputs : HashMap String DenseTenso
       match execution with
       -- Private per-writer tensors of additive collection are not part of the reported result.
       | .ok env => .ok { env := checked.privateNames.foldl (·.erase ·) env, warnings }
-      -- a generated state-scatter scratch is reported as the user's state (C8b)
-      | .error error => .error { error := error.renameScratch (scratchOwnerName sched.scratchOwners), warnings }
+      | .error error => .error { error, warnings }
+
+/-- `evalScheduledCore`, with every failure showing the user's tensor and not a generated state-scatter scratch
+(`<state>__scatter`, recorded in `sched.scratchOwners`) in the error and in the warnings. Renamed once, here, over whichever step
+raised it (C8b for two diagnostics; C9 for all of them). A successful report's warnings are renamed too. -/
+def evalScheduled (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
+    Except EvalFailure EvalReport :=
+  let own := scratchOwnerName sched.scratchOwners
+  match evalScheduledCore sched inputs with
+  | .ok report => .ok { report with warnings := report.warnings.map (·.renameScratch own) }
+  | .error failure => .error (failure.renameScratch own)
 
 end LeanNCD.Eval

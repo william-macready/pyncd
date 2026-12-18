@@ -465,6 +465,82 @@ inductive BindingsError
   | duplicateName   (name : String)
   deriving DecidableEq, BEq, Repr, Inhabited
 
+/-! ### Showing the user's tensor, not a generated state-scatter scratch (C9)
+
+`desugarStateScatter` introduces real tensors (`<state>__scatter`) that every layer reports under their own name. The program
+records them in `scratchOwners`, and `prepareEvalPlan` applies `scratchOwnerName` through these functions once, to whatever it
+reports. Each lists EVERY constructor, no wildcard: a new diagnostic must decide whether it can name a scratch. `own` is the
+identity on every name the program did not generate, so it is applied to every name field. -/
+
+/-- `context` is free text quoting statement/declaration names (`"{name}: mixed f32/f64 storage in one schedule"`). -/
+def CapabilityError.renameScratch (own : String → String) : CapabilityError → CapabilityError
+  | .scanNode c => .scanNode (renameIdents own c)
+  | .scatterOrAffineLhs c => .scatterOrAffineLhs (renameIdents own c)
+  | .unsupportedLhsSlot c => .unsupportedLhsSlot (renameIdents own c)
+  | .unsupportedNonlin c => .unsupportedNonlin (renameIdents own c)
+  | .maskOrPredicate c => .maskOrPredicate (renameIdents own c)
+  | .unaryFactor c => .unaryFactor (renameIdents own c)
+  | .unsupportedAgg c => .unsupportedAgg (renameIdents own c)
+  | .booleanOutput c => .booleanOutput (renameIdents own c)
+  | .unsupportedDtype c => .unsupportedDtype (renameIdents own c)
+  | .dynamicShape c => .dynamicShape (renameIdents own c)
+  | .recurrenceOrCallback c => .recurrenceOrCallback (renameIdents own c)
+  | .noAdvancingAxis c => .noAdvancingAxis (renameIdents own c)
+  | .multiAxisScatterLhs c => .multiAxisScatterLhs (renameIdents own c)
+  | .unloweredScatterAssign c => .unloweredScatterAssign (renameIdents own c)
+
+def ScanCompileError.renameScratch (own : String → String) : ScanCompileError → ScanCompileError
+  | .noPersistentState scan => .noPersistentState (own scan)
+  | .orphanBaseState scan state => .orphanBaseState (own scan) (own state)
+  | .orphanAdvancingResult scan name i => .orphanAdvancingResult (own scan) (own name) i
+  | .duplicateStateResult scan state a b => .duplicateStateResult (own scan) (own state) a b
+  | .stateResultNotAdvancing scan state i => .stateResultNotAdvancing (own scan) (own state) i
+  | .partialAdvancingResult scan state i declared expected =>
+      .partialAdvancingResult (own scan) (own state) i declared expected
+  | .duplicateScratchProducer scan name a b => .duplicateScratchProducer (own scan) (own name) a b
+  | .blockReadNotAvailable scan isBase i name cause => .blockReadNotAvailable (own scan) isBase i (own name) cause
+  | .stateReadInBaseBlock scan i state => .stateReadInBaseBlock (own scan) i (own state)
+  | .duplicateContextAxis scan i uid => .duplicateContextAxis (own scan) i uid
+  | .scanAxisZeroExtent scan i uid => .scanAxisZeroExtent (own scan) i uid
+  | .iterNextInBaseBlock scan name i uid => .iterNextInBaseBlock (own scan) (own name) i uid
+  | .iterAtInStepBlock scan name i uid => .iterAtInStepBlock (own scan) (own name) i uid
+  | .pinnedAxisNotContext scan name i uid => .pinnedAxisNotContext (own scan) (own name) i uid
+  | .contextAxisAsFreeOutput scan name i uid => .contextAxisAsFreeOutput (own scan) (own name) i uid
+  | .advancingAxisNotInLhs scan name isBase i uid => .advancingAxisNotInLhs (own scan) (own name) isBase i uid
+  | .duplicateAxisInLhs scan name isBase i uid => .duplicateAxisInLhs (own scan) (own name) isBase i uid
+  | .scanWriteRowNotAdmitted scan name isBase i dim coeffs bias =>
+      .scanWriteRowNotAdmitted (own scan) (own name) isBase i dim coeffs bias
+  | .contextAxisAsAffineOutput scan name isBase i uid => .contextAxisAsAffineOutput (own scan) (own name) isBase i uid
+  | .inconsistentStateRank scan state isBase i expected actual =>
+      .inconsistentStateRank (own scan) (own state) isBase i expected actual
+  | .inconsistentAdvancingDim scan state uid expected actual =>
+      .inconsistentAdvancingDim (own scan) (own state) uid expected actual
+  | .inconsistentStateExtent scan state dim expected actual =>
+      .inconsistentStateExtent (own scan) (own state) dim expected actual
+  | .baseWriteNotAtBoundary scan state i => .baseWriteNotAtBoundary (own scan) (own state) i
+  | .baseWritePinOutOfRange scan state i dim lit extent =>
+      .baseWritePinOutOfRange (own scan) (own state) i dim lit extent
+  | .baseWritesOverlap scan state a b => .baseWritesOverlap (own scan) (own state) a b
+  | .stateReadNotCausal scan state i t f => .stateReadNotCausal (own scan) (own state) i t f
+  | .plainStatePinOutOfRange state i t f dim lit extent => .plainStatePinOutOfRange (own state) i t f dim lit extent
+
+def NonlinCompileError.renameScratch (own : String → String) : NonlinCompileError → NonlinCompileError
+  | .noMarkedReductionAxis stmt => .noMarkedReductionAxis (own stmt)
+  | .multipleMarkedReductionAxes stmt a b => .multipleMarkedReductionAxes (own stmt) a b
+  | .unmarkedReductionAxis stmt pos => .unmarkedReductionAxis (own stmt) pos
+  | .maskedAxiswiseNotSupported stmt => .maskedAxiswiseNotSupported (own stmt)
+
+/-- Every name here is one the CALLER supplied a signature for (or failed to), never a generated scratch: shown as given. -/
+def InputSignatureError.renameScratch (_own : String → String) : InputSignatureError → InputSignatureError
+  | .missingSignature name => .missingSignature name
+  | .definedName name => .definedName name
+  | .dtypeNotAdmitted name dtype => .dtypeNotAdmitted name dtype
+  | .dtypeMismatch name expected actual => .dtypeMismatch name expected actual
+
+def BindingsError.renameScratch (own : String → String) : BindingsError → BindingsError
+  | .notAPermutation expected observed => .notAPermutation expected observed
+  | .duplicateName name => .duplicateName (own name)
+
 /-- A public prepared plan's name bindings do not describe its own raw positional plan.  This is
     structural slot validation only: raw plans retain no source or publication names. -/
 inductive PreparedBindingsError
