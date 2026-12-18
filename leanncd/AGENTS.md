@@ -209,7 +209,7 @@ scheduling, size/shape inference, the numerical plan IR with its checker, binary
 Lean-written JAX table emission, plus the mechanized models of it (categorical presentation, formal semantics).
 A separate lakefile/toolchain subproject within the pyncd repo.
 Does not own: the Python implementation (`../data_structure/`, `../acset/`, ...) or the Python runtime that
-consumes emitted JAX data (`experiments/jax_bridge/*.py`).
+consumes emitted JAX data (`jax_emit/*.py`).
 
 ## Code Map (subsystem-level; see each child AGENTS.md for file-level maps)
 
@@ -220,7 +220,7 @@ consumes emitted JAX data (`experiments/jax_bridge/*.py`).
 | Front end, collection, scheduling, routing | `LeanNCD/DSL/` | `LeanNCD/DSL/AGENTS.md` | executable. 12-phase `compile` (`DSL/Compile.lean`); `route` is a side branch feeding `Bridge` only |
 | Reference evaluator, sizing, Portfolio suite | `LeanNCD/Eval/` (not `Plan/`) | `LeanNCD/Eval/AGENTS.md` | executable; binary64 oracle (refuses f32 permanently) |
 | Checked plan backend | `LeanNCD/Eval/Plan/` | `LeanNCD/Eval/Plan/AGENTS.md` | executable: compiler, checkers, binary64/binary32 workers, adapters. `Executable.lean` (JAX support gate) is outside the `LeanNCD` root and is built by default only through a test |
-| Lean-written JAX emission | `experiments/jax_bridge/` | its `README.md` | nondefault lib `JaxExperiment` plus 8 driver scripts outside every target; checked by `check-lean-drivers.sh` |
+| Lean-written JAX emission | `jax_emit/` | its `README.md` | nondefault lib `JaxEmit` plus 8 driver scripts outside every target; checked by `check-lean-drivers.sh` |
 | Formal semantics | `LeanNCD/Semantics/` | `LeanNCD/Semantics/AGENTS.md`, `Semantics/Plan/AGENTS.md` | **parallel**: no theorem or import runs from the compile pipeline into it (see "What is and is not proved") |
 | Math tower | `LeanNCD/Base/` | `LeanNCD/Base/AGENTS.md` | **parallel**: `St`, `Br` (free strict SMC), reached only from `route` through `Bridge` |
 | Bridge | `LeanNCD/Bridge/` | `LeanNCD/Bridge/AGENTS.md` | `realize` (type-correctness certificate for `route`), acset codec and its round trip |
@@ -235,7 +235,7 @@ Small directories without their own node: `Core/` (`Graded`, `Weave`), `Mixins/`
 **Build targets** (`lakefile.toml`): default = `LeanNCD` + `Tests`. Nondefault: `CategoricalSpec` + `CategoricalSpecTests` (the
 quarantined categorical tower, `route`/`Bridge` and the ACSet/CSV path: B6, decision D1; the files stay at their `LeanNCD/...` paths and
 nothing in `DSL`/`Eval`/`Semantics` imports them, so `import LeanNCD` does NOT reach them: build them by name or via the full gate),
-`JaxExperiment` and `IndexedExecutionExperiment` (the `SemanticCoreSpike` library was retired in B5). **A green default build says nothing about
+`JaxEmit` and `IndexedExecutionExperiment` (the `SemanticCoreSpike` library was retired in B5). **A green default build says nothing about
 JAX emission or the quarantined stack**: the one-command gate is `bash leanncd/scripts/full-build.sh` (builds all six libraries, runs `check-lean-drivers.sh`, and runs `python3 leanncd/scripts/check-build-coverage.py`, which proves every tracked `.lean` file is built, imported, a driver, or in `scripts/build-coverage.allow` with a reason). `python3 leanncd/scripts/check-hygiene.py` (also a `full-build.sh` step) is a ratchet over `LeanNCD/`: no new slice/task/finding IDs in comments, no `#eval`/`#guard`/`run_cmd` in library files, no `unseal`/`semireducible`/`unsafe`/`implemented_by`/`extern`; counts are in `scripts/hygiene.baseline` and may only go down (`--update` locks in a reduction, so a deletion commit updates it). There is no CI.
 
 ### What is and is not proved
@@ -267,7 +267,7 @@ JAX emission or the quarantined stack**: the one-command gate is `bash leanncd/s
 | What the checked backend does NOT support | `../papers/backend_missing_functionality.md` (active inventory) |
 | Source semantics, admission, correspondence, differential checks | `LeanNCD/Semantics/AGENTS.md` (entry modules listed there) |
 | Check or run a Part V reference plan (not `EvalPlan`) | `LeanNCD/Semantics/Plan/Validity.lean` (`checkPlan`), `Plan/Correctness.lean` (`done_correct`) |
-| Emit JAX data and check the Lean drivers after changing a precision default, storage rule or `InputSignature` constructor | `experiments/jax_bridge/README.md`; `bash leanncd/experiments/jax_bridge/check-lean-drivers.sh` (the drivers are outside every Lake target, so `lake build` cannot catch their run-time rejections) |
+| Emit JAX data and check the Lean drivers after changing a precision default, storage rule or `InputSignature` constructor | `jax_emit/README.md`; `bash leanncd/jax_emit/check-lean-drivers.sh` (the drivers are outside every Lake target, so `lake build` cannot catch their run-time rejections) |
 | Indexed categorical experiments | `experiments/indexed_execution/AGENTS.md` |
 | Current sorry/proof status | the files themselves (`grep -rnw sorry LeanNCD`, read the line); `SORRY_INVENTORY.md` is a narrative that is known to be partly stale |
 | The `realize` bridge problem | `realize.md` (partly historical: its `sorry` status lines are out of date; see `Bridge/AGENTS.md`) |

@@ -122,7 +122,7 @@ first node *reads*, the second node can only read the slot the first node just p
 node sums a produced slot with an input slot. The expected full store therefore distinguishes input
 placement (slot 4, not slot 1), node order, and final arithmetic together.
 
-Shared with the JAX affine bridge: `experiments/jax_bridge/EvalPlanAffineSmoke.lean` renders this same
+Shared with the JAX affine bridge: `jax_emit/EvalPlanAffineSmoke.lean` renders this same
 plan as its positional-graph fixture, so the two backends compare on one checked graph rather than two
 hand-built ones. These definitions live here, in a default Lake target, so an `Eval/Plan` field change
 breaks `lake build` rather than only the untargeted bridge driver.

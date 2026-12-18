@@ -2,11 +2,11 @@
  {
   "label": "MAX-L-SCAN",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "match checkJaxScanSupport nodeIndex checked (profile := .booleanReach) with",
   "new": "match checkJaxScanSupport nodeIndex checked (profile := .realOnly) with",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
    "MAX-T1-SCAN: rendering must accept checked max-plus"
@@ -19,7 +19,7 @@
   "old": "let tropical := profile.admitsTropical && (TropicalDir.ofAlgebraFor? kind a.algebra).isSome",
   "new": "let tropical := (TropicalDir.ofAlgebraFor? kind a.algebra).isSome",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
    "MAX-T1-DEFAULT: shared support must remain real-only"

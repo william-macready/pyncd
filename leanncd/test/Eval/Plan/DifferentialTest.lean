@@ -1772,7 +1772,7 @@ Kept OUT of `enumPrograms`, and for a reason distinct from `predicatePrograms`':
 (`PropertyOracle.Gen`) is a GENERATED bounded enumeration whose current size is pinned at `3832`,
 and three separate hard-coded counts read that number — the
 `total == 3832 && accepted == 3832 && rejCounts.isEmpty` guard in this file, the
-`expectedCount := 3832` guard in `experiments/jax_bridge/EvalPlanAffineCorpus.lean`, and that
+`expectedCount := 3832` guard in `jax_emit/EvalPlanAffineCorpus.lean`, and that
 corpus driver's own fatal-on-rejection throw. Folding a scatter statement into the enumeration would
 move its generated size off `3832` and break all three at once. This corpus is therefore a SEPARATE
 list, driven by its own `run_cmd` gate below, exactly as `predicatePrograms` is. -/

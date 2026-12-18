@@ -14,15 +14,15 @@ def main() -> int:
         repo = Path(directory)
         files = {
             "leanncd/lakefile.toml": '[[lean_lib]]\nname = "Core"\n\n'
-                                    '[[lean_lib]]\nname = "JaxExperiment"\nsrcDir = "experiments/jax_bridge"\n'
+                                    '[[lean_lib]]\nname = "JaxEmit"\nsrcDir = "jax_emit"\n'
                                     'globs = ["EvalPlanScatterSmoke"]\n',
             "leanncd/Core/Leaf.lean": "",
             "leanncd/Core/User.lean": "import Core.Leaf\n",
             "leanncd/Core/Other.lean": "",
-            "leanncd/experiments/jax_bridge/EvalPlanScatterSmoke.lean": "import Core.Leaf\n",
-            "leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py": "import helper\n",
-            "leanncd/experiments/jax_bridge/helper.py": "",
-            "leanncd/experiments/jax_bridge/evalplan_affine_runtime.py": "",
+            "leanncd/jax_emit/EvalPlanScatterSmoke.lean": "import Core.Leaf\n",
+            "leanncd/jax_emit/evalplan_scatter_smoke.py": "import helper\n",
+            "leanncd/jax_emit/helper.py": "",
+            "leanncd/jax_emit/evalplan_affine_runtime.py": "",
             "papers/test_mutations.json": json.dumps([
                 {"label": "dependent", "file": "Core/User.lean", "targets": ["+Core.User"]},
                 {"label": "independent", "file": "Core/Other.lean", "targets": ["Core.Other"]},
@@ -56,13 +56,13 @@ def main() -> int:
         assert lines[-1] == "SUMMARY lean 3/3 python 0/1 unknown 1 unmatched 0", lines
         lines = run("papers/test_mutations.json")
         assert "IMPACTED lean papers/test_mutations.json dependent independent unresolved" in lines, lines
-        lines = run("leanncd/experiments/jax_bridge/evalplan_scatter_smoke.py")
+        lines = run("leanncd/jax_emit/evalplan_scatter_smoke.py")
         assert "IMPACTED python papers/test_mutations_python.json python" in lines, lines
-        lines = run("leanncd/experiments/jax_bridge/helper.py")
+        lines = run("leanncd/jax_emit/helper.py")
         assert "IMPACTED python papers/test_mutations_python.json python" in lines, lines
         lines = run("leanncd/Core/Other.lean")
         assert "IMPACTED lean papers/test_mutations.json independent" in lines, lines
-        lines = run("leanncd/experiments/jax_bridge/EvalPlanScatterSmoke.lean")
+        lines = run("leanncd/jax_emit/EvalPlanScatterSmoke.lean")
         assert "IMPACTED python papers/test_mutations_python.json python" in lines, lines
         (repo / "leanncd/Core/Other.lean").write_text("import Batteries.Tactic.OpenPrivate\n")
         lines = run("leanncd/Core/Other.lean")
@@ -85,7 +85,7 @@ def main() -> int:
         reg = repo / "leanncd/scripts/live-manifests.txt"
         reg.parent.mkdir(parents=True, exist_ok=True)
         reg.write_text("papers/test_mutations_python.json | jax\n")
-        lines = run("leanncd/Core/Leaf.lean", "leanncd/experiments/jax_bridge/evalplan_affine_runtime.py")
+        lines = run("leanncd/Core/Leaf.lean", "leanncd/jax_emit/evalplan_affine_runtime.py")
         assert not any("test_mutations.json" in x for x in lines), ("history manifest selected", lines)
         assert "IMPACTED python papers/test_mutations_python.json python" in lines, lines
         print("live registry: unlisted (history) manifests are not selected")

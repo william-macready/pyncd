@@ -2,107 +2,107 @@
  {
   "label": "JN-T1-01 (include table in reversed row-major order)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "new": "      | .ok inc => return some (coords.reverse.map fun c => if inc c then 1 else 0)",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1438:0: Expression",
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1450:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1438:0: Expression",
+   "error: jax_emit/EvalPlanCodegenTest.lean:1450:0: Expression"
   ]
  },
  {
   "label": "JN-T1-02 (include table inverted: masked coordinates included)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "new": "      | .ok inc => return some (coords.map fun c => if inc c then 0 else 1)",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1438:0: Expression",
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1450:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1438:0: Expression",
+   "error: jax_emit/EvalPlanCodegenTest.lean:1450:0: Expression"
   ]
  },
  {
   "label": "JN-T1-03 (axiswise function names swapped: softmax <-> normalize)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "  | .softmax => \"softmax\" | .normalize => \"normalize\" | .l2normalize => \"l2normalize\"",
   "new": "  | .softmax => \"normalize\" | .normalize => \"softmax\" | .l2normalize => \"l2normalize\"",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1438:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1438:0: Expression"
   ]
  },
  {
   "label": "JN-T1-04 (the include key dropped: a masked step renders as unmasked)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "    | some t => \", \\\"include\\\": \" ++ pyNatListLit t",
   "new": "    | some _ => \"\"",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1438:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1438:0: Expression"
   ]
  },
  {
   "label": "JN-T1-05 (pointwise function names swapped: relu <-> sigmoid)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "  | .relu => \"relu\" | .sigmoid => \"sigmoid\"",
   "new": "  | .relu => \"sigmoid\" | .sigmoid => \"relu\"",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1433:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1433:0: Expression"
   ]
  },
  {
   "label": "JN-T1-06 (affineReference refuses pointwise and axiswise steps again)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "    | .pointwise p => entries := entries.push (renderPointwiseNode p)\n    | .axiswise a => entries := entries.push (← renderAxiswiseNode ni a)\n    | .scan sc => entries := entries.push (← renderScanNode ni sc)",
   "new": "    | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1433:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1433:0: Expression"
   ]
  },
  {
   "label": "JN-T1-07 (axis_pos always rendered as 0)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "    \", \\\"axis_pos\\\": \" ++ toString a.raw.axisPos ++",
   "new": "    \", \\\"axis_pos\\\": \" ++ toString 0 ++",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1438:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1438:0: Expression"
   ]
  },
  {
   "label": "JN-T1-08 (a mask the worker refuses fails open: rendered unmasked)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "new": "      | .error _ => return none\n      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1468:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1468:0: Expression"
   ]
  }
 ]

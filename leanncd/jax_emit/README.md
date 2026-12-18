@@ -1,6 +1,8 @@
-# Lean-JAX bridge experiments
+# JAX emission (`JaxEmit`): generator, drivers and differential runners
 
-This directory holds six isolated experiment runners, none of which changes LeanNCD's dependencies
+This directory is production code in the gated, non-default `JaxEmit` library (decision D6; it was
+`experiments/jax_bridge`, library `JaxExperiment`). The oldest sections below still describe the first
+runners as "experiments". It holds six isolated runners, none of which changes LeanNCD's dependencies
 or toolchain:
 
 - **`run.sh`**: upstream `NetSpec` -> generated JAX. Evaluates the
@@ -24,17 +26,17 @@ or toolchain:
 
 Alongside the JAX runners, **`run-evalplan-logic.sh`** checks Lean-side Viterbi/max-plus scores and
 Boolean reachability. It needs only Python's standard library, not the JAX environment. Run from
-the repository root with `bash leanncd/experiments/jax_bridge/run-evalplan-logic.sh`.
+the repository root with `bash leanncd/jax_emit/run-evalplan-logic.sh`.
 The driver pins max-plus and Boolean-reachability rendering acceptance. The original runner
 still executes only the Lean workers and the independent standard-library oracles.
 For JAX max-plus and Boolean-reachability execution, use
-`python3 leanncd/experiments/jax_bridge/run-evalplan-maxplus.py --python /path/to/jax/python`.
+`python3 leanncd/jax_emit/run-evalplan-maxplus.py --python /path/to/jax/python`.
 This separate runner generates checked/source fixtures and verifies both precisions without installing
 dependencies; the selected interpreter must already provide the experiment's JAX environment.
 
 Plus one Lean-only check, not a runner:
 
-- **`check-lean-drivers.sh [STRIDE]`**: builds `LeanNCD JaxExperiment Tests`, then runs the eight Lean
+- **`check-lean-drivers.sh [STRIDE]`**: builds `LeanNCD JaxEmit Tests`, then runs the eight Lean
   generators (`EvalPlanSmoke`, `EvalPlanAffineSmoke`, `EvalPlanAffineCorpus`, `EvalPlanAffineSmoke32`,
   `EvalPlanScatterSmoke`, `EvalPlanNonlinSmoke`, `EvalPlanMaxPlusSmoke`, `EvalPlanLogicSmoke`) into a temp directory and fails if any exits non-zero. No Python, no JAX. The drivers are outside every
   Lake target, and a change to a precision default or to an `InputSignature` constructor breaks them at
@@ -137,7 +139,7 @@ with ordered factor, reduction, and term folds; it does not use `einsum` or a tr
 `run-evalplan-affine.sh` checks 20 curated fixtures eagerly and under JIT. These supply semantics
 outside the generated grammar: negative-coordinate invalidity, zero-coefficient rows, zero extents,
 empty factors, and empty terms. `run-evalplan-affine-corpus.sh` explicitly builds `LeanNCD`, `Tests`, and the
-non-default `JaxExperiment` target, then generates and checks every corpus case and every
+non-default `JaxEmit` target, then generates and checks every corpus case and every
 materialized output. The generated `.cache/` artifacts remain ignored.
 
 Measured on the JAX CPU backend, 2026-08-10 and re-measured 2026-08-12:
@@ -155,7 +157,7 @@ Measured on the JAX CPU backend, 2026-08-10 and re-measured 2026-08-12:
 The 2026-08-12 re-measurement followed a driver repair. Wave F F1 added `TermPlan.contextPos` and
 `AssignPlan.contextShape`, and the hand-built plan literals in `EvalPlanAffineSmoke.lean` were
 positional anonymous constructors of the pre-F1 arity, so they stopped compiling. Because the drivers
-belong to no Lake target (`JaxExperiment` globs only `EvalPlanCodegen`, `JaxFixtures`, `EvalPlanCodegenTest` and three scan emit tests; the drivers are not in it), `lake build` stayed green and
+belong to no Lake target (`JaxEmit` globs only `EvalPlanCodegen`, `JaxFixtures`, `EvalPlanCodegenTest` and three scan emit tests; the drivers are not in it), `lake build` stayed green and
 both affine runners were silently unrunnable. The literals now use named-field syntax like the
 `KernelDenseTest` fixtures, which survives field additions. **Run the runners after any change to
 `Eval/Plan` types — a green `lake build` does not typecheck these drivers.**
@@ -661,7 +663,7 @@ the fixture's inputs in numpy, never from a view's own outputs.
 
 Run: `./run-evalplan-nonlin.sh` (and `./run-evalplan-scatter.sh`) first. The generated `.cache` modules go
 stale, and a Python mutation manifest runs against whatever is there. Then, from the repository root:
-`leanncd/experiments/jax_bridge/mutation_python_manifest.py papers/semantics/jax_scan_mutations_python.json`
+`leanncd/jax_emit/mutation_python_manifest.py papers/semantics/jax_scan_mutations_python.json`
 (runtime, 6 entries) and `leanncd/scripts/mutation-manifest.sh leanncd papers/semantics/jax_scan_mutations_post.json`
 (Lean gate and emitter, 11 entries; add `--check` first to validate the pins without building).
 The Python runner takes `--control end`: no per-entry control re-run, one control per verifier at the end
@@ -841,7 +843,7 @@ The completed smoke plan was verified on 2026-08-10 with:
 The final validation commands were:
 
 ```bash
-cd leanncd/experiments/jax_bridge
+cd leanncd/jax_emit
 ./run-evalplan.sh
 ./run-evalplan-affine.sh
 ./run-evalplan-affine-corpus.sh

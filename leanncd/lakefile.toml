@@ -161,14 +161,16 @@ globs = ["Base.StTest", "Base.BrTest", "Base.BrWiringTest",
          "Acset.FixtureTest",
          "DSL.Pipeline.RouteFragmentCorpusTest"]
 
-# Non-default experimental JAX-bridge codegen library. Deliberately absent from
-# `defaultTargets`: it only builds when explicitly requested (`lake build JaxExperiment`, as the
-# `run-evalplan*.sh` runners do). Builds ONLY the reusable code generator `EvalPlanCodegen`; the
-# executable drivers (`EvalPlanSmoke`, `EvalPlanAffineSmoke`, `BridgeSmoke`) are compiled ad hoc via
-# `lake env lean --run` and are not part of any library. No JAX dependency, no production import.
+# Non-default JAX emission library (production code, gated: `full-build.sh` builds it; D6 in
+# docs/refactor_program.md). Deliberately absent from `defaultTargets`: it only builds when
+# explicitly requested (`lake build JaxEmit`, as the `run-evalplan*.sh` runners do). Builds ONLY the
+# code generator `EvalPlanCodegen`, its shared fixtures and generator tests; the executable drivers
+# (`EvalPlanSmoke`, `EvalPlanAffineSmoke`, `BridgeSmoke`) are compiled ad hoc via
+# `lake env lean --run` and are not part of any library. Nothing in the default build imports it, and
+# it has no JAX dependency (the Python runners that execute its output do).
 [[lean_lib]]
-name = "JaxExperiment"
-srcDir = "experiments/jax_bridge"
+name = "JaxEmit"
+srcDir = "jax_emit"
 globs = ["EvalPlanCodegen", "JaxFixtures", "EvalPlanCodegenTest", "ScanAffineEmitTest", "ScanIversonRefusalTest",
          "ScanEmptyBaseTest"]
 

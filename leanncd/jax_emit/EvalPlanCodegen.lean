@@ -34,7 +34,7 @@ them (plan "Two explicit lowerings"):
   refused, and the `.maxPlus` profile admits exactly the tropical statements. No `einsum`/`jnp.sum`/tree
   reduction is used on this path.
 
-Kept out of the default build (registered only in the non-default `JaxExperiment` `lean_lib`), no
+Kept out of the default build (registered only in the non-default `JaxEmit` `lean_lib`), no
 `LeanNCD` public API touched, no JAX dependency added to this project's toolchain. This module
 imports only production `LeanNCD` modules.
 -/
@@ -270,7 +270,7 @@ def labelTable : Array Char := "abcdefghijklmnopqrstuvwxyz".toList.toArray
 
 -- Drift guard: `Executable.lean`'s `validateEinsum` certifies exactly the ranks this table can
 -- label, using its own mirrored `einsumLabelLimit` (it cannot import this experimental module —
--- `experiments/jax_bridge` depends on `LeanNCD`, never the reverse). If this table ever grows or
+-- `jax_emit` depends on `LeanNCD`, never the reverse). If this table ever grows or
 -- shrinks, the two must be changed together or the validator would start certifying a rank
 -- `lowerTerm` rejects (or rejecting one it renders).
 #guard labelTable.size == einsumLabelLimit
@@ -1054,7 +1054,7 @@ def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
     Boolean-source reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors
     lowered to include tables, here and in real and tropical nodes) are rendered.
     `{"name", "kind": "assign", "assign", "store", "expected"}`. The one assign-fixture builder
-    every `jax_bridge` driver needs — shared here, on `EvalPlanCodegen`, so a new driver can call it
+    every `jax_emit` driver needs — shared here, on `EvalPlanCodegen`, so a new driver can call it
     directly instead of re-deriving the same check→run→render sequence. -/
 def buildAssignFixture (name : String) (sigs : Array TensorSignature) (a : AssignPlan)
     (store : Array DenseTensor) : IO String := do

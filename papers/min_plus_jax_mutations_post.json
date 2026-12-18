@@ -30,11 +30,11 @@
   {
     "label": "E-c (tropicalAlgebraTag: min renders the max-plus tag)",
     "task": "MP",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  | .min => \"min_plus\"\n",
     "new": "  | .min => \"max_plus\"\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "MAX-T1-SCAN-MIN: rendering must accept checked min-plus",
@@ -46,11 +46,11 @@
   {
     "label": "E-d (tropicalSemantics: min renders the max-plus semantics)",
     "task": "MP",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  | .min => \"ordered_min_plus_v1\"\n",
     "new": "  | .min => \"ordered_max_plus_v1\"\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "MAX-T1-SCAN-MIN: rendering must accept checked min-plus",
@@ -62,11 +62,11 @@
   {
     "label": "E-e (stateInitMarker: a posInf state renders as zero)",
     "task": "MP",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  | .posInf => \"pos_inf\"\n",
     "new": "  | .posInf => \"zero\"\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "MAX-T1-SCAN-MIN: rendering must accept checked min-plus",
@@ -81,7 +81,7 @@
     "old": "  TropicalDir.all.find? fun d => alg == d.algebra .float64",
     "new": "  [TropicalDir.max].find? fun d => alg == d.algebra .float64",
     "targets": [
-      "JaxExperiment",
+      "JaxEmit",
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
@@ -129,7 +129,7 @@
     "new": "  | .realOnly => true\n  | .maxPlus => true\n",
     "targets": [
       "Eval.Plan.ExecutableTest",
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "ExecutableTest.lean:665:0: Expression",
@@ -161,11 +161,11 @@
   {
     "label": "E-h (tropicalAlgebraTag: max renders the min-plus tag)",
     "task": "MP",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  | .max => \"max_plus\"\n",
     "new": "  | .max => \"min_plus\"\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
@@ -176,11 +176,11 @@
   {
     "label": "E-i (tropicalSemantics: max renders the min-plus semantics)",
     "task": "MP",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  | .max => \"ordered_max_plus_v1\"\n",
     "new": "  | .max => \"ordered_min_plus_v1\"\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
@@ -195,7 +195,7 @@
     "old": "initValue == .zero || initValue == algebraStateInit alg",
     "new": "initValue == .zero || initValue == .negInf",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "ScanEmptyBaseTest.lean:147:0: Expression",
@@ -216,7 +216,7 @@
     "old": "!(initValue == .zero || initValue == algebraStateInit alg)",
     "new": "!(initValue == algebraStateInit alg)",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "ScanEmptyBaseTest.lean:143:0: Expression",
@@ -233,7 +233,7 @@
     "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext .maxPlus\n",
     "targets": [
       "Eval.Plan.ExecutableTest",
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "ExecutableTest.lean:1686:0: Expression",
@@ -251,7 +251,7 @@
     "old": "initValue == .zero || initValue == algebraStateInit alg",
     "new": "initValue == .zero || initValue != .zero",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "ScanEmptyBaseTest.lean:147:0: Expression",
@@ -267,7 +267,7 @@
     "old": "(k.isTropical && a != k)",
     "new": "(k == .maxPlus && a != k)",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "ScanIversonRefusalTest.lean:243:0: Expression"

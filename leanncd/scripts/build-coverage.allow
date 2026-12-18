@@ -1,7 +1,7 @@
 # Tracked .lean files that no lib builds and no driver script runs, each with the reason it is kept.
 # Format: path | reason. check-build-coverage.py fails on a stale entry (file gone, or now built).
-experiments/jax_bridge/BridgeSmoke.lean | driver in no lib and not run by check-lean-drivers.sh; parked (assessment F2)
-experiments/jax_bridge/ScalingProbe.lean | probe run by hand via run-scaling-probe.sh; not a regression gate
+jax_emit/BridgeSmoke.lean | driver in no lib and not run by check-lean-drivers.sh; parked (assessment F2)
+jax_emit/ScalingProbe.lean | probe run by hand via run-scaling-probe.sh; not a regression gate
 experiments/indexed_execution/IndexedRankedWitnessAudit.lean | #check audit script, run by hand (frozen experiment, D7)
 experiments/indexed_execution/IndexedRankedWitnessStage2Audit.lean | #check audit script, run by hand (frozen experiment, D7)
 spikes/AxisABoundaryProbe.lean | evidence for papers/pre_scatter_backend_audit.md; superseded, can rot (AGENTS.md)

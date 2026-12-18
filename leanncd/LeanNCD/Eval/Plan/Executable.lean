@@ -106,7 +106,7 @@ namespace LeanNCD.Eval.Plan
 
     Both reference claims are MEASURED on XLA CPU, not proved, and for normal-range values only:
     XLA flushes subnormals to zero, and under `jax.jit` drops a `+0` reduction seed (a `-0` then
-    survives where the left fold gives `+0`). See `experiments/jax_bridge/README.md`.
+    survives where the left fold gives `+0`). See `jax_emit/README.md`.
 -/
 inductive ExecutionEvidence where
   | orderedReference64 : ExecutionEvidence
@@ -432,7 +432,7 @@ private def checkJaxAssignSupportCtx (sigs : Array TensorSignature) (nodeIndex :
     `allowUnary` defaults to `false`; see `jaxAssignSupported`.
 
     This is the one helper both the production validators here and the experimental renderers /
-    candidate conversions in `experiments/jax_bridge/EvalPlanCodegen.lean` call; the latter maps its
+    candidate conversions in `jax_emit/EvalPlanCodegen.lean` call; the latter maps its
     result into that module's own `JaxCodegenError` vocabulary. -/
 def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedAssignPlan) (allowUnary : Bool := false)
@@ -513,7 +513,7 @@ private def jaxSupportOk (sigs : Array TensorSignature) (checked : CheckedAssign
     (`inBoundsPerDim`), or record `0`/`false`. Byte-for-byte the same fold as
     `EvalPlanCodegen.lean`'s `buildFactorTable` (the exact primitive `loweringToAffineTableCandidate`
     calls to build a candidate's table in the first place) — duplicated here, not imported, because
-    `experiments/jax_bridge` depends on `LeanNCD`, not the reverse, so this production module cannot
+    `jax_emit` depends on `LeanNCD`, not the reverse, so this production module cannot
     import that experimental one. This is the semantic source `validateAffineTable` below checks a
     candidate's stored table AGAINST, not merely a shape/bounds sanity check on the stored table
     itself. -/
@@ -581,7 +581,7 @@ def validateAffineTable (sigs : Array TensorSignature)
     than one nonzero entry).
 
     Deliberately a PRIVATE, production-local copy of `EvalPlanCodegen.lean`'s `rowProjectionTarget`
-    rather than an import of it: `experiments/jax_bridge` depends on `LeanNCD`, never the reverse, so
+    rather than an import of it: `jax_emit` depends on `LeanNCD`, never the reverse, so
     importing the experimental recognizer here would invert the dependency direction. Same
     duplicate-for-dependency-direction rationale as `recomputeAffineFactorTable` above (which mirrors
     that module's `buildFactorTable`), and the same consequence: this copy is the SEMANTIC SOURCE
@@ -638,7 +638,7 @@ def einsumStorageAdmitted : LeanNCD.StorageKind → Bool
     subscript alphabet (`EvalPlanCodegen.lean`'s `labelTable`, `'a'`–`'z'`).
 
     Mirrored here rather than imported, for the same dependency-direction reason as
-    `rowProjectionPosition`/`recomputeAffineFactorTable` (`experiments/jax_bridge` depends on
+    `rowProjectionPosition`/`recomputeAffineFactorTable` (`jax_emit` depends on
     `LeanNCD`, never the reverse) — but PUBLIC, unlike those two, precisely so the emitter can pin
     its own table against it (`#guard labelTable.size == einsumLabelLimit`) rather than letting the
     two drift apart silently. -/
@@ -694,7 +694,7 @@ private def einsumTermRenderable (term : TermPlan) : Bool :=
     not drift: `validateEinsum` below (which only needs the yes/no) and `EvalPlanCodegen.lean`'s
     `lowerAssign` (which must REJECT the mismatch it would otherwise render happily, with a located
     error naming the offending factor/dimension/position). The emitter calls this recomputation
-    rather than growing a third private copy of it — `experiments/jax_bridge` depends on `LeanNCD`,
+    rather than growing a third private copy of it — `jax_emit` depends on `LeanNCD`,
     never the reverse, so that direction is the only one available and it is also the right one: one
     recomputation, one answer, no possibility of the validator and the emitter disagreeing about
     which candidates have compatible extents.

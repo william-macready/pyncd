@@ -3,10 +3,10 @@
 # a summary and exits non-zero if any step failed.
 #
 #   1. build-coverage   every tracked .lean file is built, imported, a driver, or allow-listed
-#   2. lake build       LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxExperiment
+#   2. lake build       LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxEmit
 #                       IndexedExecutionExperiment (explicit targets; a bare
 #                       `lake build` would build only the defaults and miss the gated libraries)
-#   3. lean drivers     experiments/jax_bridge/check-lean-drivers.sh (runs the eight generators)
+#   3. lean drivers     jax_emit/check-lean-drivers.sh (runs the eight generators)
 #   4. live-manifests   every live mutation manifest (scripts/live-manifests.txt) still anchors on the source
 #   5. hygiene          ratcheted lint (check-hygiene.py): no new process markers, library #guard/#eval, or escape hatches
 #
@@ -47,8 +47,8 @@ step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
   step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests
 else
-  step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxExperiment IndexedExecutionExperiment
-  step lean-drivers bash "$ROOT/experiments/jax_bridge/check-lean-drivers.sh"
+  step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxEmit IndexedExecutionExperiment
+  step lean-drivers bash "$ROOT/jax_emit/check-lean-drivers.sh"
 fi
 
 echo

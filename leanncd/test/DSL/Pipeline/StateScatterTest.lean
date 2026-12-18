@@ -9,7 +9,7 @@ minus the iteration slot plus a plain commit over the state's own declared axes.
 that nothing admitted before moves: a single-axis strided state row, a non-real-sum state, and a program
 with no state scatter keep their statements; a user name equal to the generated one forces a longer one.
 Values are pinned at the Eval/JAX level by the `state_scatter_*` fixtures in
-`experiments/jax_bridge/EvalPlanNonlinSmoke.lean`. -/
+`jax_emit/EvalPlanNonlinSmoke.lean`. -/
 
 namespace LeanNCD.StateScatterTest
 open LeanNCD
@@ -69,7 +69,7 @@ private def slotKinds (s : Stmt) : List String :=
     | .free _ => "free" | .freeNorm _ => "freeNorm" | .iterAt .. => "iterAt"
     | .iterNext _ => "iterNext" | .affine _ => "affine"
 
--- Donor: `strideScanProg` (`experiments/jax_bridge/EvalPlanNonlinSmoke.lean`).
+-- Donor: `strideScanProg` (`jax_emit/EvalPlanNonlinSmoke.lean`).
 /-- A transposed-convolution style write straight into the state: `Z[2*p + k, c, t +1]` names two axes. -/
 def upState : TLProgram := tlprog!{
   iter t = 3

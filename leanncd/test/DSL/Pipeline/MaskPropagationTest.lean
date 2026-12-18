@@ -9,7 +9,7 @@ mask appended as its single `Factor.iverson` (whole, so a windowed mask is propa
 negative cases pin the identity-elsewhere property by comparing the statement list after the pass to the
 statement list before it (the pass applied to the pre-pass `ScanProgram`), so a no-op is asserted, not
 assumed. Values and the checker's verdicts are pinned at the Eval level in
-`experiments/jax_bridge/ScanIversonRefusalTest.lean`. -/
+`jax_emit/ScanIversonRefusalTest.lean`. -/
 
 namespace LeanNCD.MaskPropagationTest
 open LeanNCD
@@ -76,7 +76,7 @@ private def untouched (p : TLProgram) (c : String) (scan : Bool) : Bool :=
       termsOf (stmtsOf post.stmts) c == termsOf (stmtsOf pre.stmts) c
   | _, _ => false
 
--- Donor: `kvNatGuarded` / `kvNatUnguarded` (`experiments/jax_bridge/ScanIversonRefusalTest.lean`).
+-- Donor: `kvNatGuarded` / `kvNatUnguarded` (`jax_emit/ScanIversonRefusalTest.lean`).
 /-- Natural softmax KV cache whose value read carries the user's own `[s ≤ t]` guard. -/
 def kvGuarded : TLProgram := tlprog!{
   iter t = 6

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-LEANNCD_ROOT=$(cd "$HERE/../.." && pwd)
+LEANNCD_ROOT=$(cd "$HERE/.." && pwd)
 CACHE_DIR="$HERE/.cache"
 GENERATED="$CACHE_DIR/generated_evalplan_affine_smoke.py"
 LAKE="${LAKE:-$HOME/.elan/bin/lake}"
@@ -24,14 +24,14 @@ fi
 
 mkdir -p "$CACHE_DIR"
 
-# Build LeanNCD (production), the non-default JaxExperiment codegen library, and Tests (the affine
+# Build LeanNCD (production), the non-default JaxEmit codegen library, and Tests (the affine
 # smoke reuses the public `Eval.Plan.KernelDenseTest` checked-kernel fixtures), then generate the
 # static affine plan data. Building through Elan from LeanNCD's own toolchain root; stays inside the
 # already-warm project (no upstream clone, no cold Mathlib build).
 (
   cd "$LEANNCD_ROOT"
   "$LAKE" build LeanNCD
-  "$LAKE" build JaxExperiment
+  "$LAKE" build JaxEmit
   "$LAKE" build Tests
   "$LAKE" env lean --run "$HERE/EvalPlanAffineSmoke.lean" "$GENERATED"
 )

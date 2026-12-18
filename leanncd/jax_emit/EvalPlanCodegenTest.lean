@@ -7,8 +7,8 @@ import JaxFixtures
 
 The `#guard`s that pin `EvalPlanCodegen` (candidate routing, the support gates, the located
 rejections, scatter / pointwise / axiswise / scan / Boolean-reach rendering). They were embedded in
-the generator before refactor-program B7. This module lives in the non-default `JaxExperiment`
-library, so the guards run only under `lake build JaxExperiment` (the full gate).
+the generator before refactor-program B7. This module lives in the non-default `JaxEmit`
+library, so the guards run only under `lake build JaxEmit` (the full gate).
 -/
 
 namespace JaxBridge
@@ -19,8 +19,8 @@ open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
 
 Exercises the real (non-`sorry`) lowering + validation functions of `EvalPlanCodegen` against a minimal
 identity-copy fixture (`Y[i] := X[i]`, `JaxFixtures.idAssign`), built the same way `test/Eval/Plan/KernelDenseTest.lean`
-builds its own. This file lives in the non-default `JaxExperiment` library, so these `#guard`s only
-run under `lake build JaxExperiment`, not the default `lake build` — mirroring
+builds its own. This file lives in the non-default `JaxEmit` library, so these `#guard`s only
+run under `lake build JaxEmit`, not the default `lake build` — mirroring
 `Eval.Plan.ExecutableTest`'s own hand-built fixtures (which cannot reach these functions, since that
 default-build test module deliberately does not import this experimental library).
 -/

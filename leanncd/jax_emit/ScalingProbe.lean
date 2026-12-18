@@ -8,7 +8,7 @@ One-off measurement for `papers/jax_evalplan_architecture.md` §7.6 row 2: how b
 affine table for one mid-sized contraction, and how long does Lean take to check, Dense-verify, and
 render it? Renders `Eval.Plan.KernelDenseTest.scalingProbePlan` (a 64x64, 4,096-coordinate
 `Y[i] := Σⱼ W[i,j]·x[j]`, checked and Dense-verified in `Tests`, part of the default build) via
-`EvalPlanCodegen.buildAssignFixture` — the one assign-fixture builder every `jax_bridge` driver
+`EvalPlanCodegen.buildAssignFixture` — the one assign-fixture builder every `jax_emit` driver
 shares — into the same one-fixture-per-entry `FIXTURES` module shape `EvalPlanAffineSmoke.lean` uses,
 so `evalplan_affine_runtime.py` can run it unchanged. The printed timing spans `buildAssignFixture`'s
 whole `checkAssign`/`runDenseAssign`/`renderAffineAssign` sequence, not table-rendering alone — the

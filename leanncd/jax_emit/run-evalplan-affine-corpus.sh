@@ -3,7 +3,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-LEANNCD_ROOT=$(cd "$HERE/../.." && pwd)
+LEANNCD_ROOT=$(cd "$HERE/.." && pwd)
 CACHE_DIR="$HERE/.cache"
 GENERATED="$CACHE_DIR/generated_evalplan_affine_corpus.py"
 CURATED="$CACHE_DIR/generated_evalplan_affine_smoke.py"
@@ -28,9 +28,9 @@ mkdir -p "$CACHE_DIR"
 (
   cd "$LEANNCD_ROOT"
   # Every dependency is named explicitly. In particular, importing PropertyOracle.Gen requires
-  # Tests and importing EvalPlanCodegen requires the non-default JaxExperiment library; never call
+  # Tests and importing EvalPlanCodegen requires the non-default JaxEmit library; never call
   # bare `lake build` here, which would leak through defaultTargets.
-  "$LAKE" build LeanNCD Tests JaxExperiment
+  "$LAKE" build LeanNCD Tests JaxEmit
 )
 
 START_NS=$("$PYTHON" -c 'import time; print(time.perf_counter_ns())')
