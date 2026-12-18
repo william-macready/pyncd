@@ -2,6 +2,7 @@ import LeanNCD.Eval.Entry
 import LeanNCD.DSL.Compile
 import LeanNCD.Eval.Plan.Adapter32
 import EvalPlanCodegen
+import JaxFixtures
 import Eval.PropertyOracle.Gen
 import Eval.Plan.KernelDense32Test
 import Eval.Plan.EvalPlan32Test

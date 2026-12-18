@@ -2,6 +2,7 @@ import LeanNCD.Eval.Entry
 import LeanNCD.DSL.Compile
 import LeanNCD.Eval.Plan.Adapter32
 import EvalPlanCodegen
+import Batteries.Tactic.OpenPrivate
 
 /-!
 # `renderScanNode` structural pins on the two-layer transformer scan
@@ -17,6 +18,8 @@ namespace ScanAffineEmitTest
 
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
 open JaxBridge
+-- `renderScanBlockNodes` is private to the generator; pin (a) below needs the per-block node array.
+open private renderScanBlockNodes from EvalPlanCodegen
 
 def zeros (shape : List Nat) : DenseTensor :=
   ⟨shape, Array.replicate (shape.foldl (· * ·) 1) 0.0⟩

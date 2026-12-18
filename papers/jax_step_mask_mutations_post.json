@@ -6,7 +6,7 @@
     "old": "    for ctx in stepCtxs.getD [] do\n      match axiswiseIncluded a ctx with\n      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n      | .ok inc => out := out ++ coords.map fun c => if inc c then 1 else 0",
     "new": "    for c in coords do\n      for ctx in stepCtxs.getD [] do\n        match axiswiseIncluded a ctx with\n        | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n        | .ok inc => out := out.push (if inc c then 1 else 0)",
     "targets": [
-      "EvalPlanCodegen"
+      "EvalPlanCodegenTest"
     ],
     "expect": [
       "buildAxiswiseInclude 5 stepAwareStep (some [[0], [2]])"
@@ -19,7 +19,7 @@
     "old": "      match axiswiseIncluded a ctx with",
     "new": "      match axiswiseIncluded a (ctx.map fun _ => 0) with",
     "targets": [
-      "EvalPlanCodegen"
+      "EvalPlanCodegenTest"
     ],
     "expect": [
       "buildAxiswiseInclude 5 stepAwareStep (some [[0], [2]])"
@@ -32,7 +32,7 @@
     "old": "    if a.maskContextRank == 0 then\n",
     "new": "    if true then\n",
     "targets": [
-      "EvalPlanCodegen"
+      "EvalPlanCodegenTest"
     ],
     "expect": [
       "buildAxiswiseInclude 5 stepAwareStep (some [[0], [2]])"

@@ -103,8 +103,8 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:2209:0: Expression",
-      "EvalPlanCodegen.lean:2222:0: Expression"
+      "EvalPlanCodegenTest.lean:1042:0: Expression",
+      "EvalPlanCodegenTest.lean:1055:0: Expression"
     ]
   },
   {
@@ -117,7 +117,7 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:2221:0: Expression"
+      "EvalPlanCodegenTest.lean:1055:0: Expression"
     ]
   },
   {
@@ -130,7 +130,7 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:2221:0: Expression"
+      "EvalPlanCodegenTest.lean:1055:0: Expression"
     ]
   },
   {
@@ -143,8 +143,8 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:2237:0: Expression",
-      "EvalPlanCodegen.lean:2257:0: Expression"
+      "EvalPlanCodegenTest.lean:1070:0: Expression",
+      "EvalPlanCodegenTest.lean:1090:0: Expression"
     ]
   },
   {
@@ -157,7 +157,7 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:1162:25: Type mismatch"
+      "EvalPlanCodegen.lean:1218:25: Type mismatch"
     ]
   },
   {
@@ -170,7 +170,7 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:2362:0: Expression"
+      "EvalPlanCodegenTest.lean:1191:0: Expression"
     ]
   },
   {
@@ -183,7 +183,7 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:2388:0: Expression"
+      "EvalPlanCodegenTest.lean:1218:0: Expression"
     ]
   },
   {
@@ -196,8 +196,8 @@
       "JaxExperiment"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:1758:0: Expression",
-      "EvalPlanCodegen.lean:2458:0: Expression"
+      "EvalPlanCodegenTest.lean:527:0: Expression",
+      "EvalPlanCodegenTest.lean:1205:0: Expression"
     ]
   }
 ]

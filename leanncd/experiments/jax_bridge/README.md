@@ -155,7 +155,7 @@ Measured on the JAX CPU backend, 2026-08-10 and re-measured 2026-08-12:
 The 2026-08-12 re-measurement followed a driver repair. Wave F F1 added `TermPlan.contextPos` and
 `AssignPlan.contextShape`, and the hand-built plan literals in `EvalPlanAffineSmoke.lean` were
 positional anonymous constructors of the pre-F1 arity, so they stopped compiling. Because the drivers
-belong to no Lake target (`JaxExperiment` globs only `EvalPlanCodegen` and three scan emit tests; the drivers are not in it), `lake build` stayed green and
+belong to no Lake target (`JaxExperiment` globs only `EvalPlanCodegen`, `JaxFixtures`, `EvalPlanCodegenTest` and three scan emit tests; the drivers are not in it), `lake build` stayed green and
 both affine runners were silently unrunnable. The literals now use named-field syntax like the
 `KernelDenseTest` fixtures, which survives field additions. **Run the runners after any change to
 `Eval/Plan` types — a green `lake build` does not typecheck these drivers.**
@@ -707,7 +707,7 @@ missing `tag`/`real_to_bool: false` or carrying `bool_to_tropical`, and a node w
 reads still carry `real_to_bool`/`bool_to_tropical`. It does not catch TOTAL loss of the Boolean metadata: a node with
 `algebra`, `semantics` and every read key stripped is a valid real record (with an Iverson factor too since the Iverson lift) and runs as sum-product
 (observed: two empty-factor terms give `2.0` where the Boolean node gives `1.0`; a one-read term over three ones gives
-`3.0`). That case is guarded by the emitter (the `idIversonAssign` donor pin in `EvalPlanCodegen.lean`, plus the `BR-T2-NO-BOOLEAN-NODE-META` and
+`3.0`). That case is guarded by the emitter (the `idIversonAssign` donor pin (fixture in `JaxFixtures.lean`, guards in `EvalPlanCodegenTest.lean`), plus the `BR-T2-NO-BOOLEAN-NODE-META` and
 `BR-T2-NO-BOOLEAN-READ-TAG` mutants), not by the runtime. Gradients through Boolean nodes are unsupported and untested.
 
 **Runner counts** (as of the Iverson-lift slice; the min-plus slice's counts are in "Min-plus on JAX" below), per precision (the same in binary64 and binary32): 72 checked views (eight
