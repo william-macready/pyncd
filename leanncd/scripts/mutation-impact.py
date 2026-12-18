@@ -29,7 +29,7 @@ class Dependencies:
     def __init__(self, repo: Path):
         self.repo = repo
         self.lean = repo / "leanncd"
-        self.jax = self.lean / "experiments/jax_bridge"
+        self.jax = self.lean / "jax_emit"
         self.tracked = set(self.git("ls-files", "-z").split("\0")) - {""}
         self.libs = tomllib.loads((self.lean / "lakefile.toml").read_text())["lean_lib"]
 

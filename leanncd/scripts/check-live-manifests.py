@@ -2,7 +2,7 @@
 """Gate: every LIVE mutation manifest (scripts/live-manifests.txt) still anchors on the current source.
 
 Lean manifests: `mutation-manifest.sh --check` (schema, files, every `old` occurs exactly once; no build).
-Python manifests (`*_python.json`, run by experiments/jax_bridge/mutation_python_manifest.py, which has no
+Python manifests (`*_python.json`, run by jax_emit/mutation_python_manifest.py, which has no
 check mode): the same file/`old`-exactly-once test, done here. Lean manifests' located `expect` strings
 (`File.lean:LINE:COL: Kind`) are also checked against the current tree (`check_expects`). History manifests (every other
 `papers/**/*mutations*.json`) are not examined. Exit 1 on any failure.
@@ -22,7 +22,7 @@ import live_manifests  # noqa: E402
 
 
 def check_python(repo: Path, manifest: Path) -> list[str]:
-    jax = repo / "leanncd/experiments/jax_bridge"
+    jax = repo / "leanncd/jax_emit"
     errs = []
     for i, e in enumerate(json.loads(manifest.read_text())):
         f = jax / e["file"]

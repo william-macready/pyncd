@@ -2,11 +2,11 @@
  {
   "label": "JS-T1-01 (placement table off by one)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "idxs := idxs.push (flatIndex destShape (dc.map Int.toNat))",
   "new": "idxs := idxs.push (flatIndex destShape (dc.map Int.toNat) + 1)",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
    "EvalPlanCodegenTest.lean:1307:0: Expression",
@@ -17,11 +17,11 @@
  {
   "label": "JS-T1-02 (placement table in reversed source order)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "  for sc in allCoords s.compute.outputShape.toList do\n    let dc := applyAffine placement sc",
   "new": "  for sc in (allCoords s.compute.outputShape.toList).reverse do\n    let dc := applyAffine placement sc",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
    "EvalPlanCodegenTest.lean:1307:0: Expression",
@@ -33,11 +33,11 @@
  {
   "label": "JS-T1-03 (out-of-range placement backstop dropped)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "    unless inBoundsPerDim destShape dc do\n      throw (.scatterPlacementOutOfRange nodeIndex dc sc)\n",
   "new": "",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
    "EvalPlanCodegenTest.lean:1331:0: Expression"
@@ -46,11 +46,11 @@
  {
   "label": "JS-T1-04 (affineReference refuses scatter again)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "    | .scatter s => entries := entries.push (← renderScatterNode sigs ni s)\n",
   "new": "    | .scatter _ => throw (.unsupportedStep ni)\n",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
    "EvalPlanCodegenTest.lean:1312:0: Expression",
@@ -60,11 +60,11 @@
  {
   "label": "JS-T1-05 (scatter support gate not applied)",
   "task": "T1",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "  requireJaxScatterSupport sigs nodeIndex checked\n  renderScatterRecord nodeIndex checked.plan",
   "new": "  renderScatterRecord nodeIndex checked.plan",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
    "EvalPlanCodegenTest.lean:1836:0: Expression"
@@ -78,7 +78,7 @@
   "new": "  pure ()\n",
   "targets": [
    "Eval.Plan.ExecutableTest",
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
    "error: test/Eval/Plan/ExecutableTest.lean:1686:0: Expression"

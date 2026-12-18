@@ -12,7 +12,7 @@ adversarial rejection check. Behavior is unchanged: it still compiles the affine
 through `prepareEvalPlan`, emits a real `jnp.einsum` module, and confirms the shifted fixture is
 rejected with `nonzeroAffineBias` before any Python is written for it.
 
-Kept out of the default build: registered only in the non-default `JaxExperiment` `lean_lib`, no
+Kept out of the default build: registered only in the non-default `JaxEmit` `lean_lib`, no
 `LeanNCD` public API touched, no JAX dependency added anywhere in this project's own toolchain.
 -/
 

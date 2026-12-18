@@ -7,7 +7,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-LEANNCD_ROOT=$(cd "$HERE/../.." && pwd)
+LEANNCD_ROOT=$(cd "$HERE/.." && pwd)
 CACHE_DIR="$HERE/.cache"
 GEN64="$CACHE_DIR/generated_evalplan_scatter_smoke64.py"
 GEN32="$CACHE_DIR/generated_evalplan_scatter_smoke32.py"
@@ -27,7 +27,7 @@ mkdir -p "$CACHE_DIR"
 (
   cd "$LEANNCD_ROOT"
   "$LAKE" build LeanNCD
-  "$LAKE" build JaxExperiment
+  "$LAKE" build JaxEmit
   "$LAKE" build Eval.ExplicitF64   # `TLProgram.explicitF64`: the tropical cases run in binary64 and binary32
   "$LAKE" env lean --run "$HERE/EvalPlanScatterSmoke.lean" "$GEN64" "$GEN32"
 )

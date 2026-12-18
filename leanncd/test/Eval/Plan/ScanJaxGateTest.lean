@@ -33,7 +33,7 @@ def coupledChecked? : Option CheckedScanPlan :=
 
 /-! ### The `.booleanReach` profile on the compiled Boolean-reachability scan
 
-Donor: `reachProg`, copied verbatim from `experiments/jax_bridge/EvalPlanLogicSmoke.lean`, prepared by
+Donor: `reachProg`, copied verbatim from `jax_emit/EvalPlanLogicSmoke.lean`, prepared by
 the same path (`compileToScheduled`, `InputSignature.ofDenseInputs[32]ForDecls`, `prepareEvalPlan`).
 Its scan node writes a Boolean state (`Reach`), and a later real node (`Closed`, f64) reads it. -/
 

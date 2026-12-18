@@ -99,11 +99,11 @@
   {
     "label": "B5-C02 JAX B5 pre-emission scatter gate",
     "task": "T3",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "| .assign a => nodes := nodes.push (\u2190 lowerAssign sigs ni a)\n    | .scatter _ | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)\n  return nodes",
     "new": "| .assign a => nodes := nodes.push (\u2190 lowerAssign sigs ni a)\n    | .scatter _ => pure ()\n    | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)\n  return nodes",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "B5 prepared scatter: lowerPlan and generateForward must reject actual scatter node 0 before emission"

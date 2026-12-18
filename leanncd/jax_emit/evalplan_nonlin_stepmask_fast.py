@@ -9,7 +9,7 @@ Usage: evalplan_nonlin_stepmask_fast.py float64|float32 GENERATED_MODULE
 `"verifier": "evalplan_nonlin_stepmask_fast"` against `.cache/generated_evalplan_nonlin_stepmask_fast{64,32}.py`,
 which are symlinks to the generated nonlin modules; see the plan).
 
-Shipped location: `leanncd/experiments/jax_bridge/` (copied there by the plan's T2 from
+Shipped location: `leanncd/jax_emit/` (copied there by the plan's T2 from
 `papers/jax_step_mask_files/`). It is NOT a substitute for the full runner, which is a final gate.
 MUTATION_ONLY selects kv_where, kv_slide or kv_stepmask_pins (comma-separated);
 unset or empty runs the full verifier.

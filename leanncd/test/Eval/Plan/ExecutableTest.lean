@@ -141,7 +141,7 @@ def testValidateExecutable (plan : PreparedPlan) : Bool :=
 -- per Task 5's guidance against literal `sorry` in test bodies. This file only imports
 -- `LeanNCD.Eval.Plan.Executable` (a default-build production module), so it deliberately does NOT
 -- exercise `EvalPlanCodegen.lean`'s new `loweringToAffineTableCandidate`/`loweringToEinsumCandidate`/
--- `lowerCheckPlanToCandidate` (those live in the non-default `JaxExperiment` library and are tested
+-- `lowerCheckPlanToCandidate` (those live in the non-default `JaxEmit` library and are tested
 -- there instead, inline in `EvalPlanCodegen.lean` itself) — candidates here are hand-built to the
 -- same shape those lowering functions would themselves produce for this fixture.
 
@@ -492,7 +492,7 @@ executes correctly and JAX cannot render at all, so they must fail loud before a
 `ExecutionEvidence` label, or an executable exists. The renderer/lowering halves of the same
 fixtures (both rendering modes, both plan renderers, `buildAssignFixture`, the candidate
 conversions, and the located outer-step index) live inline in
-`experiments/jax_bridge/EvalPlanCodegen.lean`: this default-build module cannot import that
+`jax_emit/EvalPlanCodegen.lean`: this default-build module cannot import that
 non-default experimental library. -/
 
 /-- Reject/accept outcome of a candidate validator, keeping the CHECKED backend's own verdict
@@ -803,7 +803,7 @@ admitted by `checkAssign`, executed by Dense, and — crucially — still render
 the AFFINE path, which is the path `lowerCheckPlanToCandidate` and the whole 3,832-case corpus
 actually use; the guards below pin that scoping. The emitter half (the located
 `.emptyTerm`/`.uncoveredPosition`/`.rankTooLarge` each fixture draws, and the two halves agreeing)
-is asserted inline in `experiments/jax_bridge/EvalPlanCodegen.lean`, which this default-build module
+is asserted inline in `jax_emit/EvalPlanCodegen.lean`, which this default-build module
 cannot import. -/
 
 /-- (a) A factor-free term. `Check.lean` requires no factor at all, so `Y := <empty product>` is a
@@ -1112,7 +1112,7 @@ label, or Python exists for it.
 Where the gate sits, and why here: `checkPlan` already refuses a contextful TOP-LEVEL step
 (`topLevelContextNotEmpty`, pinned below), so a contextful assignment reaches this backend only
 through the standalone `CheckedAssignPlan` entries — the kernel validators here and the renderers /
-candidate conversions in `experiments/jax_bridge/EvalPlanCodegen.lean` (whose halves of this fixture
+candidate conversions in `jax_emit/EvalPlanCodegen.lean` (whose halves of this fixture
 live there, including the located `.unsupportedContext`). Both route through the one shared gate, so
 neither can drift from the other. -/
 
@@ -1828,7 +1828,7 @@ the same zero-step candidate now validates with `orderedReference32`, its own tr
 fixtures 23 and 24 are re-pointed to pin exactly that (and that binding validation is no longer
 skipped for it).
 
-This file deliberately does not import the experimental `JaxExperiment` library, so fixture 23's two
+This file deliberately does not import the experimental `JaxEmit` library, so fixture 23's two
 halves are built independently there and here, as the plan requires. -/
 
 def f32ZeroStepRaw : RawEvalPlan :=
@@ -1870,7 +1870,7 @@ def f32ZeroStepPrepared : Option PreparedPlan :=
 --
 -- RETAINED, with its behavior still required, as f32 slice Task 5 FIXTURE 2's production half. The
 -- experimental half is the identically-shaped `f64ZeroStepRaw` control in
--- `experiments/jax_bridge/EvalPlanCodegen.lean` (fixtures 24 and 25 there), which this module
+-- `jax_emit/EvalPlanCodegen.lean` (fixtures 24 and 25 there), which this module
 -- cannot import and therefore covers as a build-only regression target. Together they pin that the
 -- plan-level storage gates reject a binary32 CARRIER and never an empty GRAPH: a zero-step plan is
 -- the one shape at which every per-node check is vacuous, so it is also the shape at which an

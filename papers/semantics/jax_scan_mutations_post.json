@@ -68,79 +68,79 @@
  {
   "label": "JS-L-e1 (step write contexts shifted by -1: the +1 of the write bias is dropped, writes land on row r)",
   "task": "scan",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "raw.stepBlock raw.stepWrites stepCtxs",
   "new": "raw.stepBlock raw.stepWrites (stepCtxs.map (·.map (· - 1)))",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/ScanAffineEmitTest.lean:114:0: Expression"
+   "error: jax_emit/ScanAffineEmitTest.lean:114:0: Expression"
   ]
  },
  {
   "label": "JS-L-e2 (buildScanWriteIndex returns the table step-minor instead of step-major)",
   "task": "scan",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "    idxs := idxs ++ slice\n  return idxs",
   "new": "    idxs := idxs ++ slice\n  let T := ctxs.length\n  let L := idxs.size / T\n  return (Array.range idxs.size).map fun k => idxs[(k % T) * L + k / T]!",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/ScanAffineEmitTest.lean:114:0: Expression"
+   "error: jax_emit/ScanAffineEmitTest.lean:114:0: Expression"
   ]
  },
  {
   "label": "JS-L-e3 (step-block context_pos check #[0] -> #[1])",
   "task": "scan",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "unless a.terms[ti].contextPos == #[0] do",
   "new": "unless a.terms[ti].contextPos == #[1] do",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/ScanAffineEmitTest.lean:92:0: Expression"
+   "error: jax_emit/ScanAffineEmitTest.lean:92:0: Expression"
   ]
  },
  {
   "label": "JS-L-e4 (renderScanNode: the scan gate call dropped)",
   "task": "scan",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "  match checkJaxScanSupport nodeIndex checked (profile := .booleanReach) with\n  | .ok _ => pure ()\n  | .error e => throw (codegenErrorOfSupport e)\n",
   "new": "",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/ScanAffineEmitTest.lean:318:0: Expression"
+   "error: jax_emit/ScanAffineEmitTest.lean:318:0: Expression"
   ]
  },
  {
   "label": "JS-L-e5 (buildScanWriteIndex: the out-of-range backstop dropped)",
   "task": "scan",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "      unless inBoundsPerDim stateShape coord do\n        throw (.scanWriteOutOfRange nodeIndex stateIndex coord)\n",
   "new": "",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1667:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1667:0: Expression"
   ]
  },
  {
   "label": "JS-L-c1 (buildScanWriteIndex: the scanWriteCollision test replaced by if false)",
   "task": "scan",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "      if sorted[i]! == sorted[i - 1]! then",
   "new": "      if false then",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "error: experiments/jax_bridge/EvalPlanCodegenTest.lean:1676:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1676:0: Expression"
   ]
  }
 ]

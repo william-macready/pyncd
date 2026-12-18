@@ -688,7 +688,7 @@ run_cmd do
 /-!
 ## Fixtures shared with the JAX affine bridge
 
-`experiments/jax_bridge/EvalPlanAffineSmoke.lean` renders these three checked kernels as bridge
+`jax_emit/EvalPlanAffineSmoke.lean` renders these three checked kernels as bridge
 fixtures. They live here, in a default Lake target, so an `Eval/Plan` field change breaks
 `lake build` rather than only the untargeted bridge driver — which is how Wave F F1's
 `contextPos`/`contextShape` addition silently broke every hand-built plan literal in that driver.

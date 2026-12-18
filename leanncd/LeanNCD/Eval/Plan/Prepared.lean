@@ -8,10 +8,10 @@ Owns `SlotBinding`, `PlanBindings`, `PreparedPlan` — the source-name-keyed sid
 
 `PreparedPlan` is also the two-phase post-checked pipeline's own boundary: `CheckedEvalPlan` →
 `PreparedPlan` (this file, production `LeanNCD`) → `JaxExecutableCandidate` → `JaxExecutable`
-(`Executable.lean`, Thread 5, consumed only by the non-default `JaxExperiment` library under
-`experiments/jax_bridge`). Thread 5's own plan named `Compile.lean` routing to the new
+(`Executable.lean`, Thread 5, consumed only by the non-default `JaxEmit` library under
+`jax_emit`). Thread 5's own plan named `Compile.lean` routing to the new
 executable-creation entry point (`lowerCheckPlanToCandidate`) and a comment here on that account,
-but that entry point lives in `JaxExperiment`, not `LeanNCD` — wiring `Compile.lean` (production)
+but that entry point lives in `JaxEmit`, not `LeanNCD` — wiring `Compile.lean` (production)
 to call into it would be a wrong-direction dependency, so neither happened; this note records that
 as a deliberate scope decision, not a silent omission.
 -/

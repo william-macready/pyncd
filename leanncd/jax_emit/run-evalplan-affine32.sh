@@ -9,7 +9,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-LEANNCD_ROOT=$(cd "$HERE/../.." && pwd)
+LEANNCD_ROOT=$(cd "$HERE/.." && pwd)
 CACHE_DIR="$HERE/.cache"
 GENERATED="$CACHE_DIR/generated_evalplan_affine_smoke32.py"
 LAKE="${LAKE:-$HOME/.elan/bin/lake}"
@@ -30,7 +30,7 @@ mkdir -p "$CACHE_DIR"
 (
   cd "$LEANNCD_ROOT"
   "$LAKE" build LeanNCD
-  "$LAKE" build JaxExperiment
+  "$LAKE" build JaxEmit
   "$LAKE" build Tests
   "$LAKE" env lean --run "$HERE/EvalPlanAffineSmoke32.lean" "$GENERATED" "$STRIDE"
 )

@@ -24,12 +24,12 @@ result is `alpha_{T-1}(S-1) ⊕ alpha_{T-1}(S-2) = (Z[S-1] ⊕ Z[S-2]) · E` at 
 inside the sum programs (so the JAX gradient reaches `P`), and is an input of the tropical and Boolean ones (a one-hot gather is not a
 max-plus contraction).
 
-**Oracles** (`experiments/jax_bridge/ctc_reference.py`, which also asserts they agree with `torch.nn.functional.ctc_loss`): the textbook alpha
+**Oracles** (`jax_emit/ctc_reference.py`, which also asserts they agree with `torch.nn.functional.ctc_loss`): the textbook alpha
 recursion per semiring, a brute-force sum over every length-T labelling, and `ctc_loss` itself. Two instances: MAIN (target `[1, 1, 2]`, T = 6,
 a softmax of fixed logits; the repeated label forbids one skip) and DYADIC (target `[1, 2, 1]`, powers of two, so every sum and product is
 exact in binary32 and binary64: a value pin that does not depend on the summation order, which differs between the two forms).
 The reference evaluator, the checked binary64 plan and the checked binary32 plan are all compared. The JAX runtime and the gradient against
-`ctc_loss` are pinned in `experiments/jax_bridge` (`ctc_pins`).
+`ctc_loss` are pinned in `jax_emit` (`ctc_pins`).
 -/
 
 namespace LeanNCD.Eval.Plan.CtcExampleTest
@@ -221,7 +221,7 @@ def ctcKBoolTrapExtra : List (String × List Nat × Array Float) :=
    ("W", [7, 3], #[1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0]),
    ("Fm", [7], #[0, 0, 0, 0, 0, 1, 1])]
 
-/-- Oracle values (`experiments/jax_bridge/ctc_reference.py`: numpy alpha == brute force == `torch ctc_loss`). -/
+/-- Oracle values (`jax_emit/ctc_reference.py`: numpy alpha == brute force == `torch ctc_loss`). -/
 def oracleSumMain : Float := 0.1299952995174065
 def oracleSumDy : Float := 0.083984375
 def oracleMaxMain : Float := -3.656364897395104

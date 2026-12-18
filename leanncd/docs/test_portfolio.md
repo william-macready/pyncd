@@ -311,15 +311,15 @@ base is a 2× upsample `Out[2*i,2*j] := X[i,j]` with X=`[[1,2],[3,4]]`
 | RL8 | **negated mask** (exclude-self) `M[i,j] := A[i,j] · [¬(i = j)]` | A=`[[1,2],[3,4]]` → `[[0,2],[3,0]]` | first use of `¬`; zeroes the diagonal | `[N]` `[E]` |
 
 The Lean-side `reachability` examples in
-[`EvalPlanLogicSmoke.lean`](../experiments/jax_bridge/EvalPlanLogicSmoke.lean) add a genuine Boolean
+[`EvalPlanLogicSmoke.lean`](../jax_emit/EvalPlanLogicSmoke.lean) add a genuine Boolean
 OR/AND recurrence, not arithmetic path counts: identity at hop zero, then retain old reachability
 or extend by one directed edge. An independent Python BFS checks the complete bounded-hop history
 and reflexive closure on the reference evaluator and checked binary64/binary32 plans.
 Cases include a diamond (two paths still yield one), a cycle, an isolated node, node relabeling,
 edge addition, empty/self-only graphs and a five-edge chain. The six cases also run on JAX under the
 `.booleanReach` profile (see section 11, last paragraph).
-Run `bash leanncd/experiments/jax_bridge/run-evalplan-logic.sh` for the Lean legs only (no JAX); the JAX legs of the
-same fixtures run under `python3 leanncd/experiments/jax_bridge/run-evalplan-maxplus.py --python <jax python>`.
+Run `bash leanncd/jax_emit/run-evalplan-logic.sh` for the Lean legs only (no JAX); the JAX legs of the
+same fixtures run under `python3 leanncd/jax_emit/run-evalplan-maxplus.py --python <jax python>`.
 Evidence is in section 25 of
 [the example record](../../papers/semantics/jax_scan_record.md).
 
@@ -339,7 +339,7 @@ Evidence is in section 25 of
 Since S3b a `maxreduce`/`minreduce` statement is the true semiring max-plus `(+, max, −∞, 0)` / min-plus `(+, min, +∞, 0)`: the factors of a term add, `0_K` (`−∞`/`+∞`) is the empty reduction, the unwritten cell and the out-of-range pad, and a bool read is cast (false ↦ `0_K`, true ↦ `1_K = 0`). Record: `papers/semantics/additive_s3b_record.md`. Plan-level coverage: `Eval.Plan.BoolCastTest` (cast, scan state init; S3b-ii (j): the real -> bool coerce on a top-level, scan-base and scan-step read; the plan scatter caller can never carry a predicate destination, so the only scatter coerce fixture is reference-only, in `Eval.ScatterTest`) and `Eval.Plan.DualityTest` (negation duality `min-plus(x) = −max-plus(−x)` over the whole 3832-program sweep, 17 scan cases, scatters).
 
 The `viterbi` examples in
-[`EvalPlanLogicSmoke.lean`](../experiments/jax_bridge/EvalPlanLogicSmoke.lean) advance this to a
+[`EvalPlanLogicSmoke.lean`](../jax_emit/EvalPlanLogicSmoke.lean) advance this to a
 four-state, five-emission sequence model with a Boolean transition mask. Exhaustive HMM path
 enumeration independently checks every score-history cell and the terminal maximum in the
 reference evaluator and checked binary64/binary32 plans, exactly. Pins distinguish max-plus from
@@ -351,7 +351,7 @@ The logic runner and section 25 linked in section 9 reproduce those Lean checks.
 eager/JIT in both precisions, with exact finite-value bits and NaN-pattern comparison.
 Unique-winner gradients match independent path counts for Init, Trans and Emit; the unused
 emission row has zero gradient. Native traceback is not enabled by this capability
-(min-plus assignments and scans are covered by the same runner: `experiments/jax_bridge/README.md`,
+(min-plus assignments and scans are covered by the same runner: `jax_emit/README.md`,
 "Min-plus on JAX").
 
 The six Boolean reachability cases also run through named/positional JAX eager/JIT in both precisions
@@ -362,7 +362,7 @@ BFS oracle with no tolerance (14 of 14 logic fixtures carry JAX fields; the four
 refused, `.realOnly`/`.maxPlus` refusals unchanged, f32 twins; and the block "The scatter gate under each `JaxRenderProfile`": `checkJaxScatterSupport` admits real, max-plus and min-plus scatter and Boolean-source reads per profile and refuses any non-real destination under every profile) and
 [`ScanJaxGateTest.lean`](../test/Eval/Plan/ScanJaxGateTest.lean) (the compiled `reachProg` scan under all three profiles);
 the emitter's Boolean record keys and Iverson `include` tables in
-[`ScanAffineEmitTest.lean`](../experiments/jax_bridge/ScanAffineEmitTest.lean) (`reachProg`, `Closed`, f32, step-dependent toy)
+[`ScanAffineEmitTest.lean`](../jax_emit/ScanAffineEmitTest.lean) (`reachProg`, `Closed`, f32, step-dependent toy)
 and the in-file guards of `EvalPlanCodegen.lean` (per-predicate-family `iversonIncludeTable` pins, the
 `iversonPredicateFailed` backstop, tropical scatter now rendering, a real-destination Boolean-source scatter and the unary-read scatter refusal); the runtime and verifier in `evalplan_maxplus_smoke.py` (19 raw Boolean
 fixtures, 18 metadata-refusal cases, the six reachability fixtures, `positional_ran`). Mutation records:

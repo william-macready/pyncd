@@ -3,7 +3,7 @@
 # among them. Every other papers/**/*mutations*.json is HISTORY (frozen evidence of a closed slice).
 # A new slice's manifests are added here only if they target machinery a later stage will still edit.
 # PARKED (history until re-anchored; the Python runtime was refactored under them and re-anchoring needs the
-# JAX venv, `experiments/jax_bridge/setup-python.sh`): papers/tropical_scatter_mutations_python.json,
+# JAX venv, `jax_emit/setup-python.sh`): papers/tropical_scatter_mutations_python.json,
 # papers/semantics/jax_{boolean_reach,maxplus,scatter}_mutations_python.json (9 stale entries in all).
 # Format: path | family. Python manifests (*_python.json) are listed beside their Lean twin.
 papers/guarded_causality_mutations_post.json | scan

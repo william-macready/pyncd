@@ -2,11 +2,11 @@
   {
     "label": "L1 (the render path's scatter gate runs under .realOnly: tropical scatter refused again, in both directions)",
     "task": "TS",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "checkJaxScatterSupport sigs nodeIndex checked .booleanReach",
     "new": "checkJaxScatterSupport sigs nodeIndex checked .realOnly",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:1342:0: Expression",
@@ -17,11 +17,11 @@
   {
     "label": "L2 (the render path's scatter gate runs under .maxPlus, not .booleanReach: a real destination reading a Boolean source is refused)",
     "task": "TS",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "checkJaxScatterSupport sigs nodeIndex checked .booleanReach",
     "new": "checkJaxScatterSupport sigs nodeIndex checked .maxPlus",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:1821:0: Expression"
@@ -35,7 +35,7 @@
     "new": "checked.plan.compute false allowContext .realOnly\n",
     "targets": [
       "Eval.Plan.ExecutableTest",
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "ExecutableTest.lean:1733:0: Expression",

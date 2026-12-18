@@ -35,7 +35,7 @@ out=-
 if [[ $drivers -eq 1 ]]; then
   echo "== JAX drivers"
   out="$WORK/drivers"
-  DRIVER_OUT_DIR="$out" bash experiments/jax_bridge/check-lean-drivers.sh >"$WORK/drivers.log" 2>&1 \
+  DRIVER_OUT_DIR="$out" bash jax_emit/check-lean-drivers.sh >"$WORK/drivers.log" 2>&1 \
     || { tail -n 40 "$WORK/drivers.log"; echo "golden: drivers failed"; exit 1; }
 fi
 python3 "$HERE/golden.py" "$mode" "$WORK/capture.txt" "$out" "$HERE/baseline"

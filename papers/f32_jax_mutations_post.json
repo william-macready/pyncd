@@ -96,11 +96,11 @@
   {
     "label": "J8 (einsumOnly mode admits every storage kind)",
     "task": "1",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  | .einsumOnly, k => einsumStorageAdmitted k\n",
     "new": "  | .einsumOnly, _ => true\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:1042:0: Expression",
@@ -110,11 +110,11 @@
   {
     "label": "J9 (lowerAssign standalone storage gate deleted)",
     "task": "1",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  requireModeStorage .einsumOnly checked.storageKind\n  requireJaxSupport sigs nodeIndex checked\n",
     "new": "  requireJaxSupport sigs nodeIndex checked\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:1055:0: Expression"
@@ -123,11 +123,11 @@
   {
     "label": "J10 (loweringToEinsumCandidate storage gate deleted)",
     "task": "1",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  requireModeStorage .einsumOnly assign.storageKind\n",
     "new": "",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:1055:0: Expression"
@@ -136,11 +136,11 @@
   {
     "label": "J11 (affineReference refuses float32)",
     "task": "1",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "  | .affineReference, .float32 => true\n",
     "new": "  | .affineReference, .float32 => false\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:1070:0: Expression",
@@ -150,11 +150,11 @@
   {
     "label": "J12 (lowerCheckPlanToCandidate aggregates under binary64)",
     "task": "1",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "         , evidence := aggregateEvidenceList plan.plan.storageKind (steps.map (·.evidence))\n",
     "new": "         , evidence := aggregateEvidenceList .float64 (steps.map (·.evidence))\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegen.lean:1218:25: Type mismatch"
@@ -167,7 +167,7 @@
     "old": "            unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) do\n",
     "new": "            unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) || (kind == .float32 && srcSig.dtype == .bool) do\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:1191:0: Expression"
@@ -180,7 +180,7 @@
     "old": "  unless allowContext || a.contextShape.isEmpty do\n",
     "new": "  unless allowContext || a.contextShape.isEmpty || kind == .float32 do\n",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:1218:0: Expression"
@@ -189,11 +189,11 @@
   {
     "label": "J15 (requireNoIverson: the einsum-candidate Iverson rejection dropped)",
     "task": "1",
-    "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+    "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "throw (.iversonFactor nodeIndex ti fi)",
     "new": "pure ()",
     "targets": [
-      "JaxExperiment"
+      "JaxEmit"
     ],
     "expect": [
       "EvalPlanCodegenTest.lean:527:0: Expression",

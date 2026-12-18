@@ -41,81 +41,81 @@
  {
   "label": "BR-T2-INCLUDE-ORDER",
   "task": "T2",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "for iter in allCoords iterationShape.toList do",
   "new": "for iter in (allCoords iterationShape.toList).map List.reverse do",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegenTest.lean:1785:0: Expression",
-   "experiments/jax_bridge/EvalPlanCodegenTest.lean:1786:0: Expression"
+   "jax_emit/EvalPlanCodegenTest.lean:1785:0: Expression",
+   "jax_emit/EvalPlanCodegenTest.lean:1786:0: Expression"
   ]
  },
  {
   "label": "BR-T2-NO-CONTEXT-COORDS",
   "task": "T2",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
   "new": "iversonIncludeTable nodeIndex termIndex fi (t.iterationShape.extract t.contextPos.size t.iterationShape.size) b",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "experiments/jax_bridge/ScanAffineEmitTest.lean:256:0: Expression"
+   "jax_emit/ScanAffineEmitTest.lean:256:0: Expression"
   ]
  },
  {
   "label": "BR-T2-ERROR-AS-INCLUDED",
   "task": "T2",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "| .error _ => throw (.iversonPredicateFailed nodeIndex termIndex factorIndex)",
   "new": "| .error _ => out := out.push 1",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegenTest.lean:1811:0: Expression"
+   "jax_emit/EvalPlanCodegenTest.lean:1811:0: Expression"
   ]
  },
  {
   "label": "BR-T2-NO-BOOLEAN-NODE-META",
   "task": "T2",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "    | none =>\n      if boolean then \", \\\"algebra\\\": \\\"boolean\\\", \\\"semantics\\\": \\\"ordered_boolean_v1\\\"\" else \"\")",
   "new": "    | none =>\n      \"\")",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegenTest.lean:1725:0: Expression"
+   "jax_emit/EvalPlanCodegenTest.lean:1725:0: Expression"
   ]
  },
  {
   "label": "BR-T2-NO-BOOLEAN-READ-TAG",
   "task": "T2",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "  else if boolean then \", \\\"tag\\\": \\\"read\\\", \\\"real_to_bool\\\": False\" else \"\") ++ \"}\"",
   "new": "  else \"\") ++ \"}\"",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "experiments/jax_bridge/EvalPlanCodegenTest.lean:1725:0: Expression"
+   "jax_emit/EvalPlanCodegenTest.lean:1725:0: Expression"
   ]
  },
  {
   "label": "BR-T2-IVERSON-ADMITTED-EVERYWHERE",
   "task": "T2",
-  "file": "experiments/jax_bridge/EvalPlanCodegen.lean",
+  "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "a.terms[ti] tropical.isSome boolean)",
   "new": "a.terms[ti] tropical.isSome true)",
   "targets": [
-   "JaxExperiment"
+   "JaxEmit"
   ],
   "expect": [
-   "experiments/jax_bridge/ScanAffineEmitTest.lean:217:0: Expression",
-   "experiments/jax_bridge/ScanAffineEmitTest.lean:232:0: Expression"
+   "jax_emit/ScanAffineEmitTest.lean:217:0: Expression",
+   "jax_emit/ScanAffineEmitTest.lean:232:0: Expression"
   ]
  }
 ]

@@ -2,13 +2,13 @@
 
 ## Purpose
 Owns: the checked, positional evaluation backend — a source compiler to a raw plan graph, checkers that turn it into private-constructor evidence, dense workers that run only that evidence (binary64 and native binary32), named↔positional adapters, and the experimental JAX executable phase. Independent of the legacy `Gather`/`Contract`/`Scan` evaluator in the parent directory, which remains the ground-truth reference it is differentially tested against.
-Does not own: reference semantics (`../AGENTS.md`), source parsing and scheduling (`../../DSL/`), the JAX code generator (`experiments/jax_bridge/`).
+Does not own: reference semantics (`../AGENTS.md`), source parsing and scheduling (`../../DSL/`), the JAX code generator (`jax_emit/`).
 
 Design records, not duplicated here: `papers/wave_c_capability_manifest.md` (Wave C), `papers/wave_f_scanplan_proposal.md` and `papers/wave_f_capability_manifest.md` (checked scans), `papers/eval_ir.md`, `papers/semantics/scan_scratch_scatter_design.md` (scatter into scan scratch/state), and each slice plan's close-out (`papers/f32_evalplan.md`, `papers/f32b_evalplan.md`, `papers/scatter_affine_lhs_writes.md`).
 
 ## Code Map
 
-Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`, `Block`, `Scan`, `EvalPlan`), **except `Executable.lean`** — which is still built by a bare `lake build`, because `test/Eval/Plan/ExecutableTest.lean` imports it and `Tests` is a default target. Its other consumers are `experiments/jax_bridge/EvalPlanCodegen.lean` (non-default `JaxExperiment` library) and `spikes/AxisABoundaryProbe.lean` (no target).
+Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`, `Block`, `Scan`, `EvalPlan`), **except `Executable.lean`** — which is still built by a bare `lake build`, because `test/Eval/Plan/ExecutableTest.lean` imports it and `Tests` is a default target. Its other consumers are `jax_emit/EvalPlanCodegen.lean` (non-default `JaxEmit` library) and `spikes/AxisABoundaryProbe.lean` (no target).
 
 | File | Owns |
 |---|---|
@@ -72,7 +72,7 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
   opt-in `scatter_mode="fast"` uses the same table with vectorised `.at[].add`, exact only without
   collisions or with exact intermediate sums, and stays REAL-ONLY (a tropical scatter under it raises
   `ValueError`). `checkJaxScatterSupport` takes a `JaxRenderProfile` (default `.realOnly`) forwarded to
-  `jaxAssignSupported`; `requireJaxScatterSupport` (`experiments/jax_bridge/EvalPlanCodegen.lean`) passes
+  `jaxAssignSupported`; `requireJaxScatterSupport` (`jax_emit/EvalPlanCodegen.lean`) passes
   `.booleanReach`, so real, max-plus and min-plus scatter render, with plain or Boolean-source reads, and the
   runtime folds with `_algebra`'s `reduce_op`/`reduce_id` seeded from the algebra's identity (both directions
   share every line). There is no closing destination check: the Lean compile path admits a Boolean-destination
@@ -114,7 +114,7 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `Nonlin`, `RawStep`
 | Why was a source scatter rejected? | `lowerArith` (`DSL/Pipeline/Structural.lean`) reclassifies an affine/diagonal LHS into `Stmt.scatter`. Top level: constant and multi-axis placements are admitted (`lowerArith` rewrites a constant slot to a placement over a synthetic size-1 `#const<uid>` axis; a multi-axis row takes the exact-reach extent `LHSSlot.outExtent`); nonlinear placement fails at capability tier (a predicate destination is admitted: the checked Boolean scatter agrees with the reference, `BoolDestScatterTest`; a multi-writer predicate group is still `multiWriterScatter` at `Collect`); colliding writes are summed, never rejected. Since slice B constant/multi-axis writers are also collected in multi-writer groups and into a boxed single writer's declared box (`LHSSlot.collectable`; a raw `.affine (.const _)` still gives `multiWriterScatter`), and the surface spells them (`S[a + b]`, `S[=3]`); a scan-local surface constant slot is admitted since F3-b stage 1 (lowered to a unit-axis row; only a raw one in a hand-built `ScheduledProgram` is refused, `scatterOrAffineLhs` and `scanWriteRowNotAdmitted`), while a scan-local multi-axis slot stays refused (F3-b stage 2: `multiAxisScatterLhs`; the checked scan path cannot place a colliding multi-axis write yet, though the reference sums it since F3-a). In a scan, only positive one-axis affine placement with nonnegative bias in non-advancing state dims and identity nonlinearity is admitted; other failures are typed `ScanCompileError`s |
 | Differential checks | `test/Eval/Plan/DifferentialTest.lean`: `scanParityCheck` (checked plan vs legacy vs scan-free oracle), `scatterPrograms` (9 top-level cases) and `scanScatterPrograms` (7 cases, three-way). The 3,832-case scan-free and 17-case scan corpora are binary64 reference gates |
 | An oracle that is neither evaluator | `test/Eval/PropertyOracle/ScanUnroll.lean` — `independentRun` rewrites a scan into a scan-free program; calls no checked geometry or scan-worker helper. `test/Eval/Plan/Scatter32OracleTest.lean` — an independent binary32 top-level scatter oracle, pinning observed bits case by case |
-| Run checked plans against JAX | `experiments/jax_bridge/run-evalplan-affine.sh` (curated fixtures), `run-evalplan-affine-corpus.sh` (all `PropertyOracle.enumPrograms`), `run-evalplan-affine32.sh` (binary32 `affineReference`, `orderedReference32`), `run-evalplan-scatter.sh` (scatter steps, ordered and `scatter_mode="fast"`, binary64 and binary32), `run-evalplan-nonlin.sh` (pointwise and axiswise steps and a single-layer transformer, tolerance-compared, binary64 and binary32) |
+| Run checked plans against JAX | `jax_emit/run-evalplan-affine.sh` (curated fixtures), `run-evalplan-affine-corpus.sh` (all `PropertyOracle.enumPrograms`), `run-evalplan-affine32.sh` (binary32 `affineReference`, `orderedReference32`), `run-evalplan-scatter.sh` (scatter steps, ordered and `scatter_mode="fast"`, binary64 and binary32), `run-evalplan-nonlin.sh` (pointwise and axiswise steps and a single-layer transformer, tolerance-compared, binary64 and binary32) |
 
 ## Pitfalls
 - **"Admitted by the checked backend" ≠ "runs on JAX" ≠ "runs in binary32".** Check each boundary separately (Contracts).

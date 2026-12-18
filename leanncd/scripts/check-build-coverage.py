@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Prove that every tracked .lean file under LeanNCD/, test/, experiments/ and spikes/ is accounted for.
+"""Prove that every tracked .lean file under LeanNCD/, test/, jax_emit/, experiments/ and spikes/ is accounted for.
 
 A file is accounted for iff it is (a) a root or glob target of a lean_lib in lakefile.toml, (b)
-transitively imported from such a module, (c) a driver that experiments/jax_bridge/check-lean-drivers.sh
+transitively imported from such a module, (c) a driver that jax_emit/check-lean-drivers.sh
 runs (`run_driver NAME`), or (d) listed with a reason in scripts/build-coverage.allow.
 Anything else is a file that no build would ever elaborate: it can rot silently. The check is exact in
 both directions: a stale allow-list entry (file gone, or now covered by a lib) and a lakefile glob that
@@ -19,8 +19,8 @@ import sys
 import tomllib
 from pathlib import Path
 
-SCAN_ROOTS = ("LeanNCD", "test", "experiments", "spikes", "golden")
-DRIVER_SCRIPT = "experiments/jax_bridge/check-lean-drivers.sh"
+SCAN_ROOTS = ("LeanNCD", "test", "jax_emit", "experiments", "spikes", "golden")
+DRIVER_SCRIPT = "jax_emit/check-lean-drivers.sh"
 DRIVER_RE = re.compile(r"^\s*run_driver\s+(\w+)", re.MULTILINE)
 IMPORT_RE = re.compile(r"^import\s+(.+)$", re.MULTILINE)
 

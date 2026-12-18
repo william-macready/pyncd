@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
+ROOT = HERE.parent
 parser = argparse.ArgumentParser()
 parser.add_argument("--python", default=sys.executable, help="existing JAX Python environment")
 parser.add_argument("--out-dir", type=Path, default=HERE / ".cache/maxplus")
@@ -31,7 +31,7 @@ def run(command, name):
     print(p.stdout.strip())
 
 
-run(["bash", str(ROOT / "scripts/lake-build.sh"), str(ROOT), "JaxExperiment",
+run(["bash", str(ROOT / "scripts/lake-build.sh"), str(ROOT), "JaxEmit",
      "Eval.Plan.ScanJaxGateTest"], "build")
 lake = str(Path.home() / ".elan/bin/lake")
 drivers = [("EvalPlanMaxPlusSmoke.lean", "checked.py")]

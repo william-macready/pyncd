@@ -2,7 +2,7 @@
 # Lean-side regression check for the eight JAX-bridge drivers. NO Python and NO JAX: it only runs the
 # Lean generators and fails if any of them exits non-zero.
 #
-# Why: the drivers are `lake env lean --run` scripts outside every Lake target (`JaxExperiment` globs
+# Why: the drivers are `lake env lean --run` scripts outside every Lake target (`JaxEmit` globs
 # only the generator, its fixtures/tests and three scan tests), so `lake build` never touches them. A precision-default or signature change
 # breaks them at RUN time (a typed rejection from `prepareEvalPlan`, not a type error), so merely
 # typechecking them would not catch it. The F32 default flip broke all four silently.
@@ -14,7 +14,7 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-LEANNCD_ROOT=$(cd "$HERE/../.." && pwd)
+LEANNCD_ROOT=$(cd "$HERE/.." && pwd)
 LAKE="${LAKE:-$HOME/.elan/bin/lake}"
 STRIDE="${1:-100}"
 
@@ -36,9 +36,9 @@ cd "$LEANNCD_ROOT" || exit 1
 # Refresh the libraries first: with stale oleans the drivers abort (`lean::exception: incomplete
 # case`, exit 134) even on a correct tree. Every dependency is named, never a bare `lake build`
 # (that would leak through defaultTargets); Tests is imported by the affine drivers.
-echo "== building LeanNCD JaxExperiment Tests"
+echo "== building LeanNCD JaxEmit Tests"
 # The build replays every library warning; keep it out of the output unless the build fails.
-if ! "$LAKE" build LeanNCD JaxExperiment Tests >"$OUT/build.log" 2>&1; then
+if ! "$LAKE" build LeanNCD JaxEmit Tests >"$OUT/build.log" 2>&1; then
   tail -n 40 "$OUT/build.log"
   echo "FAIL: library build"
   exit 1

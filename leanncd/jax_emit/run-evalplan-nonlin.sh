@@ -13,7 +13,7 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--generate-only" ) ]]; then
 fi
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-LEANNCD_ROOT=$(cd "$HERE/../.." && pwd)
+LEANNCD_ROOT=$(cd "$HERE/.." && pwd)
 CACHE_DIR="$HERE/.cache"
 GEN64="$CACHE_DIR/generated_evalplan_nonlin_smoke64.py"
 GEN32="$CACHE_DIR/generated_evalplan_nonlin_smoke32.py"
@@ -33,7 +33,7 @@ mkdir -p "$CACHE_DIR"
 (
   cd "$LEANNCD_ROOT"
   bash "$LEANNCD_ROOT/scripts/lake-build.sh" "$LEANNCD_ROOT" LeanNCD
-  bash "$LEANNCD_ROOT/scripts/lake-build.sh" "$LEANNCD_ROOT" JaxExperiment
+  bash "$LEANNCD_ROOT/scripts/lake-build.sh" "$LEANNCD_ROOT" JaxEmit
   bash "$LEANNCD_ROOT/scripts/lake-build.sh" "$LEANNCD_ROOT" Eval.Plan.ScanCompileTest
   "$LAKE" env lean --run "$HERE/EvalPlanNonlinSmoke.lean" "$GEN64" "$GEN32"
 )

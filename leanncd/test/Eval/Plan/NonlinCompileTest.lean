@@ -471,7 +471,7 @@ def stepMaskStep : TLProgram := tlprog!{ iter l = 4
                Float.log 3, 0.75, 0.6224593312018546, 0])
 
 -- (iii) Slot-cache attention in the natural spelling (the `kv_cache` fixture of
--- `experiments/jax_bridge/EvalPlanNonlinSmoke.lean` at 3 slots, 3 steps, no V cache, no additive
+-- `jax_emit/EvalPlanNonlinSmoke.lean` at 3 slots, 3 steps, no V cache, no additive
 -- mask input): step `t` writes key `Kn[t]` into slot `t` and attends with `Qr[t]` over slots `s ≤ t`.
 -- `Yh[s, t+1]` records the attention weights. A coordinate-0 reading gives `[1,0,0]` at every step.
 def kvMaskIn : HashMap String DenseTensor := HashMap.ofList
