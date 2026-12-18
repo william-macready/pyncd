@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns: the seam between the noncomputable math tower (`../Base/Br`, `../Base/St`) and the computable pipeline (`../DSL/Target`'s `ThreadedComposed`, `../Acset/SBrInstance`'s CSV twin). Answers three questions: what `Br` morphism does a compiled DAG *mean* (`Realize.lean`), what does it look like as flat relational tables and can we get it back losslessly (`AcsetCodec.lean`), and do the DSL-compiled path and the CSV-round-trip path agree (`Agreement.lean`). `SBr.lean` composes decode+realize into one entry point.
-Does not own: the routing/compile proofs themselves (`../DSL/Pipeline/RouteSpec.lean`) — Bridge only *consumes* them. Production `Eval`/`DSL` do not depend on Bridge/ (consumers: `LeanNCD.lean`, `test/Bridge/*`, `test/Semantics/ContractTest.lean` (`existing_stmat_seam`), `test/DSL/Pipeline/RouteFragmentCorpusTest.lean`) (it's a terminal consumer, verified via `grep -rl "LeanNCD\.Bridge"`).
+Does not own: the routing/compile proofs themselves (`../DSL/Pipeline/RouteSpec.lean`) — Bridge only *consumes* them. Production `Eval`/`DSL` do not depend on Bridge/ (consumers: `test/Bridge/*` (including `StMatSeamTest`, the former `existing_stmat_seam`), `test/DSL/Pipeline/RouteFragmentCorpusTest.lean`) (it's a terminal consumer, verified via `grep -rl "LeanNCD\.Bridge"`). Since B6 `Bridge/` and `Acset/` belong to the nondefault `CategoricalSpec` library (tests in `CategoricalSpecTests`) and `LeanNCD.lean` no longer imports them: build them by name or via `full-build.sh`.
 
 ## Code Map
 
@@ -19,7 +19,7 @@ Does not own: the routing/compile proofs themselves (`../DSL/Pipeline/RouteSpec.
 | Two-slot axis name/id encoding | `AcsetCodec.lean` → `nameUidFor3`/`encodeAxisSizes` |
 
 ### Key Relationships
-Bridge imports `Base.Br`/`Base.BrWiring`/`Base.SizeExpr` (math tower), `DSL.Target`/`DSL.Compile`/`DSL.Pipeline.RouteSpec` (pipeline), `Acset.SBrInstance` (schema). Only `LeanNCD.lean` imports Bridge — safe to change internals as long as the four exported theorems/defs below keep their signatures.
+Bridge imports `Base.Br`/`Base.BrWiring`/`Base.SizeExpr` (math tower), `DSL.Target`/`DSL.Compile`/`DSL.Pipeline.RouteSpec` (pipeline), `Acset.SBrInstance` (schema). Only `test/Bridge/*` and `test/DSL/Pipeline/RouteFragmentCorpusTest.lean` import Bridge (`LeanNCD.lean` stopped in B6) — safe to change internals as long as the four exported theorems/defs below keep their signatures.
 
 ## Public API
 

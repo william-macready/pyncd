@@ -3,7 +3,8 @@
 # a summary and exits non-zero if any step failed.
 #
 #   1. build-coverage   every tracked .lean file is built, imported, a driver, or allow-listed
-#   2. lake build       LeanNCD Tests JaxExperiment IndexedExecutionExperiment (explicit targets; a bare
+#   2. lake build       LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxExperiment
+#                       IndexedExecutionExperiment (explicit targets; a bare
 #                       `lake build` would build only the defaults and miss the gated libraries)
 #   3. lean drivers     experiments/jax_bridge/check-lean-drivers.sh (runs the eight generators)
 #   4. live-manifests   every live mutation manifest (scripts/live-manifests.txt) still anchors on the source
@@ -11,7 +12,7 @@
 #
 # Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
 # --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4 and 5 plus `lake build` of the DEFAULT
-# targets (LeanNCD, Tests) only. Without it this is the stage-boundary gate (all four libraries + drivers).
+# targets (LeanNCD, Tests) plus the quarantined CategoricalSpec libraries (they import live DSL code). Without it this is the stage-boundary gate (all six libraries + drivers).
 
 set -uo pipefail
 
@@ -44,9 +45,9 @@ step build-coverage python3 "$HERE/check-build-coverage.py" "$ROOT"
 step live-manifests python3 "$HERE/check-live-manifests.py" "$ROOT/.."
 step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
-  step lake-build "$LAKE" build LeanNCD Tests
+  step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests
 else
-  step lake-build "$LAKE" build LeanNCD Tests JaxExperiment IndexedExecutionExperiment
+  step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxExperiment IndexedExecutionExperiment
   step lean-drivers bash "$ROOT/experiments/jax_bridge/check-lean-drivers.sh"
 fi
 

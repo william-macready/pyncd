@@ -18,7 +18,7 @@ Does not own: parsing/compilation (`../DSL/`), evaluation semantics (`../Eval/`)
 | Wiring/fan-out/discard combinators (`pick`, `wiring`) | `BrWiring.lean` |
 
 ### Key Relationships
-Import order (the import list in `LeanNCD.lean`): `Numeric`, `ColoredPROP`, `SizeExpr` (leaf) → `St` → `Br`. `Br.lean` imports `St` (each `BrBase` carries St reindexings). `BrWiring.lean` imports only `Br`. Downstream: `Seam/Adapter.lean`, `Acset/SBrInstance.lean`, `Algebra/Target.lean`, `Bridge/*`, `DSL/{Ast,Target}.lean`, `Instances/StBr.lean` all import `Base.*` (verified via `grep -rl "LeanNCD.Base"`).
+Build membership (B6): only `Numeric` and `SizeExpr` are in the default `LeanNCD` library; `ColoredPROP`, `St`, `Br` and `BrWiring` are in the nondefault `CategoricalSpec` library (`lakefile.toml`) and `LeanNCD.lean` does not import them. Import order: `Numeric`, `ColoredPROP`, `SizeExpr` (leaf) → `St` → `Br`. `Br.lean` imports `St` (each `BrBase` carries St reindexings). `BrWiring.lean` imports only `Br`. Downstream: `Seam/Adapter.lean`, `Acset/SBrInstance.lean`, `Algebra/Target.lean`, `Bridge/*`, `DSL/{Ast,Target}.lean`, `Instances/StBr.lean` all import `Base.*` (verified via `grep -rl "LeanNCD.Base"`).
 
 ## Public API
 

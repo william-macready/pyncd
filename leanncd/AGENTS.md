@@ -232,15 +232,17 @@ Small directories without their own node: `Core/` (`Graded`, `Weave`), `Mixins/`
 `Grothendieck/`, `Instances/` (`StBr`), `Exec/` (`Uid.lean`: `UID`, `FreshM`, and the `CompileError` enum raised from `DSL/`).
 `Core`, `Mixins`, `Props`, `Grothendieck`, `Algebra` and `Instances` have no consumer outside the tower itself.
 
-**Build targets** (`lakefile.toml`): default = `LeanNCD` + `Tests`. Nondefault: `JaxExperiment` and `IndexedExecutionExperiment`
-(the `SemanticCoreSpike` library was retired in B5). **A green default build says nothing about
-JAX emission**: the one-command gate is `bash leanncd/scripts/full-build.sh` (builds all four libraries, runs `check-lean-drivers.sh`, and runs `python3 leanncd/scripts/check-build-coverage.py`, which proves every tracked `.lean` file is built, imported, a driver, or in `scripts/build-coverage.allow` with a reason). `python3 leanncd/scripts/check-hygiene.py` (also a `full-build.sh` step) is a ratchet over `LeanNCD/`: no new slice/task/finding IDs in comments, no `#eval`/`#guard`/`run_cmd` in library files, no `unseal`/`semireducible`/`unsafe`/`implemented_by`/`extern`; counts are in `scripts/hygiene.baseline` and may only go down (`--update` locks in a reduction, so a deletion commit updates it). There is no CI.
+**Build targets** (`lakefile.toml`): default = `LeanNCD` + `Tests`. Nondefault: `CategoricalSpec` + `CategoricalSpecTests` (the
+quarantined categorical tower, `route`/`Bridge` and the ACSet/CSV path: B6, decision D1; the files stay at their `LeanNCD/...` paths and
+nothing in `DSL`/`Eval`/`Semantics` imports them, so `import LeanNCD` does NOT reach them: build them by name or via the full gate),
+`JaxExperiment` and `IndexedExecutionExperiment` (the `SemanticCoreSpike` library was retired in B5). **A green default build says nothing about
+JAX emission or the quarantined stack**: the one-command gate is `bash leanncd/scripts/full-build.sh` (builds all six libraries, runs `check-lean-drivers.sh`, and runs `python3 leanncd/scripts/check-build-coverage.py`, which proves every tracked `.lean` file is built, imported, a driver, or in `scripts/build-coverage.allow` with a reason). `python3 leanncd/scripts/check-hygiene.py` (also a `full-build.sh` step) is a ratchet over `LeanNCD/`: no new slice/task/finding IDs in comments, no `#eval`/`#guard`/`run_cmd` in library files, no `unseal`/`semireducible`/`unsafe`/`implemented_by`/`extern`; counts are in `scripts/hygiene.baseline` and may only go down (`--update` locks in a reduction, so a deletion commit updates it). There is no CI.
 
 ### What is and is not proved
 - Proved and load-bearing: `compile_wellFormed` (every routed DAG is well-typed); the private-constructor evidence discipline in `Eval/Plan/`; the `Semantics` Source/Plan results *about their own languages*.
 - The "§8 agreement" theorem (`Bridge/Agreement.lean`) is the acset codec round trip; it does not relate `realize` to execution. `route`/`realize` erase masks, Iverson factors, unary names, sorts, scatter placement and scan bodies.
 - `Semantics.Plan` (Part V, Theorem 31.3) is a reference plan language that the compiler does not emit; `Semantics.Source` admits only bare-slot sum einsum (plus an unproved affine entry). Nothing connects either to `Eval/Plan` or to scans.
-- About 14 real `sorry`s remain (10 in `Instances/StBr`, 2 `St` hexagons, `brCancelPoint`, `weave_unique`); none is load-bearing for the executable pipeline. Verify with the actual files, not comments or `SORRY_INVENTORY.md`.
+- About 14 real `sorry`s remain (10 in `Instances/StBr`, 2 `St` hexagons, `brCancelPoint`, `weave_unique`), all in the nondefault `CategoricalSpec` library since B6; none is load-bearing for the executable pipeline. Verify with the actual files, not comments or `SORRY_INVENTORY.md`.
 
 ### Downlinks
 

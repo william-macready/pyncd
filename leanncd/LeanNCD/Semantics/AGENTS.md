@@ -88,7 +88,7 @@ Default `Tests` (the `Semantics.*` entries of `lakefile.toml` are the authoritat
 (see `Plan/AGENTS.md`), the `Semantics.Source*` fixture/test modules, and `Semantics.AxiomAudit`, which fails the build if any declaration under `LeanNCD.Semantics` reaches an axiom outside `propext`, `Classical.choice`, `Quot.sound` (no `sorry`, `native_decide`, new `axiom`).
 New modules must be imported by `LeanNCD/Semantics.lean` **and** live in namespace `LeanNCD.Semantics` to be audited: the audit sees only what `LeanNCD.Semantics` imports, so a module under `test/` is unaudited whatever its namespace. `#print axioms` lines inside library modules are print-only noise: the audit is the mechanism.
 Semantics tests build a `ResolvedProgram` only through `resolvedOf decls stmts` (`test/Semantics/SourceSnapshotBuilder.lean`); a new `ResolvedProgram` field is added there (or has a default), not in each test. The old anonymous constructors forced 39 edits in 21 files for `scanSeeds`.
-The one link from the tower to the categorical base, `existing_stmat_seam` (the realized `StMat` for `-2 i + 3` against the raw affine value), lives in `test/Semantics/ContractTest.lean`.
+The one link from the tower to the categorical base, `existing_stmat_seam` (the realized `StMat` for `-2 i + 3` against the raw affine value), lives in `test/Bridge/StMatSeamTest.lean` (the nondefault `CategoricalSpecTests` library, B6; the default `Tests` library no longer contains `Bridge`).
 
 ## Scope
 
