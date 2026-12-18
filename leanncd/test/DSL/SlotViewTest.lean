@@ -64,9 +64,9 @@ def grid : List IdxExpr :=
 #guard grid.all fun e => (idxAffineForm e).1 == oracleBias e
 -- "names no source axis" is the same question either way.
 #guard grid.all fun e => (densifiedNet e).isEmpty == (normalizeCoeffs (idxAffineForm e).2).isEmpty
--- ... and so is the multi-axis class `scatterAffineClass` computes from the densified view.
-#guard grid.all fun e =>
-  (scatterAffineClass e == .multiAxis) == decide ((normalizeCoeffs (idxAffineForm e).2).length > 1)
+-- ... and so is the multi-axis class `scatterAffineClass` (checked against the oracle, not against the
+-- normaliser it is built from).
+#guard grid.all fun e => (scatterAffineClass e == .multiAxis) == decide ((oracle e).length > 1)
 
 /-! ## The decided order: ascending UID, where a first-seen basis keeps source order
 

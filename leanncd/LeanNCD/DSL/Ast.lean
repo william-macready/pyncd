@@ -128,8 +128,7 @@ def scatterAffineClass : IdxExpr → ScatterAffineClass
   | .const _ => .constant
   | e =>
       let (_, cf) := idxAffineForm e
-      let us := (cf.map (·.2)).eraseDups
-      if ((idxDensify cf us).filter (· != 0)).length > 1 then .multiAxis else .bounded
+      if (normalizeCoeffs cf).length > 1 then .multiAxis else .bounded
 
 inductive PredArith
   | embed : IdxExpr → PredArith
@@ -599,9 +598,7 @@ def LHSSlot.outExtent (sl : LHSSlot) (sz : UID → Option Nat) : Option Nat :=
     if cf.all (fun (_, u) => (sz u).isSome) then
       let legacy := (cf.foldl
         (fun acc (c, u) => acc + c * Int.ofNat ((sz u).getD 0)) c0).toNat
-      let us := (cf.map (·.2)).eraseDups
-      let coeffs := idxDensify cf us
-      let nonzero := (coeffs.zip us).filter (fun (c, _) => c != 0)
+      let nonzero := normalizeCoeffs cf
       match nonzero with
       | [(c, u)] =>
           let n := (sz u).getD 0

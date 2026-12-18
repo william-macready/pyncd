@@ -30,6 +30,16 @@ all six and fails loudly instead of silently.
   Mathlib itself is compatible. Refresh `LeanNCD` before any `lake env lean` or
   `check-snippet.sh` call, or stale fields can appear as ghost compile errors.
 
+- **Editor race.** While `.lake` is half-synced, the IDE's Lean server runs `lake setup-file` and, finding a
+  package directory without its own `.git`, rewrites the WORKTREE's repository (origin URL, imported tags,
+  detached HEAD, sometimes an emptied checkout). Seen three times. The script now copies the package `.git`
+  directories first, records branch/origin/tags before touching anything, and restores them at the end
+  (`repair-worktree-race.sh`). If a worktree ever shows a detached HEAD or a foreign `git remote -v`, run
+  `bash <worktree>/.claude/skills/new-slice/repair-worktree-race.sh <worktree>`.
+- **Permission rules.** The primary's uncommitted `.claude/settings.local.json` allow rules are copied into
+  the worktree (marked skip-worktree, so it is never committed), which is what stops every build and
+  `git -C` call from prompting.
+
 ## Usage
 
 `EnterWorktree` must run first — it changes the session's working directory,

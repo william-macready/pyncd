@@ -15,6 +15,9 @@
 #   5. copy the (gitignored) plan file in, so subagents can read it
 #   6. scaffold the subagent-driven-development ledger
 #   7. resolve `lake` and report its path
+# and around them: records branch/origin/tags first and restores them at the end if the editor's
+# `lake setup-file` raced the sync (repair-worktree-race.sh); copies the primary's live
+# `.claude/settings.local.json` allow rules into the worktree (skip-worktree, never committed).
 #
 # Works for DETACHED worktrees too (`git worktree add --detach`), which is what
 # measurement/spike passes want: step 2 is skipped and everything else runs.
@@ -37,7 +40,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) BASE_BRANCH="$2"; shift 2 ;;
     --plan) PLAN_PATH="$2"; shift 2 ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
     *) echo "prepare-worktree: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -63,6 +66,25 @@ BRANCH=$(git branch --show-current)
 say "worktree : $WORKTREE_ROOT"
 say "branch   : ${BRANCH:-<detached>}"
 say "primary  : $MAIN_ROOT"
+
+# Record what the IDE-lake race (repair-worktree-race.sh) can damage, BEFORE anything touches .lake.
+# Written once: a re-run on an already-damaged worktree must not record the damage as the baseline.
+if [[ ! -f "$GIT_DIR_ABS/prep-snapshot" ]]; then
+  {
+    echo "branch=$BRANCH"
+    echo "origin=$(git remote get-url origin 2>/dev/null || true)"
+    echo "promisor=$(git config --get remote.origin.promisor 2>/dev/null || true)"
+    echo "partialclonefilter=$(git config --get remote.origin.partialclonefilter 2>/dev/null || true)"
+  } > "$GIT_DIR_ABS/prep-snapshot"
+  git tag --list > "$GIT_DIR_ABS/prep-tags"
+fi
+REPAIR="$(dirname "$0")/repair-worktree-race.sh"
+# An early failure exit must not leave the race's damage behind (the repair is a no-op when nothing is wrong).
+on_exit() {
+  local rc=$?
+  if (( rc != 0 )); then bash "$REPAIR" "$WORKTREE_ROOT" >&2 || true; fi
+}
+trap on_exit EXIT
 
 # ------------------------------------------------------- 2. stale-base fix ---
 step 2/7 "Fast-forwarding to local '$BASE_BRANCH'"
@@ -130,6 +152,12 @@ MINE=$(count_oleans "$WORKTREE_ROOT")
 if (( MINE >= BEST_COUNT )); then
   say "already have $MINE oleans — skipping rsync"
 else
+  # FIRST give every package directory its own `.git`. While a package directory exists without one, the
+  # editor's `lake setup-file` resolves git against THIS worktree's repository and rewrites its origin,
+  # tags and HEAD (see repair-worktree-race.sh). With the package `.git` in place the worst it can do is
+  # re-check-out a package, which the second pass below repairs.
+  rsync -a --include='/packages/' --include='/packages/*/' --include='/packages/*/.git/***' --exclude='*' \
+    "$BEST_DONOR/leanncd/.lake/" "$WORKTREE_ROOT/leanncd/.lake/"
   rsync -a "$BEST_DONOR/leanncd/.lake/" "$WORKTREE_ROOT/leanncd/.lake/"
   say "rsynced $BEST_COUNT oleans"
 fi
@@ -165,6 +193,27 @@ if (( PROJ_OLEANS == 0 )); then
   exit 1
 fi
 say "project  : $PROJ_OLEANS oleans in leanncd/.lake/build"
+
+# ------------------------------------------------------ 4b. permission rules ---
+# `.claude/settings.local.json` is tracked, so a worktree gets the COMMITTED copy, which lacks the allow
+# rules that exist only as uncommitted edits in the primary checkout (every build, mutant run and `git -C`
+# call then prompts). Copy the primary's live file in and mark it skip-worktree so it never shows as a
+# change and `git add -A`/`commit -a` cannot pick it up.
+LOCAL_SETTINGS=".claude/settings.local.json"
+if [[ -f "$MAIN_ROOT/$LOCAL_SETTINGS" ]]; then
+  if ! cmp -s "$MAIN_ROOT/$LOCAL_SETTINGS" "$WORKTREE_ROOT/$LOCAL_SETTINGS"; then
+    cp "$MAIN_ROOT/$LOCAL_SETTINGS" "$WORKTREE_ROOT/$LOCAL_SETTINGS"
+    say "copied the primary's $LOCAL_SETTINGS (allow rules)"
+  else
+    say "$LOCAL_SETTINGS already matches the primary's"
+  fi
+  if git update-index --skip-worktree -- "$LOCAL_SETTINGS" 2>/dev/null; then
+    say "marked $LOCAL_SETTINGS skip-worktree (it cannot be committed from here)"
+  else
+    echo "prepare-worktree: WARNING: could not mark $LOCAL_SETTINGS skip-worktree; it will show as modified." >&2
+    echo "  Never stage it (stage files by explicit path)." >&2
+  fi
+fi
 
 # ------------------------------------------------------------ 5. plan copy ---
 step 5/7 "Copying the plan file"
@@ -221,5 +270,12 @@ else
   echo "prepare-worktree: lake not found on PATH or at \$HOME/.elan/bin/lake." >&2
   exit 1
 fi
+
+# ------------------------------------------------------------ race repair ---
+# The editor may have run `lake setup-file` while .lake was half-synced: restore branch, origin, partial-clone
+# config and tags to what step 1 recorded. The editor can also act LATER; re-run repair-worktree-race.sh by
+# hand if `git status --branch` ever shows a detached HEAD.
+printf '\n'
+bash "$REPAIR" "$WORKTREE_ROOT" || { echo "prepare-worktree: the race repair failed; fix by hand before working" >&2; exit 1; }
 
 printf '\nWorktree ready. Next: pre-flight conflict scan, then Task 1.\n'
