@@ -12,7 +12,7 @@ Scan internals (`Plan/Scan.lean`, `Eval/Scan.lean`, `compileScan` at Compile.lea
 
 **Sizing (reference side, shared by both backends)**
 - `Eval/SizeSolve.lean` (347 lines). A pure RREF-over-ℚ solver over `SizeConstraint`.
-- `Eval/SizeInfer.lean` (193 lines). `inferAxisSizesCore seed shapeOf stmts` runs the fixpoint over read positions plus scatter-output shapes. It has two adapters: `inferAxisSizes` (env of tensors) and `Plan/Signature.inferAxisSizesFromSignature` (signature table).
+- `Eval/SizeInfer.lean` (193 lines). `inferAxisSizesCore seed shapeOf stmts` runs the fixpoint over read positions plus scatter-output shapes. It has two adapters: `inferAxisSizes` (env of tensors) and `Plan/Signature.inferAxisSizesFromSignature` (signature table; as of C4 the plan compiler uses `InputSignature.shapeOf` through the shared `sizeSchedule`, and the wrapper lives only in the experiments' certificate Support module).
 - `Eval/CollectorShape.lean` (42 lines). `checkCollectorShapes`, `sizingView` and `boxedScratchNames`. Both entry points use them.
 - `Eval/Slots.lean` (34 lines) holds `normAxisUidOf` and `outputShape`.
 - `Eval/Shape.lean` (44 lines) is an umbrella re-export with 2 importers.
@@ -56,7 +56,7 @@ Scan internals (`Plan/Scan.lean`, `Eval/Scan.lean`, `compileScan` at Compile.lea
 - Step 0b: `scheduleStorageKind`.
 - Step A: `capabilityPreflight`.
 - Step B: a signature loop.
-- Step C: `inferAxisSizesFromSignature`, then `checkCollectorShapes`.
+- Step C: `inferAxisSizesFromSignature`, then `checkCollectorShapes` (now one call, `sizeSchedule`, shared with the reference; C4).
 - Step D: emission per `ScanStmt`, via `residualizeAssignment`, `compileScan` and the scatter helpers.
 - Step E: `checkPlan`, which re-runs every local checker plus `checkStepGraph`.
 - Step F: `checkBindings`, building a `PreparedPlan`.

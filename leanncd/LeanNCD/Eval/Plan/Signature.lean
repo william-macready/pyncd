@@ -6,9 +6,9 @@ import LeanNCD.DSL.Pipeline.Structural
 /-!
 # Wave C signature-driven shape inference (C1)
 
-`inferAxisSizesFromSignature` is `Eval.inferAxisSizesCore` sourced from a static `InputSignature`
-instead of concrete `DenseTensor`s (`InputSignature.shapeOf` is the lookup; the plan compiler
-passes it to the shared `sizeSchedule` instead of calling this wrapper).
+`InputSignature.shapeOf` is the signature-side shape lookup for `Eval.inferAxisSizesCore`, sourced
+from a static `InputSignature` instead of concrete `DenseTensor`s; the plan compiler passes it to
+the shared `sizeSchedule` (`Eval/CollectorShape.lean`).
 `InputSignatureError` is deliberately *not* introduced here:
 `Eval.evalScheduled`'s `inputs` parameter is always the raw external-input map (never the
 accumulating `env`), so a signature-based shape lookup misses a name under exactly the same
@@ -177,17 +177,11 @@ def InputSignature.ofDenseInputs32ForDecls (decls : List Decl)
   return signatureOfDenseInputs env inputs
 
 /-- The shape each named input of a static `InputSignature` promises: the signature-side `shapeOf`
-    of the shared sizing pipeline (`sizeSchedule`, `Eval/CollectorShape.lean`). -/
+    of the shared sizing pipeline (`sizeSchedule`, `Eval/CollectorShape.lean`). Do not re-add
+    `inferAxisSizesFromSignature` to this namespace: the experiments' certificate Support module
+    declares it here (it is the bare `inferAxisSizesCore _ sig.shapeOf`), and a second declaration
+    would fail only the experiments build. -/
 def InputSignature.shapeOf (sig : InputSignature) (nm : String) : Option (List Nat) :=
   (sig.tensors[nm]?).map (fun ts => ts.shape.toList)
-
-/-- Signature-driven counterpart of `Eval.inferAxisSizes`: same fixpoint, sourced from a static
-    `InputSignature` instead of concrete tensors. NOT on the compiler's path: `prepareEvalPlan`
-    sizes through `sizeSchedule sched sig.shapeOf`, which adds the sizing view and the collector
-    shape check. This bare fixpoint is kept for the signature tests and the experiments'
-    certificates that call it directly. -/
-def inferAxisSizesFromSignature (seed : HashMap UID Nat) (sig : InputSignature)
-    (stmts : List Stmt) : Except EvalFailure (HashMap UID Nat × List EvalWarning) :=
-  inferAxisSizesCore seed sig.shapeOf stmts
 
 end LeanNCD.Eval.Plan

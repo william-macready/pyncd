@@ -167,7 +167,7 @@ private def parityCheck (sched : ScheduledProgram) (inputs : HashMap String Dens
     | .plain s => [s] | .scan _ _ b r _ => b ++ r)
   let sig := InputSignature.ofDenseInputs inputs
   match inferAxisSizes sched.explicitSizes inputs allStmts,
-        inferAxisSizesFromSignature sched.explicitSizes sig allStmts with
+        inferAxisSizesCore sched.explicitSizes sig.shapeOf allStmts with
   | .ok (sizes1, warns1), .ok (sizes2, warns2) =>
       unless decide (sizes1.toList = sizes2.toList) do
         throw s!"sizes diverged: {sizes1.toList} vs {sizes2.toList}"
@@ -361,7 +361,7 @@ run_cmd do
       match unusedEntries with
       | [(uid, _)] =>
           let sig := InputSignature.ofDenseInputs unusedAxisInputs
-          match inferAxisSizesFromSignature sched.explicitSizes sig
+          match inferAxisSizesCore sched.explicitSizes sig.shapeOf
               (sched.stmts.flatMap (fun
                 | .plain s => [s] | .scan _ _ b r _ => b ++ r)) with
           | .ok (sizes, _) =>
@@ -397,7 +397,7 @@ run_cmd do
         | .plain s => [s] | .scan _ _ b r _ => b ++ r)
       let sig := InputSignature.ofDenseInputs warningsThenFailInputs
       match inferAxisSizes sched.explicitSizes warningsThenFailInputs allStmts,
-            inferAxisSizesFromSignature sched.explicitSizes sig allStmts with
+            inferAxisSizesCore sched.explicitSizes sig.shapeOf allStmts with
       | .error e1, .error e2 =>
           unless !e1.warnings.isEmpty do
             throwError "expected the env-based path to retain the earlier padded-access warning"
