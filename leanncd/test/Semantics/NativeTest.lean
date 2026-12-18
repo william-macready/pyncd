@@ -63,7 +63,6 @@ theorem complex_square :
   change some (Complex.I * Complex.I) = _
   rw [Complex.I_mul_I]
 
-#print axioms complex_square
 #eval (result64.map Float.toBits, result32.map Float32.toBits)
 
 end LeanNCD.Semantics.NativeFixtures

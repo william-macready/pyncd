@@ -179,31 +179,6 @@ example (raw : TLProgram) (ss : List TensorSpec) (ins : List InputBinding)
   obtain ⟨memo, hc, hd, hs, _, _⟩ := resolveSource_mapUID_covered raw ss ins s h
   exact ⟨memo, fun a ha => hc a.name (raw.axisSpec_name_mem a ha), hd, hs⟩
 
-#print axioms TLProgram.mem_axisNames_iff
-#print axioms TLProgram.axisSpec_name_mem
-#print axioms AxisSpec.mapUID_metadata
-#print axioms forIn_insert_coverage
-#print axioms assignUIDMemo_covers
-#print axioms AxisSpec.mapUID_sourceUIDRelabel
-#print axioms AxisSpec.mapUID_sourceUIDRelabel_same_name
-#print axioms assignUIDs_eq_inline
-#print axioms assignUIDs_mapUID_covered
-#print axioms assignUIDs_mapUID
-#print axioms resolveSource_mapUID_covered
-#print axioms resolveSource_mapUID
-#print axioms inconsistentUIDs_start_zero
-#print axioms inconsistentUIDs_start_seven
-
-#print axioms forIn_append_selection
-#print axioms AxisDeclarations.pinned
-#print axioms checkAxes_declarations
-#print axioms sourceAxis_declared
-#print axioms checkTable_declarations
-#print axioms TableDeclarations.entry
-#print axioms DeclaredAxisSlots.pinned
-#print axioms adaptSource_declarations
-#print axioms adaptSource_entry_declaration
-
 def parsedAdmitted : AdmittedSource :=
   (admitRawSource parsed parsedSpecs parsedInputs).toOption.get (by cbv)
 
@@ -249,30 +224,6 @@ example (a : AdmittedSource) (h : admitRawSource asymmetric specs inputs = .ok a
         snapshot.resolved.decls (a.source.table.entry t) := by
   obtain ⟨snapshot, memo, hc⟩ := admitRawSource_fields _ _ _ _ h
   exact ⟨snapshot, memo, hc.statement_fields, hc.tensor⟩
-
-#print axioms admitRawSource_fields
-#print axioms RawCorrespondence.tensor
-#print axioms RawCorrespondence.pinned
-#print axioms RawCorrespondence.statement
-#print axioms RawCorrespondence.read
-#print axioms RawCorrespondence.output
-#print axioms RawAxisFields.metadata
-#print axioms RawAxisFields.same_name
-#print axioms RawDeclaredAxisSlots.slot
-#print axioms RawTermFields.factor_count
-#print axioms RawTermFields.factor
-#print axioms RawStatementFields.term
-#print axioms RawStatementFields.term_count
-#print axioms RawCheckedFactorFields.slots
-#print axioms RawStatementFields.output_slots
-#print axioms RawReadSlots.slot
-#print axioms RawOutputSlots.slot
-#print axioms parsed_success
-#print axioms parsed_raw_fields
-#print axioms asymmetric_success
-#print axioms asymmetric_raw_fields
-#print axioms inconsistent_success
-#print axioms inconsistent_raw_fields
 
 namespace Structural
 
@@ -647,15 +598,6 @@ def ResolverMetadataFidelity : Bool :=
 #eval ("parsed.resolved", (resolveSource parsed parsedSpecs parsedInputs).toOption.map
   fun s => (s.resolved.decls, s.resolved.stmts))
 
-#print axioms interleaved_adapter
-#print axioms interleaved_tensor
-#print axioms interleaved_pinned
-#print axioms equal_tensor
-#print axioms form_tensor
-#print axioms indexed_projections
-#print axioms indexed_read_slots
-#print axioms sentinel_raw_fields
-
 end Structural
 
 namespace Endpoint
@@ -919,35 +861,7 @@ theorem asymmetric_certified_execution (c complete)
 
 #check parsed_certified_execution
 #check asymmetric_certified_execution
-#print axioms parsed_certified_execution
-#print axioms asymmetric_certified_execution
 
 end Endpoint
-
-#print axioms Slots.uids_length
-#print axioms Slots.project_lookup
-#print axioms RawReadSlots.coordinate
-#print axioms RawOutputSlots.coordinate
-#print axioms RawCorrespondence.certifiedStatement
-#print axioms CertifiedRawStatement.term
-#print axioms CertifiedRawTerm.read_projection
-#print axioms CertifiedRawStatement.output_projection
-#print axioms CertifiedRawTerm.semantics
-#print axioms CertifiedRawStatement.semantics
-#print axioms RawCorrespondence.certifiedSource
-#print axioms admitRawSource_certified
-#print axioms CertifiedRawSource.collect
-#print axioms CertifiedRawSource.models
-#print axioms admitRawSource_reached
-#print axioms admitRawSource_reached_denotation
-#print axioms parsed_read_connection
-#print axioms asymmetric_read_connection
-#print axioms inconsistent_read_connection
-#print axioms parsed_body_connection
-#print axioms asymmetric_body_connection
-#print axioms inconsistent_body_connection
-#print axioms parsed_output_connection
-#print axioms asymmetric_output_connection
-#print axioms inconsistent_output_connection
 
 end SourceRawCorrespondenceTest

@@ -131,9 +131,4 @@ example : ¬ PlanOutcome.Agree (sRunF true)
     (h : (sOcc true 2 rfl) = (sOcc true 1 rfl))
   omega
 
-#print axioms fused_fvalid
-#print axioms fused_model_unique
-#print axioms fused_has_model
-#print axioms scalar_bad_no_model_F
-
 end LeanNCD.Semantics.PlanFixtures

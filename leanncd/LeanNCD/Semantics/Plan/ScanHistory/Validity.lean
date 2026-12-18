@@ -207,18 +207,4 @@ theorem plan_checkPlan (f : RegisteredF r d) (N : Nat) :
     (plan f N).checkPlan = true :=
   (checkPlan_iff (plan f N)).mpr (plan_valid f N)
 
-#print axioms plan_initOK_slice
-#print axioms plan_accOK_slice
-#print axioms plan_pubOK_slice
-#print axioms plan_initOK
-#print axioms plan_accOK
-#print axioms plan_pubOK
-#print axioms persistentOccurrence_footprint
-#print axioms initialOccurrence_footprint
-#print axioms recurrenceOccurrence_footprint
-#print axioms plan_readyOK_slice
-#print axioms plan_readyOK
-#print axioms plan_valid
-#print axioms plan_checkPlan
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

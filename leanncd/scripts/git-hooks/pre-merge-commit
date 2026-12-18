@@ -8,7 +8,7 @@
 set -uo pipefail
 [[ "$(git symbolic-ref --short HEAD 2>/dev/null)" == main ]] || exit 0
 top=$(git rev-parse --show-toplevel)
-if ! git diff --cached --name-only HEAD | grep -Eq '^(papers/.*mutations.*\.json|leanncd/(.*\.lean|lakefile\.toml|lean-toolchain|lake-manifest\.json|scripts/(check-build-coverage|build-coverage|check-live-manifests|live-manifests|check-hygiene|hygiene|full-build)))'; then
+if ! git diff --cached --name-only HEAD | grep -Eq '^(papers/.*mutations.*\.json|leanncd/(.*\.lean|lakefile\.toml|lean-toolchain|lake-manifest\.json|scripts/(check-build-coverage|build-coverage|check-live-manifests|live-manifests|check-hygiene|hygiene|check-sorry-ledger|sorry\.ledger|full-build)|SORRY_INVENTORY\.md))'; then
   echo "pre-merge-commit: no leanncd build input changed; gate skipped"
   exit 0
 fi

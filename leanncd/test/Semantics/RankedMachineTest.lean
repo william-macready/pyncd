@@ -279,12 +279,4 @@ theorem ranked_singleton_correspondence (ρ : Store Carrier singletonDeclaration
         {ρ' | singletonP.Models ops singletonInput ρ'} = {ρ} :=
   singletonP.initialization_iff_singleton ops singletonCertificate singletonInput ρ
 
-#print axioms historyCertificate
-#print axioms duplicate_initial_count
-#print axioms singleton_initial_count
-#print axioms empty_initial_count
-#print axioms second_schedule
-#print axioms distinct_first_failures
-#print axioms ranked_singleton_correspondence
-
 end LeanNCD.Semantics.RankedMachineFixtures

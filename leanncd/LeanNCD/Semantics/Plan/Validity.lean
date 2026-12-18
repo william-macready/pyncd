@@ -535,31 +535,6 @@ theorem checkAccMat_of_rest (hs : π.checkSingleton = true) (h2c : π.checkCov2C
 
 end Check
 
-#print axioms Valid.stepOK
-#print axioms Valid.layout_boundary
-#print axioms mem_allAddrList
-#print axioms mem_resourceList
-#print axioms checkLayoutAt_iff
-#print axioms checkLayouts_iff
-#print axioms mem_occList
-#print axioms mem_addrList
-#print axioms checkPlan_sound
-#print axioms nodup_prefixAnn_flatMap
-#print axioms checkPlan_nodup_redundant
-#print axioms checkPlan_eq_core
-#print axioms fresh_of_nodup_flatMap
-#print axioms checkAccFresh_of_cov1Nodup
-#print axioms checkPubFresh_of_cov2Nodup
-#print axioms checkInit_complete
-#print axioms checkRet_sound
-#print axioms checkRet_complete
-#print axioms checkAnn_acc_complete
-#print axioms checkAnn_pub_complete
-#print axioms checkPlan_complete
-#print axioms checkPlan_iff
-#print axioms mem_prefixAnn
-#print axioms checkAccMat_of_rest
-
 /-! ### The `Nodup` halves of coverage 1 and 2 follow from the per-step side conditions
 
 `checkPlan_nodup_redundant` is the checker-level form of this. Stated directly (the form the spec's
@@ -597,10 +572,6 @@ theorem Valid.coverage_nodup_of_steps [DecidableEq σ.Tensor] (hv : π.Valid) :
     π.accFlat.Nodup ∧ π.pubFlat.Nodup :=
   ⟨π.accFlat_nodup_of_accOK hv.singleton hv.accOK, π.pubFlat_nodup_of_pubOK hv.singleton hv.pubOK⟩
 
-#print axioms accFlat_nodup_of_accOK
-#print axioms pubFlat_nodup_of_pubOK
-#print axioms Valid.coverage_nodup_of_steps
-
 /-- Canonical layout safety discharges the additional checker clause. -/
 theorem checkPlan_of_canonical [DecidableEq σ.Tensor]
     (hA : π.allocation = Allocation.canonical P π.tensors π.tensors_nodup π.tensors_complete)
@@ -609,7 +580,5 @@ theorem checkPlan_of_canonical [DecidableEq σ.Tensor]
     π.checkPlan = true := by
   rw [checkPlan, h, Bool.true_and]
   exact π.checkLayouts_iff.mpr (fun pc _ => π.layoutOK_of_canonical hA pc)
-
-#print axioms checkPlan_of_canonical
 
 end LeanNCD.Semantics.Program.Plan

@@ -141,13 +141,4 @@ theorem no_infinite_chain (f : Nat → P.MachineState) :
   have h := bound (P.stateMeasure (f 0) + 1)
   omega
 
-#print axioms initial_measure
-#print axioms consume_measure
-#print axioms publish_measure
-#print axioms step_wellFounded
-#print axioms trace_bound
-#print axioms running_trace_bound
-#print axioms failed_trace_bound
-#print axioms no_infinite_chain
-
 end LeanNCD.Semantics.Program

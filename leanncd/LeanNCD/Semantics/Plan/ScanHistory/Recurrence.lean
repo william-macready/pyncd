@@ -32,9 +32,4 @@ theorem state_zero_unique (a b : State V 0) : a = b := by
   funext i
   exact Fin.elim0 i
 
-#print axioms history_zero
-#print axioms history_succ
-#print axioms history_unique
-#print axioms state_zero_unique
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

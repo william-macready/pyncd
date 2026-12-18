@@ -212,9 +212,6 @@ example : (reuseAccPair reuseSeparateAllocation).LayoutOK 1 :=
     (reuseAccPair reuseSeparateAllocation).checkLayouts)
   (true, false, false, true)
 
-#print axioms reuseGood_R_every_pc
-#print axioms reuseGood_unused_dead_every_pc
-
 #eval check "reuse-retired-slot-view-and-live-neighbour"
   ((reuseGood.SlotView 7 (.pub (cAddr 0).addr)).isSome,
     (reuseGood.SlotView 7 (.pub (cAddr 2).addr)).isSome)

@@ -184,9 +184,4 @@ theorem runValidated_error (schedule : Schedule P)
     exact validate_error P schedule η t found
   · contradiction
 
-#print axioms run_not_exhausted
-#print axioms run_ranked_dichotomy
-#print axioms result_model
-#print axioms result_failure
-
 end LeanNCD.Semantics.Program.Executor

@@ -345,7 +345,6 @@ private def emptyPermutationCompletes : Bool :=
     | _, _ => false
 
 #guard emptyPermutationCompletes
-#print axioms StatementPermutation.successful_results
 
 #eval chainReceipt
 #guard P1

@@ -1,6 +1,12 @@
 # Milestone A — intentional `sorry` inventory
 
-> **Total today (2026-12-17): 28 sorry declarations in two groups.** 14 are the category-tower sorries in the census box below
+<!-- sorry-ledger-total: 34 -->
+> **This inventory is backed by a checked ledger (B8).** `scripts/sorry.ledger` lists every `sorry`/`admit` token in a tracked
+> Lean source per file (34 tokens in 14 files); `scripts/check-sorry-ledger.py`, a step of `full-build.sh`, fails on a new
+> `sorry`, on a count that rose or fell, and on a stale entry, and checks the marker above against the ledger's total. When the
+> census below disagrees with the ledger, the ledger wins.
+>
+> **Total today (2026-12-17): 28 sorry declarations (34 tokens) in two groups.** 14 are the category-tower sorries in the census box below
 > (source files under `LeanNCD/`, built only by the nondefault `CategoricalSpec` library since B6; the default `LeanNCD` library and
 > `LeanNCD.Semantics` have none). 14 are the Lean 4.37 `cbv` sorries in this box (10 in the frozen `IndexedExecutionExperiment`
 > library, 4 declarations in `test/Semantics/SourceRawCorrespondenceTest.lean`, which is in the default `Tests` library).

@@ -9,9 +9,10 @@
 #   3. lean drivers     jax_emit/check-lean-drivers.sh (runs the eight generators)
 #   4. live-manifests   every live mutation manifest (scripts/live-manifests.txt) still anchors on the source
 #   5. hygiene          ratcheted lint (check-hygiene.py): no new process markers, library #guard/#eval, or escape hatches
+#   6. sorry-ledger     every sorry/admit token is on scripts/sorry.ledger, exactly (check-sorry-ledger.py)
 #
 # Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
-# --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4 and 5 plus `lake build` of the DEFAULT
+# --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4, 5 and 6 plus `lake build` of the DEFAULT
 # targets (LeanNCD, Tests) plus the quarantined CategoricalSpec libraries (they import live DSL code). Without it this is the stage-boundary gate (all six libraries + drivers).
 
 set -uo pipefail
@@ -44,6 +45,8 @@ step() {
 step build-coverage python3 "$HERE/check-build-coverage.py" "$ROOT"
 step live-manifests python3 "$HERE/check-live-manifests.py" "$ROOT/.."
 step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
+step sorry-ledger-selftest python3 "$HERE/check-sorry-ledger.py" --selftest
+step sorry-ledger python3 "$HERE/check-sorry-ledger.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
   step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests
 else

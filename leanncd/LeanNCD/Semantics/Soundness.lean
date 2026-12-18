@@ -109,12 +109,4 @@ theorem failed_no_model (η : P.Input) (t : P.Defined) (o : P.Occurrence t) (c :
   rintro ⟨ρ, model⟩
   exact P.candidate_preserved ops η ρ model reached
 
-#print axioms reachable_invariant
-#print axioms successful_model
-#print axioms candidate_preserved
-#print axioms successful_unique
-#print axioms successful_admInput
-#print axioms successful_denotation
-#print axioms failed_no_model
-
 end LeanNCD.Semantics.Program

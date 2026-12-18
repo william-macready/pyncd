@@ -75,9 +75,6 @@ theorem empty_reduction_exact_without_body :
   intro i
   exact Fin.elim0 i
 
-#print axioms reduction_exact_bound_values
-#print axioms empty_reduction_exact_without_body
-
 theorem nonselected_lane_obligation (p : PartialStore Carrier declarations)
     (v : Coord vectorShape.axes → ℚ)
     (h : evalWith ops p
@@ -95,7 +92,5 @@ theorem nonselected_lane_obligation (p : PartialStore Carrier declarations)
 /-! The semantic-tower-to-categorical-base link `existing_stmat_seam` moved to
 `test/Bridge/StMatSeamTest.lean` (refactor program B6: the default `Tests` library no longer
 contains `Bridge`). -/
-
-#print axioms nonselected_lane_obligation
 
 end LeanNCD.Semantics.Fixtures

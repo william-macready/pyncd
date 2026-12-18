@@ -220,16 +220,4 @@ theorem runPlan_not_stuck (hv : π.Valid) (η : P.Input) (pc : Nat)
     (M : Memory K π.allocation) : π.runPlan ops (π.Start η) ≠ .stuck pc M := by
   rcases runPlan_R ops hv η with ⟨_, _, h, -⟩ | ⟨_, _, _, _, _, h, -⟩ <;> rw [h] <;> simp
 
-#print axioms step_not_stuck
-#print axioms scanGroup_ne_stuck
-#print axioms cast_option_isSome
-#print axioms readSlot_isSome
-#print axioms foldlM_addAt_some
-#print axioms readPub_isSome
-#print axioms acc_slot_isSome
-#print axioms execAnns_not_stuck
-#print axioms run_R
-#print axioms runPlan_R
-#print axioms runPlan_not_stuck
-
 end LeanNCD.Semantics.Program.Plan

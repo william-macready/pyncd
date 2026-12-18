@@ -416,24 +416,4 @@ theorem decode_of_R {η : P.Input} {pc : Nat} {M : Memory K π.allocation} {c : 
   · rw [← view t p]
     exact (Option.some_get _).symm
 
-#print axioms layoutOK_of_canonical
-#print axioms place_sort
-#print axioms cast_option_none
-#print axioms start_read
-#print axioms place_injective
-#print axioms readSlot_eq_cast
-#print axioms readSlot_heq
-#print axioms readSlot_congr
-#print axioms LayoutOK.ne
-#print axioms layoutOK_of_place_injective
-#print axioms slotView_injective
-#print axioms start_noninput
-#print axioms decode_some
-#print axioms postAnn_execution
-#print axioms refState_execution
-#print axioms refState_reaches
-#print axioms R_start
-#print axioms readPub_eq
-#print axioms decode_of_R
-
 end LeanNCD.Semantics.Program.Plan

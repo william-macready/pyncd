@@ -181,17 +181,4 @@ theorem ready_complete_extension (ops : (s : S) → ScalarOps (K s))
         simp [hp] at h
     | some x => simp [ρ, hp]
 
-#print axioms sequence_some_iff
-#print axioms tab_complete
-#print axioms foldValues_defined_iff
-#print axioms reduce_defined_iff
-#print axioms reduce_empty
-#print axioms foldValues_some_map_sum
-#print axioms reduce_sum
-#print axioms interpret_reduce_sum
-#print axioms at_some_iff
-#print axioms registry_apply_some_iff
-#print axioms prim_some_iff
-#print axioms ready_complete_extension
-
 end LeanNCD.Semantics

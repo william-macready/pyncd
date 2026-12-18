@@ -167,15 +167,4 @@ theorem done_iff_model (hv : π.Valid) (η : P.Input) :
     obtain ⟨M', h, -⟩ := done_of_model ops hv η hρ
     exact ⟨_, M', h⟩
 
-#print axioms Valid.order4
-#print axioms cov1_of_cov2_pubOrder
-#print axioms live_output_of_valid
-#print axioms complete_of_refState
-#print axioms terminal_adequacy
-#print axioms done_correct
-#print axioms failed_correct
-#print axioms done_or_failed
-#print axioms done_of_model
-#print axioms done_iff_model
-
 end LeanNCD.Semantics.Program.Plan

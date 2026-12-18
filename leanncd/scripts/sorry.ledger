@@ -1,0 +1,24 @@
+# Every `sorry` / `admit` token in a tracked Lean source (comments and strings excluded), per file. Checked in both
+# directions by check-sorry-ledger.py, a step of full-build.sh; SORRY_INVENTORY.md carries the matching total.
+# Format:  path relative to leanncd | token count | reason
+#
+# Group 1: the category-tower sorries (14 tokens). Source files under LeanNCD/ that build only in the nondefault
+# CategoricalSpec library since B6; the default LeanNCD library and LeanNCD.Semantics have none.
+LeanNCD/Instances/StBr.lean | 10 | actegory structure fields of St/Br (act, δ, δ0, υ, α, sh_act, act_unit_assoc, υ_nat, dist_coh, broadcast_gen)
+LeanNCD/Base/St.lean | 2 | swap_hexagon_fwd/rev for StMat
+LeanNCD/Base/Br.lean | 1 | brCancelPoint (true; needs a cospan model, see Base/AGENTS.md)
+LeanNCD/Core/Weave.lean | 1 | weave_unique (gated on Elemental + broadcast_gen)
+#
+# Group 2: the Lean 4.37 `cbv` sorries (20 tokens, 14 declarations). The bump made `cbv` pathologically slow on the
+# HashMap/forIn-heavy compile-pipeline evaluations (3 h 53 m each, unfinished, against 128-133 s on 4.30), so the proofs
+# were replaced by `sorry` (marker `TOOLCHAIN-4.37 SORRY`; originals in git history at fee71b80). Re-proving is parked.
+experiments/indexed_execution/IndexedAffineScanCompilerCertificateStride.lean | 1 | stride_success
+experiments/indexed_execution/IndexedAffineScanCompilerCertificateReversal.lean | 1 | reversal_success
+experiments/indexed_execution/IndexedAffineScanCompilerCertificateDeep.lean | 1 | deep_success
+experiments/indexed_execution/IndexedAffineScanCompilerCertificateBoundary00.lean | 1 | boundary00_success
+experiments/indexed_execution/IndexedAffineScanCompilerCertificateBoundary02.lean | 1 | boundary02_success
+experiments/indexed_execution/IndexedAffineScanCompilerCertificateBoundary20.lean | 1 | boundary20_success
+experiments/indexed_execution/IndexedAffineScanCompilerCertificateBoundary22.lean | 1 | boundary22_success
+experiments/indexed_execution/IndexedAffineScanCompilerCertificateShift.lean | 1 | shift_success (whole staged body)
+experiments/indexed_execution/IndexedAffineScanMixedCompilerCertificate.lean | 2 | mixed_success; inferAxisSizesCore_of_sized (original proof kept in a comment, its if_pos (by simp) step no longer elaborates)
+test/Semantics/SourceRawCorrespondenceTest.lean | 10 | cbv-computed bound proofs and `he` equalities in interleaved_tensor, equal_tensor, formAdmitted, form_tensor (4 declarations; this file is in the default Tests library)

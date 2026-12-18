@@ -458,14 +458,5 @@ def B8 : Bool :=
 #eval ("B7", B7, transportFibers)
 #eval ("B8", B8, fiberRows natRegistry nestedSource (natStore nestedSource),
   fiberRows RationalReference.registry nestedSource (ratStore nestedSource))
-#print axioms slots_transport
-#print axioms renamed_fiber
-#print axioms partition_left
-#print axioms partition_right
-#print axioms reenumerated_fiber
-#print axioms nested_correspondence
-#print axioms nested_nat
-#print axioms nested_rat
-#print axioms nested_reordered
 
 end SourceCorrespondenceTransportTest

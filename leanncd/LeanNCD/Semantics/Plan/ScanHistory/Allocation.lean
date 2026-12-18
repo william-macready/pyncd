@@ -64,8 +64,4 @@ theorem place_injective (f : RegisteredF r d) (N : Nat) :
     cases hi
     rfl
 
-#print axioms history_locate
-#print axioms history_place
-#print axioms place_injective
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

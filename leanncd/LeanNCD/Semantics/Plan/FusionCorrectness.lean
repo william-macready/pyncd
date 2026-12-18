@@ -230,19 +230,4 @@ theorem done_iff_model_F (hv : π.FValid) (η : P.Input) :
     obtain ⟨M', h, -⟩ := done_of_model_F ops hv η hρ
     exact ⟨_, M', h⟩
 
-#print axioms checkPlanF_sound
-#print axioms checkPlanF_complete
-#print axioms checkPlanF_iff
-#print axioms decode_prefix_congr
-#print axioms runPlan_agree
-#print axioms runFrom_R_F
-#print axioms runPlan_R_F
-#print axioms runPlan_not_stuck_F
-#print axioms terminal_adequacy_F
-#print axioms done_correct_F
-#print axioms failed_correct_F
-#print axioms done_or_failed_F
-#print axioms done_of_model_F
-#print axioms done_iff_model_F
-
 end LeanNCD.Semantics.Program.Plan

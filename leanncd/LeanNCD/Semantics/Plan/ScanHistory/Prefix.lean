@@ -339,36 +339,4 @@ theorem input_pub_live (f : RegisteredF r d) (N pc : Nat)
   refine ⟨hp, hp, ?_⟩
   simp only [Ret, prefix_retList, List.map_nil, List.not_mem_nil, not_false_eq_true]
 
-#print axioms group_targets_slice
-#print axioms beforeB_mem
-#print axioms beforeG_mem
-#print axioms beforeB_history_mem
-#print axioms beforeG_target_mem
-#print axioms beforeB_append_history_mem
-#print axioms beforeG_append_target_mem
-#print axioms cons_phase_iff
-#print axioms mat_phase_iff
-#print axioms history_pubList_mem
-#print axioms pub_phase_iff
-#print axioms prefix_membership
-#print axioms history_live_iff
-#print axioms input_pub_live
-#print axioms command_init
-#print axioms command_acc
-#print axioms command_pub
-#print axioms command_end
-#print axioms consList_phase_zero
-#print axioms matList_phase_zero
-#print axioms pubList_phase_zero
-#print axioms consList_phase_one
-#print axioms matList_phase_one
-#print axioms pubList_phase_one
-#print axioms consList_phase_two
-#print axioms matList_phase_two
-#print axioms pubList_phase_two
-#print axioms prefix_phase_lists
-#print axioms prefix_retList
-#print axioms boundary_decomposition
-#print axioms command_index_decomposition
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

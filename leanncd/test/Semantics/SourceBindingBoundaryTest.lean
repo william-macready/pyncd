@@ -137,17 +137,4 @@ theorem v8_zero_right (p : Coord zeroContext.axes) :
     uidCoordEquiv zeroContext ((uidCoordEquiv zeroContext).symm p) = p :=
   uidCoordEquiv_right zeroContext p
 
-#print axioms v7_lookup
-#print axioms v7_comp
-#print axioms v7_repeated
-#print axioms v8_empty_roundtrip
-#print axioms v8_empty_uid_exactly_one
-#print axioms v8_empty_coord_exactly_one
-#print axioms v8_zero_uid_none
-#print axioms v8_zero_coord_none
-#print axioms v8_empty_left
-#print axioms v8_empty_right
-#print axioms v8_zero_left
-#print axioms v8_zero_right
-
 end LeanNCD.Semantics.Source.BindingBoundaryFixtures

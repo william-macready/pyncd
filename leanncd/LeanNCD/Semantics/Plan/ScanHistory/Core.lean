@@ -192,9 +192,4 @@ theorem priorSlice_footprint {Γ : Type} (l : Γ → Fin (N + 1)) (γ : Γ) :
   induction is <;> simp_all
   rfl
 
-#print axioms valuationPair_index
-#print axioms recurrence_lt
-#print axioms defined_tensor
-#print axioms priorSlice_footprint
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory

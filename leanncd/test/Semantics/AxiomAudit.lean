@@ -33,9 +33,11 @@ def audited (env : Environment) (ns : Name) : Array Name :=
 def forbidden (axs : Array Name) : Array Name :=
   axs.filter fun a => !allowedAxioms.contains a
 
-/-- `#audit_axioms ns allowing sorry` additionally tolerates `sorryAx`. Only for the frozen
-`IndexedAffineScan` certificate modules whose `cbv` proofs are `sorry` on Lean 4.37 (see
-`SORRY_INVENTORY.md`); never use it under `LeanNCD.Semantics`. -/
+/-- `#audit_axioms ns allowing sorry` additionally tolerates `sorryAx`. Only for the modules whose `cbv`
+proofs are `sorry` on Lean 4.37 (see `SORRY_INVENTORY.md`): the frozen `IndexedAffineScan` certificates
+and `SourceRawCorrespondenceTest` (audited in `AxiomAuditTests.lean`). The waiver is namespace-wide, so
+the per-file count in `scripts/sorry.ledger` is what bounds new holes; never use it under the library
+namespace `LeanNCD.Semantics`. -/
 def runAudit (ns : Ident) (tolerateSorry : Bool) : CommandElabM Unit := do
   let names := audited (← getEnv) ns.getId
   let mut offenders : Array String := #[]

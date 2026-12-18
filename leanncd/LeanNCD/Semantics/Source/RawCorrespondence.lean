@@ -697,20 +697,4 @@ theorem StatementFields.term_count {source : AdaptedSource} {i : Nat} {ast : Stm
   obtain ⟨name, slots, rhs, he, _, _, _, _, _, _, _, ht⟩ := h
   exact ⟨name, slots, rhs, he, by simpa using ht.length_eq⟩
 
-#print axioms LeanNCD.assignUIDs_mapUID
-#print axioms resolveSource_mapUID
-#print axioms mapM_success_forall2
-#print axioms admitRead_fields
-#print axioms admitTerm_reads
-#print axioms TensorTable.find_name
-#print axioms astRead_fields
-#print axioms admitOutput_fields
-#print axioms admitStatement_fields
-#print axioms adaptSource_statements
-#print axioms admitSource_fields
-#print axioms mapUID_axis_metadata
-#print axioms admitRawSource_fields
-#print axioms TermFields.factor_count
-#print axioms StatementFields.term_count
-
 end LeanNCD.Semantics.Source

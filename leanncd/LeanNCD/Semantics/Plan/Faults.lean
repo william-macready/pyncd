@@ -325,21 +325,4 @@ theorem runPlanE_error_R (hv : π.FValid) (faults : Faults) (η : P.Input) {e : 
   runFromE_error_R ops hv π.commands 0 (π.Start η) (P.initial η) e pc' M' List.drop_zero
     (π.R_start ops η) (by simp [refState, prefixAnn_zero]) h
 
-#print axioms runFromE_noFault
-#print axioms runFromE_run
-#print axioms runFromE_error
-#print axioms done_correct_E
-#print axioms failed_correct_E
-#print axioms runPlanE_not_stuck
-#print axioms errorFreeRun_of_noFaultsInPlan
-#print axioms done_correct_FE
-#print axioms failed_correct_FE
-#print axioms runPlanE_not_stuck_FE
-#print axioms done_or_failed_FE
-#print axioms done_of_model_FE
-#print axioms done_iff_model_FE
-#print axioms error_despite_model
-#print axioms runFromE_error_R
-#print axioms runPlanE_error_R
-
 end LeanNCD.Semantics.Program.Plan

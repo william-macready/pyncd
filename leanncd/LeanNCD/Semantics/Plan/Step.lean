@@ -223,9 +223,4 @@ def runFrom (pc : Nat) (M : Memory K π.allocation) :
 def runPlan (M : Memory K π.allocation) : PlanOutcome P π.allocation :=
   π.runFrom ops 0 M π.commands
 
-#print axioms validateInput_accepts
-#print axioms validateInput_error
-#print axioms execAnn_prefix
-#print axioms stepCommand_single
-
 end LeanNCD.Semantics.Program.Plan

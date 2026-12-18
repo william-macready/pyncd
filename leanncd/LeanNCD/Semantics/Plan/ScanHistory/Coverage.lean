@@ -284,39 +284,4 @@ theorem plan_coverage2 (f : RegisteredF r d) (N : Nat) : (plan f N).Coverage2 :=
     exact List.mem_flatMap.mpr
       ⟨l, List.mem_finRange l, (mem_block_iff f l _).mpr ⟨i, rfl⟩⟩
 
-#print axioms valuationIndex_pair
-#print axioms persistent_guard
-#print axioms initial_guard_iff
-#print axioms recurrence_guard_iff
-#print axioms source_ids_distinct
-#print axioms raw_valuation_count
-#print axioms defined_eq_history
-#print axioms historyDefAddr_inj
-#print axioms persistent_target
-#print axioms initial_target
-#print axioms recurrence_target
-#print axioms occurrence_cases
-#print axioms occurrenceRef_injective
-#print axioms occurrenceRef_bijective
-#print axioms no_recurrence_zero
-#print axioms no_occurrence_zero_dim
-#print axioms mem_block_iff
-#print axioms block_nodup
-#print axioms blocks_disjoint
-#print axioms persistentGroup_nodup
-#print axioms initialGroup_nodup
-#print axioms recurrenceGroup_nodup
-#print axioms persistent_initial_disjoint
-#print axioms persistent_recurrence_disjoint
-#print axioms group_nodup
-#print axioms group_target
-#print axioms groups_disjoint
-#print axioms persistent_mem_group
-#print axioms initial_mem_group
-#print axioms recurrence_mem_group
-#print axioms plan_accFlat
-#print axioms plan_pubFlat
-#print axioms plan_coverage1
-#print axioms plan_coverage2
-
 end LeanNCD.Semantics.Program.Plan.ScanHistory
