@@ -138,8 +138,11 @@ def checkPointwiseF32 (sigs : Array TensorSignature) (p : RawPointwisePlan) :
     Except NonlinPlanError CheckedPointwisePlan :=
   checkPointwiseCore .float32 sigs p
 
-def checkAxiswiseCore (kind : LeanNCD.StorageKind) (contextRank : Nat)
-    (sigs : Array TensorSignature) (a : RawAxiswisePlan) :
+/-- The kind-parametric core behind `checkAxiswise`/`checkAxiswiseF32`. Like every `check…Core` it takes
+    the wrapper's arguments in the wrapper's order, with the storage `kind` in front (here `contextRank`
+    is required, the wrappers default it to `0`). -/
+def checkAxiswiseCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
+    (a : RawAxiswisePlan) (contextRank : Nat) :
     Except NonlinPlanError CheckedAxiswisePlan := do
   let _ ← checkNonlinIOCore kind sigs a.sourceSlot a.destinationSlot a.shape
   unless a.axisPos < a.shape.size do
@@ -167,7 +170,7 @@ def checkAxiswiseCore (kind : LeanNCD.StorageKind) (contextRank : Nat)
     have rank `0` (`maskContextRankMismatch 0 rank` otherwise). -/
 def checkAxiswise (sigs : Array TensorSignature) (a : RawAxiswisePlan) (contextRank : Nat := 0) :
     Except NonlinPlanError CheckedAxiswisePlan :=
-  checkAxiswiseCore .float64 contextRank sigs a
+  checkAxiswiseCore .float64 sigs a contextRank
 
 /-- Validate one axiswise operation for native binary32: the sibling of `checkAxiswise` through the
     same core, admitting `.f32` slots and recording `.float32`. The rank rules are the same: a mask's
@@ -175,7 +178,7 @@ def checkAxiswise (sigs : Array TensorSignature) (a : RawAxiswisePlan) (contextR
     (`maskContextRankMismatch 0 rank` otherwise). -/
 def checkAxiswiseF32 (sigs : Array TensorSignature) (a : RawAxiswisePlan)
     (contextRank : Nat := 0) : Except NonlinPlanError CheckedAxiswisePlan :=
-  checkAxiswiseCore .float32 contextRank sigs a
+  checkAxiswiseCore .float32 sigs a contextRank
 
 /-- Validate the positional store against the single source shape `checkNonlinIO` already validated,
     returning that source tensor. Generic over the carrier, so the workers of both precisions share

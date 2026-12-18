@@ -35,8 +35,26 @@ if git -C "$wt" status --porcelain --untracked-files=no -- leanncd | grep -q .; 
   echo "sync-build-to-primary: skipped: the worktree has uncommitted changes under leanncd (revert or commit them first)"
   exit 0
 fi
-if pgrep -f "$primary/leanncd" >/dev/null 2>&1; then
-  echo "sync-build-to-primary: skipped: a process is using $primary/leanncd (a build may be running there)"
+# Only a BUILD in the primary blocks the copy. The editor's long-lived Lean server (`lake serve`) has the
+# primary's path in its command line and working directory too; matching on the path alone made this
+# script skip on every run, so the next worktree was always prepared from a cold cache.
+primary_busy() {
+  # a repository script or golden driver running from the primary (this script excluded)
+  # (captured, not piped into `grep -q`: an early exit would SIGPIPE a stage and, under pipefail, read as "idle")
+  local hits
+  hits=$(ps -axo args= | grep -F -e "$primary/leanncd/scripts/" -e "$primary/leanncd/golden/" \
+      | grep -Fv -e sync-build-to-primary -e "grep " || true)
+  [[ -z "$hits" ]] || return 0
+  # a bare `lake build` whose working directory is inside the primary's leanncd
+  local pid cwd
+  for pid in $(pgrep -f '(^|/)lake build' 2>/dev/null); do
+    cwd=$(lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | sed -n 's/^n//p')
+    case "$cwd" in "$primary/leanncd"|"$primary/leanncd/"*) return 0 ;; esac
+  done
+  return 1
+}
+if primary_busy; then
+  echo "sync-build-to-primary: skipped: a build or script is running in $primary/leanncd"
   exit 0
 fi
 [[ -d "$wt_leanncd/.lake/build" ]] || { echo "sync-build-to-primary: skipped: $wt_leanncd/.lake/build does not exist"; exit 0; }

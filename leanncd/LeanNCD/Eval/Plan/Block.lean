@@ -283,7 +283,7 @@ def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
               | .error e => throw (.nonlin ni e)
               | .ok c => pure (.pointwise c)
           | .axiswise a =>
-              match checkAxiswiseCore kind block.contextShape.size block.tensorSigs a with
+              match checkAxiswiseCore kind block.tensorSigs a block.contextShape.size with
               | .error e => throw (.nonlin ni e)
               | .ok c => pure (.axiswise c) }
     match step with

@@ -292,7 +292,7 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
               | .ok c => pure (.pointwise c)
           -- The `0` is the context rank: a top-level graph node has no enclosing scan context.
           | .axiswise a =>
-              match checkAxiswiseCore storageKind 0 raw.tensorSigs a with
+              match checkAxiswiseCore storageKind raw.tensorSigs a 0 with
               | .error e => throw (.nonlin ni e)
               | .ok c => pure (.axiswise c)
       }

@@ -139,8 +139,8 @@
     "label": "Q11 (f32 block axiswise checked as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "match checkAxiswiseCore kind block.contextShape.size block.tensorSigs a with",
-    "new": "match checkAxiswiseCore .float64 block.contextShape.size block.tensorSigs a with",
+    "old": "match checkAxiswiseCore kind block.tensorSigs a block.contextShape.size with",
+    "new": "match checkAxiswiseCore .float64 block.tensorSigs a block.contextShape.size with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
