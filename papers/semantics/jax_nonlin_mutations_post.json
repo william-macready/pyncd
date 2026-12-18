@@ -2,7 +2,7 @@
  {
   "label": "JN-T1-01 (include table in reversed row-major order)",
   "task": "T1",
-  "file": "jax_emit/EvalPlanCodegen.lean",
+  "file": "LeanNCD/Eval/Plan/Nonlin.lean",
   "old": "      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "new": "      | .ok inc => return some (coords.reverse.map fun c => if inc c then 1 else 0)",
   "targets": [
@@ -16,7 +16,7 @@
  {
   "label": "JN-T1-02 (include table inverted: masked coordinates included)",
   "task": "T1",
-  "file": "jax_emit/EvalPlanCodegen.lean",
+  "file": "LeanNCD/Eval/Plan/Nonlin.lean",
   "old": "      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "new": "      | .ok inc => return some (coords.map fun c => if inc c then 0 else 1)",
   "targets": [
@@ -95,8 +95,8 @@
  {
   "label": "JN-T1-08 (a mask the worker refuses fails open: rendered unmasked)",
   "task": "T1",
-  "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
+  "file": "LeanNCD/Eval/Plan/Nonlin.lean",
+  "old": "      | .error e => throw (.refused e)\n      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "new": "      | .error _ => return none\n      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)",
   "targets": [
    "JaxEmit"

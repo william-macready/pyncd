@@ -729,7 +729,7 @@ def coveredAssign : AssignPlan :=
 #guard einsumRenderAgrees covSigs uncoveredAssign (.uncoveredPosition 0 0 1)
 #guard einsumRenderAgreesAccepted covSigs coveredAssign
 
--- (c) Label-table overflow: rank 27 > `labelTable.size`, every position covered, every row an exact
+-- (c) Label-table overflow: rank 27 > `einsumLabelLimit`, every position covered, every row an exact
 -- single-`1` projection — only the rank separates it from the accepted rank-26 sibling.
 def wideShape (rank : Nat) : Array Nat := Array.replicate rank 1
 

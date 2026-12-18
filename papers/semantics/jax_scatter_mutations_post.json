@@ -2,7 +2,7 @@
  {
   "label": "JS-T1-01 (placement table off by one)",
   "task": "T1",
-  "file": "jax_emit/EvalPlanCodegen.lean",
+  "file": "LeanNCD/Eval/Plan/Tables.lean",
   "old": "idxs := idxs.push (flatIndex destShape (dc.map Int.toNat))",
   "new": "idxs := idxs.push (flatIndex destShape (dc.map Int.toNat) + 1)",
   "targets": [
@@ -17,7 +17,7 @@
  {
   "label": "JS-T1-02 (placement table in reversed source order)",
   "task": "T1",
-  "file": "jax_emit/EvalPlanCodegen.lean",
+  "file": "LeanNCD/Eval/Plan/Tables.lean",
   "old": "  for sc in allCoords s.compute.outputShape.toList do\n    let dc := applyAffine placement sc",
   "new": "  for sc in (allCoords s.compute.outputShape.toList).reverse do\n    let dc := applyAffine placement sc",
   "targets": [
@@ -33,8 +33,8 @@
  {
   "label": "JS-T1-03 (out-of-range placement backstop dropped)",
   "task": "T1",
-  "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "    unless inBoundsPerDim destShape dc do\n      throw (.scatterPlacementOutOfRange nodeIndex dc sc)\n",
+  "file": "LeanNCD/Eval/Plan/Tables.lean",
+  "old": "    unless inBoundsPerDim destShape dc do\n      throw (dc, sc)\n",
   "new": "",
   "targets": [
    "JaxEmit"

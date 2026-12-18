@@ -41,7 +41,7 @@
  {
   "label": "BR-T2-INCLUDE-ORDER",
   "task": "T2",
-  "file": "jax_emit/EvalPlanCodegen.lean",
+  "file": "LeanNCD/Eval/Plan/Tables.lean",
   "old": "for iter in allCoords iterationShape.toList do",
   "new": "for iter in (allCoords iterationShape.toList).map List.reverse do",
   "targets": [
@@ -68,8 +68,8 @@
  {
   "label": "BR-T2-ERROR-AS-INCLUDED",
   "task": "T2",
-  "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "| .error _ => throw (.iversonPredicateFailed nodeIndex termIndex factorIndex)",
+  "file": "LeanNCD/Eval/Plan/Tables.lean",
+  "old": "| .error _ => none",
   "new": "| .error _ => out := out.push 1",
   "targets": [
    "JaxEmit"

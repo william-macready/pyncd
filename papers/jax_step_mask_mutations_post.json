@@ -2,9 +2,9 @@
   {
     "label": "J1 (stacked include table shape-major instead of step-major)",
     "task": "T1",
-    "file": "jax_emit/EvalPlanCodegen.lean",
-    "old": "    for ctx in stepCtxs.getD [] do\n      match axiswiseIncluded a ctx with\n      | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n      | .ok inc => out := out ++ coords.map fun c => if inc c then 1 else 0",
-    "new": "    for c in coords do\n      for ctx in stepCtxs.getD [] do\n        match axiswiseIncluded a ctx with\n        | .error e => throw (.axiswiseIncludeRefused nodeIndex e)\n        | .ok inc => out := out.push (if inc c then 1 else 0)",
+    "file": "LeanNCD/Eval/Plan/Nonlin.lean",
+    "old": "    for ctx in stepCtxs.getD [] do\n      match axiswiseIncluded a ctx with\n      | .error e => throw (.refused e)\n      | .ok inc => out := out ++ coords.map fun c => if inc c then 1 else 0",
+    "new": "    for c in coords do\n      for ctx in stepCtxs.getD [] do\n        match axiswiseIncluded a ctx with\n        | .error e => throw (.refused e)\n        | .ok inc => out := out.push (if inc c then 1 else 0)",
     "targets": [
       "EvalPlanCodegenTest"
     ],
@@ -15,7 +15,7 @@
   {
     "label": "J2 (mask evaluated with ctx = 0, the old coordinate-0 reading)",
     "task": "T1",
-    "file": "jax_emit/EvalPlanCodegen.lean",
+    "file": "LeanNCD/Eval/Plan/Nonlin.lean",
     "old": "      match axiswiseIncluded a ctx with",
     "new": "      match axiswiseIncluded a (ctx.map fun _ => 0) with",
     "targets": [
@@ -28,7 +28,7 @@
   {
     "label": "J3 (rank-0 static predicate used for a rank>0 node)",
     "task": "T1",
-    "file": "jax_emit/EvalPlanCodegen.lean",
+    "file": "LeanNCD/Eval/Plan/Nonlin.lean",
     "old": "    if a.maskContextRank == 0 then\n",
     "new": "    if true then\n",
     "targets": [

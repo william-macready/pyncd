@@ -220,13 +220,49 @@ private def axiswiseIncluded (a : RawAxiswisePlan) (ctx : List Int) :
     | none => true
     | some m => (evalPosBool (coord.map (Int.ofNat ·) ++ env) m).toOption.getD true
 
-/-- Public view of `axiswiseIncluded` for static renderers (the JAX bridge's include table): the very
-    same predicate the dense workers hand to `applyCore`/`applyCore32`, width check included — a
-    delegation, not a second copy, so a renderer cannot drift from the worker. It supplies NO block
-    context, so a mask with a nonzero `maskContextRank` is refused (`predicateWidthMismatch`). -/
-def axiswiseIncludedPredicate (a : RawAxiswisePlan) :
-    Except PositionalInputError (List Nat → Bool) :=
-  axiswiseIncluded a []
+/-- Why an axiswise step has no static include table. -/
+inductive AxiswiseIncludeError
+  /-- A step-aware mask (nonzero `maskContextRank`) with no step contexts to read: top level or a
+      base block, where the checker already forces rank `0`. Carries the rank. -/
+  | contextMask (rank : Nat)
+  /-- The worker's own mask handling refused the step (a width-mismatched mask or a context of the
+      wrong length); unreachable for a checked step. -/
+  | refused (e : PositionalInputError)
+  deriving Repr
+
+/-- An axiswise step's static include table for a static renderer: `none` for an unmasked step (every
+    coordinate included), otherwise one `1`/`0` per coordinate of `a.shape` in row-major order
+    (`DenseTensor.allCoords`, the order the dense worker's `perRowCoreWith` walks), decided by the
+    SAME predicate the worker applies (`axiswiseIncluded`: width check, then `evalPosBool`, an
+    evaluation error counting as included), so a renderer cannot drift from the worker. The runtime
+    never sees the mask. Takes the raw step so the backstop is testable on a hand-built plan.
+
+    A step with a nonzero `maskContextRank` (a step-aware mask, which reads the live scan step) needs
+    the step contexts `stepCtxs` of its scan's step block (`some`, one context per step, in
+    `mixedRadixUnrank stepExtents` order, the order `runDenseScanWith` hands `ctx` to the worker);
+    without them (`none`: top level or a base block) it is refused FIRST, as `contextMask`. With them
+    the table is STACKED step-major, `steps × prod(shape)` entries: entry `r * prod(shape) + j` is
+    `axiswiseIncluded` under context `stepCtxs[r]` at coordinate `j` (its context-length check fails
+    loud as `refused`). A rank-0 table is unstacked and supplies no context. -/
+def axiswiseIncludeEntries (a : RawAxiswisePlan)
+    (stepCtxs : Option (List (List Int)) := none) :
+    Except AxiswiseIncludeError (Option (Array Nat)) := do
+  if a.maskContextRank != 0 && stepCtxs.isNone then
+    throw (.contextMask a.maskContextRank)
+  match a.mask with
+  | none => return none
+  | some _ =>
+    let coords := (DenseTensor.allCoords a.shape.toList).toArray
+    if a.maskContextRank == 0 then
+      match axiswiseIncluded a [] with
+      | .error e => throw (.refused e)
+      | .ok inc => return some (coords.map fun c => if inc c then 1 else 0)
+    let mut out : Array Nat := #[]
+    for ctx in stepCtxs.getD [] do
+      match axiswiseIncluded a ctx with
+      | .error e => throw (.refused e)
+      | .ok inc => out := out ++ coords.map fun c => if inc c then 1 else 0
+    return some out
 
 /-- Run one checked pointwise operation over a binary64 store. **The storage-kind guard is the FIRST
     statement, before the store is looked at:** `.float32` evidence (from `checkPointwiseF32`) is
