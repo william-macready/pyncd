@@ -535,7 +535,7 @@ private def scanDtypeAdmitted (kind : LeanNCD.StorageKind) (dt : ScalarDType) : 
     must not treat this clause as a live backstop.** The f32 slice's Task 2 gave the block checker
     (`Block.lean`) a WHOLE-TABLE storage-kind gate (`deriveStorageKind`) that runs before its
     outputs, wiring, and per-step work — and `checkScanCore` below calls the kind's block checker
-    (`checkPlanBlock` for binary64, `checkPlanBlockF32` for binary32) on BOTH blocks before it
+    (`checkPlanBlockCore kind`) on BOTH blocks before it
     calls this function. Any block table containing a real slot of the OTHER carrier's dtype
     (`f32` under binary64, `f64` under binary32) therefore derives that other kind (or, mixed,
     `mixedStorageKinds`) and is refused first, as `baseBlockError`/`stepBlockError`. Since each
@@ -751,7 +751,7 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
     passes either way; `ScanTest.lean`'s `stepBlockNonlinBetweenAssignsG` is the one that pins the
     difference, by putting a nonlinear step between two assignments so the offending assignment sits
     at block-step index 2 and filtered index 1. -/
-private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
+def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     (raw : RawScanPlan) : Except ScanPlanError CheckedScanPlan := do
   if raw.states.isEmpty then throw .noStates else pure ()
   if raw.historyExtents.isEmpty then throw .noAdvancingAxes else pure ()
@@ -807,11 +807,8 @@ private def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
   unless raw.baseBlock.contextShape == #[] do throw (.baseBlockContextNotEmpty raw.baseBlock.contextShape)
   unless raw.stepBlock.contextShape == stepExtents do
     throw (.stepBlockContextMismatch stepExtents raw.stepBlock.contextShape)
-  let checkBlock := match kind with
-    | .float64 => checkPlanBlock
-    | .float32 => checkPlanBlockF32
-  let checkedBase ← (checkBlock raw.baseBlock).mapError .baseBlockError
-  let checkedStep ← (checkBlock raw.stepBlock).mapError .stepBlockError
+  let checkedBase ← (checkPlanBlockCore kind raw.baseBlock).mapError .baseBlockError
+  let checkedStep ← (checkPlanBlockCore kind raw.stepBlock).mapError .stepBlockError
   checkCaptures kind sigs raw.baseBlock raw.baseCaptures raw.states.size raw.states true
   checkCaptures kind sigs raw.stepBlock raw.stepCaptures raw.states.size raw.states false
   let baseRowsByState ← checkWrites sigs raw.baseBlock raw.baseWrites raw.states true

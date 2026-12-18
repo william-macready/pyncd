@@ -48,8 +48,8 @@
     "label": "P2-2 (binary32 localCheck arm calls checkScatter)",
     "task": "2",
     "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
-    "old": "                     | .float32 => checkScatterF32 raw.tensorSigs s) with\n",
-    "new": "                     | .float32 => checkScatter raw.tensorSigs s) with\n",
+    "old": "              match checkScatterCore storageKind raw.tensorSigs s with\n",
+    "new": "              match checkScatterCore .float64 raw.tensorSigs s with\n",
     "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.EvalPlan32Test"],
     "expect": ["storageOf (checkPlan f32ScatterPlan) == some StorageKind.float32", "storageOf (checkPlan f32UnsupportedStepOrder) == some StorageKind.float32"]
   },

@@ -234,7 +234,7 @@ def deriveStorageKind (sigs : Array TensorSignature) :
     for a scatter's compute half unchanged: the destination dtype still selects the algebra, and the
     term/factor loop still pins each term's `outputProjection` to `compute.outputShape`, which is the
     right obligation on the source side. -/
-private def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
+def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     (a : AssignPlan) (destSigShape? : Option (Array Nat)) :
     Except PlanError CheckedAssignPlan := do
   let destSig ← match sigs[a.destinationSlot]? with
@@ -327,8 +327,9 @@ def checkAssign (sigs : Array TensorSignature) (a : AssignPlan)
     Except PlanError CheckedAssignPlan :=
   checkAssignCore .float64 sigs a destSigShape?
 
-/-- The FLOAT32 public checker, through the same private core: identical shape, partition, affine,
-    policy, and all-factor-index clauses, differing only where the carrier genuinely differs — the
+/-- The FLOAT32 public checker, through the same kind-parametric core (`checkAssignCore`, public so
+    the graph and block checkers can pass the kind they hold instead of re-dispatching): identical
+    shape, partition, affine, policy, and all-factor-index clauses, differing only where the carrier genuinely differs — the
     admitted destination/source dtypes, the algebra table, and the inline-unary rejection. It is a
     sibling of `checkAssign`, never a relaxation of it: the two produce evidence carrying DIFFERENT
     storage kinds, and every worker and adapter door checks that kind before touching a buffer.
@@ -448,7 +449,7 @@ def scatterRangeViolation (srcShape : Array Nat) (coeffs : Array (Array Int)) (b
     (extent 5) put every write outside the derived extent; negative coefficients/biases are
     programmatic-only (`elabTLLHSSlot` parses only non-negative numerals). The dense worker's former
     silent skip is therefore unreachable for a checked plan (`runDenseScatterWith` fails loud). -/
-private def checkScatterCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
+def checkScatterCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     (s : ScatterPlan) : Except PlanError CheckedScatterPlan := do
   let _ ← checkAssignCore kind sigs s.compute (some s.destShape)
   unless s.outCoeffs.size == s.destShape.size && s.outBias.size == s.destShape.size do
@@ -480,8 +481,9 @@ def checkScatter (sigs : Array TensorSignature) (s : ScatterPlan) :
     Except PlanError CheckedScatterPlan :=
   checkScatterCore .float64 sigs s
 
-/-- The FLOAT32 scatter checker, through the same private core: identical placement clauses, with the compute half checked by `checkAssignCore .float32` (f32/bool
-    dtypes, `admittedAlgebrasForF32`). A sibling of `checkScatter`, never a relaxation of it. -/
+/-- The FLOAT32 scatter checker, through the same kind-parametric core (`checkScatterCore`):
+    identical placement clauses, with the compute half checked by `checkAssignCore .float32`
+    (f32/bool dtypes, `admittedAlgebrasForF32`). A sibling of `checkScatter`, never a relaxation of it. -/
 def checkScatterF32 (sigs : Array TensorSignature) (s : ScatterPlan) :
     Except PlanError CheckedScatterPlan :=
   checkScatterCore .float32 sigs s

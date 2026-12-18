@@ -202,7 +202,7 @@ def checkStepGraph {E C : Type} (n : Nat) (inputs : Array TensorSlot) (liftWirin
     <derived kind>` — except an all-`bool` table, which constrains no carrier and is admitted under
     either kind. See the inline comment at the top of the body for why this cannot be delegated to
     the per-node checks. -/
-private def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
+def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
     Except BlockError CheckedPlanBlock := do
   -- STORAGE KIND FIRST, from this block's COMPLETE signature table, before outputs, wiring, or any
   -- per-step local check. Two reasons it cannot be left to the per-node `checkAssign` calls below:
@@ -271,27 +271,19 @@ private def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBloc
                 throw (.nonlinearSourceNotLocalAssignment ni a.sourceSlot)
       , localCheck := match step with
           | .assign a =>
-              match (match kind with
-                     | .float64 => checkAssign block.tensorSigs a
-                     | .float32 => checkAssignF32 block.tensorSigs a) with
+              match checkAssignCore kind block.tensorSigs a none with
               | .error e => throw (.wiring (.nodeError ni e))
               | .ok c => pure (.assign c)
           | .scatter s =>
-              match (match kind with
-                     | .float64 => checkScatter block.tensorSigs s
-                     | .float32 => checkScatterF32 block.tensorSigs s) with
+              match checkScatterCore kind block.tensorSigs s with
               | .error e => throw (.wiring (.nodeError ni e))
               | .ok c => pure (.scatter c)
           | .pointwise p =>
-              match (match kind with
-                     | .float64 => checkPointwise block.tensorSigs p
-                     | .float32 => checkPointwiseF32 block.tensorSigs p) with
+              match checkPointwiseCore kind block.tensorSigs p with
               | .error e => throw (.nonlin ni e)
               | .ok c => pure (.pointwise c)
           | .axiswise a =>
-              match (match kind with
-                     | .float64 => checkAxiswise block.tensorSigs a block.contextShape.size
-                     | .float32 => checkAxiswiseF32 block.tensorSigs a block.contextShape.size) with
+              match checkAxiswiseCore kind block.contextShape.size block.tensorSigs a with
               | .error e => throw (.nonlin ni e)
               | .ok c => pure (.axiswise c) }
     match step with

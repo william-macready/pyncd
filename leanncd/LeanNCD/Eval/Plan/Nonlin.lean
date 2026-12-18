@@ -12,8 +12,8 @@ New raw types `RawPointwisePlan` and `RawAxiswisePlan` for the `.pointwise` and 
 Plan-layer (UID-free, position-based) counterpart to the AST-layer `Nonlin` cases.
 
 **Both carriers (F32-B Task 3).** Checked evidence records the storage kind it was checked FOR, the
-pattern `CheckedAssignPlan` already follows. One private core per checker, parameterized by that
-kind, backs two public siblings: `checkPointwise`/`checkAxiswise` (binary64, today's behavior
+pattern `CheckedAssignPlan` already follows. `checkPointwiseCore` and `checkAxiswiseCore` are public
+kind-parametric cores, parameterized by that kind; each backs two public siblings: `checkPointwise`/`checkAxiswise` (binary64, today's behavior
 exactly) and `checkPointwiseF32`/`checkAxiswiseF32` (native binary32, admitting `.f32` slots where
 the binary64 checkers admit `.f64`). Each of the four workers — `runDensePointwise`/
 `runDenseAxiswise` over a `DenseTensor` store and `runDensePointwise32`/`runDenseAxiswise32` over a
@@ -122,7 +122,7 @@ def checkNonlinIO (sigs : Array TensorSignature) (sourceSlot destinationSlot : T
     (shape : Array Nat) : Except NonlinPlanError (TensorSignature × TensorSignature) :=
   checkNonlinIOCore .float64 sigs sourceSlot destinationSlot shape
 
-private def checkPointwiseCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
+def checkPointwiseCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     (p : RawPointwisePlan) : Except NonlinPlanError CheckedPointwisePlan := do
   let _ ← checkNonlinIOCore kind sigs p.sourceSlot p.destinationSlot p.shape
   return CheckedPointwisePlan.mk p kind
@@ -138,7 +138,7 @@ def checkPointwiseF32 (sigs : Array TensorSignature) (p : RawPointwisePlan) :
     Except NonlinPlanError CheckedPointwisePlan :=
   checkPointwiseCore .float32 sigs p
 
-private def checkAxiswiseCore (kind : LeanNCD.StorageKind) (contextRank : Nat)
+def checkAxiswiseCore (kind : LeanNCD.StorageKind) (contextRank : Nat)
     (sigs : Array TensorSignature) (a : RawAxiswisePlan) :
     Except NonlinPlanError CheckedAxiswisePlan := do
   let _ ← checkNonlinIOCore kind sigs a.sourceSlot a.destinationSlot a.shape
