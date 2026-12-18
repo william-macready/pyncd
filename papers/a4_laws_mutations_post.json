@@ -29,7 +29,7 @@
   "label": "A4-L2b (state-scatter commit keeps the written slots, so it re-triggers the rewrite)",
   "task": "a4",
   "file": "LeanNCD/DSL/Pipeline/StateScatter.lean",
-  "old": "  let commitSlots := (first.slots.zip axes).map (fun (sl, ax) => if isIterNext sl then sl else .free ax)",
+  "old": "  let commitSlots := (first.slots.zip axes).map (fun (sl, ax) => if sl.isIterNext then sl else .free ax)",
   "new": "  let commitSlots := first.slots",
   "targets": [
    "Laws.LawsTest"

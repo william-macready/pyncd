@@ -80,31 +80,14 @@ equals no declared, written or read name of the program. -/
 
 namespace LeanNCD
 
-/-- The UIDs a row's placement slots name, the iteration slot aside: a `free` / `freeNorm` slot its axis, an `.affine` slot the
-axes with a nonzero net coefficient (`2 * j` names `j` once, `j - j` none). The plan's `scanPlacementUids` computes the same
-list for its `duplicateAxisInLhs` check. -/
-private def placementUids (ls : List LHSSlot) : List UID :=
-  ls.flatMap fun
-    | .affine e =>
-        let (_, cf) := idxAffineForm e
-        let us := (cf.map (·.2)).eraseDups
-        (us.zip (idxDensify cf us)).filterMap fun (u, c) => if c != 0 then some u else none
-    | .free a | .freeNorm a => [a.uid]
-    | _ => []
-
-/-- A row that places one axis in two slots (`Z[j, j, t +1]`, `Z[2 * j, j, t +1]`): a diagonal placement. -/
-private def hasRepeatedAxis (ls : List LHSSlot) : Bool :=
-  let us := placementUids ls
-  us.eraseDups.length != us.length
-
-/-- A SOURCE-FREE row: an `.affine` slot that is not the constant slot `[=n]` (`.affine (.const n)`, class `.constant`, which the
+/-- A SOURCE-FREE row: an `.affine` slot that is not the constant slot `[=n]` (`.affine (.const n)`, which the
 backends place as a unit-axis row) yet names no source axis, every net coefficient being zero (`0 * j`, `0 * j + 2`,
 `0 * j + 0 * k`). The reference refuses it (`affineWithoutSource`, "names no source axis") and the plan refuses it
-(`scanWriteRowNotAdmitted`). -/
+(`scanWriteRowNotAdmitted`). This is `LHSSlot.affineWithoutSource` MINUS the constant slot: the reference's own
+predicate refuses a raw constant slot too, but a surface constant never reaches it (`lowerArith` rewrites it to a
+unit-axis row), so a group holding one must still be rewritten. -/
 private def hasSourceFreeSlot (ls : List LHSSlot) : Bool :=
-  ls.any fun
-    | .affine e => scatterAffineClass e != .constant && (placementUids [.affine e]).isEmpty
-    | _ => false
+  ls.any fun sl => sl.affineWithoutSource && !sl.view.isConst
 
 /-- THE predicate "this state writer needs a scratch": a recurrence write into a state that the native state
 path cannot place: an `.iterNext` slot plus either a multi-axis affine slot or a repeated axis (a diagonal, slice 3).
@@ -112,8 +95,8 @@ It is trigger (a) of the rewrite (see the module docstring for the group trigger
 destination say. -/
 def Stmt.needsStateScratch : Stmt → Bool
   | .assign _ ls _ =>
-      ls.any (fun | .iterNext _ => true | _ => false) &&
-      (ls.any (fun | .affine e => scatterAffineClass e == .multiAxis | _ => false) || hasRepeatedAxis ls)
+      ls.any LHSSlot.isIterNext &&
+      (ls.any (fun | .affine e => scatterAffineClass e == .multiAxis | _ => false) || slotsRepeatAxis ls)
   | _ => false
 
 /-- A declaration's axes when it is a `tensor` / `typedTensor` / `predicate` (the sorts a scratch scatter
@@ -129,10 +112,6 @@ private def renameDecl (tmp : String) (axes : List AxisSpec) : Decl → Option D
   | .predicate _ _ => some (.predicate tmp axes)
   | _ => none
 
-private def isIterNext : LHSSlot → Bool
-  | .iterNext _ => true
-  | _ => false
-
 /-- `cand`, then `cand_`, `cand__`, … until a name outside `used` (fuel = `used.length + 1` suffices). -/
 private def freshName (used : List String) (cand : String) : Nat → String
   | 0 => cand
@@ -147,7 +126,7 @@ private def programNames (rp : ResolvedProgram) : List String :=
 
 /-- A recurrence statement writing `nm`: an `.assign` with an `.iterNext` slot. -/
 private def isStateRecurOf (nm : String) : Stmt → Bool
-  | .assign n ls _ => n == nm && ls.any isIterNext
+  | .assign n ls _ => n == nm && ls.any LHSSlot.isIterNext
   | _ => false
 
 /-- The iteration axis an `.iterNext` slot carries, for comparing the writers' iteration slots. -/
@@ -205,15 +184,15 @@ private def rewriteGroup (joinsScan : Stmt → Bool) (used : List String) (decl 
       let n := acc.decls.length + 1
       let tmp := freshName acc.used (nm ++ "__scatter" ++ (if n == 1 then "" else toString n))
         (acc.used.length + 1)
-      let keptAxes := ((ls.zip axes).filter (fun (sl, _) => !isIterNext sl)).map (·.2)
+      let keptAxes := ((ls.zip axes).filter (fun (sl, _) => !sl.isIterNext)).map (·.2)
       let tmpDecl ← renameDecl tmp keptAxes decl
-      let scratch := Stmt.assign tmp (ls.filter (fun sl => !isIterNext sl)) rhs
+      let scratch := Stmt.assign tmp (ls.filter (fun sl => !sl.isIterNext)) rhs
       -- a sort-neutral writer abstains from the vote: its scratch must carry the state's sort explicitly
       acc := { used := tmp :: acc.used, decls := acc.decls ++ [tmpDecl]
                seeds := acc.seeds ++ (if seed then [(tmp, first.iterInfo.map (·.axis.uid))] else [])
                legs := acc.legs ++ [[if s.isSortNeutral then scratch.withAgg agg else scratch]]
                terms := acc.terms ++ [{ factors := [.read tmp (keptAxes.map IdxExpr.axis)] }] }
-  let commitSlots := (first.slots.zip axes).map (fun (sl, ax) => if isIterNext sl then sl else .free ax)
+  let commitSlots := (first.slots.zip axes).map (fun (sl, ax) => if sl.isIterNext then sl else .free ax)
   return (acc, .assign nm commitSlots { body := { terms := acc.terms }, nonlin := .identity, agg })
 
 /-- The state-scatter rewrite phase: see the module docstring. Run between `checkScatterNonlin` and

@@ -1,5 +1,6 @@
 import LeanNCD.Exec.Uid
 import LeanNCD.Eval.Error
+import LeanNCD.DSL.Ast   -- `normalizeCoeffs` / `sortCoeffs`: the one net-coefficient normaliser
 import Std.Data.HashMap
 
 namespace LeanNCD.Eval
@@ -85,35 +86,6 @@ private def renderUnderdeterminedDetail (constraints : List SizeConstraint) (fre
   let uidParts := freeUids.map
     (fun u => s!"uid {u}: in {uidConstraintCount constraints u} equation(s), sources={uidConstraintSources constraints u}")
   s!"rank={rank}, vars={vars}, {uidParts}"
-
-private def addCoeff (acc : List (Int × UID)) (coef : Int) (u : UID) : List (Int × UID) :=
-  match acc with
-  | [] => if coef == 0 then [] else [(coef, u)]
-  | (c, v) :: rest =>
-      if v == u then
-        let c' := c + coef
-        if c' == 0 then rest else (c', v) :: rest
-      else
-        (c, v) :: addCoeff rest coef u
-
-private def insertCoeffSorted (acc : List (Int × UID)) (entry : Int × UID) : List (Int × UID) :=
-  match acc with
-  | [] => [entry]
-  | hd :: tl =>
-      if entry.2 < hd.2 then
-        entry :: acc
-      else
-        hd :: insertCoeffSorted tl entry
-
-private def sortCoeffs (coeffs : List (Int × UID)) : List (Int × UID) :=
-  coeffs.foldl (fun acc entry => insertCoeffSorted acc entry) []
-
-/-- Fold duplicate-UID coefficients together (dropping any that cancel to zero) and re-sort by
-    UID. Exposed: `SizeInfer` calls this both when building each `AffinePosition`'s `coeffs` (so
-    positions are already canonical before they reach the solver) and, via `upperEnvelopeCoeffs`,
-    when computing the upper-envelope subset. -/
-def normalizeCoeffs (coeffs : List (Int × UID)) : List (Int × UID) :=
-  sortCoeffs (coeffs.foldl (fun acc (coef, u) => addCoeff acc coef u) [])
 
 /-- The "upper envelope" of an affine position: only the positive-coefficient terms, since a
     negative-coefficient axis can only ever pull the max index down (raising that axis's size

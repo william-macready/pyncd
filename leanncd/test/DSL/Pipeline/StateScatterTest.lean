@@ -615,7 +615,7 @@ def handPost : TLProgram := tlprog!{
 /-! ### A zero coefficient names no axis
 
 `0 * j + k` is an `.affine` slot whose net coefficient on `j` is zero, so it places only `k`: `Z[0 * j + k, j, t +1]` does NOT repeat an axis
-(the slots place `k` and `j`). `placementUids` drops zero-coefficient axes, as the plan's `scanPlacementUids` does, so the row is
+(the slots place `k` and `j`). `slotsPlacedUids` drops zero-coefficient axes, as the plan's `scanPlacementUids` does, so the row is
 no diagonal and keeps the native state path. Values are pinned in `ScatterSurfaceTest` (`zeroCoeffRow`). -/
 def zeroCoeff : TLProgram := tlprog!{
   iter t = 3

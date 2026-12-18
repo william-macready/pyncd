@@ -63,8 +63,8 @@ exact same coordinates as `.affine (.const n)`/`.affine (.shift a 1)` — a stan
 node carrying either slot IS a scatter-shaped write in every way that matters at this boundary,
 just one `slotsBecomeScatter` was never asked to look for (deliberately: inside a REAL scan body
 these slots are not scatter-shaped at all, see `LHSSlot.isAffine`). Rejected instead, mirroring
-class 6's existing policy: a new local predicate `slotsCarryIterSlot` (this file — local because,
-unlike `slotsBecomeScatter`, it has no cross-layer caller) flags any `.iterAt`/`.iterNext` slot,
+class 6's existing policy: the predicate `slotsCarryIterSlot` (`DSL/Ast.lean`, a projection of
+`LHSSlot.view`) flags any `.iterAt`/`.iterNext` slot,
 and `fragmentClass`/`physicalizeOne`'s nonlinear `.assign` arms reject when it holds, with a new
 `CompileError.unsupportedNonlinIterSlot` diagnostic — `unsupportedNonlinScatter` would have been
 a misnomer, since these slots never become a scatter through the surface compiler; they only
@@ -189,13 +189,11 @@ inductive FragmentClass
   | rejectNonlinScatter
   deriving DecidableEq, Repr
 
-/-- Does this LHS carry a scan iteration slot (`.iterAt`/`.iterNext`)? Local to this file because it
-    guards only malformed plain nodes at the route boundary: post-`finalizeScans`, EVERY well-formed
-    `ScanStmt.plain` has empty `iterInfo` (a stmt with any iteration slot is always grouped into
-    `.scan` — see `finalizeScans`'s `plainStmts` filter), so a nonempty result here can only come
-    from a hand-built `ScheduledProgram` that bypassed that grouping (the third class-6 door). -/
-def slotsCarryIterSlot (slots : List LHSSlot) : Bool :=
-  slots.any (fun sl => match sl with | .iterAt .. | .iterNext _ => true | _ => false)
+-- `slotsCarryIterSlot` (`DSL/Ast.lean`) guards only malformed plain nodes at the route boundary:
+-- post-`finalizeScans`, EVERY well-formed `ScanStmt.plain` has empty `iterInfo` (a stmt with any
+-- iteration slot is always grouped into `.scan` — see `finalizeScans`'s `plainStmts` filter), so a
+-- true result here can only come from a hand-built `ScheduledProgram` that bypassed that grouping
+-- (the third class-6 door).
 
 /-- §2.4's ten-class classification. Every class is reached by an explicit arm, though two pairs
     share one arm where the handling is identical (3/4 — masked and unmasked axiswise; 8/9 — plain

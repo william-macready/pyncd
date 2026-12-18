@@ -39,7 +39,7 @@ private def affinePositionsOf (suffix : String) (nm : String) (es : List IdxExpr
     List AffinePosition :=
   (es.zip shape).map (fun (e, d) =>
     let (const, coeffs) := idxAffineForm e
-    { coeffs := SizeSolve.normalizeCoeffs coeffs, const, dim := d,
+    { coeffs := normalizeCoeffs coeffs, const, dim := d,
       source := s!"{nm}[{repr e}]{suffix}" })
 
 /-- Merge one solver-produced size into the running `sizes` map, failing loud on a conflict with an
