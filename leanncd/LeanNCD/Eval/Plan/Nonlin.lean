@@ -189,10 +189,7 @@ private def validateNonlinSourceOf {α : Type} (sourceSlot : TensorSlot) (shape 
   match store[sourceSlot]? with
   | none => throw (.missingSlot sourceSlot store.size)
   | some d =>
-      unless d.shape == shape.toList do
-        throw (.shapeMismatch sourceSlot shape d.shape)
-      unless d.data.size == shape.toList.foldl (· * ·) 1 do
-        throw (.storageMismatch sourceSlot d.shape d.data.size)
+      checkTensorFits sourceSlot shape d.shape d.data.size
       pure d
 
 /-- The axiswise workers' shared mask handling, one copy for both carriers. Re-checks the mask's (if

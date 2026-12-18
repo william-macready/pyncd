@@ -334,9 +334,7 @@ def runDensePlan (c : CheckedEvalPlan) (inputs : Array DenseTensor) :
     let slot := raw.inputSlots[i]
     let t := inputs[i]!
     let sig := raw.tensorSigs.getD slot { shape := #[], dtype := .f64 }
-    unless t.shape == sig.shape.toList do throw (.shapeMismatch slot sig.shape t.shape)
-    unless t.data.size == sig.shape.toList.foldl (· * ·) 1 do
-      throw (.storageMismatch slot t.shape t.data.size)
+    checkTensorFits slot sig.shape t.shape t.data.size
     store := store.set! slot t
   for node in c.checkedNodes do
     match node with

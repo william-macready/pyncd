@@ -197,11 +197,7 @@ private def validateStore {α : Type} (a : AssignPlan) (store : Array (DenseTens
     for (_, f) in t.readFactorsIndexed do
       match store[f.sourceSlot]? with
       | none => throw (.missingSlot f.sourceSlot store.size)
-      | some d =>
-          unless d.shape == f.sourceShape.toList do
-            throw (.shapeMismatch f.sourceSlot f.sourceShape d.shape)
-          unless d.data.size == f.sourceShape.toList.foldl (· * ·) 1 do
-            throw (.storageMismatch f.sourceSlot d.shape d.data.size)
+      | some d => checkTensorFits f.sourceSlot f.sourceShape d.shape d.data.size
 
 /-- Validate a runtime context coordinate against the checked context shape: same rank, and every
     component in range. A separate check from `checkAssign`'s structural work — `ctx` is a runtime

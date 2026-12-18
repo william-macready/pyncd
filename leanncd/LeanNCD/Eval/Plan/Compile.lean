@@ -1373,8 +1373,6 @@ private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (decl
     (sizes : HashMap UID Nat) (extOrder : List String)
     (definedNames : List String) (checked : CheckedScheduledProgram) :
     Except PlanCompileCause (CheckedEvalPlan × PlanBindings) := do
-  -- Step C (tail): the collector shape obligations, checked against the inferred sizes.
-  Except.mapError PlanCompileCause.shape (checkCollectorShapes checked.shapeObligations sizes)
   -- Step D: slot allocation + per-statement/per-term compilation, interleaved.
   let mut slotOf : HashMap String TensorSlot := {}
   let mut tensorSigsAcc : Array TensorSignature := #[]
@@ -1638,20 +1636,11 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
     | .error e => throw (bare (.sourceInvariant e))
   let sched := checked.program
   let declEnv := checked.declEnv
-  -- The pinned axis sizes Step C seeds shape inference with are DERIVED from `sched.decls` here,
-  -- through the same `declaredAxisSizes` rule `schedule` itself uses, rather than read out of the
-  -- cached `sched.explicitSizes` field. Same authority rule, and same reason, as `orderedExtNames`
-  -- below (which re-derives instead of filtering through `sched.extNames`) and Step 0's own
-  -- `buildDeclEnv` (which ignores `sched.env`): on a hand-built `ScheduledProgram` nothing ties the
-  -- cached map to the declarations, so `axis i : ℕ = 3` paired with a cached `i ↦ 4` would seed
-  -- inference with an extent the source never declares — silently allocating and indexing every
-  -- `i`-shaped tensor at the WRONG size wherever no input shape contradicts it, with no diagnostic.
-  -- Re-deriving is preferred to comparing-and-rejecting for the same reason it is there: the
-  -- declarations already say everything the map can say, so a disagreement has no information to
-  -- report, and an entry with no declaration behind it (an unsized `axis a : ℕ` with a cached size)
-  -- is dropped rather than honored — leaving that axis to ordinary inference, which fails loud if it
-  -- cannot be determined.
-  let explicitSizes := checked.explicitSizes
+  -- The pinned axis sizes Step C seeds shape inference with are `checked.explicitSizes`, DERIVED
+  -- from `sched.decls` by `validateScheduled` (the `declaredAxisSizes` rule `schedule` itself uses),
+  -- never read out of the cached `sched.explicitSizes` field: on a hand-built `ScheduledProgram`
+  -- nothing ties the cached map to the declarations, so a stale `i ↦ 4` against `axis i : ℕ = 3`
+  -- would silently size every `i`-shaped tensor wrong. `sizeSchedule` consumes it.
   -- Read ARITY is the second source invariant, in the source pipeline's own position: `resolveDecls`
   -- (duplicate declarations) then `checkReadRanks` then `checkDtypes` (the predicate rule below),
   -- so a schedule violating both a rank rule and a predicate rule reports the rank. Neither direct
@@ -1738,28 +1727,20 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
         let expected := dtypeOfDecl (declEnv[nm]?)
         unless ts.dtype == expected do
           throw (bare (.inputSignature (.dtypeMismatch nm expected ts.dtype)))
-  -- Step C: shape inference.
-  -- Plain, base, and recurrence assignments in SOURCE order (plan §4.5), interleaved exactly as
-  -- `sched.stmts` presents them. Scan-local scatters are presented to size inference as assignments:
-  -- their LHS describes placement into persistent state, not a standalone scatter-produced tensor
-  -- whose `.iterAt` extent should constrain a later state read. Their RHS reads still contribute the
-  -- same size constraints. Top-level scatters remain unchanged so downstream scatter-output shape
-  -- inference continues to work.
-  let padded := boxedScratchNames checked.shapeObligations
-  let flatStmts : List Stmt := sched.stmts.flatMap (fun
-    | .plain s => [sizingView padded s]
-    | .scan _ _ base recur _ =>
-        (base ++ recur).map (fun
-          | .scatter nm slots rhs => .assign nm slots rhs
-          | s => s))
-  let (sizes, warnings) ← match inferAxisSizesFromSignature explicitSizes sig flatStmts with
+  -- Step C: shape inference, then the collector shape obligations — `sizeSchedule`
+  -- (`Eval/CollectorShape.lean`), the pipeline `evalScheduled` sizes with too. It flattens
+  -- `sched.stmts` in SOURCE order (plan §4.5) and presents scan-local scatters to inference as
+  -- assignments; its collector-shape failures carry the inference warnings like an inference
+  -- failure does.
+  let (sizes, warnings) ← match sizeSchedule checked sig.shapeOf with
     | .ok r => pure r
     | .error f =>
         match f.error with
         | .shape cause => throw { cause := .shape cause, warnings := f.warnings }
         | _ =>
             -- Unreachable given the current implementation (every throw site in `SizeInfer.lean`/
-            -- `SizeSolve.lean` is `.shape`-tagged) — narrow fallback rather than widening
+            -- `SizeSolve.lean`/`sizeSchedule` is `.shape`-tagged; a non-shape error added to
+            -- `sizeSchedule` must get its own arm here, not this relabelling) — narrow fallback rather than widening
             -- `PlanCompileCause.shape`'s field type, which would destroy `DecidableEq`/`BEq` on
             -- every `PlanCompileCause` arm, not just this one.
             throw { cause := .shape (.solveFailure { kind := .inconsistent, detail? := some "unreachable: non-.shape EvalError from shape inference" })
