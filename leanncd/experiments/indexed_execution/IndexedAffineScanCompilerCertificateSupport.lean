@@ -7,6 +7,21 @@ so that the eight heavy `cbv` proofs (`IndexedAffineScanCompilerCertificate{Shif
 Everything here is cheap: the helper lemmas, the donor lemmas and the `close_spatial_donor` macro.
 `attribute [local ...]` is file-local, so each proof module re-declares the `cbv` attributes it needs. -/
 
+namespace LeanNCD.Eval.Plan
+open Std LeanNCD.Eval
+
+/-- The bare sizing fixpoint over a static `InputSignature`: `inferAxisSizesCore` with
+    `InputSignature.shapeOf` as the shape lookup. The certificates below unfold it. It lives here,
+    not in the library: `prepareEvalPlan` sizes through `sizeSchedule`
+    (`LeanNCD/Eval/CollectorShape.lean`), which adds the sizing view and the collector-shape check,
+    so this wrapper had no production caller. Same fully qualified name as before the move, so the
+    `cbv_opaque` attributes and `unfold`s in the proof modules are unchanged. -/
+def inferAxisSizesFromSignature (seed : HashMap UID Nat) (sig : InputSignature)
+    (stmts : List Stmt) : Except EvalFailure (HashMap UID Nat × List EvalWarning) :=
+  inferAxisSizesCore seed sig.shapeOf stmts
+
+end LeanNCD.Eval.Plan
+
 namespace IndexedExecutionExperiment.AffineScan.CompilerExamples
 
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan LeanNCD.Semantics

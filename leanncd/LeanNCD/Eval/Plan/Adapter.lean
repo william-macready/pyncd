@@ -62,7 +62,7 @@ instance : StorageCarrier Float32 := ⟨.float32⟩
     `unpackBodyOf`, so both boundaries refuse exactly the same environments. -/
 def firstDefinedInput? {α : Type} (bindings : PlanBindings) (env : NamedDenseEnvOf α) :
     Option String :=
-  bindings.definedNames.find? env.contains
+  firstDefinedName bindings.definedNames env.contains
 
 /-- Resolve every input slot `runDensePlan` needs, in `raw.inputSlots` order, by NAME through
     `requiredInputs` — never by array position. `requiredInputs : RequiredBindings` is already

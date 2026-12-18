@@ -118,6 +118,14 @@ structure PlanBindings where
   definedNames      : Array String := #[]
   deriving Repr
 
+/-- The ONE defined-input rule: the first name (in `definedNames` order, the schedule's write
+    order) that the caller supplied (`supplied`) although the plan defines it. `prepareEvalPlan`
+    asks it of the signature's entries (`InputSignatureError.definedName`); `packBodyOf` and
+    `unpackBodyOf` ask it of the named environment (`InputBindingError.inputIsDefined`). The two
+    error types differ and stay separate; the rule that picks the offender does not. -/
+def firstDefinedName (definedNames : Array String) (supplied : String → Bool) : Option String :=
+  definedNames.find? supplied
+
 /-- No `deriving` clause: `CheckedEvalPlan` (private constructor) has no `BEq`/`DecidableEq`/
     `Inhabited` of its own (same as `CheckedAssignPlan`'s established precedent), and
     `List EvalWarning` has no `Repr`. Tests compare through field projections (`.bindings`,

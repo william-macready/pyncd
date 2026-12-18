@@ -1711,7 +1711,7 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
   -- scratch. Iterated in schedule write order (not the signature map) so the first offender is
   -- deterministic; the final `PlanBindings` construction reuses this binding for `definedNames`.
   let definedNames := (sched.stmts.flatMap ScanStmt.writes).eraseDups
-  match definedNames.find? (fun nm => sig.tensors.contains nm) with
+  match firstDefinedName definedNames.toArray (fun nm => sig.tensors.contains nm) with
   | some nm => throw (bare (.inputSignature (.definedName nm)))
   | none => pure ()
   let extOrder := checked.extNames
