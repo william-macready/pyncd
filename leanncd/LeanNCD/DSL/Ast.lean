@@ -1,6 +1,7 @@
 import LeanNCD.Base.SizeExpr
 import LeanNCD.Exec.Uid   -- reuse the canonical `UID := Nat`; do NOT redefine it (duplicate-def error)
 import LeanNCD.DSL.Target
+import LeanNCD.DSL.SortAlgebra   -- `AggOp`, `SortAlgebra`: the semiring decision has one owner
 import Std.Data.HashMap   -- `DeclEnv`, relocated here (see `buildDeclEnv` below)
 
 namespace LeanNCD
@@ -141,33 +142,6 @@ def PointwiseFn.toBrOp : PointwiseFn → BrOp
 /-- The `BrOp` label an axiswise nonlinearity lowers to (the mask is not part of the op label). -/
 def AxiswiseFn.toBrOp : AxiswiseFn → BrOp
   | .softmax => .softmax | .normalize => .normalize | .l2normalize => .l2normalize
-
--- Reduction operation for contraction (sum is standard; max/min are tropical).
-inductive AggOp | sum | max | min
-  deriving DecidableEq, Repr, Lean.ToExpr, Inhabited
-
-/-- The semiring a statement (or tensor) computes in — its SORT (S3b design note §3). There is no
-    declaration syntax: a destination declared `predicate` is `bool`; otherwise the statement's
-    `agg` annotation chooses (`sum` = `real`, `max` = `maxPlus`, `min` = `minPlus`). -/
-inductive SortAlgebra | real | bool | maxPlus | minPlus
-  deriving DecidableEq, Repr, Lean.ToExpr, Inhabited
-
-/-- The sort an aggregation annotation selects for a non-predicate destination. -/
-def AggOp.algebra : AggOp → SortAlgebra
-  | .sum => .real | .max => .maxPlus | .min => .minPlus
-
-/-- Whether a sort is one of the two tropical semirings. -/
-def SortAlgebra.isTropical : SortAlgebra → Bool
-  | .maxPlus | .minPlus => true
-  | .real | .bool => false
-
-/-- The aggregation annotation that selects a sort's contraction: the inverse of `AggOp.algebra` on
-    the three annotation-selected sorts. `bool` has no annotation (a `predicate` destination picks
-    the Boolean algebra from its declaration), so it maps to `sum`. -/
-def SortAlgebra.stateAgg : SortAlgebra → AggOp
-  | .maxPlus => .max
-  | .minPlus => .min
-  | .real | .bool => .sum
 
 -- Unary transcendental functions applicable inline to a single factor's read (`log(P[i])`).
 -- `recip` has no keyword form of its own — it's produced only by the infix `/` sugar.
@@ -578,9 +552,7 @@ def DeclEnv.declAlgebra (env : DeclEnv) (nm : String) : SortAlgebra :=
     of the statement's own `agg` annotation. -/
 def Stmt.algebra (env : DeclEnv) : Stmt → SortAlgebra
   | .assign nm _ r | .scatter nm _ r =>
-      match env[nm]? with
-      | some (.predicate _ _) => .bool
-      | _ => r.agg.algebra
+      SortAlgebra.select (env.declAlgebra nm).isPredicate r.agg
 
 /-- The axis UIDs one LHS slot names. -/
 def LHSSlot.axisUids : LHSSlot → List UID
@@ -628,7 +600,7 @@ def Stmt.ownAlgebra? (env : DeclEnv) (s : Stmt) : Option SortAlgebra :=
     of a tropical choice). No votes at all is an empty list (`real`). -/
 def writerVotes (env : DeclEnv) (ws : List Stmt) : List SortAlgebra :=
   match ws.filterMap (Stmt.ownAlgebra? env) with
-  | [] => (ws.map (Stmt.algebra env)).filter (· != .real)
+  | [] => (ws.map (Stmt.algebra env)).filter (· != AggOp.sum.algebra)
   | own => own
 
 /-- The sort `writerVotes` agrees on: `none` is a CONFLICT (two votes differ), `some .real` when

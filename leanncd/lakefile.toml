@@ -129,7 +129,7 @@ globs = ["Base.NumericTest",
          "Semantics.SourceDifferentialPolicyTest", "Semantics.SourceDifferentialScatterTest",
          "Semantics.SourceDifferentialCorpusTest",
          "Semantics.SourceDifferentialTest",
-         "Laws.Syntax", "Laws.LawsTest"]
+         "Laws.Syntax", "Laws.LawsTest", "Laws.ContractionOwnerTest"]
 
 # The categorical stack (refactor program D1/B6): the uninstantiated math tower (`Base` St/Br/ColoredPROP, `Seam`,
 # `Core`, `Mixins`, `Grothendieck`, `Algebra`, `Props`, `Instances`), the `Bridge` (`realize`, `compile_wellFormed`,

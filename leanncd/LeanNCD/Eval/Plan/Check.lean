@@ -34,26 +34,16 @@ structure CheckedAssignPlan where private mk ::
 def CheckedAssignPlan.plan (c : CheckedAssignPlan) : AssignPlan := c.raw
 
 /-- Wave C admits exactly one algebra: real sum-product with binary64 identities. -/
-def admittedAlgebra : ContractionAlgebra :=
-  { factorOp := .mul, factorId := .f64 (Float.toBits 1.0)
-  , reduceOp := .add, reduceId := .f64 (Float.toBits 0.0) }
-
-/-- The shared shape of the two binary64 tropical semirings: ⊗ = `+` with identity `+0.0` (the
-    `1_K` of a tropical sort), ⊕ = `reduceOp` with identity `reduceId` (`0_K`: `−∞` for max-plus, `+∞`
-    for min-plus). The two directions differ ONLY in `(reduceOp, reduceId)`; `admittedAlgebraMax` and
-    `admittedAlgebraMin` instantiate this once each. -/
-private def tropicalAlgebra (reduceOp : ScalarBinOp) (reduceId : Float) : ContractionAlgebra :=
-  { factorOp := .add, factorId := .f64 (Float.toBits 0.0)
-  , reduceOp := reduceOp, reduceId := .f64 (Float.toBits reduceId) }
+def admittedAlgebra : ContractionAlgebra := ContractionAlgebra.ofSort .f64 .real
 
 /-- Max-plus `(+, max, −∞, 0)` — the algebra `AggOp.max` compiles to. ⊗ is `+` with identity `0`, so
     factors of a term ADD; ⊕ is NaN-propagating `max` with identity `−∞` (`0_K`), so an all-negative
     reduction still returns its greatest element. Mirrors the reference `Combine.max`. -/
-def admittedAlgebraMax : ContractionAlgebra := tropicalAlgebra .max (-1.0 / 0.0)
+def admittedAlgebraMax : ContractionAlgebra := ContractionAlgebra.ofSort .f64 .maxPlus
 
 /-- Min-plus `(+, min, +∞, 0)` — the algebra `AggOp.min` compiles to. ⊗ is `+` with identity `0`; ⊕
     is NaN-propagating `min` with identity `+∞` (`0_K`). Mirrors the reference `Combine.min`. -/
-def admittedAlgebraMin : ContractionAlgebra := tropicalAlgebra .min (1.0 / 0.0)
+def admittedAlgebraMin : ContractionAlgebra := ContractionAlgebra.ofSort .f64 .minPlus
 
 /-- Boolean conjunction/disjunction `(min, max)` with identities `true`/`false` — the algebra a
     predicate destination compiles to. `min` with identity `true` conjoins a term's factors; `max`
@@ -68,17 +58,14 @@ def admittedAlgebraMin : ContractionAlgebra := tropicalAlgebra .min (1.0 / 0.0)
     restricted to `0`/`1`; a non-binary value retains literal `min`/`max` behavior rather than being
     coerced or rejected. The out-of-bounds `zeroPad` policy needs no Boolean special case: a padded
     read is a factor value of `0.0` = false, which is exactly what `min` should propagate. -/
-def admittedAlgebraBool : ContractionAlgebra :=
-  { factorOp := .min, factorId := .bool true
-  , reduceOp := .max, reduceId := .bool false }
+def admittedAlgebraBool : ContractionAlgebra := ContractionAlgebra.ofSort .bool .bool
 
 /-- The algebras `checkAssign` admits for an `f64` destination: real sum-product plus the two
     tropical semirings that `AggOp.max`/`.min` select. The out-of-bounds `zeroPad` policy pads a
     bare read with the algebra's `reduceId` (0_K: `0` for real, `-inf` for max-plus, `+inf` for
     min-plus), and a unary read with the real `0` (real/Boolean statement) or with that same `reduceId`, unapplied (tropical statement). The tropical algebras differ from the real one
     in `factorOp` (`+`, identity `0`) as well as `reduceOp`. -/
-def admittedAlgebras : List ContractionAlgebra :=
-  [admittedAlgebra, admittedAlgebraMax, admittedAlgebraMin]
+def admittedAlgebras : List ContractionAlgebra := ContractionAlgebra.forDtype .f64
 
 /-- Algebra admission is DESTINATION-SPECIFIC: the destination dtype selects the algebra, and no
     other dtype's algebras are admitted alongside it. A real destination may not carry the Boolean
@@ -94,7 +81,7 @@ def admittedAlgebras : List ContractionAlgebra :=
     the silent precision substitution this slice exists to prevent. -/
 def admittedAlgebrasFor : ScalarDType → List ContractionAlgebra
   | .f64  => admittedAlgebras
-  | .bool => [admittedAlgebraBool]
+  | .bool => ContractionAlgebra.forDtype .bool
   | .f32  => []
 
 /-! ## The binary32 algebras (f32 slice, Task 2)
@@ -106,26 +93,17 @@ binary64 `Float.ofBits` in a binary32 fold. -/
 
 /-- Real binary32 sum-product `(×, +, 0)`. `factorId` is `0x3f800000` = binary32 `1.0`;
     `reduceId` is `0x00000000` = binary32 `+0.0`. -/
-def admittedAlgebraF32 : ContractionAlgebra :=
-  { factorOp := .mul, factorId := .f32 0x3f800000
-  , reduceOp := .add, reduceId := .f32 0x00000000 }
-
-/-- The binary32 twin of `tropicalAlgebra`: ⊗ = `+` with identity `0x00000000` (binary32 `+0.0`),
-    ⊕ = `reduceOp` with the binary32 bit pattern `reduceId` as its `0_K`. -/
-private def tropicalAlgebraF32 (reduceOp : ScalarBinOp) (reduceId : UInt32) : ContractionAlgebra :=
-  { factorOp := .add, factorId := .f32 0x00000000
-  , reduceOp := reduceOp, reduceId := .f32 reduceId }
+def admittedAlgebraF32 : ContractionAlgebra := ContractionAlgebra.ofSort .f32 .real
 
 /-- Max-plus in binary32. `reduceId` is `0xff800000` = binary32 `−∞`, so an all-negative reduction
     still returns its greatest element. Mirrors `admittedAlgebraMax`. -/
-def admittedAlgebraF32Max : ContractionAlgebra := tropicalAlgebraF32 .max 0xff800000
+def admittedAlgebraF32Max : ContractionAlgebra := ContractionAlgebra.ofSort .f32 .maxPlus
 
 /-- Min-plus in binary32. `reduceId` is `0x7f800000` = binary32 `+∞`. Mirrors `admittedAlgebraMin`. -/
-def admittedAlgebraF32Min : ContractionAlgebra := tropicalAlgebraF32 .min 0x7f800000
+def admittedAlgebraF32Min : ContractionAlgebra := ContractionAlgebra.ofSort .f32 .minPlus
 
 /-- The binary32 counterpart of `admittedAlgebras`. -/
-def admittedAlgebrasF32 : List ContractionAlgebra :=
-  [admittedAlgebraF32, admittedAlgebraF32Max, admittedAlgebraF32Min]
+def admittedAlgebrasF32 : List ContractionAlgebra := ContractionAlgebra.forDtype .f32
 
 /-- The FLOAT32 graph's destination-specific algebra table, consulted only by `checkAssignF32`.
     A `bool` destination keeps `admittedAlgebraBool` verbatim — a Boolean tensor is an algebra tag
@@ -135,7 +113,7 @@ def admittedAlgebrasF32 : List ContractionAlgebra :=
     destination in a binary32 graph is already rejected by `checkAssignF32`'s destination guard. -/
 def admittedAlgebrasForF32 : ScalarDType → List ContractionAlgebra
   | .f32  => admittedAlgebrasF32
-  | .bool => [admittedAlgebraBool]
+  | .bool => ContractionAlgebra.forDtype .bool
   | .f64  => []
 
 /-- The extents this term projects onto the output, in `outputPos` order. -/
