@@ -12,7 +12,7 @@
 #
 # Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
 # --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4 and 5 plus `lake build` of the DEFAULT
-# targets (LeanNCD, Tests) only. Without it this is the stage-boundary gate (all six libraries + drivers).
+# targets (LeanNCD, Tests) plus the quarantined CategoricalSpec libraries (they import live DSL code). Without it this is the stage-boundary gate (all six libraries + drivers).
 
 set -uo pipefail
 
@@ -45,7 +45,7 @@ step build-coverage python3 "$HERE/check-build-coverage.py" "$ROOT"
 step live-manifests python3 "$HERE/check-live-manifests.py" "$ROOT/.."
 step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
-  step lake-build "$LAKE" build LeanNCD Tests
+  step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests
 else
   step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxExperiment IndexedExecutionExperiment
   step lean-drivers bash "$ROOT/experiments/jax_bridge/check-lean-drivers.sh"
