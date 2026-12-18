@@ -375,11 +375,19 @@ def PlanCompileCause.render : PlanCompileCause → String
   | .nonlin c          => s!"nonlin: {repr c}"
   | .sourceInvariant c => s!"sourceInvariant: {repr c}"
 
-/-- Show the user's tensor, not a generated state-scatter scratch (`ShapeError.renameScratch`; C8b). The only cause a
-scratch raises under its own name is the shape one, so the other arms are unchanged. -/
+/-- Show the user's tensor, not a generated state-scatter scratch (C8b, made total in C9). Every constructor is listed, no
+wildcard. Two are left as they are, on purpose: `invalidPlan` is the compiler-bug channel, whose locators are step and slot
+indices, and `sourceInvariant` is a hand-built schedule's own `CompileError`, which a generated scratch never reaches (the
+rewrite runs in the source pipeline). -/
 def PlanCompileCause.renameScratch (own : String → String) : PlanCompileCause → PlanCompileCause
-  | .shape c => .shape (c.renameScratch own)
-  | c => c
+  | .inputSignature c => .inputSignature (c.renameScratch own)
+  | .capability c     => .capability (c.renameScratch own)
+  | .shape c          => .shape (c.renameScratch own)
+  | .scan c           => .scan (c.renameScratch own)
+  | .invalidPlan c    => .invalidPlan c
+  | .bindings c       => .bindings (c.renameScratch own)
+  | .nonlin c         => .nonlin (c.renameScratch own)
+  | .sourceInvariant c => .sourceInvariant c
 
 /-- Same finding applies here: `EvalWarning` also has no `Repr`, so this likewise derives
     `DecidableEq, BEq, Inhabited` but not `Repr`. `#guard`-based equality testing is unaffected —
@@ -388,5 +396,9 @@ structure PlanCompileFailure where
   cause    : PlanCompileCause
   warnings : List EvalWarning
   deriving DecidableEq, BEq, Inhabited
+
+/-- `PlanCompileCause.renameScratch` over the cause and the warnings (their `source` label quotes the tensor read). -/
+def PlanCompileFailure.renameScratch (own : String → String) (f : PlanCompileFailure) : PlanCompileFailure :=
+  { cause := f.cause.renameScratch own, warnings := f.warnings.map (·.renameScratch own) }
 
 end LeanNCD.Eval.Plan

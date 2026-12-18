@@ -169,12 +169,52 @@ coefficients in all reads; sources: {sources}); add an explicit axis declaration
 
 instance : ToString ShapeError := ⟨ShapeError.render⟩
 
-/-- Show the user's tensor, not a generated state-scatter scratch, in the one shape diagnostic a scratch can raise on its
-own (`own` is `scratchOwnerName` over the program's `scratchOwners`; C8b). Applied once, at the `prepareEvalPlan` boundary. -/
+/-- `s` with every maximal identifier token replaced by `own` of it. The token alphabet is the DSL's (Lean's): ASCII
+alphanumerics, `_`, `#`, Greek and other letter-like characters and subscripts, and a prime that follows the token's first
+character (a state `h'` is scratched as `h'__scatter`). A token ending in a prime that `own` leaves alone is retried without it,
+so a quoted name (`'Z__scatter'`) is still renamed. The free-text parts of a diagnostic quote tensor names inside larger strings
+(`Z__scatter[...]` source labels), so a typed field cannot be renamed there; whole tokens are, so `G__scatter_` is never read as
+`G__scatter` followed by `_`. `own` is `scratchOwnerName` over the program's `scratchOwners` (identity on every name the program
+did not generate). -/
+def renameIdents (own : String → String) (s : String) : String :=
+  let isId (tok : String) (c : Char) : Bool :=
+    c.isAlphanum || c == '_' || c == '#' || Lean.isLetterLike c || Lean.isSubScriptAlnum c || (c == '\'' && !tok.isEmpty)
+  let flush (tok : String) : String :=
+    let r := own tok
+    if r != tok || !tok.endsWith "'" then r else own (tok.dropEnd 1).toString ++ "'"
+  let (out, tok) := s.foldl (fun (out, tok) c =>
+    if isId tok c then (out, tok.push c) else (out ++ flush tok ++ c.toString, "")) ("", "")
+  out ++ flush tok
+
+/-- Show the user's tensor, not a generated state-scatter scratch, in the sizing site of a diagnostic (C9; `own` is
+`scratchOwnerName` over the program's `scratchOwners`). -/
+def UnsizedAxisSite.renameScratch (own : String → String) : UnsizedAxisSite → UnsizedAxisSite
+  | .assignOutput nm     => .assignOutput (own nm)
+  | .assignSeeded nm     => .assignSeeded (own nm)
+  | .assignContracted nm => .assignContracted (own nm)
+  | .scatterSource       => .scatterSource
+  | .scanIteration a     => .scanIteration a        -- an axis name, never a generated tensor
+
+/-- The solver diagnostic's free text (`detail?`, `sourceRefs`) quotes the tensors it read (`<name>[<index>]`); `remediation`
+and `mlHints` are fixed advice. -/
+def SolveDiagnostic.renameScratch (own : String → String) (d : SolveDiagnostic) : SolveDiagnostic :=
+  { d with detail? := d.detail?.map (renameIdents own), sourceRefs := d.sourceRefs.map (renameIdents own) }
+
+/-- Show the user's tensor, not a generated state-scatter scratch, in every shape diagnostic (`own` is `scratchOwnerName` over
+the program's `scratchOwners`; C8b, made total in C9). Applied once, at the `prepareEvalPlan` and `evalScheduled` boundaries. Every
+constructor is listed, no wildcard: a new `ShapeError` must decide here whether it can name a scratch. -/
 def ShapeError.renameScratch (own : String → String) : ShapeError → ShapeError
+  | .unsizedAxis uid site                  => .unsizedAxis uid (site.renameScratch own)
+  | .unsizedScatterOutput slot             => .unsizedScatterOutput slot     -- renders the slot, not a name
+  | .sizeConflict uid existing new         => .sizeConflict uid existing new
+  | .solveFailure diagnostic               => .solveFailure (diagnostic.renameScratch own)
+  | .negativeOnlyAxis uid sources          => .negativeOnlyAxis uid (sources.map (renameIdents own))
+  | .writerExtentMismatch name writer dimension expected actual =>
+      .writerExtentMismatch (own name) writer dimension expected actual
+  | .writerExtentExceedsBox name writer dimension box actual =>
+      .writerExtentExceedsBox (own name) writer dimension box actual
   | .scatterImageOutOfRange name dimension minImage maxImage extent =>
       .scatterImageOutOfRange (own name) dimension minImage maxImage extent
-  | e => e
 
 /-- The one non-fatal diagnostic `inferAxisSizes` can emit (Issue H: a fully-known multi-term
     read whose max index reaches or exceeds its tensor's dimension — valid under padded semantics,
@@ -184,6 +224,10 @@ def ShapeError.renameScratch (own : String → String) : ShapeError → ShapeErr
 inductive EvalWarning
   | paddedAccess (source : String) (maxIndex : Int) (dimension : Nat)
   deriving DecidableEq
+
+/-- The warning's `source` is the read label `<name>[<index>]` (C9: a scratch read shows the user's tensor). -/
+def EvalWarning.renameScratch (own : String → String) : EvalWarning → EvalWarning
+  | .paddedAccess source maxIndex dimension => .paddedAccess (renameIdents own source) maxIndex dimension
 
 /-- The sole renderer for `EvalWarning` — reproduces the pre-4h warning text byte-for-byte. -/
 def EvalWarning.render : EvalWarning → String
@@ -487,11 +531,36 @@ statement marks exactly one"
 
 instance : ToString EvalError := ⟨EvalError.render⟩
 
-/-- Show the user's tensor, not a generated state-scatter scratch, in the one runtime diagnostic a scratch can raise on its
-own (`own` is `scratchOwnerName` over the schedule's `scratchOwners`; C8b). Applied once, where `evalScheduled` reports. -/
+/-- Show the user's tensor, not a generated state-scatter scratch, in every runtime diagnostic (`own` is `scratchOwnerName` over
+the schedule's `scratchOwners`; C8b, made total in C9). Applied once, where `evalScheduled` reports. Every constructor is listed,
+no wildcard: a new `EvalError` must decide here whether it can name a scratch. `own` is applied to every name field, a scan's
+label included: it is the identity on every name the program did not generate, and a generated name is never a user's. -/
 def EvalError.renameScratch (own : String → String) : EvalError → EvalError
+  | .compile cause                    => .compile cause     -- NOT renamed: `CompileError` is the front end's channel and the front end rejects the program before it can name a scratch; reachable only from a hand-built schedule (`validateScheduled`)
+  | .shape cause                      => .shape (cause.renameScratch own)
+  | .unknownTensor site name          => .unknownTensor site (own name)
+  | .invalidSeed nm uid value bound   => .invalidSeed (own nm) uid value bound
+  | .unaryDomain op value context     => .unaryDomain op value { context with tensor := own context.tensor }
+  | .invalidNormAxis reason           => .invalidNormAxis reason
+  | .scatterCollision nm outCoord firstSource secondSource =>
+      .scatterCollision (own nm) outCoord firstSource secondSource
   | .scatterWriteOutOfRange nm outCoord sourceCoord => .scatterWriteOutOfRange (own nm) outCoord sourceCoord
-  | e => e
+  | .unsupportedScatterNonlin nm      => .unsupportedScatterNonlin (own nm)
+  | .invalidScanNode reason           => .invalidScanNode reason
+  | .unsupportedDtype name            => .unsupportedDtype (own name)
+  | .baseWriteNotAtBoundary scan state baseIdx => .baseWriteNotAtBoundary (own scan) (own state) baseIdx
+  | .baseWritesOverlap scan state a b => .baseWritesOverlap (own scan) (own state) a b
+  | .duplicateStateResult scan state a b => .duplicateStateResult (own scan) (own state) a b
+  | .duplicateScratchProducer scan name a b => .duplicateScratchProducer (own scan) (own name) a b
+  | .inconsistentStateExtent scan state dim expected actual =>
+      .inconsistentStateExtent (own scan) (own state) dim expected actual
+  | .scanWriteRowNotAdmitted scan name isBase idx dim => .scanWriteRowNotAdmitted (own scan) (own name) isBase idx dim
+  | .scanSeededAxisAsOutput scan stmt isBase idx uid => .scanSeededAxisAsOutput (own scan) (own stmt) isBase idx uid
+  | .stateReadInBaseBlock scan baseIdx state => .stateReadInBaseBlock (own scan) baseIdx (own state)
+  | .plainStatePinOutOfRange state stmt dim lit extent => .plainStatePinOutOfRange (own state) (own stmt) dim lit extent
+  | .unmarkedReductionAxis stmt pos   => .unmarkedReductionAxis (own stmt) pos
+  | .multipleMarkedReductionAxes stmt a b => .multipleMarkedReductionAxes (own stmt) a b
+  | .inputIsDefined name              => .inputIsDefined name   -- the name of an input the CALLER supplied: shown as given
 
 /-- A fatal evaluation outcome together with every non-fatal warning discovered before it.
     Defined beside the diagnostic types rather than the scheduled worker because shape inference
@@ -500,6 +569,10 @@ def EvalError.renameScratch (own : String → String) : EvalError → EvalError
 structure EvalFailure where
   error : EvalError
   warnings : List EvalWarning
+
+/-- `EvalError.renameScratch` over the error and the warnings (C9). -/
+def EvalFailure.renameScratch (own : String → String) (failure : EvalFailure) : EvalFailure :=
+  { error := failure.error.renameScratch own, warnings := failure.warnings.map (·.renameScratch own) }
 
 /-- Render a failed evaluation exactly like its fatal error. Warning presentation remains an
     explicit caller decision instead of being duplicated into the legacy-compatible error text. -/
