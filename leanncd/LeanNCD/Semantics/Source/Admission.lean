@@ -655,8 +655,6 @@ def admitStatement (source : AdaptedSource) (original : Nat) :
     Stmt → Except SourceDiagnostic (AdmittedStatement source)
   | .scatter .. => .error (sourceError .statement { statement := some original }
       (.unsupported .scatter))
-  | .recurMorphism .. => .error (sourceError .statement { statement := some original }
-      (.unsupported .recurMorphism))
   | .assign name slots rhs => do
     let origin : SourceOrigin := { side := .output, statement := some original }
     if rhs.agg != .sum then throw (sourceError .statement origin (.unsupported .nonSum))
@@ -699,7 +697,6 @@ theorem admitStatement_fields (source : AdaptedSource) (i : Nat) (ast : Stmt)
     StatementFields source i ast statement := by
   cases ast with
   | scatter _ _ _ => simp [admitStatement] at h
-  | recurMorphism _ _ _ => simp [admitStatement] at h
   | assign name slots rhs =>
     simp only [admitStatement, bind, pure, Except.bind, Except.pure,
       throw, MonadExceptOf.throw, throwThe] at h
@@ -911,7 +908,6 @@ def admitAffineStatement (source : AdaptedSource) (original : Nat) (sorted : Boo
     let rhs := if sorted then { rhs with agg := .sum } else rhs
     if slots.all LHSSlot.isFree then admitStatement source original (.assign name slots rhs)
     else admitAffineWrite source original name slots rhs
-  | stmt => admitStatement source original stmt
 
 /-- The admission entry for the differential path: `admitSource` with non-bare writes. -/
 def admitSourceAffine (snapshot : SourceSnapshot) (sorted : Bool := false) :
@@ -923,7 +919,6 @@ def admitSourceAffine (snapshot : SourceSnapshot) (sorted : Bool := false) :
 
 private def stmtAgg : Stmt → AggOp
   | .assign _ _ rhs | .scatter _ _ rhs => rhs.agg
-  | _ => .sum
 
 /-- S2b: the selection key of each admitted statement, `(agg, destination element type)`. -/
 def sortKeys (snapshot : SourceSnapshot) (source : AdmittedSource) :

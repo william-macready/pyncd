@@ -59,7 +59,6 @@ private def commitReads (sp : ScheduledProgram) : Option (List String) :=
 
 private def aggOf : Stmt → Option AggOp
   | .assign _ _ r | .scatter _ _ r => some r.agg
-  | _ => none
 
 private def isPredicateDecl (sp : ScheduledProgram) (n : String) : Bool :=
   sp.decls.any fun | .predicate m _ => m == n | _ => false

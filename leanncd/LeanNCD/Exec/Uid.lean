@@ -56,14 +56,6 @@ inductive CompileError
                                                              -- read coordinate 0, so it is refused, not misread
                                                              -- (also a statement of ANOTHER scan reading it, from its
                                                              -- step or its base case: `T` belongs to one scan's body)
-  | unsupportedRecurMorphism : String → CompileError        -- Wave-A policy: the §12.2 `recurMorphism`
-                                                             -- escape hatch has NO semantics anywhere —
-                                                             -- `toBrBaseP` discards the supplied
-                                                             -- `ThreadedComposed` and emits an empty
-                                                             -- `.scanPre` step, and every evaluator entry
-                                                             -- rejects it. Accepted-then-discarded was the
-                                                             -- worst state, so `compile` now rejects it
-                                                             -- outright (audit finding #4)
   | unsupportedNonlinScatter : String → CompileError        -- Spike-3 Stage-0 short-term policy: a scatter
                                                              -- (affine/diagonal LHS) write may only carry the
                                                              -- identity nonlinearity — `evalScatter` never applied

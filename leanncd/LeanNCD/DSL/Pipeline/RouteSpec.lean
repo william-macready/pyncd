@@ -190,9 +190,6 @@ theorem buildStep_ok_guard
     cases sc with
     | plain s => simp [hg, bind, Except.bind, pure, Except.pure] at h
     | scan nm ax bs rs aff => simp [hg, bind, Except.bind, pure, Except.pure] at h
-    | scanPre nm ax tc =>
-        simp only [bind, Except.bind, pure, Except.pure] at h
-        split at h <;> simp [hg] at h
 
 /-- The second component of a successful `(B >>= fun x => pure (s, x)) = .ok (b, w)` is `B = .ok w`. -/
 private theorem bind_pure_pair_ok_snd {ε γ δ : Type} {B : Except ε γ} {s b : δ} {w : γ}
@@ -226,11 +223,6 @@ theorem buildStep_ok_eq
   | scan nm ax bs rs aff =>
       simp only [hg, Bool.not_true, pure_bind] at h
       exact ⟨bind_pure_pair_ok h, bind_pure_pair_ok_snd h⟩
-  | scanPre nm ax tc =>
-      by_cases he : tc.steps.isEmpty = true
-      · simp [he, bind, Except.bind] at h
-      · simp only [hg, Bool.not_true, he, pure_bind] at h
-        exact ⟨bind_pure_pair_ok h, bind_pure_pair_ok_snd h⟩
 
 /-- A successful `buildStep` implies its outputs are consistent (projected from the guard). -/
 theorem buildStep_ok_consistent

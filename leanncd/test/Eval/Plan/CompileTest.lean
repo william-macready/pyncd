@@ -73,16 +73,16 @@ def acceptedSched : ScheduledProgram :=
     { acceptedSched with stmts := [.scan "s" [] [] [] false] })
   == some (.noAdvancingAxis "s")
 
--- recurrenceOrCallback via `.scanPre` (checked directly on the sub-function, not through a whole
--- program, to keep this fixture minimal — `capabilityPreflight` is already exercised end-to-end
--- above). Reuses the constructor `Stmt.recurMorphism` already gets: a `.scanPre`'s payload IS a
--- pre-built step morphism (proposal §5.2 / plan §4.1), not a distinct capability.
-#guard errOf (checkScanStmt (.scanPre "s" ⟨"l", 0, .nat⟩ default)) == some (.recurrenceOrCallback "s")
-
 -- `scanNode` has no producer left in `Compile.lean` (F4 replaced both of its throw sites), but the
 -- constructor is retained on `CapabilityError` — deleting a shipped closed-family constructor is
 -- itself a semantic version change. Exercised directly, same pattern as `unsupportedDtype` below.
 #guard (CapabilityError.scanNode "retained") == CapabilityError.scanNode "retained"
+
+-- `recurrenceOrCallback` likewise has no producer left: its only sources, `Stmt.recurMorphism` and
+-- `ScanStmt.scanPre`, were removed (the callback-bearing escape hatch had no checked-plan meaning).
+-- The constructor stays on the closed family for the same reason as `scanNode`.
+#guard (CapabilityError.recurrenceOrCallback "retained") ==
+  CapabilityError.recurrenceOrCallback "retained"
 
 -- A TOP-LEVEL scatter statement is now ADMITTED (S-A): `checkStmt` checks its sub-constructs
 -- through `checkScatterLHSSlot`/`checkNonlinScatter` instead of rejecting the
@@ -346,11 +346,6 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- constructor is retained on `CapabilityError` — deleting a shipped closed-family constructor is
 -- itself a semantic version change, same discipline as `scanNode`/`unsupportedDtype`/`dynamicShape`.
 #guard (CapabilityError.booleanOutput "retained") == CapabilityError.booleanOutput "retained"
-
--- recurrenceOrCallback: a recurMorphism stmt
-#guard errOf (capabilityPreflight
-    { acceptedSched with stmts := [.plain (.recurMorphism "R" ⟨"l", 0, .nat⟩ default)] })
-  == some (.recurrenceOrCallback "R")
 
 -- A top-level `Stmt.scatter` whose destination is `predicate`-declared is ADMITTED. It used to be refused
 -- (`predicateScatterDest`) because the reference `evalScatter` was not dtype-aware and ran real

@@ -51,3 +51,7 @@ A new test module that states theorems is audited only once it is imported here.
 #audit_axioms SourceProgramIdentityTest
 #audit_axioms SourceProgramOutcomesTest
 #audit_axioms SourceRawCorrespondenceTest allowing sorry
+-- The two root-namespace theorems `Source/Adapter.lean` leans on (their `#print axioms` lines sat in
+-- `Source/RawCorrespondence.lean` and were deleted with the others in B8).
+#audit_axioms LeanNCD.assignUIDs_mapUID
+#audit_axioms LeanNCD.assignUIDs_mapUID_covered

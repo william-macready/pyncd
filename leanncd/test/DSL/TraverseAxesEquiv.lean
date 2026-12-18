@@ -308,7 +308,6 @@ private def bumpUID : UData → UData := fun u => { u with uid := u.uid + 100 }
 private def Stmt.mapUID_ref (f : UData → UData) : Stmt → Stmt
   | .assign nm ls r      => .assign nm (ls.map (LHSSlot.mapUID_ref f)) (RHSExpr.mapUID_ref f r)
   | .scatter nm ls r     => .scatter nm (ls.map (LHSSlot.mapUID_ref f)) (RHSExpr.mapUID_ref f r)
-  | .recurMorphism nm ax tc => .recurMorphism nm (AxisSpec.mapUID f ax) tc
 
 theorem Stmt.mapUID_eq_ref (f : UData → UData) (s : Stmt) :
     Stmt.mapUID f s = Stmt.mapUID_ref f s := by
@@ -335,7 +334,6 @@ theorem Stmt.mapUID_eq_ref (f : UData → UData) (s : Stmt) :
           (Traversable.traverse (LHSSlot.traverseAxes (f := Id) (AxisSpec.mapUID f)) ls) (RHSExpr.mapUID f r)
         = Stmt.scatter nm (ls.map (LHSSlot.mapUID_ref f)) (RHSExpr.mapUID_ref f r)
       rw [core ls, RHSExpr.mapUID_eq_ref f r]
-  | recurMorphism nm ax tc => rfl
 
 private def TLProgram.mapUID_ref (f : UData → UData) (p : TLProgram) : TLProgram :=
   { decls := p.decls.map (Decl.mapUID_ref f), stmts := p.stmts.map (Stmt.mapUID_ref f) }

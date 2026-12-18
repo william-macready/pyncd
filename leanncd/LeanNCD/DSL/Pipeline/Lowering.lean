@@ -71,12 +71,10 @@ The executable back-end's final phase: turn the scheduled statements into a `Thr
     `.affine` (scatter) slots carry no single retained axis and are skipped. -/
 def Stmt.lhsAxes : Stmt → List AxisSpec
   | .assign _ ls _ | .scatter _ ls _ => ls.filterMap (·.axisSpec?)
-  | .recurMorphism _ _ _ => []
 
 /-- The `RHSExpr.agg` of a stmt. -/
 def Stmt.agg : Stmt → AggOp
   | .assign _ _ r | .scatter _ _ r => r.agg
-  | .recurMorphism _ _ _ => .sum
 
 /-- Every `AxisSpec` appearing in a single read index expression. -/
 def idxAxes : IdxExpr → List AxisSpec
@@ -87,7 +85,7 @@ def idxAxes : IdxExpr → List AxisSpec
   | .affine _ xs => xs.map (·.2)
 
 /-- The empty-statement sentinel used as a `getD` default for a `ScanStmt` with no representative
-    stmt (a `scanPre` node). Named so `buildStep`/`tensorAxes` callers share one definition. -/
+    stmt (an empty scan). Named so `buildStep`/`tensorAxes` callers share one definition. -/
 def emptyStmt : Stmt := .assign "" [] { body := { terms := [] }, nonlin := .identity }
 
 /-- Deduplicate axis specs by uid, keeping the first occurrence in order. Shared by `buildStep`'s
@@ -148,18 +146,11 @@ theorem reindexing_wellFormed (us : List UID) (idxs : List IdxExpr) :
 def ScanStmt.repStmt : ScanStmt → Option Stmt
   | .plain s        => some s
   | .scan _ _ b r _ => r.head?.orElse (fun _ => b.head?)
-  | .scanPre _ _ _  => none
 
 /-- Is this ScanStmt a `.scan` node? (drives the "scan" op label). -/
 def ScanStmt.isScan : ScanStmt → Bool
   | .plain _      => false
   | .scan ..      => true
-  | .scanPre _ _ _ => true
-
-/-- Is this ScanStmt a `.scanPre` (recurMorphism) node? (drives the "scan_pre" op label). -/
-def ScanStmt.isScanPre : ScanStmt → Bool
-  | .scanPre _ _ _ => true
-  | _              => false
 
 /-- Is this a `.scan` node flagged affine by `finalizeScans` (Prop 8.7)? Drives the
     "scan_affine" vs "scan" op label. The flag was computed on the unsplit statement, before any
@@ -306,8 +297,7 @@ def ScanStmt.toBrBaseP (sc : ScanStmt) (nameToStep : Std.HashMap String (Nat × 
   let outputWeaves : List WeaveShapeP := (List.range sc.outputs.length).map sc.slotWeave
   let reindexings : List StMatP := sc.elaborateReindexings
   let op : BrOp :=
-    if sc.isScanPre then .scanPre
-    else if sc.isScan then (if sc.isAffineScan then .scanAffine else .scan)
+    if sc.isScan then (if sc.isAffineScan then .scanAffine else .scan)
     else match s.nonlinOf with
       | .pointwise pf  => pf.toBrOp
       | .axiswise fn _ => fn.toBrOp
@@ -317,22 +307,14 @@ def ScanStmt.toBrBaseP (sc : ScanStmt) (nameToStep : Std.HashMap String (Nat × 
               | .max => .maxreduce
               | .min => .minreduce
               | .sum => .contract
-          | .recurMorphism .. => .contract   -- unreachable: scanPre handled above
   { op, degree, inputWeaves, outputWeaves, reindexings }
 
 /-- Build one `BrBaseP` step and its routing wires for `sc`, given the precomputed maps and the
     full scheduled statement list (`stmts`, used to publish an internal read's producer axes).
-    Returns `CompileError.shapeMismatch` for an empty-step `scanPre`, or
-    `CompileError.undeclaredName` for an unresolved read. -/
+    Returns `CompileError.undeclaredName` for an unresolved read. -/
 def buildStep (nameToStep : Std.HashMap String (Nat × Nat)) (extIndex : Std.HashMap String Nat)
     (stmts : List ScanStmt)
     (sc : ScanStmt) : Except CompileError (BrBaseP × List Wire) := do
-  -- Validate a pre-built (escape-hatch) morphism: its step list must be non-empty.
-  match sc with
-  | .scanPre nm _ tc =>
-      if tc.steps.isEmpty then
-        throw (CompileError.shapeMismatch s!"recurMorphism {nm}: empty step morphism" "non-empty ThreadedComposed")
-  | _ => pure ()
   -- Step guard: at least one true output, and coupled-scan outputs agree on shared-axis order
   -- (else the shared step degree cannot publish every slot in its own LHS order). FAIL LOUD.
   if ! sc.stepGuardOk then

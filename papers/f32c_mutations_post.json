@@ -104,7 +104,7 @@
     ],
     "expect": [
       "ScanDense32Test.lean:89:0: Expression",
-      "ScanDense32Test.lean:220:0: Expression"
+      "ScanDense32Test.lean:219:0: Expression"
     ]
   },
   {
@@ -131,8 +131,8 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:223:0: Expression",
-      "ScanDense32Test.lean:252:0: Expression"
+      "ScanDense32Test.lean:222:0: Expression",
+      "ScanDense32Test.lean:251:0: Expression"
     ]
   },
   {
@@ -145,8 +145,8 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:255:0: Expression",
-      "ScanDense32Test.lean:257:0: Expression"
+      "ScanDense32Test.lean:254:0: Expression",
+      "ScanDense32Test.lean:256:0: Expression"
     ]
   },
   {
@@ -159,8 +159,8 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:218:0: Expression",
-      "ScanDense32Test.lean:267:0: Expression"
+      "ScanDense32Test.lean:217:0: Expression",
+      "ScanDense32Test.lean:266:0: Expression"
     ]
   },
   {
@@ -174,7 +174,7 @@
     ],
     "expect": [
       "ScanDense32Test.lean:97:0: Expression",
-      "ScanDense32Test.lean:217:0: Expression"
+      "ScanDense32Test.lean:216:0: Expression"
     ]
   },
   {
@@ -188,7 +188,7 @@
     ],
     "expect": [
       "ScanDense32Test.lean:98:0: Expression",
-      "ScanDense32Test.lean:217:0: Expression"
+      "ScanDense32Test.lean:216:0: Expression"
     ]
   },
   {
@@ -201,7 +201,7 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:252:0: Expression"
+      "ScanDense32Test.lean:251:0: Expression"
     ]
   },
   {
@@ -214,7 +214,7 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:257:0: Expression"
+      "ScanDense32Test.lean:256:0: Expression"
     ]
   },
   {
@@ -227,8 +227,8 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:223:0: Expression",
-      "ScanDense32Test.lean:266:0: Expression"
+      "ScanDense32Test.lean:222:0: Expression",
+      "ScanDense32Test.lean:265:0: Expression"
     ]
   },
   {
@@ -241,7 +241,7 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:255:0: Expression"
+      "ScanDense32Test.lean:254:0: Expression"
     ]
   },
   {
@@ -254,8 +254,8 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:292:0: Expression",
-      "ScanDense32Test.lean:293:0: Expression"
+      "ScanDense32Test.lean:291:0: Expression",
+      "ScanDense32Test.lean:292:0: Expression"
     ]
   },
   {
@@ -268,7 +268,7 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:315:0: Expression"
+      "ScanDense32Test.lean:314:0: Expression"
     ]
   },
   {
@@ -281,7 +281,7 @@
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:297:0: Expression"
+      "ScanDense32Test.lean:296:0: Expression"
     ]
   }
 ]

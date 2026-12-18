@@ -72,10 +72,8 @@ private def propagateRecur (writerCount : String → Nat) (body recur : List Stm
 /-- The step-mask propagation phase: see the module docstring. Run between `finalizeScans` and `schedule`. -/
 def propagateStepMasks (sp : ScanProgram) : ScanProgram :=
   -- one entry per writing statement (multiplicity matters: `writerCount`), so `sourceStmts`, not the
-  -- deduplicated `ScanStmt.writes`; a `.scanPre` writes its own name and has no `Stmt`
-  let writers := sp.stmts.flatMap fun
-    | .scanPre n _ _ => [n]
-    | sc => sc.sourceStmts.map Stmt.lhsName
+  -- deduplicated `ScanStmt.writes`
+  let writers := sp.stmts.flatMap fun sc => sc.sourceStmts.map Stmt.lhsName
   let writerCount (n : String) : Nat := (writers.filter (· == n)).length
   { sp with stmts := sp.stmts.map fun
       | .scan nm axes base recur aff => .scan nm axes base (propagateRecur writerCount (base ++ recur) recur) aff

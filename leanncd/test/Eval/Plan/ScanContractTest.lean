@@ -57,17 +57,14 @@ def classifyScanBlockStmt : Stmt → Classification
                   | some c => .rejected c
                   | none => .accepted
   | .scatter .. => .rejected "scatterOrAffineLhs"
-  | .recurMorphism .. => .rejected "recurrenceOrCallback"
 
 /-- Wave F's syntactic (pre-shape) classification of one `ScanStmt`. `.plain` delegates unchanged
-    to Wave C's `classifyStmt`. `.scanPre` is always rejected (§5.2 — its callback-bearing payload
-    never gets a checked-plan meaning). A `.scan` node is syntactically admissible only if it
+    to Wave C's `classifyStmt`. A `.scan` node is syntactically admissible only if it
     declares at least one advancing axis and every base/recur statement individually classifies as
     accepted — a NECESSARY, not SUFFICIENT, condition; see the module doc comment for what this
     cannot check. -/
 def classifyScanStmtF : ScanStmt → Classification
   | .plain s => LeanNCD.PlanContract.classifyStmt s
-  | .scanPre .. => .rejected "recurrenceOrCallback"
   | .scan _ axes base recur _ =>
       if axes.isEmpty then .rejected "noAdvancingAxis" else
       match (base ++ recur).findSome? (fun s => match classifyScanBlockStmt s with
@@ -109,8 +106,6 @@ private def freeNormBase : Stmt :=
 -- rejected: `.freeNorm` inside a base statement (propagated from classifyScanLHSSlot).
 #guard classifyScanStmtF (.scan "S" [l] [freeNormBase] [acceptedRecur] false) ==
   .rejected "unsupportedLhsSlot"
--- rejected: `.scanPre` unconditionally.
-#guard classifyScanStmtF (.scanPre "S" l default) == .rejected "recurrenceOrCallback"
 -- `.plain` delegates unchanged to Wave C's classifyStmt.
 #guard classifyScanStmtF (.plain (.assign "Y" [.free j]
   { agg := .sum, body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })) ==

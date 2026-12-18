@@ -54,8 +54,7 @@ private def retagAll (a : AggOp) (p : TLProgram) : TLProgram :=
     destination (bool is not tropical). -/
 private def outsideProperty (p : TLProgram) : Bool :=
   p.stmts.any (fun s => match s with
-    | .assign _ _ r | .scatter _ _ r => !(r.nonlin == .identity)
-    | .recurMorphism _ _ _ => false) ||
+    | .assign _ _ r | .scatter _ _ r => !(r.nonlin == .identity)) ||
   p.decls.any (fun d => match d with
     | .predicate _ _ => true
     | _ => false)

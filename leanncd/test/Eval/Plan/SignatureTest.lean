@@ -164,7 +164,7 @@ sched.decls: {repr e}"
 private def parityCheck (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
     Except String Unit := do
   let allStmts : List Stmt := sched.stmts.flatMap (fun
-    | .plain s => [s] | .scan _ _ b r _ => b ++ r | .scanPre _ _ _ => [])
+    | .plain s => [s] | .scan _ _ b r _ => b ++ r)
   let sig := InputSignature.ofDenseInputs inputs
   match inferAxisSizes sched.explicitSizes inputs allStmts,
         inferAxisSizesFromSignature sched.explicitSizes sig allStmts with
@@ -328,7 +328,7 @@ run_cmd do
       | .ok () => pure ()
       -- Also confirm this case actually IS a conflict, not an accidentally-passing fixture:
       let allStmts := sched.stmts.flatMap (fun
-        | .plain s => [s] | .scan _ _ b r _ => b ++ r | .scanPre _ _ _ => [])
+        | .plain s => [s] | .scan _ _ b r _ => b ++ r)
       match inferAxisSizes sched.explicitSizes conflictInputs allStmts with
       | .ok _ => throwError "conflict-case fixture does not actually conflict — fix the fixture"
       | .error _ => pure ()
@@ -363,7 +363,7 @@ run_cmd do
           let sig := InputSignature.ofDenseInputs unusedAxisInputs
           match inferAxisSizesFromSignature sched.explicitSizes sig
               (sched.stmts.flatMap (fun
-                | .plain s => [s] | .scan _ _ b r _ => b ++ r | .scanPre _ _ _ => [])) with
+                | .plain s => [s] | .scan _ _ b r _ => b ++ r)) with
           | .ok (sizes, _) =>
               unless sizes[uid]? == some 5 do
                 throwError s!"unused axis's seeded size was not preserved: {repr (sizes[uid]?)}"
@@ -394,7 +394,7 @@ run_cmd do
   | .error e _ => throwError s!"warnings-then-fail-case compile failed: {repr e}"
   | .ok sched _ =>
       let allStmts := sched.stmts.flatMap (fun
-        | .plain s => [s] | .scan _ _ b r _ => b ++ r | .scanPre _ _ _ => [])
+        | .plain s => [s] | .scan _ _ b r _ => b ++ r)
       let sig := InputSignature.ofDenseInputs warningsThenFailInputs
       match inferAxisSizes sched.explicitSizes warningsThenFailInputs allStmts,
             inferAxisSizesFromSignature sched.explicitSizes sig allStmts with

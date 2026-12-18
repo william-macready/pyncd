@@ -35,7 +35,6 @@ def evalPlain (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Ha
   -- Marker agreement covers BOTH arms: the scatter arm never reaches `resolveNonlin`.
   match s with
   | .assign nm slots rhs | .scatter nm slots rhs => checkNormMarkers nm rhs.nonlin slots
-  | .recurMorphism .. => pure ()
   match s with
   | .assign nm slots rhs =>
       let (_, pre) ← evalAssignDtyped decls env sizes nm slots rhs    -- contract (dtype-aware)
@@ -45,7 +44,6 @@ def evalPlain (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Ha
   | .scatter nm slots rhs =>
       let outShape ← scatterOutShape sizes slots
       evalScatter decls env sizes nm slots rhs outShape
-  | .recurMorphism nm _ _ => .error (.unsupportedRecurMorphism .evalPlain nm)
 
 /-- Evaluate a `ScheduledProgram` on concrete inputs. This worker is compiler-independent: callers
     that start from a source `TLProgram` use `Entry.lean`, while future plan/backend work can invoke
@@ -152,8 +150,7 @@ def evalScheduled (sched : ScheduledProgram) (inputs : HashMap String DenseTenso
     | .scan _ _ base recur _ =>
         (base ++ recur).map (fun
           | .scatter nm slots rhs => .assign nm slots rhs
-          | s => s)
-    | .scanPre .. => [])
+          | s => s))
   match inferAxisSizes checked.explicitSizes inputs allStmts with
   | .error failure => .error failure
   | .ok (sizes, warnings) =>
@@ -180,7 +177,6 @@ def evalScheduled (sched : ScheduledProgram) (inputs : HashMap String DenseTenso
               for (nm, t) in outs do env := env.insert nm t
               for (nm, adv) in scanStateAdvancingDims (outs.map (·.1)) recur do
                 stateAdv := stateAdv.insert nm adv
-          | .scanPre nm _ _ => throw (.unsupportedRecurMorphism .evalScheduled nm)
         return env
       match execution with
       -- Private per-writer tensors of additive collection are not part of the reported result.

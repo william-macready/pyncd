@@ -181,14 +181,13 @@ def checkNonlinScatter (stmtName : String) : Nonlin → Except CapabilityError U
     admits a TOP-LEVEL one and checks its sub-constructs in the same order an assignment's are
     checked (slots, `agg`, `nonlin`, factors), with `checkScatterLHSSlot`/`checkNonlinScatter` in
     place of the assignment's own two (collisions fold with the destination ⊕, so there is no
-    scatter-options check). `recurMorphism` is still rejected outright. -/
+    scatter-options check). -/
 def checkStmt : Stmt → Except CapabilityError Unit
   | .assign nm slots _ => do
       for s in slots do checkLHSSlot nm s
   | .scatter nm slots rhs => do
       for s in slots do checkScatterLHSSlot nm s
       checkNonlinScatter nm rhs.nonlin
-  | .recurMorphism nm .. => throw (.recurrenceOrCallback nm)
 
 /-- The scan-context analogue of `checkLHSSlot`: inside a `.scan` node's own `base`/`recur` lists,
     `.iterAt`/`.iterNext` are the very constructors that MAKE it a scan, so both are admitted here.
@@ -230,21 +229,17 @@ def checkScanBlockStmt (scratch : Bool := false) : Stmt → Except CapabilityErr
   | .scatter nm slots rhs => do
       for s in slots do checkScanScatterLHSSlot nm scratch s
       checkNonlinScatter nm rhs.nonlin
-  | .recurMorphism nm .. => throw (.recurrenceOrCallback nm)
 
 /-- Whole-`ScanStmt` capability check. `.plain` is unchanged Wave C. A `.scan` is now admitted
     syntactically (F4) when it declares at least one advancing axis and every base/recurrence
     statement individually passes `checkScanBlockStmt` — `base ++ recur` in that order, so the first
-    rejected statement in source order wins. `.scanPre` remains rejected, but as
-    `recurrenceOrCallback` rather than `scanNode`: its payload is a pre-built step morphism (the
-    `Stmt.recurMorphism` escape hatch), which is precisely what that existing constructor already
-    names for the un-grouped form — reusing it rather than adding a second constructor for the same
-    concept (proposal §5.2, plan §4.1).
+    rejected statement in source order wins.
 
-    `scanNode` therefore has no producer left in this file. It is retained on `CapabilityError`
-    because a `RawEvalPlan`/`PreparedPlan` consumer may still hold a serialized Wave C rejection
-    carrying it, and because deleting a shipped closed-family constructor is itself a semantic
-    version change (§9.2's discipline). -/
+    `scanNode` and `recurrenceOrCallback` therefore have no producer left (the latter's only one
+    was the removed `Stmt.recurMorphism`/`ScanStmt.scanPre` escape hatch). Both are retained on
+    `CapabilityError` because a `RawEvalPlan`/`PreparedPlan` consumer may still hold a serialized
+    rejection carrying one, and because deleting a shipped closed-family constructor is itself a
+    semantic version change (§9.2's discipline). -/
 def checkScanStmt : ScanStmt → Except CapabilityError Unit
   | .plain s      => checkStmt s
   | .scan nm axes base recur _ => do
@@ -253,7 +248,6 @@ def checkScanStmt : ScanStmt → Except CapabilityError Unit
       -- a recurrence statement whose name no base statement writes is step-local scratch.
       let stateNames := base.map Stmt.lhsName
       for s in recur do checkScanBlockStmt (!stateNames.contains s.lhsName) s
-  | .scanPre nm .. => throw (.recurrenceOrCallback nm)
 
 /-- Capability preflight over a whole `ScheduledProgram`: decls in order, then stmts in order, first
     failure wins. `dynamicShape` is never thrown below (see `CapabilityError`'s doc comment);
@@ -291,7 +285,6 @@ def capabilityPreflight (sched : ScheduledProgram) : Except CapabilityError Unit
       | .assign nm slots _ =>
           if slotsBecomeScatter slots then
             throw (.unloweredScatterAssign s!"{nm}: scatter-shaped LHS reached as an unlowered assign")
-      | .recurMorphism .. => pure ()
 
 open Std
 open LeanNCD.Eval (ShapeError EvalWarning EvalError EvalFailure termAxisUIDs)
@@ -410,17 +403,13 @@ private def freeUidOrFail (context : String) : LHSSlot → Except CapabilityErro
   | .iterAt .. | .iterNext _ => throw (.unsupportedLhsSlot context)
   | .affine _ => throw (.scatterOrAffineLhs context)
 
-/-- Unreachable post-preflight for BOTH of its call sites, but for two different reasons now that
+/-- The `.scatter` arm is unreachable post-preflight for BOTH of this helper's call sites, now that
     S-A admits a top-level scatter.
-
-    `.recurMorphism` is rejected outright by `checkStmt`/`checkScanBlockStmt` (Step A) before
-    `prepareEvalPlan` ever calls this — for a plain statement AND for every base/recurrence statement
-    inside an admitted `.scan`, which is why `compileScan` reuses this same helper rather than
-    repeating the destructuring.
 
     At top level a scatter never reaches here because Step D's `.plain` branch matches it first and
     hands it to the scatter emitter. Scan blocks use `scanPartsOrFail` instead, so their admitted
-    scatters cannot be mistaken for plain assignments.
+    scatters cannot be mistaken for plain assignments (`compileScan` reuses this helper for its
+    assignments rather than repeating the destructuring).
 
     Kept total (rather than assuming `.assign` via a partial match) so a future `Stmt` constructor is
     a compile error here, not a silent fallthrough. -/
@@ -428,13 +417,11 @@ private def assignPartsOrFail (context : String) : Stmt →
     Except CapabilityError (String × List LHSSlot × RHSExpr)
   | .assign nm slots rhs => pure (nm, slots, rhs)
   | .scatter .. => throw (.scatterOrAffineLhs context)
-  | .recurMorphism .. => throw (.recurrenceOrCallback context)
 
 private def scanPartsOrFail (context : String) : Stmt →
     Except CapabilityError (String × List LHSSlot × RHSExpr × Bool)
   | .assign nm slots rhs => pure (nm, slots, rhs, false)
   | .scatter nm slots rhs => pure (nm, slots, rhs, true)
-  | .recurMorphism .. => throw (.recurrenceOrCallback context)
 
 private def scanOutputUids (slots : List LHSSlot) : List UID :=
   slots.flatMap (fun sl => match sl with
@@ -1568,15 +1555,14 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
   -- their LHS describes placement into persistent state, not a standalone scatter-produced tensor
   -- whose `.iterAt` extent should constrain a later state read. Their RHS reads still contribute the
   -- same size constraints. Top-level scatters remain unchanged so downstream scatter-output shape
-  -- inference continues to work. `.scanPre` stays unreachable (Step A rejects it).
+  -- inference continues to work.
   let padded := boxedScratchNames checked.shapeObligations
   let flatStmts : List Stmt := sched.stmts.flatMap (fun
     | .plain s => [sizingView padded s]
     | .scan _ _ base recur _ =>
         (base ++ recur).map (fun
           | .scatter nm slots rhs => .assign nm slots rhs
-          | s => s)
-    | .scanPre .. => [])   -- unreachable post-preflight (Step A already rejected this)
+          | s => s))
   let (sizes, warnings) ← match inferAxisSizesFromSignature explicitSizes sig flatStmts with
     | .ok r => pure r
     | .error f =>
@@ -1622,8 +1608,7 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
   let mut stateSlotInfo : HashMap TensorSlot (String × Array Nat) := {}
   -- Branches on `ScanStmt`'s constructors directly rather than funnelling through a
   -- `plainStmtOrFail`-style narrowing: `.scan` is no longer "unreachable post-preflight" (F4's
-  -- whole point), so the two admitted kinds need genuinely different compilation, and `.scanPre`
-  -- keeps the unreachable-post-preflight throw that used to cover all three.
+  -- whole point), so the two admitted kinds need genuinely different compilation.
   for (sc, stmtIdx) in sched.stmts.zipIdx do
     match sc with
     | .plain (.scatter nm slots rhs) =>
@@ -1805,9 +1790,6 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
           slotOf := slotOf.insert nm destSlot
           stateSlotInfo := stateSlotInfo.insert destSlot
             (nm, (compiled.raw.states[si]?.map (·.advancingDims)).getD #[])
-    | .scanPre nm .. =>
-        -- unreachable post-preflight (`checkScanStmt` rejects `.scanPre` as `recurrenceOrCallback`)
-        throw { cause := .capability (.recurrenceOrCallback nm), warnings }
   -- Step E: assemble and check. This should ALWAYS succeed for a schedule that passed capability
   -- preflight AND `compileScan`'s own source-facing validation — if `checkPlan` ever rejects a
   -- compiler-generated plan, that is a bug in the compiler above, not a legitimate rejection.

@@ -40,7 +40,6 @@ regression test (linked below) that will flip when the gap closes.
   regression, PCA, spectral GCN, normalizing-flow log-det.
 * **KG-functor** — axes are flat `Fin n`; no structured/applicative-functor index spaces (trees,
   functions) ⇒ generalized transformers over non-sequence data.
-* **KG-recur** — `recurMorphism`/`scanPre` escape hatch is AST-only (eval unsupported).
 
 ## Confirmed NON-gaps (resolved during probing — recorded so they aren't re-litigated)
 * **KG-sub** — no `−` operator, but subtraction works via a rank-0 `−1` scalar

@@ -225,7 +225,6 @@ private def aggOfSort : MSort → Option AggOp
 private def withAgg (a : AggOp) : Stmt → Stmt
   | .assign n s r => .assign n s { r with agg := a }
   | .scatter n s r => .scatter n s { r with agg := a }
-  | other => other
 
 /-- One single-sort group through `admitSourceSorted` + `coreTensorsAt`: the Core observation of
 `target`. (A separate function: the selected `Sorted` lives in `Type 1`.) -/

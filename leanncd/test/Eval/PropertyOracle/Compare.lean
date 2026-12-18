@@ -30,8 +30,6 @@ def evalErrorEq : EvalError → EvalError → Bool
   | .scatterWriteOutOfRange na oa sa, .scatterWriteOutOfRange nb ob sb =>
       decide (na = nb ∧ oa = ob ∧ sa = sb)
   | .unsupportedScatterNonlin a, .unsupportedScatterNonlin b => decide (a = b)
-  | .unsupportedRecurMorphism sa na, .unsupportedRecurMorphism sb nb =>
-      decide (sa = sb ∧ na = nb)
   | .invalidScanNode a, .invalidScanNode b => decide (a = b)
   | .unsupportedDtype a, .unsupportedDtype b => decide (a = b)
   | .baseWriteNotAtBoundary sa ta ia, .baseWriteNotAtBoundary sb tb ib =>
@@ -195,7 +193,7 @@ run_cmd do
     [``EvalError.compile, ``EvalError.shape, ``EvalError.unknownTensor, ``EvalError.invalidSeed,
      ``EvalError.unaryDomain, ``EvalError.invalidNormAxis, ``EvalError.scatterCollision,
      ``EvalError.scatterWriteOutOfRange, ``EvalError.unsupportedScatterNonlin,
-     ``EvalError.unsupportedRecurMorphism, ``EvalError.invalidScanNode,
+     ``EvalError.invalidScanNode,
      ``EvalError.unsupportedDtype, ``EvalError.baseWriteNotAtBoundary,
      ``EvalError.baseWritesOverlap, ``EvalError.duplicateStateResult,
      ``EvalError.duplicateScratchProducer, ``EvalError.inconsistentStateExtent,

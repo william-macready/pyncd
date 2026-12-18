@@ -107,7 +107,6 @@ def Stmt.traverseAxes [Applicative f] (g : AxisSpec → f AxisSpec) : Stmt → f
       Traversable.traverse (LHSSlot.traverseAxes g) ls <*> RHSExpr.traverseAxesWithMask g r
   | .scatter nm ls r        => (fun ls' r' => Stmt.scatter nm ls' r') <$>
       Traversable.traverse (LHSSlot.traverseAxes g) ls <*> RHSExpr.traverseAxesWithMask g r
-  | .recurMorphism nm ax tc => (fun ax' => Stmt.recurMorphism nm ax' tc) <$> g ax
 
 def Decl.traverseAxes [Applicative f] (g : AxisSpec → f AxisSpec) : Decl → f Decl
   | .tensor nm ax     => Decl.tensor nm <$> Traversable.traverse g ax

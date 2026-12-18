@@ -83,8 +83,7 @@ def groupsOf (p : TLProgram) : List String :=
 
 def replaceSlot (slot : LHSSlot) (p : TLProgram) : TLProgram :=
   { p with stmts := p.stmts.map fun
-    | .assign n _ r | .scatter n _ r => .scatter n [slot] r
-    | s => s }
+    | .assign n _ r | .scatter n _ r => .scatter n [slot] r }
 def multiAxisOne : TLProgram :=
   replaceSlot (.affine (.affine 0 [(1, ⟨"i", 0, .nat⟩), (1, ⟨"j", 91, .nat⟩)])) one
 def constOne : TLProgram := replaceSlot (.affine (.const 3)) one

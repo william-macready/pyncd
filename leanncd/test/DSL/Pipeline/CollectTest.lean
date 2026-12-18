@@ -611,18 +611,6 @@ pinned by X3 above. Two scans writing one state name are not constructed from su
 `finalizeScans` was read (T4 review) to make them reachable only with distinct iteration axes and a
 single declaration, and no probe was run, so C9b stays a hand-built schedule. -/
 
-private def preTC : ThreadedComposed := { steps := [], routing := [], nExternal := 0 }
-
-private def r4Desugar (stmts : List ScanStmt) : Option CompileError :=
-  (scheduled r4).bind fun sp => match desugarMultiWriters { sp with stmts } with
-    | .error e => some e
-    | .ok _ => none
-
--- C9d the `.scanPre` arm (donor: C9): a plain writer of G plus a `scanPre` node of G.
-#guard r4Desugar [.plain (copyStmt "G" "A"), .scanPre "G" ax preTC] == some (.multiWriterScan "G")
--- C9d' accept-neighbour (clone C9d, the `scanPre` node writes H): accepted.
-#guard r4Desugar [.plain (copyStmt "G" "A"), .scanPre "H" ax preTC] == none
-
 -- C9e "checked first" (donor: C9 and C5): the scatter group `S` comes first in writer order, yet the
 -- scan conflict on `G` wins.
 private def priorityError (scanConflict : Bool) : Option CompileError :=

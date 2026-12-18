@@ -417,8 +417,7 @@ private def sizesOf (ds : List Decl) : List (UID × Nat) :=
 
 private def signatureOf (ds : List Decl) (ss : List Stmt) : Eval.Plan.InputSignature :=
   let written := ss.filterMap (fun
-    | .assign n .. | .scatter n .. => some n
-    | _ => none)
+    | .assign n .. | .scatter n .. => some n)
   let sizes := sizesOf ds
   let entries := ds.filterMap fun d =>
     let entry := match d with
@@ -548,11 +547,9 @@ private def markedSquare := matrixWriters [.free matrixA, .freeNorm matrixA] mat
 
 private def aggOf : Stmt → AggOp
   | .assign _ _ r | .scatter _ _ r => r.agg
-  | .recurMorphism .. => .sum
 
 private def nonlinOf : Stmt → Nonlin
   | .assign _ _ r | .scatter _ _ r => r.nonlin
-  | .recurMorphism .. => .identity
 
 private def isTropicalAgg (ag : AggOp) : Bool := ag != .sum
 

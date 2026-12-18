@@ -287,27 +287,13 @@ inductive NormAxisReason
   | notMarked
   deriving DecidableEq
 
-/-- Which evaluator entry point rejected the `recurMorphism`/`scanPre` escape hatch. All three
-    sites (`Eval.evalPlain`'s `.recurMorphism` case, `Scan.evalScan`'s `.scanPre` case, and
-    `Eval.evalScheduled`'s `.scanPre` case) reject the SAME unsupported feature — Wave-A policy,
-    `CompileError.unsupportedRecurMorphism`'s runtime counterpart — with only their site prefix
-    differing; one constructor with a closed `site` tag keeps that single feature's three
-    messages together instead of inventing three unrelated top-level `EvalError` cases. -/
-inductive RecurMorphismSite
-  | evalPlain
-  | evalScanNode
-  | evalScheduled
-  deriving DecidableEq
-
-/-- Why `evalScan`/`evalStmtSliceSeeded` rejected a scan node's shape. All four cases are direct
-    structural throws (wrong `Stmt`/`ScanStmt` variant reaching a function that only handles one
-    shape) — a closed enum of the exact sites the 4h inventory found, not a speculative "invalid
-    state" catch-all. -/
+/-- Why `evalScan` rejected a scan node's shape. Both cases are direct structural throws (wrong
+    `ScanStmt` variant reaching a function that only handles one shape, or a scan with no
+    iteration axis) — a closed enum of the exact sites the 4h inventory found, not a speculative
+    "invalid state" catch-all. -/
 inductive InvalidScanReason
-  | onlyAssignInSlice
   | plainNotHandledHere
   | noIterationAxis
-  | baseMustBeAssign
   deriving DecidableEq
 
 /-- Every error any Eval/ worker can raise. Layered: `.compile`/`.shape` nest an already-typed
@@ -334,7 +320,6 @@ inductive EvalError
       parked. -/
   | scatterWriteOutOfRange (nm : String) (outCoord : List Int) (sourceCoord : List Nat)
   | unsupportedScatterNonlin (nm : String)
-  | unsupportedRecurMorphism (site : RecurMorphismSite) (nm : String)
   | invalidScanNode (reason : InvalidScanReason)
   /-- A tensor this evaluator was asked to compute with is declared in a storage kind it does not
       implement. Every worker here is `Float` (IEEE-754 binary64) end to end — the accumulator, the
@@ -454,17 +439,10 @@ def EvalError.render : EvalError → String
 is outside the destination extent"
   | .unsupportedScatterNonlin nm =>
       s!"evalScatter: non-identity nonlinearity on scatter {nm} is unsupported (Spike-3 Stage-0 policy)"
-  | .unsupportedRecurMorphism site nm =>
-      match site with
-      | .evalPlain => s!"evalPlain: recurMorphism (escape hatch) unsupported ({nm})"
-      | .evalScanNode => s!"evalScan: scanPre (recurMorphism escape hatch) evaluation unsupported ({nm})"
-      | .evalScheduled => s!"evalScheduled: scanPre unsupported ({nm})"
   | .invalidScanNode reason =>
       match reason with
-      | .onlyAssignInSlice => "evalStmtSliceSeeded: only assign stmts are supported in scans"
       | .plainNotHandledHere => "evalScan: plain handled by evalScheduled, not here"
       | .noIterationAxis => "evalScan: scan node has no iteration axis"
-      | .baseMustBeAssign => "evalScan: base stmts must be assigns"
   | .unsupportedDtype name =>
       s!"unsupported dtype: tensor {name} is declared f32, which the Float (binary64) reference \
 evaluator does not implement"

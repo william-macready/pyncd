@@ -788,11 +788,6 @@ def okRecur2 : Stmt := .assign "dp" [.iterNext axR, .iterNext axC]
     { rejSched [okBase] [okRecur] with stmts := [.scan "sc" [] [okBase] [okRecur] false] } rejSig)
   == some (.capability (.noAdvancingAxis "sc"))
 
--- `.scanPre`: a pre-built step morphism payload, rejected as `recurrenceOrCallback`
-#guard causeOf (prepareEvalPlan
-    { rejSched [] [] with stmts := [.scanPre "sc" axL default] } rejSig)
-  == some (.capability (.recurrenceOrCallback "sc"))
-
 /-! ### 2.2 Unsupported assignment syntax inside base and recurrence blocks
 
 Every category `checkScanBlockStmt` can reject, exercised on BOTH sides — the base list and the
@@ -811,7 +806,6 @@ def badUnary (nm : String) (adv : LHSSlot) : Stmt := .assign nm [adv]
 def scanScatter (nm : String) (adv : LHSSlot) : Stmt :=
   .scatter nm [.affine (.scale 2 axJ), adv]
     { body := { terms := [{ factors := [.read "S0" []] }] }, nonlin := .identity }
-def badRecurMorphism (nm : String) : Stmt := .recurMorphism nm axL default
 
 def pinL : LHSSlot := .iterAt axL 0
 def nextL : LHSSlot := .iterNext axL
@@ -835,7 +829,6 @@ def nextL : LHSSlot := .iterNext axL
 #guard rej [badIverson "S" pinL] [okRecur] == none   -- iverson factor now admitted (base leg)
 #guard rej [badUnary "S" pinL] [okRecur] == none   -- unary factor now admitted
 #guard capabilityErr [scanScatter "S" pinL] [okRecur] == none
-#guard rej [badRecurMorphism "S"] [okRecur] == some (.capability (.recurrenceOrCallback "S"))
 
 -- in the RECURRENCE list (`.freeNorm`/`.pointwise`/`.axiswise`, `.max`/`.min`, unary factors, and
 -- Iverson predicate factors admitted — see note)
@@ -845,7 +838,6 @@ def nextL : LHSSlot := .iterNext axL
 #guard rej [okBase] [badIverson "S" nextL] == none   -- iverson factor now admitted (recurrence leg)
 #guard rej [okBase] [badUnary "S" nextL] == none   -- unary factor now admitted
 #guard capabilityErr [okBase] [scanScatter "S" nextL] == none
-#guard rej [okBase] [badRecurMorphism "S"] == some (.capability (.recurrenceOrCallback "S"))
 
 /-! ### 2.3 `ScanCompileError` — state/base/result pairing -/
 

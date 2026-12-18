@@ -163,7 +163,7 @@ def scheduledMappings (source : NativeSource) (scheduled : ScheduledProgram) :
   scheduled.stmts.zipIdx.map fun (statement, index) =>
     let name := match statement with
       | .plain statement => statement.lhsName
-      | .scan name .. | .scanPre name .. => name
+      | .scan name .. => name
     ⟨name, originals source name, some index⟩
 
 inductive NativeUnavailable
