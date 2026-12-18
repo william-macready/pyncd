@@ -45,6 +45,7 @@ step() {
 step build-coverage python3 "$HERE/check-build-coverage.py" "$ROOT"
 step live-manifests python3 "$HERE/check-live-manifests.py" "$ROOT/.."
 step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
+step sorry-ledger-selftest python3 "$HERE/check-sorry-ledger.py" --selftest
 step sorry-ledger python3 "$HERE/check-sorry-ledger.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
   step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests

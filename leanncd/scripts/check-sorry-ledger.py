@@ -27,6 +27,7 @@ from pathlib import Path
 
 SCAN_ROOTS = ("LeanNCD", "test", "jax_emit", "experiments", "golden")
 TOKEN = re.compile(r"(?<![\w.'])(?:sorry|admit)(?![\w'])")
+CHAR_LIT = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)|[^\\'\n])'")
 MARKER = re.compile(r"<!--\s*sorry-ledger-total:\s*(\d+)\s*-->")
 
 
@@ -51,6 +52,9 @@ def strip_code(text: str) -> str:
         elif two == "--":
             while i < n and text[i] != "\n":
                 i += 1
+        elif text[i] == "'" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_'")) and CHAR_LIT.match(text, i):
+            i = CHAR_LIT.match(text, i).end()   # a char literal such as '"' must not open a string
+            out.append("''")
         elif text[i] == '"':
             i += 1
             while i < n and text[i] != '"':
@@ -71,7 +75,7 @@ def count_tokens(text: str) -> int:
 
 
 def tracked(root: Path) -> list[str]:
-    r = subprocess.run(["git", "ls-files", "*.lean"], cwd=root, capture_output=True, text=True)
+    r = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "*.lean"], cwd=root, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"git ls-files failed: {r.stderr.strip()}")
     return sorted(p for p in r.stdout.splitlines() if p.split("/")[0] in SCAN_ROOTS or p == "LeanNCD.lean")
@@ -125,6 +129,9 @@ def selftest() -> int:
     assert count_tokens("def f := sorry_free  def g := Nat.sorry  def h := h' sorry") == 1
     assert count_tokens('def s := "esc \\" sorry"\ntheorem t := by admit') == 1
     assert count_tokens("#audit_axioms Foo allowing sorry\ntheorem t := by sorry") == 1
+    assert count_tokens("def q := fun | '\"' => 1 | _ => 2\ntheorem t := by sorry") == 1           # '"' opens no string
+    assert count_tokens("def q := '\\'' :: '\\\\' :: ['x']\ntheorem t := by sorry\ndef s := \"sorry\"") == 1
+    assert count_tokens("theorem t' := by sorry  -- h' \"x\" sorry") == 1                          # prime in an identifier
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         run = lambda *a: subprocess.run(a, cwd=root, check=True, capture_output=True)  # noqa: E731
