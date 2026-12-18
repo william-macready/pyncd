@@ -166,7 +166,8 @@ globs = ["Base.StTest", "Base.BrTest", "Base.BrWiringTest",
 # explicitly requested (`lake build JaxEmit`, as the `run-evalplan*.sh` runners do). Builds ONLY the
 # code generator `EvalPlanCodegen`, its shared fixtures and generator tests; the executable drivers
 # (`EvalPlanSmoke`, `EvalPlanAffineSmoke`, `BridgeSmoke`) are compiled ad hoc via
-# `lake env lean --run` and are not part of any library. No JAX dependency, no production import.
+# `lake env lean --run` and are not part of any library. Nothing in the default build imports it, and
+# it has no JAX dependency (the Python runners that execute its output do).
 [[lean_lib]]
 name = "JaxEmit"
 srcDir = "jax_emit"

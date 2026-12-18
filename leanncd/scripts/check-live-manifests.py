@@ -45,7 +45,10 @@ def check_expects(repo: Path, manifest: Path) -> list[str]:
     that starts with `#guard`. Necessary, not sufficient: a line that shifted onto a NEIGHBOURING `#guard` passes
     (f32c Q11/Q12 did), and prose `expect` strings are not examined; only `mutation-manifest.sh` proves an entry.
     A mutation that itself moves lines inside the guard's own file is not modelled."""
-    tracked = subprocess.run(["git", "-C", str(repo), "ls-files", "leanncd/*.lean"], capture_output=True, text=True).stdout.split()
+    ls = subprocess.run(["git", "-C", str(repo), "ls-files", "leanncd/*.lean"], capture_output=True, text=True)
+    if ls.returncode != 0:
+        return [f"cannot list tracked sources: {ls.stderr.strip()}"]
+    tracked = ls.stdout.split()
     errs = []
     for i, e in enumerate(json.loads(manifest.read_text())):
         for x in e.get("expect", []):
@@ -54,7 +57,7 @@ def check_expects(repo: Path, manifest: Path) -> list[str]:
                 if len(hits) != 1:
                     errs.append(f"entry {i} ({e['label']}): expect `{f}` resolves to {len(hits)} tracked files")
                     continue
-                lines = (repo / hits[0]).read_text().split("\n")
+                lines = (repo / hits[0]).read_text().splitlines()
                 n = int(line)
                 if not 1 <= n <= len(lines):
                     errs.append(f"entry {i} ({e['label']}): expect {f}:{line} is past the end ({len(lines)} lines)")

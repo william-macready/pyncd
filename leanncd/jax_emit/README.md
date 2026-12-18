@@ -1,6 +1,8 @@
-# Lean-JAX bridge experiments
+# JAX emission (`JaxEmit`): generator, drivers and differential runners
 
-This directory holds six isolated experiment runners, none of which changes LeanNCD's dependencies
+This directory is production code in the gated, non-default `JaxEmit` library (decision D6; it was
+`experiments/jax_bridge`, library `JaxExperiment`). The oldest sections below still describe the first
+runners as "experiments". It holds six isolated runners, none of which changes LeanNCD's dependencies
 or toolchain:
 
 - **`run.sh`**: upstream `NetSpec` -> generated JAX. Evaluates the
