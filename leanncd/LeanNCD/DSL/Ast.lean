@@ -83,6 +83,41 @@ def idxToRow (us : List UID) (e : IdxExpr) : (List Int × Int) :=
 theorem idxToRow_fst_length (us : List UID) (e : IdxExpr) : (idxToRow us e).1.length = us.length := by
   simp [idxToRow, idxDensify]
 
+private def addCoeff (acc : List (Int × UID)) (coef : Int) (u : UID) : List (Int × UID) :=
+  match acc with
+  | [] => if coef == 0 then [] else [(coef, u)]
+  | (c, v) :: rest =>
+      if v == u then
+        let c' := c + coef
+        if c' == 0 then rest else (c', v) :: rest
+      else
+        (c, v) :: addCoeff rest coef u
+
+private def insertCoeffSorted (acc : List (Int × UID)) (entry : Int × UID) : List (Int × UID) :=
+  match acc with
+  | [] => [entry]
+  | hd :: tl =>
+      if entry.2 < hd.2 then
+        entry :: acc
+      else
+        hd :: insertCoeffSorted tl entry
+
+/-- Sort coefficient entries by UID (stable). Exposed for `SizeSolve`'s constraint canonicalisation. -/
+def sortCoeffs (coeffs : List (Int × UID)) : List (Int × UID) :=
+  coeffs.foldl (fun acc entry => insertCoeffSorted acc entry) []
+
+/-- THE net-coefficient normaliser: fold duplicate-UID coefficients together (dropping any that
+    cancel to zero) and list the survivors sorted by UID. Every question about which axes an affine
+    expression NAMES (the placement UIDs of an LHS slot, source-freeness, the size solver's
+    positions) is answered from this list, so the answers cannot disagree.
+
+    The list ORDER is a decided property, not an accident: ascending UID. The densified view
+    `idxDensify cf us` over a first-seen basis agrees with it on every VALUE (pinned by
+    `test/DSL/SlotViewTest.lean`), and a consumer that needs a different order (the reference's
+    first-seen `scanScatterSourceAxes`) says so itself. -/
+def normalizeCoeffs (coeffs : List (Int × UID)) : List (Int × UID) :=
+  sortCoeffs (coeffs.foldl (fun acc (coef, u) => addCoeff acc coef u) [])
+
 /-- Geometry shared by bounded collection and checked scatter preflight. Zero-scale syntax
     remains admitted; only the explicit constant constructor is classified as constant. -/
 inductive ScatterAffineClass
@@ -393,6 +428,77 @@ def LHSSlot.outIdx : LHSSlot → IdxExpr
   | .freeNorm a => .axis a
   | .iterAt _ n => .const n
   | .iterNext a => .shift a 1
+
+/-- How one LHS slot places its coordinate: the ONE source-level classification every slot question
+    is a projection of (`LHSSlot.view`). `row` carries the NET coefficients (`normalizeCoeffs`:
+    duplicates folded, zeros dropped, ascending UID), so `2 * j` names `j` once and `j - j` names
+    nothing; `const` is the literal constant slot `.affine (.const n)`, kept apart from a `row`
+    that merely has no source axis (`0 * j + 2`). -/
+inductive LHSSlotView
+  | free (axis : UID) (norm : Bool)
+  | iterAt (axis : UID) (pin : Int)
+  | iterNext (axis : UID)
+  | row (bias : Int) (coeffs : List (Int × UID))
+  | const (n : Int)
+  deriving DecidableEq, Repr
+
+def LHSSlot.view : LHSSlot → LHSSlotView
+  | .free a     => .free a.uid false
+  | .freeNorm a => .free a.uid true
+  | .iterAt a n => .iterAt a.uid n
+  | .iterNext a => .iterNext a.uid
+  | .affine (.const n) => .const n
+  | .affine e =>
+      let (bias, cf) := idxAffineForm e
+      .row bias (normalizeCoeffs cf)
+
+/-- The axes a slot places in the OUTPUT (the iteration slots aside): a `free` / `freeNorm` slot its
+    axis, an `.affine` slot the axes with a nonzero net coefficient. Ascending UID within a slot. -/
+def LHSSlotView.placedUids : LHSSlotView → List UID
+  | .free u _ => [u]
+  | .row _ cf => cf.map (·.2)
+  | _ => []
+
+/-- The axes one slot places in the output, as `LHSSlotView.placedUids`. -/
+def LHSSlot.placedUids (sl : LHSSlot) : List UID := sl.view.placedUids
+
+/-- An `.affine` slot (the constant slot included) that names no source axis: every net coefficient
+    is zero. The reference and the checked plan both refuse such a row in a scan
+    (`scanWriteRowNotAdmitted`). -/
+def LHSSlotView.sourceFree : LHSSlotView → Bool
+  | .row _ [] | .const _ => true
+  | _ => false
+
+def LHSSlot.affineWithoutSource (sl : LHSSlot) : Bool := sl.view.sourceFree
+
+/-- The literal constant slot `[=n]` (`.affine (.const n)`). -/
+def LHSSlotView.isConst : LHSSlotView → Bool
+  | .const _ => true
+  | _ => false
+
+/-- A slot advancing an iteration axis (`iterNext`). -/
+def LHSSlot.isIterNext (sl : LHSSlot) : Bool :=
+  match sl.view with
+  | .iterNext _ => true
+  | _ => false
+
+/-- A scan slot (`iterAt`/`iterNext`): it names an iteration axis, not an output axis. -/
+def LHSSlot.isScanSlot (sl : LHSSlot) : Bool :=
+  match sl.view with
+  | .iterAt .. | .iterNext _ => true
+  | _ => false
+
+/-- Does this LHS carry a scan iteration slot? -/
+def slotsCarryIterSlot (slots : List LHSSlot) : Bool := slots.any LHSSlot.isScanSlot
+
+/-- The axes an LHS places in its output, slot by slot (a repeat is a diagonal placement). -/
+def slotsPlacedUids (slots : List LHSSlot) : List UID := slots.flatMap LHSSlot.placedUids
+
+/-- A row that places one axis in two slots (`Z[j, j, t +1]`, `Z[2 * j, j, t +1]`): a diagonal
+    placement. The iteration slots are not placements. -/
+def slotsRepeatAxis (slots : List LHSSlot) : Bool :=
+  let us := slotsPlacedUids slots
+  us.eraseDups.length != us.length
 
 /-- Axis indices that index the output of a stmt (its free/scan slots). An `.affine` slot is a
     scatter output; `lowerArith` (`Pipeline/Structural.lean`) reclassifies every

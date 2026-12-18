@@ -29,7 +29,7 @@ def scanScatterSourceAxes (slots : List LHSSlot) : List AxisSpec :=
     let rawAxes :=
       (IdxExpr.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) sl.outIdx).run
     let (_, coeffs) := idxAffineForm sl.outIdx
-    let normalized := SizeSolve.normalizeCoeffs coeffs
+    let normalized := normalizeCoeffs coeffs
     rawAxes.filter (fun a => normalized.any (fun (_, u) => u == a.uid)))).foldl
     (fun acc a =>
       if acc.any (fun seen => seen.uid == a.uid) then acc else acc ++ [a]) []
@@ -166,33 +166,29 @@ def writeScanStmtSlice (c : Combine) (nm : String) (out : DenseTensor) (seed : H
     else
       throw (.scatterWriteOutOfRange nm outCoordZ scoord)) out
 
-/-- One state dimension of a base write, read off its LHS slot. This is the reference's OWN
-    classification (it deliberately does not call the checked backend's `classifyWriteRow`): a
-    pinned literal, a free face spanning the dimension, a positive-scale strided placement, or
-    anything else (never separates two writes). -/
-private inductive BaseDim
-  | pinned (lit : Int)
-  | face
-  | strided (scale offset : Int)
-  | other
+/-- The literal a base-write dimension is PINNED to: an `iterAt` pin, the constant slot, or an
+    `.affine` row that names no source axis (`S[0*j + 2]`). -/
+private def pinnedLit? : LHSSlotView → Option Int
+  | .iterAt _ n | .const n | .row n [] => some n
+  | _ => none
 
-private def baseDimOf : LHSSlot → BaseDim
-  | .iterAt _ n => .pinned n
-  | .free _ | .freeNorm _ | .iterNext _ => .face
-  | .affine e =>
-      let (c0, cf) := idxAffineForm e
-      match SizeSolve.normalizeCoeffs cf with
-      | []        => .pinned c0
-      | [(c, _)]  => if c > 0 && c0 ≥ 0 then .strided c c0 else .other
-      | _         => .other
+/-- A positive-scale single-axis placement `c * j + c0` with `c0 ≥ 0`: `(scale, offset)`. -/
+private def strided? : LHSSlotView → Option (Int × Int)
+  | .row c0 [(c, _)] => if c > 0 && c0 ≥ 0 then some (c, c0) else none
+  | _ => none
 
-/-- Whether one dimension forces two base writes apart: different pinned literals, or two strided
-    placements of equal positive scale whose offsets differ modulo that scale. Everything else is
-    conservatively overlapping. -/
-private def baseDimsSeparate : BaseDim → BaseDim → Bool
-  | .pinned a, .pinned b => a != b
-  | .strided sa oa, .strided sb ob => sa > 0 && sa == sb && oa % sa != ob % sb
-  | _, _ => false
+/-- Whether one dimension forces two base writes apart, read off the slots' `LHSSlot.view`s (the
+    reference's OWN rule; it deliberately does not call the checked backend's `classifyWriteRow`):
+    different pinned literals, or two strided placements of equal positive scale whose offsets differ
+    modulo that scale. Everything else (a free face, a multi-axis row, a pinned dimension against a
+    strided one) is conservatively overlapping. -/
+private def baseDimsSeparate (x y : LHSSlot) : Bool :=
+  match pinnedLit? x.view, pinnedLit? y.view with
+  | some a, some b => a != b
+  | _, _ =>
+      match strided? x.view, strided? y.view with
+      | some (sa, oa), some (sb, ob) => sa > 0 && sa == sb && oa % sa != ob % sb
+      | _, _ => false
 
 /-- A base write touches a scan boundary iff the slot carrying some scan axis is `.iterAt _ 0`.
     A base that omits a scan axis from its LHS altogether is a different fault (the checked
@@ -223,12 +219,6 @@ private def checkRecurProducers (scanName : String) (stateNames : List String)
       | some first => throw (.duplicateScratchProducer scanName nm first ri)
       | none => scratch := (nm, ri) :: scratch
 
-/-- Whether a slot is an affine placement with no source axis (`S[0*j, 0]`: its normalized
-    coefficients are empty, so it names no output axis and writes a single fixed row). -/
-private def affineWithoutSource : LHSSlot → Bool
-  | .affine e => (SizeSolve.normalizeCoeffs (idxAffineForm e).2).isEmpty
-  | _ => false
-
 /-- Shapes 9 and 8: per-state geometry. Each state's placements are its base statements in `base`
     order, then its (first) result statement. For each placement, in that order:
     9. every `.affine` slot must name a source axis (`scanWriteRowNotAdmitted`; the old reference
@@ -252,7 +242,7 @@ private def checkStatePlacements (scanName : String) (sizes : HashMap UID Nat)
     let mut expected : Option (List Nat) := none
     for (isBase, idx, s) in placements do
       for (sl, d) in s.slots.zipIdx do
-        if affineWithoutSource sl then
+        if sl.affineWithoutSource then
           throw (.scanWriteRowNotAdmitted scanName st isBase idx d)
       let shape ← scanStateShape sizes s.slots
       match expected with
@@ -294,7 +284,7 @@ private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes 
         for (sl, d) in slots.zipIdx do
           match sl with
           | .iterAt a _ | .iterNext a => throw (.scanSeededAxisAsOutput scanName nm false ri a.uid)
-          | _ => if affineWithoutSource sl then throw (.scanWriteRowNotAdmitted scanName nm false ri d)
+          | _ => if sl.affineWithoutSource then throw (.scanWriteRowNotAdmitted scanName nm false ri d)
         let shape ← scanStateShape sizes slots
         let limit := scratchImageLimit denv[nm]? sizes shape
         let srcAxes := (scanScatterSourceAxes slots).filter (fun a => !axUids.contains a.uid)
@@ -361,7 +351,7 @@ def checkScanStructure (scanName : String) (axes : List AxisSpec) (sizes : HashM
       for (sb, ib) in mine do
         if ia < ib &&
             !((sa.slots.zip sb.slots).any
-              (fun (x, y) => baseDimsSeparate (baseDimOf x) (baseDimOf y))) then
+              (fun (x, y) => baseDimsSeparate x y)) then
           throw (.baseWritesOverlap scanName st ia ib)
 
 /-- The advancing dimensions of each state a scan publishes: for every recurrence statement that

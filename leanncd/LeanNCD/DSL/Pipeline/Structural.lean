@@ -536,12 +536,6 @@ def LHSSlot.isAffine : LHSSlot → Bool
   | .iterAt _ _ => false
   | .iterNext _ => false
 
-/-- A scan slot (`iterAt`/`iterNext`). -/
-def LHSSlot.isScanSlot : LHSSlot → Bool
-  | .iterAt .. => true
-  | .iterNext _ => true
-  | _ => false
-
 /-- Scatter-geometry slice A (D2/D5): a constant LHS slot `Y[n]` is the single-axis placement
     `n + 1·u` over a FRESH synthetic axis `u` pinned to size 1 (named `#const<uid>` for display only:
     axis identity is the UID and nothing reads the name, slice B B-D2). The

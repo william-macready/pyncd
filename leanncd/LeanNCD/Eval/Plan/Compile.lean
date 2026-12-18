@@ -391,19 +391,15 @@ private def scanPartsOrFail (context : String) : Stmt →
   | .assign nm slots rhs => pure (nm, slots, rhs, false)
   | .scatter nm slots rhs => pure (nm, slots, rhs, true)
 
-private def scanOutputUids (slots : List LHSSlot) : List UID :=
-  slots.flatMap (fun sl => match sl with
-    | .iterAt .. | .iterNext _ => []
-    | _ =>
-        let (_, coeffs) := idxAffineForm sl.outIdx
-        (SizeSolve.normalizeCoeffs coeffs).map (·.2))
+/-- The output axes a scan LHS places, per slot ascending UID (`slotsPlacedUids`): these are the
+    columns of the placement rows. -/
+private def scanOutputUids (slots : List LHSSlot) : List UID := slotsPlacedUids slots
 
+/-- The axes the `duplicateAxisInLhs` check counts: the output axes plus the iteration axes. -/
 private def scanPlacementUids (slots : List LHSSlot) : List UID :=
-  slots.flatMap (fun sl => match sl with
-    | .affine e =>
-        let (_, coeffs) := idxAffineForm e
-        (SizeSolve.normalizeCoeffs coeffs).map (·.2)
-    | _ => sl.axisUID?.toList)
+  slots.flatMap (fun sl => match sl.view with
+    | .iterAt u _ | .iterNext u => [u]
+    | v => v.placedUids)
 
 private def scanPlacementRows (ctxUids outputUids : List UID) (isBase : Bool)
     (slots : List LHSSlot) : Array (Array Int) × Array Int :=
@@ -971,8 +967,8 @@ private def compileScan (sizes : HashMap UID Nat)
         let kind := classifyWriteRow (if isBase then 0 else numAxes)
           placementCoeffs[d] (placementBias.getD d 0)
         let affineWithoutSource := match slots.toArray[d]? with
-          | some sl@(.affine _) => (scanOutputUids [sl]).isEmpty
-          | _ => false
+          | some sl => sl.affineWithoutSource
+          | none => false
         if kind.isNone || affineWithoutSource then
           throw (PlanCompileCause.scan (.scanWriteRowNotAdmitted scanName st isBase sidx d
             placementCoeffs[d] (placementBias.getD d 0)))

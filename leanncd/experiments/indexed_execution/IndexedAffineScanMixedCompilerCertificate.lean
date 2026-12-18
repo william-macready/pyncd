@@ -71,7 +71,7 @@ theorem forIn_range_succ_bind_of_done {σ ρ ε : Type} (n : Nat) (s₀ : σ)
     declared size. No diagnostic text is mentioned. -/
 def positionSized (seed : HashMap UID Nat) (e : IdxExpr) (d : Nat) : Bool :=
   let form := idxAffineForm e
-  let coeffs := SizeSolve.normalizeCoeffs form.2
+  let coeffs := normalizeCoeffs form.2
   (SizeSolve.upperEnvelopeCoeffs coeffs).all (fun cu => seed.contains cu.2) &&
     coeffs.all (fun cu => seed.contains cu.2) &&
     (match form.1, coeffs with
