@@ -1396,14 +1396,20 @@ quotes a name ending `__scatter`. -/
 def sweepIn64 : NamedDenseEnv :=
   ({} : NamedDenseEnv).insert "X" ⟨[4], #[1, 2, 3, 4]⟩ |>.insert "W" ⟨[2, 2], #[1, 2, 3, 4]⟩
     |>.insert "U" ⟨[2], #[1, 2]⟩ |>.insert "Y" ⟨[4, 2], #[1, 2, 3, 4, 5, 6, 7, 8]⟩
+/-- `sweepIn64` for the programs that read `X` and `Y` at two indices. -/
+def sweepIn64Rank2 : NamedDenseEnv :=
+  ({} : NamedDenseEnv).insert "X" ⟨[4, 2], #[1, 2, 3, 4, 5, 6, 7, 8]⟩
+    |>.insert "Y" ⟨[4, 2], #[1, 2, 3, 4, 5, 6, 7, 8]⟩
 def mentionsScratch (s : String) : Bool := (s.splitOn "__scatter").length > 1
+def mentionsInputRank (s : String) : Bool := (s.splitOn "the supplied tensor has rank").length > 1
 /-- Every diagnostic of `p` (front end, reference, checked binary64 plan) as one text. -/
-def sweepText (p : TLProgram) : String :=
-  s!"{compErr p} | {refErr p sweepIn64} | {(planErr64 p sweepIn64).map (·.map PlanCompileCause.render)}"
-/-- `p` is refused somewhere, and nothing it reports names a scratch. -/
-def sweepClean (p : TLProgram) : Bool :=
-  ((compErr p).isSome || (refErr p sweepIn64).isSome || (planErr64 p sweepIn64).any (·.isSome)) &&
-  !mentionsScratch (sweepText p)
+def sweepText (p : TLProgram) (i : NamedDenseEnv := sweepIn64) : String :=
+  s!"{compErr p} | {refErr p i} | {(planErr64 p i).map (·.map PlanCompileCause.render)}"
+/-- `p` is refused somewhere, nothing it reports names a scratch, and the refusal is the program's fault, not a
+    wrongly-ranked input (which would end the run before the diagnostic under test and pass vacuously). -/
+def sweepClean (p : TLProgram) (i : NamedDenseEnv := sweepIn64) : Bool :=
+  ((compErr p).isSome || (refErr p i).isSome || (planErr64 p i).any (·.isSome)) &&
+  !mentionsScratch (sweepText p i) && !mentionsInputRank (sweepText p i)
 
 def sweepBase : TLProgram := tlprog!{
   iter t = 3
@@ -1501,16 +1507,16 @@ def sweepImage : TLProgram := tlprog!{
 #guard sweepClean sweepExtent
 #guard sweepClean sweepUnsized
 #guard sweepClean sweepUnsized2
-#guard sweepClean sweepMarks
+#guard sweepClean sweepMarks sweepIn64Rank2
 #guard sweepClean sweepImage
 -- the typed values, as the user sees them: the state `Z`, never `Z__scatter`
 #guard planErr64 sweepBaseOff sweepIn64 == some (some (.scan (.baseWriteNotAtBoundary "Z" "Z" 0)))
 #guard planErr64 sweepBaseOverlap sweepIn64 == some (some (.scan (.baseWritesOverlap "Z" "Z" 0 1)))
 #guard planErr64 sweepBaseReads sweepIn64 == some (some (.scan (.stateReadInBaseBlock "Z" 0 "Z")))
-#guard planErr64 sweepMarks sweepIn64 == some (some (.nonlin (.multipleMarkedReductionAxes "Z" 0 1)))
+#guard planErr64 sweepMarks sweepIn64Rank2 == some (some (.nonlin (.multipleMarkedReductionAxes "Z" 0 1)))
 #guard refErr sweepBaseOff sweepIn64 ==
   some "evalScan Z: base statement 0 for state Z writes no scan boundary (no scan-axis slot is pinned at index 0)"
-#guard refErr sweepMarks sweepIn64 ==
+#guard refErr sweepMarks sweepIn64Rank2 ==
   some "Z: LHS slots 0 and 1 are both marked (·) as reduction axes; an axiswise statement marks exactly one"
 #guard (planErr64 sweepUnsized sweepIn64).any (·.any fun c => (c.render.splitOn "evalAssign Z: output axis").length > 1)
 #guard (planErr64 sweepUnsized2 sweepIn64).any (·.any fun c => (c.render.splitOn "evalAssign Z: output axis").length > 1)
@@ -1558,5 +1564,45 @@ def warnSources (own : List (String × String)) : Option (List String × List St
     | _, _ => none
 #guard (warnSources []).map (fun (a, b) => !a.isEmpty && a == b) == some true
 #guard (warnSources [("X", "Q")]).map (fun (a, b) => !a.isEmpty && a == b && a.all (·.startsWith "Q[")) == some true
+
+/-! ### C10: the state-read rule is per advancing dimension, and an input's rank is checked once -/
+
+-- `S(j, t)` advances on its second dimension; `t` scaled in its FIRST dimension is an ordinary read, which the front end,
+-- the reference and the checked plan all admit
+def nonAdvScaled : TLProgram := tlprog!{
+  iter t = 3
+  axis j : ℕ = 4
+  tensor f64 S(j, t), X(j)
+  S[j, 0] := X[j]
+  S[j, t +1] := S[j, t] + S[2 * t, t]
+}
+def rankIn1 : NamedDenseEnv := ({} : NamedDenseEnv).insert "X" ⟨[4], #[1, 2, 3, 4]⟩
+#guard compErr nonAdvScaled == none && refErr nonAdvScaled rankIn1 == none && planErr64 nonAdvScaled rankIn1 == some none
+
+-- a supplied tensor whose rank is not its read's index count: both backends refuse it with the same typed `ShapeError`
+-- (the reference used to evaluate the short read, the plan reached `invalidPlan ... affineRankMismatch`), in a plain
+-- statement and in a scan's base block alike; the right rank is accepted
+def rankPlain : TLProgram := tlprog!{
+  axis o : ℕ = 4
+  axis c : ℕ = 2
+  tensor f64 Z(o, c), X(o, c)
+  Z[o, c] := X[o, c]
+}
+def rankScan : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 4
+  axis c : ℕ = 2
+  tensor f64 Z(o, c, t), X(o, c)
+  Z[o, c, 0] := X[o, c]
+  Z[o, c, t +1] := Z[o, c, t]
+}
+def rankIn2 : NamedDenseEnv := ({} : NamedDenseEnv).insert "X" ⟨[4, 2], #[1, 2, 3, 4, 5, 6, 7, 8]⟩
+def rankIn3 : NamedDenseEnv := ({} : NamedDenseEnv).insert "X" ⟨[4, 2, 1], #[1, 2, 3, 4, 5, 6, 7, 8]⟩
+#guard [rankPlain, rankScan].all fun p =>
+  refErr p rankIn1 == some (toString (EvalError.shape (.inputRankMismatch "X" 2 1))) &&
+  planErr64 p rankIn1 == some (some (.shape (.inputRankMismatch "X" 2 1))) &&
+  refErr p rankIn3 == some (toString (EvalError.shape (.inputRankMismatch "X" 2 3))) &&
+  planErr64 p rankIn3 == some (some (.shape (.inputRankMismatch "X" 2 3))) &&
+  refErr p rankIn2 == none && planErr64 p rankIn2 == some none
 
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

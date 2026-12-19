@@ -175,6 +175,26 @@ def compiles (p : TLProgram) : Bool :=
                           S[j, l +1] := S[j, l] + X[j, l]
                           T[j, 0]    := X[j, 0]
                           T[j, m +1] := T[j, m] + S[j, 2 * m] })
+-- SS4d (C10)  the coefficient rule is per ADVANCING dimension, as the plan's is: the state `S(j, l)` advances on its
+--   second dimension only, so `l` scaled in its FIRST dimension (`S[2*l, l]`, an ordinary read there) is legal, while
+--   the same scaling in the advancing dimension (`S[j, 2*l]`) stays refused. The plan accepts the first (pinned against
+--   all three backends in `ScatterSurfaceTest`).
+#guard compiles (tlprog!{ iter l = 3
+                          axis j : ℕ = 4
+                          tensor f64 S(j, l), X(j)
+                          S[j, 0]    := X[j]
+                          S[j, l +1] := S[j, l] + S[2 * l, l] })
+#guard refusesAhead (tlprog!{ iter l = 3
+                              axis j : ℕ = 4
+                              tensor f64 S(j, l), X(j)
+                              S[j, 0]    := X[j]
+                              S[j, l +1] := S[j, l] + S[j, 2 * l] }) "S"
+-- a LOOK-AHEAD in a non-advancing dimension (`S[l + 1, l]`) is still refused: that rule is for every tensor and dimension
+#guard refusesAhead (tlprog!{ iter l = 3
+                              axis j : ℕ = 4
+                              tensor f64 S(j, l), X(j)
+                              S[j, 0]    := X[j]
+                              S[j, l +1] := S[j, l] + S[l + 1, l] }) "S"
 
 -- UF1  unknown tensor referenced ONLY via a `.unaryFn` factor (`log(Missing[i])`) ⇒ the same
 --   up-front "unknown tensor" eval error as a plain `.read` would give — regression test for

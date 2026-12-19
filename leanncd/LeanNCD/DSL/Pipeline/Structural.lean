@@ -591,27 +591,36 @@ step of the same name (else `missingBaseCase`); and a recur step may not read it
 /-- All `IdxExpr`s read on the RHS of a stmt (concatenated per factor, in order). -/
 def Stmt.rhsReads (s : Stmt) : List IdxExpr := s.readFactors.flatMap (·.2)
 
-/-- The scan STATES that advance over iteration axis `u`: the names of the statements in `stmts` that carry a
-    recurrence (`iterNext`) slot on `u`. A read of one of these at the step being computed sees only what the
-    recurrence has already written, so its index on `u` is held to the checked plan's rule (`readsIterAhead`). -/
-def scanStatesOver (stmts : List Stmt) (u : UID) : List String :=
-  (stmts.filter fun s => s.iterInfo.any fun it => it.isRecur && it.axis.uid == u).map Stmt.lhsName
+/-- The scan STATES that advance over iteration axis `u`, each with the slot POSITIONS at which its recurrence
+    (`iterNext`) advances on `u` (read off `Stmt.iterInfo`, the one owner of slot roles). A read of one of these at
+    the step being computed sees only what the recurrence has already written, along the ADVANCING dimension: that
+    dimension's index on `u` is held to the checked plan's rule (`readsIterAhead`). Another dimension of the same
+    state is an ordinary read, as it is in the plan. -/
+def scanStatesOver (stmts : List Stmt) (u : UID) : List (String × List Nat) :=
+  stmts.filterMap fun s =>
+    match (s.iterInfo.filter fun it => it.isRecur && it.axis.uid == u).map (·.pos) with
+    | [] => none
+    | ps => some (s.lhsName, ps)
 
 /-- Causality check on the NET form of each RHS read of iteration axis `u` (`idxAffineForm` folded by
     `normalizeCoeffs`, so `U[o, 2*t - t + 1]` is the read `U[o, t + 1]`; C8a / probe P-3). A read whose net form is
-    `c*u + n` is refused when
+    `c*u + n` in some dimension is refused when
     * it is `u + n` with `n > 0` (a look-ahead), for any tensor: external data is refused too, conservatively; or
-    * the tensor is one of `states` (`scanStatesOver`) and `c ≠ 1`: the checked plan admits a state read only with
-      coefficient exactly 1 (`causalAdvancingRowIn`), so `S[2*t + 1]`, `S[2*t]`, `S[3 - t]` and `S[t + t + 1]` are refused
-      there as `stateReadNotCausal`, while the reference used to run them (C9). A read of an EXTERNAL tensor at a
-      scaled index (`X[2*t]`, `X[2*t + 1]`) is a strided read of given data, which both backends admit and agree on,
-      so it stays legal. A constant read (`A[=1]`, no axis) is not this shape and is never refused. -/
-def readsIterAhead (states : List String) (s : Stmt) (u : UID) : Bool :=
-  s.readFactors.any fun (nm, es) => es.any fun e =>
-    let (n, cf) := idxAffineForm e
-    match normalizeCoeffs cf with
-    | [(c, v)] => v == u && (if states.contains nm then c != 1 || n > 0 else c == 1 && n > 0)
-    | _ => false
+    * the tensor is one of `states` (`scanStatesOver`), the dimension is one that state ADVANCES on, and `c ≠ 1`: the
+      checked plan admits a state read only with coefficient exactly 1 on its advancing dimensions
+      (`causalAdvancingRowIn`; a non-advancing dimension carries no obligation there), so `S[j, 2*t + 1]`, `S[j, 2*t]`,
+      `S[j, 3 - t]` and `S[j, t + t + 1]` are refused as `stateReadNotCausal`, while the reference used to run them
+      (C9), and `S[2*t, l]` (`t` an ordinary index of a non-advancing dimension) is not. A read of an EXTERNAL tensor
+      at a scaled index (`X[2*t]`, `X[2*t + 1]`) is a strided read of given data, which both backends admit and
+      agree on, so it stays legal. A constant read (`A[=1]`, no axis) is not this shape and is never refused. -/
+def readsIterAhead (states : List (String × List Nat)) (s : Stmt) (u : UID) : Bool :=
+  s.readFactors.any fun (nm, es) =>
+    let advancing := (states.filter (·.1 == nm)).flatMap (·.2)
+    es.zipIdx.any fun (e, i) =>
+      let (n, cf) := idxAffineForm e
+      match normalizeCoeffs cf with
+      | [(c, v)] => v == u && (if advancing.contains i then c != 1 || n > 0 else c == 1 && n > 0)
+      | _ => false
 
 /-- Map slot-position → iteration axis, read from a step (`iterNext`) stmt. -/
 def Stmt.stepAxisAt (step : Stmt) : Nat → Option AxisSpec := fun p =>
