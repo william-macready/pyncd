@@ -6,7 +6,7 @@ namespace LeanNCD.Semantics.Source
 theorem admitStatement_original (source : AdaptedSource) (i : Nat) (stmt : Stmt)
     (checked : AdmittedStatement source) (h : admitStatement source i stmt = .ok checked) :
     checked.original = i := by
-  cases stmt <;> simp only [admitStatement, bind, pure, Except.bind, Except.pure,
+  cases stmt <;> simp only [admitStatement, admitAssignWith, bind, pure, Except.bind, Except.pure,
     throw, MonadExceptOf.throw, throwThe] at h
   all_goals repeat' (first | contradiction | split at h)
   all_goals simp_all
@@ -72,7 +72,7 @@ def admitIdentifiedSource (snapshot : SourceSnapshot) :
   | .ok source => .ok ⟨source, admitSource_originals snapshot source h⟩
 
 /-- `admitIdentifiedSource` over `admitSourceAffine`. Affine statements have no raw-parse theorem
-(`admitAffineWrite` is private), so uniqueness of the originals is checked, not proved; the failing
+proved yet, so uniqueness of the originals is checked, not proved; the failing
 branch is unreachable in practice (`adaptSource_originals`, and admission keeps the index) and is
 reported, not hidden. -/
 def admitIdentifiedSourceAffine (snapshot : SourceSnapshot) :

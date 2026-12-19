@@ -21,7 +21,7 @@ the semantic core against the production evaluators (tests, not theorems) lives 
   `assignUIDs`/`resolveDecls`) and (b) the executed differential harness, which is evidence, not proof.
 - Nothing in the library outside `Semantics/` imports `LeanNCD.Semantics`; only `LeanNCD.lean` re-exports it.
 - The tower is a specification and differential oracle, frozen at the einsum fragment (refactor program decision D2). For the
-  assessment and roadmap (one generic adequacy theorem, `admitAffineWrite` merge), see
+  assessment and roadmap (one generic adequacy theorem and the `admitAffineWrite` merge, both done in D9), see
   [`../../docs/lean_architecture_assessment.md`](../../docs/lean_architecture_assessment.md) section 07 evidence.
 
 ## Layers and entry modules
@@ -56,7 +56,7 @@ through the name-keyed resolver memo; certified raw-coordinate read/output witne
 - **Two admission entries.** `admitSource` (default raw-parse chain) refuses affine and scatter statements. `admitSourceAffine` (the differential's reference entry, via `sourceDebugAffine`) also admits integer-affine and constant
   left-hand slots and sum-only scatter (colliding writes sum). Read slots stay bare; affine reads stay refused. `AdmittedOutput` carries `dest` (a function, for the proof chain) and `forms` (integer-affine `WriteForm` per destination axis, as data, for the oracle),
   tied by `AdmittedOutput.FormsSpec` (proved by `admitOutput_formsSpec`/`admitAffineOutput_formsSpec`; deliberately not a field). **Explicit gap:** affine statements have no raw-parse theorem (`admitStatement_fields` covers bare statements only), nothing proves a raw reading of `forms`,
-  and the oracle's collision sum is tested, not proved. (`admitAffineWrite` is currently a line-for-line copy of `admitStatement`'s `.assign` arm; merging them is a planned cleanup.)
+  and the oracle's collision sum is tested, not proved. (`admitStatement`'s `.assign` arm and `admitAffineWrite` share one `admitAssignWith`; it is public because `admitStatement_original` unfolds it from `Provenance.lean`.)
 - Tropical carriers: `admitSourceSorted` (a `sorted` flag on `admitSourceAffine`) admits `max`/`min` statements as sort-free structure and selects one carrier per program from `sortKeys`; a mix is `SourceCause.sortSelection`. The unsorted entries still refuse `max`/`min` (`nonSum`).
 
 ### Differential harness (evidence, not theorems)

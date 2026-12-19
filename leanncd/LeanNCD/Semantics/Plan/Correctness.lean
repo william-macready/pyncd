@@ -108,63 +108,118 @@ theorem terminal_adequacy (hv : π.Valid) (η : P.Input) {m : Nat}
   · rw [hrun] at h
     cases h
 
-/-- **Theorem 31.3 (a).** A `done` run of a valid plan has exactly one model,
+/-- The conclusion of the run lemma (`runPlan_R`, and `runPlan_R_F` for fused plans): the run from
+    `Start η` ends `done` at the last command with R holding there, or `failed` at an occurrence the
+    reference execution also fails at. Theorem 31.3 below is proved ONCE from this and
+    `TerminalAdequate`; each validity notion only supplies the two facts. -/
+def RunDichotomy (π : P.Plan) (η : P.Input) : Prop :=
+  (∃ M' c', π.runPlan ops (π.Start η) = .done π.commands.length M' ∧
+      π.refState ops η π.commands.length = some c' ∧ π.R ops η π.commands.length M' c' ∧
+      ∃ events, Execution P ops events (.running (P.initial η)) (.running c')) ∨
+  (∃ o pc' M' c' events, π.runPlan ops (π.Start η) = .failed o pc' M' ∧
+      Execution P ops events (.running (P.initial η)) (.failed o.1 o.2 c'))
+
+/-- The conclusion of terminal adequacy (`terminal_adequacy`, `terminal_adequacy_F`). -/
+def TerminalAdequate (π : P.Plan) (η : P.Input) : Prop :=
+  ∀ {m : Nat} {M' : Memory K π.allocation}, π.runPlan ops (π.Start η) = .done m M' →
+    m = π.commands.length ∧ ∃ c, π.refState ops η m = some c ∧ π.R ops η m M' c ∧
+      ∃ complete : P.Complete c,
+        π.Decode m M' = some (P.outputProjection (P.finalStore c complete))
+
+/-- **Theorem 31.3 (a), from terminal adequacy.** A `done` run has exactly one model,
     the reference final store `ρ`; its decode is `ρ`'s output projection, which
     is also the denotation. -/
-theorem done_correct (hv : π.Valid) (η : P.Input) {m : Nat}
+theorem done_correct_of {η : P.Input} (hT : TerminalAdequate ops π η) {m : Nat}
     {M' : Memory K π.allocation} (hrun : π.runPlan ops (π.Start η) = .done m M') :
     ∃ c, ∃ success : P.Successful ops η c,
       (∀ ρ, P.Models ops η ρ ↔ ρ = P.finalStore c success.2) ∧
       π.Decode m M' = some (P.outputProjection (P.finalStore c success.2)) ∧
       P.denotation ops η (P.successful_admInput ops η c success) =
         P.outputProjection (P.finalStore c success.2) := by
-  obtain ⟨-, c, -, hR, complete, hd⟩ := terminal_adequacy ops hv η hrun
+  obtain ⟨-, c, -, hR, complete, hd⟩ := hT hrun
   let success : P.Successful ops η c := ⟨hR.reach, complete⟩
   refine ⟨c, success, fun ρ => ⟨P.successful_unique ops η c success ρ, ?_⟩, hd,
     P.successful_denotation ops η c success⟩
   rintro rfl
   exact P.successful_model ops η c success
 
-/-- **Theorem 31.3 (b).** A `failed` run of a valid plan means no model exists.
+/-- **Theorem 31.3 (b), from the run dichotomy.** A `failed` run means no model exists.
     The failing occurrence and the memory are not compared (D5). -/
-theorem failed_correct (hv : π.Valid) (η : P.Input) {o : OccRef P} {pc : Nat}
+theorem failed_correct_of {η : P.Input} (hD : RunDichotomy ops π η) {o : OccRef P} {pc : Nat}
     {M' : Memory K π.allocation} (hrun : π.runPlan ops (π.Start η) = .failed o pc M') :
     ¬ ∃ ρ, P.Models ops η ρ := by
-  rcases runPlan_R ops hv η with ⟨_, _, h, -⟩ | ⟨o', _, _, c', _, _, hex⟩
+  rcases hD with ⟨_, _, h, -⟩ | ⟨o', _, _, c', _, _, hex⟩
   · rw [hrun] at h
     cases h
   · exact P.failed_no_model ops η o'.1 o'.2 c' (hex.reaches P ops)
+
+/-- **Theorem 31.3 (c), error-free profile, from the run dichotomy.** The run is never
+    `stuck`: it is `done` at `m = commands.length` or `failed`. -/
+theorem done_or_failed_of {η : P.Input} (hD : RunDichotomy ops π η) :
+    (∃ M', π.runPlan ops (π.Start η) = .done π.commands.length M') ∨
+      ∃ o pc M', π.runPlan ops (π.Start η) = .failed o pc M' := by
+  rcases hD with ⟨M', _, h, -⟩ | ⟨o, pc, M', _, _, h, -⟩
+  · exact Or.inl ⟨M', h⟩
+  · exact Or.inr ⟨o, pc, M', h⟩
+
+/-- **Theorem 31.3 (c), converse, from both facts.** If a model exists, the run is
+    `done` and decodes to that model's output projection. -/
+theorem done_of_model_of {η : P.Input} (hD : RunDichotomy ops π η) (hT : TerminalAdequate ops π η)
+    {ρ : Store K σ} (hρ : P.Models ops η ρ) :
+    ∃ M', π.runPlan ops (π.Start η) = .done π.commands.length M' ∧
+      π.Decode π.commands.length M' = some (P.outputProjection ρ) := by
+  rcases done_or_failed_of ops hD with ⟨M', h⟩ | ⟨_, _, _, h⟩
+  · obtain ⟨c, success, hmod, hd, -⟩ := done_correct_of ops hT h
+    rw [(hmod ρ).mp hρ]
+    exact ⟨M', h, hd⟩
+  · exact absurd ⟨ρ, hρ⟩ (failed_correct_of ops hD h)
+
+/-- (b) + (c), from both facts: the run is `done` iff a model exists. -/
+theorem done_iff_model_of {η : P.Input} (hD : RunDichotomy ops π η)
+    (hT : TerminalAdequate ops π η) :
+    (∃ m M', π.runPlan ops (π.Start η) = .done m M') ↔ ∃ ρ, P.Models ops η ρ := by
+  constructor
+  · rintro ⟨m, M', h⟩
+    obtain ⟨c, success, hmod, -⟩ := done_correct_of ops hT h
+    exact ⟨_, (hmod _).mpr rfl⟩
+  · rintro ⟨ρ, hρ⟩
+    obtain ⟨M', h, -⟩ := done_of_model_of ops hD hT hρ
+    exact ⟨_, M', h⟩
+
+/-- **Theorem 31.3 (a).** The singleton-profile instance: `terminal_adequacy` supplies the facts. -/
+theorem done_correct (hv : π.Valid) (η : P.Input) {m : Nat}
+    {M' : Memory K π.allocation} (hrun : π.runPlan ops (π.Start η) = .done m M') :
+    ∃ c, ∃ success : P.Successful ops η c,
+      (∀ ρ, P.Models ops η ρ ↔ ρ = P.finalStore c success.2) ∧
+      π.Decode m M' = some (P.outputProjection (P.finalStore c success.2)) ∧
+      P.denotation ops η (P.successful_admInput ops η c success) =
+        P.outputProjection (P.finalStore c success.2) :=
+  done_correct_of ops (π := π) (η := η) (fun h => terminal_adequacy ops hv η h) hrun
+
+/-- **Theorem 31.3 (b).** A `failed` run of a valid plan means no model exists. -/
+theorem failed_correct (hv : π.Valid) (η : P.Input) {o : OccRef P} {pc : Nat}
+    {M' : Memory K π.allocation} (hrun : π.runPlan ops (π.Start η) = .failed o pc M') :
+    ¬ ∃ ρ, P.Models ops η ρ :=
+  failed_correct_of ops (runPlan_R ops hv η) hrun
 
 /-- **Theorem 31.3 (c), error-free profile.** A valid plan's run is never
     `stuck`: it is `done` at `m = commands.length` or `failed`. -/
 theorem done_or_failed (hv : π.Valid) (η : P.Input) :
     (∃ M', π.runPlan ops (π.Start η) = .done π.commands.length M') ∨
-      ∃ o pc M', π.runPlan ops (π.Start η) = .failed o pc M' := by
-  rcases runPlan_R ops hv η with ⟨M', _, h, -⟩ | ⟨o, pc, M', _, _, h, -⟩
-  · exact Or.inl ⟨M', h⟩
-  · exact Or.inr ⟨o, pc, M', h⟩
+      ∃ o pc M', π.runPlan ops (π.Start η) = .failed o pc M' :=
+  done_or_failed_of ops (runPlan_R ops hv η)
 
 /-- **Theorem 31.3 (c), converse.** If a model exists, a valid plan's run is
     `done` and decodes to that model's output projection. -/
 theorem done_of_model (hv : π.Valid) (η : P.Input) {ρ : Store K σ}
     (hρ : P.Models ops η ρ) :
     ∃ M', π.runPlan ops (π.Start η) = .done π.commands.length M' ∧
-      π.Decode π.commands.length M' = some (P.outputProjection ρ) := by
-  rcases done_or_failed ops hv η with ⟨M', h⟩ | ⟨_, _, _, h⟩
-  · obtain ⟨c, success, hmod, hd, -⟩ := done_correct ops hv η h
-    rw [(hmod ρ).mp hρ]
-    exact ⟨M', h, hd⟩
-  · exact absurd ⟨ρ, hρ⟩ (failed_correct ops hv η h)
+      π.Decode π.commands.length M' = some (P.outputProjection ρ) :=
+  done_of_model_of ops (runPlan_R ops hv η) (fun h => terminal_adequacy ops hv η h) hρ
 
 /-- (b) + (c): a valid plan's run is `done` iff a model exists. -/
 theorem done_iff_model (hv : π.Valid) (η : P.Input) :
-    (∃ m M', π.runPlan ops (π.Start η) = .done m M') ↔ ∃ ρ, P.Models ops η ρ := by
-  constructor
-  · rintro ⟨m, M', h⟩
-    obtain ⟨c, success, hmod, -⟩ := done_correct ops hv η h
-    exact ⟨_, (hmod _).mpr rfl⟩
-  · rintro ⟨ρ, hρ⟩
-    obtain ⟨M', h, -⟩ := done_of_model ops hv η hρ
-    exact ⟨_, M', h⟩
+    (∃ m M', π.runPlan ops (π.Start η) = .done m M') ↔ ∃ ρ, P.Models ops η ρ :=
+  done_iff_model_of ops (runPlan_R ops hv η) (fun h => terminal_adequacy ops hv η h)
 
 end LeanNCD.Semantics.Program.Plan
