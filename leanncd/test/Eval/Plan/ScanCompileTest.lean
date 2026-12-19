@@ -3525,4 +3525,46 @@ run_cmd do
             throwError s!"non-state pinned read (plain dest {viaPlainDest}) must zero-pad: {repr Y.data}"
         | none => throwError s!"non-state pinned read (plain dest {viaPlainDest}): no Y"
 
+/-! ## Order of the compile phases, and `analyzeScan` (D2)
+
+`compileScan` is `analyzeScan`, then the base block, then the step block, then the source-facing write checks, then
+assembly with the causality locator. A program with two defects, one per adjacent phase, reports the EARLIER phase's
+error. Each single-defect donor is pinned above (2.4, 2.6, 2.7); these fixtures violate both conditions at once. -/
+
+-- the 2.4 base-state-read statement, and the 2.4 forward scratch read (statement `U` reads `T` before its producer)
+private def baseReadsState : Stmt := .assign "S" [.iterAt axL 1]
+  { body := { terms := [{ factors := [.read "S" [.axis axL]] }] }, nonlin := .identity }
+private def forwardReadU : Stmt :=
+  .assign "U" [] { body := { terms := [{ factors := [.read "T" []] }] }, nonlin := .identity }
+
+-- P1 base block before step block: both blocks have a read-availability defect; the base one is reported.
+#guard rej [okBase, baseReadsState] [forwardReadU, scratchT, okRecur]
+  == some (.scan (.stateReadInBaseBlock "sc" 1 "S"))
+-- P1' accept-neighbour (clone P1, base defect removed): the step block's defect is reported.
+#guard rej [okBase] [forwardReadU, scratchT, okRecur]
+  == some (.scan (.blockReadNotAvailable "sc" false 0 "T" .forwardReference))
+
+-- P2 write checks before causality: an interior-only base write AND a look-ahead step read; the write check wins.
+private def lookAheadRecur : Stmt := .assign "S" [.iterNext axL]
+  { body := { terms := [{ factors := [.read "S" [.shift axL 1]] }] }, nonlin := .identity }
+#guard rej [.assign "S" [.iterAt axL 1]
+      { body := { terms := [{ factors := [.read "S0" []] }] }, nonlin := .identity }] [lookAheadRecur]
+  == some (.scan (.baseWriteNotAtBoundary "sc" "S" 0))
+-- P2' accept-neighbour (clone P2, boundary base write): the causality violation is reported.
+#guard rej [okBase] [lookAheadRecur] == some (.scan (.stateReadNotCausal "sc" "S" 0 0 0))
+
+-- `analyzeScan` alone, with no emission: it accepts a scan whose base block has an EMISSION-phase defect
+-- (`baseReadsState`), and reports the state `S` with the shapes, advancing dimension and `0_K` the emitter will use.
+private def analysisOf (base recur : List Stmt) : Except PlanCompileCause ScanAnalysis :=
+  let s := rejSched base recur
+  analyzeScan s.explicitSizes ((buildDeclEnv s.decls).toOption.getD {}) ⟨"sc", [axL], base, recur, false⟩
+#guard match analysisOf [okBase, baseReadsState] [okRecur] with
+  | .ok a => a.stateNames == #["S"] && a.historyExtents == #[3] && a.stepExtents == #[2]
+      && a.states.map (·.shape) == #[#[3]] && a.states.map (·.advDims) == #[#[0]]
+  | .error _ => false
+-- ... and rejects a classification defect (two producers of one scratch name), as `compileScan` does.
+#guard match analysisOf [okBase] [scratchT, scratchT, okRecur] with
+  | .error e => e == .scan (.duplicateScratchProducer "sc" "T" 0 1)
+  | .ok _ => false
+
 end LeanNCD.Eval.Plan.ScanCompileTest

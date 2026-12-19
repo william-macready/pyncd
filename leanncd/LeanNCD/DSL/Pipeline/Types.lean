@@ -37,7 +37,7 @@ inductive ScanStmt
   .node ⟨name, axes, base, recur, isAffine⟩
 
 /-- The scan states: the tensors the base statements initialise. Read by the reference evaluator's `evalScan` and the
-    plan checker's `checkScanStmt`; `compileScan` still builds its own array (the D2 slice replaces it). -/
+    plan checker's `checkScanStmt` and, through `analyzeScan`, the plan compiler. -/
 def ScanNode.stateNames (n : ScanNode) : List String := (n.base.map Stmt.lhsName).eraseDups
 
 /-! ### `ScanStmt` accessors
