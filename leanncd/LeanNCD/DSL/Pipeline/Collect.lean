@@ -199,7 +199,8 @@ def collectorShapeObligations (sched : ScheduledProgram) (pinned : Std.HashMap U
              boxed }
 
 /-- A group that passed `checkWriterGroup`, with what the desugar needs from the check: the group's agreed sort and its
-    coordinate basis (the declared or first-assign basis for a B5 group, writer 1's slots for a legacy all-bare group). -/
+    coordinate basis (the declared or first-assign basis for a `needsB5` group, writer 1's slots for a legacy all-bare
+    group). -/
 structure CheckedWriterGroup where
   group : WriterGroup
   sort  : SortAlgebra
