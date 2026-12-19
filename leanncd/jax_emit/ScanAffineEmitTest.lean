@@ -98,8 +98,7 @@ def has (s sub : String) : Bool := (s.splitOn sub).length > 1
     | .ok ns => ns.size == c.raw.baseBlock.steps.size && ns.all (fun n => has r n.encode.print)
     | .error _ => false) &&
   (match lowerScanBlockNodes i (some [[0], [1]]) c.checkedStep with
-    | .ok ns => ns.size == c.raw.stepBlock.steps.size && ns.size > 1 &&
-        ns.all (fun n => has r n.encode.print)
+    | .ok ns => ns.size == c.raw.stepBlock.steps.size && ns.size > 1 && ns.all (fun n => has r n.encode.print)
     | .error _ => false)
 
 -- (b) write index tables: state `H[q, m, l]` of shape `[3, 4, 3]`. The step write sends the layer

@@ -661,7 +661,7 @@ private def lowerAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
 
 /-- One assignment node's static data: destination slot, output shape, and every term's precomputed
     tables in checked term-array order. Lowers an Iverson factor to its include table in any algebra
-    (via `renderAffineTerm`); only the einsum candidate path refuses it.
+    (via `lowerAffineTerm`); only the einsum candidate path refuses it.
 
     PRIVATE (Task 4.5), and the single contextual gate of the whole `affineReference` mode: every
     public affine emitter — both plan renderers and the standalone `renderAffineAssign` — reaches a
@@ -843,11 +843,11 @@ def renderScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCod
   return (← lowerScanNode nodeIndex checked).encode.print
 
 /-- Every checked node in graph order (`checkedNodes` order is exactly raw-graph order, by
-    `checkPlan`'s construction). Supported assignments pass `renderAffineNode`'s semantic gate; a
+    `checkPlan`'s construction). Supported assignments pass `lowerAffineNode`'s semantic gate; a
     `.scatter` node passes `requireJaxScatterSupport` (its compute half graded by the same policy)
-    and renders as a source-driven record (`renderScatterNode`: compute fields + `dest_shape` + the
+    and renders as a source-driven record (`lowerScatterNode`: compute fields + `dest_shape` + the
     static `dest_flat_index` placement table, ordered mode); a `.pointwise`/`.axiswise` node renders
-    as a gate-free record (`renderPointwiseNode`/`renderAxiswiseNode`: slots, shape, function name,
+    as a gate-free record (`lowerPointwiseNode`/`lowerAxiswiseNode`: slots, shape, function name,
     and for a masked axiswise step the static `include` table — the checker that produced the
     evidence already ran under this very `tensorSigs`, so a re-run would add nothing); a `.scan` node
     renders as ONE record (`renderScanNode`, behind `checkJaxScanSupport`): a scan the gate refuses
@@ -902,7 +902,7 @@ def renderAffinePlanNamed (plan : PreparedPlan) : Except JaxCodegenError String 
 
     Standalone, so it takes the complete signature table explicitly (Task 4.5): that table is this
     call's semantic authority, re-established through `checkAssign` and then the support policy by
-    `renderAffineNode`'s gate. -/
+    `lowerAffineNode`'s gate. -/
 def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
     Except JaxCodegenError String := do
   return (← lowerAffineNode sigs 0 c).encode.print
@@ -911,7 +911,7 @@ def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
     existing `sigs` argument is now that fixture's explicit semantic authority (Task 4.5): the same
     table checks the assignment and gates its rendering, so a Boolean-source or otherwise
     unsupported fixture fails loud here instead of producing Python. "Unsupported" is the
-    `affineReference` policy (`renderAffineNode` runs `requireJaxSupport` under the `.booleanReach`
+    `affineReference` policy (`lowerAffineNode` runs `requireJaxSupport` under the `.booleanReach`
     profile): a real source in a Boolean
     statement or a contextual assignment is refused, but a max-plus or min-plus assignment and its
     Boolean-source reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors
@@ -965,7 +965,7 @@ function's own doc comment for the two Task 5 signature/scope rulings this refle
 -/
 
 /-- Convert `affineReference` lowering to `OrderedAffineTableKernelCandidate`: reuse
-    `buildFactorTable` (§6, the exact primitive `renderAffineFactor` already calls) to compute each
+    `buildFactorTable` (§6, the exact primitive `lowerAffineFactor` already calls) to compute each
     factor's safe-index/validity-mask table, one table array per term (outer), one table per factor
     within that term (inner) — matching `tables`'s documented "one per term, then per factor" shape.
 
@@ -1073,7 +1073,7 @@ def lowerCheckPlanToCandidate (plan : PreparedPlan) :
     -- A scatter stays refused HERE (the evidence path): there is no `JaxKernelCandidate` shape a
     -- placement map fits into, so handing this loop `s.compute` — the one thing here that IS a
     -- checked assignment — would build a kernel for the source-shaped compute result and stamp it
-    -- with this step's index. The RENDERING path (`renderAffineNodesArray`) does admit a scatter;
+    -- with this step's index. The RENDERING path (`lowerPlanNodes`) does admit a scatter;
     -- it carries no `ExecutionEvidence`.
     | .scatter _ | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)
   return { source := plan, steps

@@ -43,9 +43,9 @@
  {
   "label": "JN-T1-04 (the include key dropped: a masked step renders as unmasked)",
   "task": "T1",
-  "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "    | some t => \", \\\"include\\\": \" ++ pyNatListLit t",
-  "new": "    | some _ => \"\"",
+  "file": "jax_emit/PlanRec.lean",
+  "old": "| some t => [(\"include\", .nats t)]",
+  "new": "| some _ => []",
   "targets": [
    "JaxEmit"
   ],
@@ -70,7 +70,7 @@
   "label": "JN-T1-06 (affineReference refuses pointwise and axiswise steps again)",
   "task": "T1",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "    | .pointwise p => entries := entries.push (renderPointwiseNode p)\n    | .axiswise a => entries := entries.push (← renderAxiswiseNode ni a)\n    | .scan sc => entries := entries.push (← renderScanNode ni sc)",
+  "old": "    | .pointwise p => entries := entries.push (.node (lowerPointwiseNode p))\n    | .axiswise a => entries := entries.push (.node (← lowerAxiswiseNode ni a))\n    | .scan sc => entries := entries.push (.scan (← lowerScanNode ni sc))",
   "new": "    | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)",
   "targets": [
    "JaxEmit"
@@ -82,9 +82,9 @@
  {
   "label": "JN-T1-07 (axis_pos always rendered as 0)",
   "task": "T1",
-  "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "    \", \\\"axis_pos\\\": \" ++ toString a.raw.axisPos ++",
-  "new": "    \", \\\"axis_pos\\\": \" ++ toString 0 ++",
+  "file": "jax_emit/PlanRec.lean",
+  "old": "(\"axis_pos\", .int axisPos)",
+  "new": "(\"axis_pos\", .int 0)",
   "targets": [
    "JaxEmit"
   ],

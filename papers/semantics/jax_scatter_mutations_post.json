@@ -47,7 +47,7 @@
   "label": "JS-T1-04 (affineReference refuses scatter again)",
   "task": "T1",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "    | .scatter s => entries := entries.push (← renderScatterNode sigs ni s)\n",
+  "old": "    | .scatter s => entries := entries.push (.node (← lowerScatterNode sigs ni s))\n",
   "new": "    | .scatter _ => throw (.unsupportedStep ni)\n",
   "targets": [
    "JaxEmit"
@@ -61,8 +61,8 @@
   "label": "JS-T1-05 (scatter support gate not applied)",
   "task": "T1",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "  requireJaxScatterSupport sigs nodeIndex checked\n  renderScatterRecord nodeIndex checked.plan",
-  "new": "  renderScatterRecord nodeIndex checked.plan",
+  "old": "  requireJaxScatterSupport sigs nodeIndex checked\n  lowerScatterRecord nodeIndex checked.plan",
+  "new": "  lowerScatterRecord nodeIndex checked.plan",
   "targets": [
    "JaxEmit"
   ],

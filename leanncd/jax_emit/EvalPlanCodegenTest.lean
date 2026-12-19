@@ -327,7 +327,7 @@ established in Task 5.1; this section pins the refusal that remains and the flip
 single term (`Y[i] := X[i] · [predicate]`, the `idRaw` family), so `checkPlan` admits it (the
 predicate leaf has width 1 == the term's `iterationShape.size`) but both JAX lowering entry points —
 the einsum body (`generateNamed .einsumOnly` → `lowerTerm`) rejects it with `.iversonFactor 0 0 1`; the affine-reference static data
-(`generateNamed .affineReference` → `renderAffineTerm`) accepts it. Rejected locations:
+(`generateNamed .affineReference` → `lowerAffineTerm`) accepts it. Rejected locations:
 (node 0, term 0, all-factor index 1, NOT the filtered-read index 0). -/
 
 
@@ -508,7 +508,7 @@ def plainPrepared? : Option PreparedPlan :=
         | .error _ => false)
   | none => false)
 
--- The standalone render entry admits it too (it goes through the same `renderAffineNode` gate).
+-- The standalone render entry admits it too (it goes through the same `lowerAffineNode` gate).
 #guard (match checkAssign idSigs unaryAssign with
   | .error _ => false
   | .ok checked => (match renderAffineAssign idSigs checked with | .ok _ => true | .error _ => false))
@@ -1285,7 +1285,7 @@ run_cmd do
 
 `b5ScatterScheduled` above is the donor: a B5 group, i.e. prepared nodes `[scatter, scatter, assign]`
 (two writers into private slots, then the collector assignment). `affineReference` now RENDERS the
-scatters (`renderScatterNode`); `einsumOnly` still refuses node 0 (asserted above). -/
+scatters (`lowerScatterNode`); `einsumOnly` still refuses node 0 (asserted above). -/
 
 /-- The prepared plan's checked scatter payloads, with their node indices, in graph order. -/
 def b5Scatters : Array (Nat × CheckedScatterPlan) :=
@@ -1385,8 +1385,8 @@ def b5FirstScatter : Option (Nat × CheckedScatterPlan × Array TensorSignature)
 
 /-! ## 11. Pointwise and axiswise rendering (JAX pointwise slice, tolerance-compared)
 
-`affineReference` now RENDERS `.pointwise`/`.axiswise` steps (`renderPointwiseNode`/
-`renderAxiswiseNode`); `einsumOnly` and the evidence door (`lowerCheckPlanToCandidate`) still refuse
+`affineReference` now RENDERS `.pointwise`/`.axiswise` steps (`lowerPointwiseNode`/
+`lowerAxiswiseNode`); `einsumOnly` and the evidence door (`lowerCheckPlanToCandidate`) still refuse
 them (the three Slice 5 guards above are unchanged). -/
 
 def ntSigs64 (shape : Array Nat) : Array TensorSignature :=
@@ -1836,5 +1836,60 @@ def unaryScatterRaw : RawEvalPlan :=
 #guard (match checkPlan unaryScatterRaw with
   | .error _ => false
   | .ok c => rejectedWith (.unaryFactor 0 0 0) (renderAffinePlanPositional c))
+
+/-! ## `PyLit` and `PlanRec` (D6)
+
+`print` is the one writer of Python punctuation; the records fix key order and the conditional keys the
+runtime depends on. Both are total, so none of these can fail by an `Except`. -/
+
+-- `print`: one-element tuple keeps its comma, the empty tuple and list are bare, `True`/`False`,
+-- a leading `-`, escaped quotes, and `", "` / `": "` as the only separators.
+#guard (PyLit.tuple [.int 2]).print == "(2,)"
+#guard (PyLit.tuple []).print == "()"
+#guard (PyLit.tuple [.int 2, .int 1]).print == "(2, 1)"
+#guard (PyLit.list []).print == "[]"
+#guard (PyLit.bools #[true, false]).print == "[True, False]"
+#guard (PyLit.int (-3)).print == "-3"
+#guard (PyLit.str "a\"b").print == "\"a\\\"b\""
+#guard (PyLit.dict [("k", .int 1), ("l", .nats #[2, 3])]).print == "{\"k\": 1, \"l\": [2, 3]}"
+#guard pyShapeTuple #[2] == "(2,)" && pyNatListLit #[] == "[]"
+
+private def recAssign (semiring : Option (String × String)) : AssignRec :=
+  { dest := 1, outputShape := #[2], terms := #[], semiring }
+
+-- an assignment node has no `"kind"`; a real node has no semiring keys; `"context_pos"` comes last.
+#guard (NodeRec.assign (recAssign none) false).encode.print ==
+  "{\"dest\": 1, \"output_shape\": [2], \"terms\": []}"
+#guard (NodeRec.assign (recAssign (some ("max_plus", "ordered_max_plus_v1"))) true).encode.print ==
+  "{\"dest\": 1, \"output_shape\": [2], \"terms\": [], \"algebra\": \"max_plus\", " ++
+  "\"semantics\": \"ordered_max_plus_v1\", \"context_pos\": [0]}"
+-- a scatter's `"kind"` comes first and its `"context_pos"` after `"dest_flat_index"`.
+#guard (NodeRec.scatter (recAssign none) #[3] #[0, 2] true).encode.print ==
+  "{\"kind\": \"scatter\", \"dest\": 1, \"output_shape\": [2], \"terms\": [], " ++
+  "\"dest_shape\": [3], \"dest_flat_index\": [0, 2], \"context_pos\": [0]}"
+-- an unmasked axiswise step has no `"include"`; the rank marker needs a table and a nonzero rank.
+#guard (NodeRec.axiswise 0 1 #[2] 0 "softmax" none 1).encode.print ==
+  "{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [2], \"axis_pos\": 0, " ++
+  "\"fn\": \"softmax\"}"
+#guard (NodeRec.axiswise 0 1 #[2] 0 "softmax" (some #[1, 0]) 0).encode.print ==
+  "{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [2], \"axis_pos\": 0, " ++
+  "\"fn\": \"softmax\", \"include\": [1, 0]}"
+#guard (NodeRec.axiswise 0 1 #[2] 0 "softmax" (some #[1, 0]) 2).encode.print ==
+  "{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [2], \"axis_pos\": 0, " ++
+  "\"fn\": \"softmax\", \"include\": [1, 0], \"mask_context_rank\": 2}"
+-- a read factor's cast keys: none (real), tag + both flags (tropical), tag + one flag (Boolean).
+#guard (FactorRec.read 0 #[1] #[true] none none).encode.print ==
+  "{\"source_slot\": 0, \"safe_index\": [1], \"mask\": [True]}"
+#guard (FactorRec.read 0 #[1] #[true] (some "log") (some (.tropical true))).encode.print ==
+  "{\"source_slot\": 0, \"safe_index\": [1], \"mask\": [True], \"unary\": \"log\", " ++
+  "\"tag\": \"read\", \"bool_to_tropical\": True, \"real_to_bool\": False}"
+#guard (FactorRec.read 0 #[1] #[true] none (some .boolean)).encode.print ==
+  "{\"source_slot\": 0, \"safe_index\": [1], \"mask\": [True], \"tag\": \"read\", " ++
+  "\"real_to_bool\": False}"
+-- a plan's bindings sit between its input slots and its nodes, as `(name, slot)` tuples.
+#guard (PlanRec.encode { block := { numSlots := 2, inputSlots := #[0], nodes := #[] }
+                         bindings := some (#[("x", 0)], #[]) }).print ==
+  "{\"num_slots\": 2, \"input_slots\": [0], \"required_inputs\": [(\"x\", 0)], " ++
+  "\"materialized\": [], \"nodes\": []}"
 
 end JaxBridge
