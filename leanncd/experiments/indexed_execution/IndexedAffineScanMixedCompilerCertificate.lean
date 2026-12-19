@@ -78,12 +78,16 @@ def positionSized (seed : HashMap UID Nat) (e : IdxExpr) (d : Nat) : Bool :=
       | 0, [(1, u)] => seed[u]? == some d
       | _, _ => true)
 
+/-- Every read of a supplied tensor uses exactly as many index positions as the tensor has
+    dimensions (`inferAxisSizesCore` refuses a mismatch with `inputRankMismatch`, so without this
+    conjunct the success theorem below would be false), and every position is sized. -/
 def readsSized (seed : HashMap UID Nat) (shapeOf : String → Option (List Nat))
     (stmts : List Stmt) : Bool :=
   stmts.all fun s => s.readFactors.all fun x =>
     match shapeOf x.1 with
     | none => true
-    | some shape => (x.2.zip shape).all fun ed => positionSized seed ed.1 ed.2
+    | some shape =>
+        shape.length == x.2.length && (x.2.zip shape).all fun ed => positionSized seed ed.1 ed.2
 
 def scatterFree (stmts : List Stmt) : Bool :=
   stmts.all fun s => match s with
@@ -111,7 +115,10 @@ theorem inferAxisSizesCore_of_sized (seed : HashMap UID Nat)
     (hscatter : scatterFree stmts = true) (hsized : readsSized seed shapeOf stmts = true) :
     ∃ r, inferAxisSizesCore seed shapeOf stmts = .ok r ∧ r.1 = seed := by
   -- TOOLCHAIN-4.37 SORRY: the `if_pos (by simp)` step no longer elaborates on Lean 4.37; the
-  -- original proof (git history, commit fee71b80) is kept below in a comment.
+  -- original proof (git history, commit fee71b80) is kept below in a comment. The statement
+  -- (via `readsSized`'s rank conjunct) follows `inferAxisSizesCore`'s up-front rank check (C11);
+  -- the commented proof predates it and would also have to discharge that check from the
+  -- conjunct before reaching its position loop.
   sorry
   /-
   unfold inferAxisSizesCore
