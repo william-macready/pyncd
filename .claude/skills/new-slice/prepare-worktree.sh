@@ -194,6 +194,12 @@ if (( PROJ_OLEANS == 0 )); then
 fi
 say "project  : $PROJ_OLEANS oleans in leanncd/.lake/build"
 
+# A cache seeded from before a toolchain bump carries `.ilean` files in the old index format, which crash the editor's
+# Lean server on startup ("Failed to load ilean ... array expected", then "will not be restarted"). The synced .lake can
+# hold such files whatever the donor is, so neutralise them here; `prune-stale-ileans.py` owns the rule.
+python3 -I "$WORKTREE_ROOT/leanncd/scripts/prune-stale-ileans.py" --fix "$WORKTREE_ROOT/leanncd" \
+  || echo "prepare-worktree: WARNING: prune-stale-ileans.py failed; the editor's Lean server may crash on a stale .ilean" >&2
+
 # ------------------------------------------------------ 4b. permission rules ---
 # `.claude/settings.local.json` is tracked, so a worktree gets the COMMITTED copy, which lacks the allow
 # rules that exist only as uncommitted edits in the primary checkout (every build, mutant run and `git -C`
