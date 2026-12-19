@@ -487,7 +487,9 @@ structure CheckedWrite where
 /-- The state coordinate one row places an output element at, given the scan context `ctx` and the output coordinate
     `oc`: a pinned row is its literal, a free row the output coordinate at its position, an advancing row the context
     coordinate at its position plus one, a strided row `scale * oc[p] + offset`. These are the kinds' own definitions
-    (`classifyWriteRow`), so this equals `applyAffine` of the map the row was classified from. -/
+    (`classifyWriteRow`), so this equals `applyAffine` of the map the row was classified from, PROVIDED `ctx`
+    has one entry per advancing dimension (`advancingDimCountMismatch` in `checkScanCore`; `ctx = []` for base
+    writes) and `oc` the output rank the checker saw. -/
 def WriteRowKind.coord (ctx oc : List Int) : WriteRowKind → Int
   | .pinned lit => lit
   | .free p => oc.getD p 0
@@ -894,6 +896,9 @@ def mixedRadixDomainSize (D : Array Nat) : Nat := D.foldl (· * ·) 1
     `flatIndex [] [] = 0`, so a fully-pinned/advancing write (no free positions, scalar output)
     behaves exactly as a single-coordinate commit.
 
+    The rows it commits from are `CheckedWrite.rows`, the checker's parsed output; the raw
+    `StateWriteMap` is no longer read here, and the row arguments below are about those rows.
+
     **Bounds obligation this relies on.** Unlike `gatherFactorWith` (`Dense.lean`) and
     `Executable.lean`, this function does NOT call `inBoundsPerDim` before `flatIndex`: it performs
     no bounds recovery, trusting `checkScanPlan` the same way the base/step phases of
@@ -949,8 +954,9 @@ private def commitWrite {α : Type} (zero : α) (target : DenseTensorOf α) (w :
     (blockStore : Array (DenseTensorOf α)) (ctx : List Int) : DenseTensorOf α := Id.run do
   let out := blockStore.getD w.outputSlot { shape := [], data := #[] }
   let mut target := target
+  let rows := w.rows.toList
   for oc in allCoords out.shape do
-    let coord := (w.rows.toList.map (·.coord ctx oc)).map Int.toNat
+    let coord := (rows.map (·.coord ctx oc)).map Int.toNat
     let v := out.data.getD (flatIndex out.shape (oc.map Int.toNat)) zero
     target := { target with data := target.data.set! (flatIndex target.shape coord) v }
   return target
