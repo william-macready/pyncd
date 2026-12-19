@@ -1158,11 +1158,10 @@ private def emitBase (sizes : HashMap UID Nat) (declEnv : DeclEnv) (outerSigs : 
     -- inside `residualizeAssignment`) the `.assign` step's own algebra — `checkPredicateOutput`
     -- (re-established at `prepareEvalPlan`'s
     -- Step 0 for every base/recurrence statement) already forces a predicate destination's own
-    -- statement to `nonlin = .identity`, so the `.pointwise`/`.axiswise` branches below can never
-    -- actually be reached with `destDtype = .bool`. Their OWN result-slot pushes also take
-    -- `destDtype` since F32-C (so an `.f32` destination gets an `.f32` result slot; an `f64` one
-    -- still gets `.f64` — the common case, reached by every `enumScanCases` template-2/relu-scan
-    -- fixture).
+    -- statement to `nonlin = .identity`, so a nonlinear chain can never actually be reached with
+    -- `destDtype = .bool`. `emitChain` also types its result slot by `destDtype` (so an `.f32` destination gets
+    -- an `.f32` result slot; an `f64` one still gets `.f64` — the common case, reached by every
+    -- `enumScanCases` template-2/relu-scan fixture).
     let destDtype := dtypeOfDecl (declEnv[nm]?)
     let plan ← residualizeAssignment sizes nm { outputUids, pins } resolveSource
       (fun s => (sigsNow[s]?).any (·.dtype == .bool))
