@@ -4,7 +4,7 @@
 Lean manifests: `mutation-manifest.sh --check` (schema, files, every `old` occurs exactly once; no build).
 Python manifests (`*_python.json`, run by jax_emit/mutation_python_manifest.py, which has no
 check mode): the same file/`old`-exactly-once test, done here. Lean manifests' located `expect` strings
-(`File.lean:LINE:COL: Kind`) are also checked against the current tree (`check_expects`). History manifests (every other
+(`File.lean:LINE:COL`, with or without `: Kind`) are also checked against the current tree (`check_expects`). History manifests (every other
 `papers/**/*mutations*.json`) are not examined. Exit 1 on any failure.
 
 Usage: check-live-manifests.py [repo-root]   (default: two levels above this script)
@@ -33,18 +33,20 @@ def check_python(repo: Path, manifest: Path) -> list[str]:
     return errs
 
 
-LOCATED = re.compile(r"([A-Za-z0-9_./]+\.lean):(\d+):(\d+): (\S+)")
+LOCATED = re.compile(r"([A-Za-z0-9_./]+\.lean):(\d+):(\d+)(?:: (\S+))?")
 
 
 def check_expects(repo: Path, manifest: Path) -> list[str]:
-    """Every located `expect` (`File.lean:LINE:COL: Kind`) must point at a real spot in the CURRENT tree.
+    """Every located `expect` (`File.lean:LINE:COL`, optionally `: Kind`) must point at a real spot in the CURRENT tree.
 
     `mutation-manifest.sh --check` ignores `expect`, so a line shift (an edit above a guard) used to leave a manifest
     green here yet unable to see its mutant fail. Static test, no build: the file resolves uniquely by path suffix among
-    tracked leanncd sources, the line exists, and a `COL = 0` `Expression` failure (a failing `#guard`) sits on a line
-    that starts with `#guard`. Necessary, not sufficient: a line that shifted onto a NEIGHBOURING `#guard` passes
-    (f32c Q11/Q12 did), and prose `expect` strings are not examined; only `mutation-manifest.sh` proves an entry.
-    A mutation that itself moves lines inside the guard's own file is not modelled."""
+    tracked leanncd sources, the line exists, a `COL = 0` failure sits on the first line of a command (not blank,
+    indented or a comment), and a `COL = 0` `Expression` failure (a failing `#guard`) on a `#guard` line. Necessary, not
+    sufficient: a line that shifted onto a NEIGHBOURING command passes (f32c Q11/Q12 did), prose `expect` strings are not
+    examined, and a mutant killed UPSTREAM of the expected test (its build never reaches that file) is invisible here;
+    only `mutation-manifest.sh` proves an entry. A mutation that itself moves lines inside the guard's own file is not
+    modelled."""
     ls = subprocess.run(["git", "-C", str(repo), "ls-files", "leanncd/*.lean"], capture_output=True, text=True)
     if ls.returncode != 0:
         return [f"cannot list tracked sources: {ls.stderr.strip()}"]
@@ -63,6 +65,10 @@ def check_expects(repo: Path, manifest: Path) -> list[str]:
                     errs.append(f"entry {i} ({e['label']}): expect {f}:{line} is past the end ({len(lines)} lines)")
                 elif int(col) == 0 and kind == "Expression" and not lines[n - 1].startswith("#guard"):
                     errs.append(f"entry {i} ({e['label']}): expect {f}:{line}:0 is not a `#guard` line "
+                                f"(found {lines[n - 1][:40]!r})")
+                elif int(col) == 0 and (not lines[n - 1].strip() or lines[n - 1][0] in " \t"
+                                        or lines[n - 1].startswith(("--", "/-", "-/"))):
+                    errs.append(f"entry {i} ({e['label']}): expect {f}:{line}:0 is not the first line of a command "
                                 f"(found {lines[n - 1][:40]!r})")
     return errs
 

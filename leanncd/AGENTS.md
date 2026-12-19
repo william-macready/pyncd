@@ -104,7 +104,11 @@ emitter/runtime, f32 scan) are *live*: `python3 leanncd/scripts/check-live-manif
 fails if any listed manifest's `old` text no longer occurs exactly once, and the impact selector reads only them. Every
 other `papers/**/*mutations*.json` is history (frozen evidence of a closed slice; its `--check` may fail). A refactor
 that edits text a live manifest anchors on re-anchors that entry in the same commit. `--check` and the gate verify
-anchors, not that a mutant is still killed: re-run an entry (`mutation-manifest.sh`) after re-anchoring it.
+anchors, and that a `File.lean:LINE:COL` `expect` still names a command's first line, not that a mutant is still killed
+(a shifted line landing on a neighbouring command, or a kill that now happens in an upstream test the target imports,
+pass the gate): re-run an entry (`mutation-manifest.sh`) after re-anchoring it, and the whole manifest after changing a
+test's imports. Keep test modules independent: a target that imports another test module is shadowed by that module's
+failures (`Eval/ScanTest` once was, and its pins stopped firing for `Eval/Scan.lean` mutants).
 
 **Law tests (A4).** `test/Laws/LawsTest.lean` holds six cross-cutting laws (α-invariance of `compile`, idempotence of `desugarStateScatter` and
 `propagateStepMasks`, scan-axis-order invariance, non-causal refusal, batch-lift commutation, scan split); each throws on a violation or
