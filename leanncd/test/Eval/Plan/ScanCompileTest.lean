@@ -3555,7 +3555,7 @@ private def lookAheadRecur : Stmt := .assign "S" [.iterNext axL]
 
 -- `analyzeScan` alone, with no emission: it accepts a scan whose base block has an EMISSION-phase defect
 -- (`baseReadsState`), and reports the state `S` with the shapes, advancing dimension and `0_K` the emitter will use.
-private def analysisOf (base recur : List Stmt) : Except PlanCompileCause ScanAnalysis :=
+private def analysisOf (base recur : List Stmt) : Except PlanCompileCause ScanSourceAnalysis :=
   let s := rejSched base recur
   analyzeScan s.explicitSizes ((buildDeclEnv s.decls).toOption.getD {}) ⟨"sc", [axL], base, recur, false⟩
 #guard match analysisOf [okBase, baseReadsState] [okRecur] with

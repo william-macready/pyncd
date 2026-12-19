@@ -772,7 +772,7 @@ private structure CompiledScan where
   stateNames  : Array String
   stateSigs   : Array TensorSignature
 
-/-- One persistent scan state, established ONCE by `compileScan` Phase 2 and read by every later
+/-- One persistent scan state, established ONCE by `analyzeScan` (phase 2) and read by every later
     phase: its source name, its declared dtype (shared by the state capture and the published
     complete-history signature), its complete-history shape, its advancing dimensions
     (`advDims[i]` is the state dimension carrying context axis `i`) and the `0_K` it starts from
@@ -798,7 +798,7 @@ abbrev ScanPart := String × List LHSSlot × RHSExpr × Bool
     is `sizes` with every context axis at its `N - 1` step extent), its destructured base and recurrence statements, the
     classification of each recurrence statement (`resultOf`: a state's one result, `(index, LHS slots)`; `scratchOf`: a
     block-local scratch's one producer index) and one `StateInfo` per persistent state, in persistent-state order. -/
-structure ScanAnalysis where
+structure ScanSourceAnalysis where
   scanName       : String
   axes           : Array AxisSpec
   ctxUids        : List UID
@@ -812,7 +812,7 @@ structure ScanAnalysis where
   states         : Array StateInfo
 
 /-- The persistent-state names, in persistent-state order (`ScanNode.stateNames`). -/
-def ScanAnalysis.stateNames (a : ScanAnalysis) : Array String := a.states.map (·.name)
+def ScanSourceAnalysis.stateNames (a : ScanSourceAnalysis) : Array String := a.states.map (·.name)
 
 /-- Phases 0-2 of `compileScan`: the pure source analysis of one admitted source `.scan` node (proposal §8.3-§8.5).
     Nothing is emitted here; every rejection that needs only the scan's own statements and the inferred `sizes`
@@ -843,7 +843,7 @@ def ScanAnalysis.stateNames (a : ScanAnalysis) : Array String := a.states.map (�
     `idxToRow`, not from sizes — so an external read `X[l]` still gathers `X` at the current
     coordinate with its own declared `sourceShape`. -/
 def analyzeScan (sizes : HashMap UID Nat) (declEnv : DeclEnv) (n : ScanNode) :
-    Except PlanCompileCause ScanAnalysis := do
+    Except PlanCompileCause ScanSourceAnalysis := do
   let scanName := n.name
   let axes := n.axes
   ---------------------------------------------------------------------------
@@ -1049,7 +1049,7 @@ private structure BaseEmission where
     they fire after every analysis rejection and before any base-emission shape error, and moving them would reorder
     programs with both defects. -/
 private def emitBase (sizes : HashMap UID Nat) (declEnv : DeclEnv) (outerSigs : Array TensorSignature)
-    (slotOf : HashMap String TensorSlot) (a : ScanAnalysis) : Except PlanCompileCause BaseEmission := do
+    (slotOf : HashMap String TensorSlot) (a : ScanSourceAnalysis) : Except PlanCompileCause BaseEmission := do
   let scanName := a.scanName
   let ctxUids := a.ctxUids
   let stateNames := a.stateNames
@@ -1163,7 +1163,7 @@ private structure StepEmission where
 /-- Phase 4 of `compileScan`: the step block, from the analysis; its read-availability rejection
     (`blockReadNotAvailable`) stays at the head, for the reason `emitBase` gives. -/
 private def emitStep (declEnv : DeclEnv) (outerSigs : Array TensorSignature)
-    (slotOf : HashMap String TensorSlot) (a : ScanAnalysis) : Except PlanCompileCause StepEmission := do
+    (slotOf : HashMap String TensorSlot) (a : ScanSourceAnalysis) : Except PlanCompileCause StepEmission := do
   let scanName := a.scanName
   let ctxUids := a.ctxUids
   let stepExtents := a.stepExtents
@@ -1337,7 +1337,7 @@ private def emitStep (declEnv : DeclEnv) (outerSigs : Array TensorSignature)
 
 /-- Phase 5 of `compileScan`: source-facing validation of base-write placement and state extents, over the two
     emitted blocks. (Step-read causality is the last check, in `assembleScan`, after the plan exists.) -/
-private def checkScanWrites (a : ScanAnalysis) (b : BaseEmission) (s : StepEmission) :
+private def checkScanWrites (a : ScanSourceAnalysis) (b : BaseEmission) (s : StepEmission) :
     Except PlanCompileCause Unit := do
   let scanName := a.scanName
   let stateNames := a.stateNames
@@ -1413,7 +1413,7 @@ private def checkScanWrites (a : ScanAnalysis) (b : BaseEmission) (s : StepEmiss
 /-- Phase 6 of `compileScan`: assemble the `RawScanPlan` from the analysis and the two blocks, then run the checker's
     own causality loop over it to attach source locators. -/
 private def assembleScan (outerSigs : Array TensorSignature) (slotOf : HashMap String TensorSlot)
-    (a : ScanAnalysis) (b : BaseEmission) (s : StepEmission) : Except PlanCompileCause CompiledScan := do
+    (a : ScanSourceAnalysis) (b : BaseEmission) (s : StepEmission) : Except PlanCompileCause CompiledScan := do
   let scanName := a.scanName
   let stateNames := a.stateNames
   let states := a.states
@@ -1692,7 +1692,7 @@ private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (decl
         -- (`tensorSigsAcc.size + i`, in persistent-state order), and no state name is visible to the
         -- scan's own base/step reads. Task 4.4: the published signature's dtype comes straight off
         -- `compiled.stateSigs` (established together with the state's own capture dtype inside
-        -- `compileScan`, Phase 2/6) — never re-derived or hardcoded here.
+        -- `analyzeScan`/`assembleScan`) — never re-derived or hardcoded here.
         for h : si in [0 : compiled.stateNames.size] do
           let nm := compiled.stateNames[si]
           let destSlot := tensorSigsAcc.size
