@@ -163,9 +163,8 @@ neutralises stale `.ilean` files, and scaffolds the SDD ledger. See `.claude/ski
 **Editor Lean server "crashed ... will not be restarted" on startup** = a `.ilean` in the previous index format left by
 a toolchain bump (`Failed to load ilean ...: Lean.Server.Ilean.references: array expected`). `scripts/prune-stale-ileans.py`
 owns the rule (stale = not the version the toolchain's own `Init/Prelude.ilean` carries; a stale file becomes an empty
-index, so lake rebuilds nothing). `prepare-worktree.sh` runs it with `--fix`; run
-`python3 -I leanncd/scripts/prune-stale-ileans.py [--fix] leanncd` by hand in the primary after a toolchain bump
-(`--selftest` proves both modes on a scratch tree).
+index, so lake rebuilds nothing). `prepare-worktree.sh` runs it; run
+`python3 -I leanncd/scripts/prune-stale-ileans.py leanncd` by hand in the primary after a toolchain bump.
 
 If you ever do need to sync manually, the counts to compare are:
 

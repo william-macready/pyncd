@@ -31,7 +31,7 @@ all six and fails loudly instead of silently.
   `check-snippet.sh` call, or stale fields can appear as ghost compile errors.
 - **Stale `.ilean` files.** A cache seeded from before a toolchain bump holds ileans in the previous index format,
   and the editor's Lean server dies on the first one ("crashed ... will not be restarted"). The script runs
-  `leanncd/scripts/prune-stale-ileans.py --fix` over the synced `.lake` (the rule lives in that script alone).
+  `leanncd/scripts/prune-stale-ileans.py` over the synced `.lake` (the rule lives in that script alone).
 - **Editor race.** While `.lake` is half-synced, the IDE's Lean server runs `lake setup-file` and, finding a
   package directory without its own `.git`, rewrites the WORKTREE's repository (origin URL, imported tags,
   detached HEAD, sometimes an emptied checkout). Seen three times. The script now copies the package `.git`
