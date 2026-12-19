@@ -1104,4 +1104,104 @@ private def maskOutputAxisPlain : TLProgram := tlprog!{
 #guard compileErrOf maskOutputAxisContracted == none
 #guard compileErrOf maskOutputAxisPlain == none
 
+/-! ### `finalizeScans` check precedence
+
+`finalizeScans` raises the FIRST of these, in this order, when a program has several defects: (1) a per-step
+intermediate spanning several components (`shapeMismatch`); then, COMPONENT BY COMPONENT in order of first appearance,
+(2) `inconsistentScanAxes`, (3) per state recurrence in source order, `missingBaseCase` and then `causalityViolation`
+(so an earlier state's causality defect beats a later state's missing base), (4) causality of a per-step intermediate,
+(5) `scanProjectionUnsupported`; then (6) a post statement reading an intermediate (`readsPerStepIntermediate`), (7) a
+statement reading ANOTHER component's intermediate (`readsPerStepIntermediate`), (8) `maskAxisNotOutput`. Each fixture
+has two defects, the earlier one listed LAST in the source where the layout allows, so source order cannot decide. -/
+
+private def isInconsistentAxes (p : TLProgram) : Bool :=
+  match layoutOf p with
+  | .error (.inconsistentScanAxes _) => true
+  | _ => false
+
+private def precSpanNoBase : TLProgram := tlprog!{ iter l = 3
+  iter m = 2
+  S[j, 0]    := X[j]
+  S[j, l +1] := S[j, l]
+  H[j, m +1] := Z[j]
+  Z[j]       := S[j, 2] · H[j, 1] }
+
+private def precAxesNoBase : TLProgram := tlprog!{ iter r = 2, c = 2
+  H[j, 0]       := X[j]
+  H[j, c +1]    := H[j, c]
+  G[r +1, c +1] := G[r, c] + A[r, c] }
+
+private def precCausalThenMissing : TLProgram := tlprog!{ iter l = 3
+  G[j, 0]    := X[j]
+  G[j, l +1] := G[j, l] + Y[j, l + 1]
+  H[j, l +1] := H[j, l] }
+
+private def precMissingThenCausal : TLProgram := tlprog!{ iter l = 3
+  G[j, 0]    := X[j]
+  H[j, l +1] := H[j, l]
+  G[j, l +1] := G[j, l] + Y[j, l + 1] }
+
+private def precStateThenInterCausal : TLProgram := tlprog!{ iter l = 3
+  S[j, 0]    := X[j]
+  T[j]       := S[j, l] · Y[j, l + 1]
+  S[j, l +1] := S[j, l] · T[j] · Y2[j, l + 1] }
+
+private def precInterCausalThenProjection : TLProgram := tlprog!{ iter l = 3
+  S[j, 0]    := X[j]
+  S[j, l]    := maxreduce(Y[j, l])
+  T[j]       := S[j, l] · Y2[j, l + 1]
+  S[j, l +1] := S[j, l] · T[j] }
+
+private def precProjectionThenPostRead : TLProgram := tlprog!{ iter l = 3
+  S[j, 0]    := X[j]
+  S[j, l]    := maxreduce(Y[j, l])
+  T[j]       := S[j, l]
+  S[j, l +1] := S[j, l] · T[j]
+  M[j]       := T[j] }
+
+private def precPostReadThenCrossRead : TLProgram := tlprog!{ iter l = 3
+  iter m = 2
+  S[j, 0]    := X[j]
+  Tm[j]      := S[j, l] · A[j]
+  S[j, l +1] := Tm[j]
+  H[j, 0]    := X[j]
+  H[j, m +1] := H[j, m] · Tm[j]
+  Z[j]       := Tm[j] }
+
+private def precCrossReadThenMask : TLProgram := tlprog!{ iter l = 3
+  iter m = 2
+  S[j, 0]    := X[j]
+  Tm[j]      := S[j, l] · A[j]
+  S[j, l +1] := Tm[j]
+  H[j, 0]    := X[j]
+  H[j, m +1] := H[j, m] · Tm[j]
+  Y[s.]      := softmax(where z ≥ 1)(W[s]) }
+
+-- Component order: the first scan's causality defect beats the second scan's missing base, and the other way
+-- round when the defective scans swap places (a check-by-check order would say `missingBaseCase` both times).
+private def precCompOne : TLProgram := tlprog!{ iter l = 3
+  iter m = 2
+  S[j, 0]    := X[j]
+  S[j, l +1] := S[j, l] + Y[j, l + 1]
+  H[j, m +1] := H[j, m] }
+
+private def precCompTwo : TLProgram := tlprog!{ iter l = 3
+  iter m = 2
+  H[j, m +1] := H[j, m]
+  S[j, 0]    := X[j]
+  S[j, l +1] := S[j, l] + Y[j, l + 1] }
+
+#guard layoutOf precSpanNoBase ==
+  .error (.shapeMismatch "Z: per-step intermediate spans multiple scan components" "a single scan component")
+#guard isInconsistentAxes precAxesNoBase
+#guard layoutOf precCausalThenMissing == .error (.causalityViolation "G")
+#guard layoutOf precMissingThenCausal == .error (.missingBaseCase "H")
+#guard layoutOf precStateThenInterCausal == .error (.causalityViolation "S")
+#guard layoutOf precInterCausalThenProjection == .error (.causalityViolation "T")
+#guard layoutOf precProjectionThenPostRead == .error (.scanProjectionUnsupported "S")
+#guard layoutOf precPostReadThenCrossRead == .error (.readsPerStepIntermediate "Z" "Tm")
+#guard layoutOf precCrossReadThenMask == .error (.readsPerStepIntermediate "H" "Tm")
+#guard layoutOf precCompOne == .error (.causalityViolation "S")
+#guard layoutOf precCompTwo == .error (.missingBaseCase "H")
+
 end LeanNCD
