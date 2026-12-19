@@ -192,56 +192,32 @@
     ]
   },
   {
-    "label": "Q15 (base pointwise result slot back to .f64)",
+    "label": "Q15 (pointwise chain result slot back to .f64; one shared emitter for base and step)",
     "task": "3",
     "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "          baseSigs := baseSigs.push { shape := outputShape, dtype := destDtype }\n          baseSteps := baseSteps.push (.assign plan)\n          baseSteps := baseSteps.push (.pointwise",
-    "new": "          baseSigs := baseSigs.push { shape := outputShape, dtype := .f64 }\n          baseSteps := baseSteps.push (.assign plan)\n          baseSteps := baseSteps.push (.pointwise",
-    "targets": [
-      "Eval.Plan.ScanDense32Test"
-    ],
-    "expect": [
-      "ScanDense32Test.lean:251:0: Expression"
-    ]
-  },
-  {
-    "label": "Q16 (base axiswise result slot back to .f64)",
-    "task": "3",
-    "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "          baseSigs := baseSigs.push { shape := outputShape, dtype := destDtype }\n          baseSteps := baseSteps.push (.assign plan)\n          -- Mask policy",
-    "new": "          baseSigs := baseSigs.push { shape := outputShape, dtype := .f64 }\n          baseSteps := baseSteps.push (.assign plan)\n          -- Mask policy",
-    "targets": [
-      "Eval.Plan.ScanDense32Test"
-    ],
-    "expect": [
-      "ScanDense32Test.lean:256:0: Expression"
-    ]
-  },
-  {
-    "label": "Q17 (step pointwise result slot back to .f64)",
-    "task": "3",
-    "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "          stepSigs := stepSigs.push { shape := outputShape, dtype := destDtype }\n          stepSteps := stepSteps.push (.assign plan)\n          stepSteps := stepSteps.push (.pointwise",
-    "new": "          stepSigs := stepSigs.push { shape := outputShape, dtype := .f64 }\n          stepSteps := stepSteps.push (.assign plan)\n          stepSteps := stepSteps.push (.pointwise",
+    "old": "      let resSlot := sigs.size\n      ( sigs.push { shape := outputShape, dtype := destDtype }\n      , #[ mkAssign plan\n         , mkPointwise",
+    "new": "      let resSlot := sigs.size\n      ( sigs.push { shape := outputShape, dtype := .f64 }\n      , #[ mkAssign plan\n         , mkPointwise",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
       "ScanDense32Test.lean:222:0: Expression",
+      "ScanDense32Test.lean:251:0: Expression",
       "ScanDense32Test.lean:265:0: Expression"
     ]
   },
   {
-    "label": "Q18 (step axiswise result slot back to .f64)",
+    "label": "Q16 (axiswise chain result slot back to .f64; one shared emitter for base and step)",
     "task": "3",
     "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "          stepSigs := stepSigs.push { shape := outputShape, dtype := destDtype }\n          stepSteps := stepSteps.push (.assign plan)\n          -- Mask policy",
-    "new": "          stepSigs := stepSigs.push { shape := outputShape, dtype := .f64 }\n          stepSteps := stepSteps.push (.assign plan)\n          -- Mask policy",
+    "old": "      ( sigs.push { shape := outputShape, dtype := destDtype }\n      , #[ mkAssign plan\n         , mkAxiswise",
+    "new": "      ( sigs.push { shape := outputShape, dtype := .f64 }\n      , #[ mkAssign plan\n         , mkAxiswise",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
     "expect": [
-      "ScanDense32Test.lean:254:0: Expression"
+      "ScanDense32Test.lean:254:0: Expression",
+      "ScanDense32Test.lean:256:0: Expression"
     ]
   },
   {
