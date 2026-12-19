@@ -651,31 +651,41 @@ structure AdmittedStatement (source : AdaptedSource) where
   writable : (source.table.entry output.tensor).role ≠ .input
   terms : List (Term source.context output.context source.table.declarations)
 
+/-- The write body of an `.assign`, shared by `admitStatement` (bare indices) and `admitAffineWrite` (affine
+forms): everything except how the output is admitted from the LHS slots (`admitOut`, given the destination and the
+declaration-carrying origin). -/
+private def admitAssignWith (source : AdaptedSource) (original : Nat) (name : String) (rhs : RHSExpr)
+    (admitOut : (dst : source.table.declarations.Tensor) → SourceOrigin →
+      Except SourceDiagnostic {o : AdmittedOutput source.context source.table.declarations // o.tensor = dst}) :
+    Except SourceDiagnostic (AdmittedStatement source) := do
+  let origin : SourceOrigin := { side := .output, statement := some original }
+  if rhs.agg != .sum then throw (sourceError .statement origin (.unsupported .nonSum))
+  if rhs.nonlin != .identity then
+    throw (sourceError .statement origin (.unsupported .nonIdentity))
+  let dst ← match source.table.find name with
+    | none => throw (sourceError .output origin (.undeclaredTensor name))
+    | some t => pure t
+  let origin := { origin with declaration := some (source.table.entry dst).declaration }
+  if hw : (source.table.entry dst).role ≠ .input then
+    let checkedOutput ← admitOut dst origin
+    let output := checkedOutput.val
+    let terms ← rhs.body.terms.zipIdx.mapM fun (term, i) => do
+      let termOrigin := { origin with side := .read, declaration := none, term := some i }
+      let reads ← term.factors.zipIdx.mapM fun (factor, j) =>
+        astRead source { termOrigin with factor := some j } factor
+      admitTerm source.context output.context termOrigin reads
+    pure ⟨original, output, by rw [checkedOutput.property]; exact hw, terms⟩
+  else
+    throw (sourceError .output origin (.role .defined (source.table.entry dst).role))
+
 def admitStatement (source : AdaptedSource) (original : Nat) :
     Stmt → Except SourceDiagnostic (AdmittedStatement source)
   | .scatter .. => .error (sourceError .statement { statement := some original }
       (.unsupported .scatter))
-  | .assign name slots rhs => do
-    let origin : SourceOrigin := { side := .output, statement := some original }
-    if rhs.agg != .sum then throw (sourceError .statement origin (.unsupported .nonSum))
-    if rhs.nonlin != .identity then
-      throw (sourceError .statement origin (.unsupported .nonIdentity))
-    let dst ← match source.table.find name with
-      | none => throw (sourceError .output origin (.undeclaredTensor name))
-      | some t => pure t
-    let origin := { origin with declaration := some (source.table.entry dst).declaration }
-    if hw : (source.table.entry dst).role ≠ .input then
+  | .assign name slots rhs =>
+    admitAssignWith source original name rhs fun dst origin => do
       let ids ← outputIndices source.context origin slots
-      let checkedOutput ← admitOutput source.context dst ids origin
-      let output := checkedOutput.val
-      let terms ← rhs.body.terms.zipIdx.mapM fun (term, i) => do
-        let termOrigin := { origin with side := .read, declaration := none, term := some i }
-        let reads ← term.factors.zipIdx.mapM fun (factor, j) =>
-          astRead source { termOrigin with factor := some j } factor
-        admitTerm source.context output.context termOrigin reads
-      pure ⟨original, output, by rw [checkedOutput.property]; exact hw, terms⟩
-    else
-      throw (sourceError .output origin (.role .defined (source.table.entry dst).role))
+      admitOutput source.context dst ids origin
 
 def StatementFields (source : AdaptedSource) (i : Nat) (ast : Stmt)
     (statement : AdmittedStatement source) : Prop :=
@@ -698,7 +708,7 @@ theorem admitStatement_fields (source : AdaptedSource) (i : Nat) (ast : Stmt)
   cases ast with
   | scatter _ _ _ => simp [admitStatement] at h
   | assign name slots rhs =>
-    simp only [admitStatement, bind, pure, Except.bind, Except.pure,
+    simp only [admitStatement, admitAssignWith, bind, pure, Except.bind, Except.pure,
       throw, MonadExceptOf.throw, throwThe] at h
     split at h
     · contradiction
@@ -874,27 +884,10 @@ private def LHSSlot.isFree : LHSSlot → Bool
 /-- The write body of `admitStatement`'s `.assign` arm, with the output admitted through
 affine forms. -/
 private def admitAffineWrite (source : AdaptedSource) (original : Nat) (name : String)
-    (slots : List LHSSlot) (rhs : RHSExpr) : Except SourceDiagnostic (AdmittedStatement source) := do
-  let origin : SourceOrigin := { side := .output, statement := some original }
-  if rhs.agg != .sum then throw (sourceError .statement origin (.unsupported .nonSum))
-  if rhs.nonlin != .identity then
-    throw (sourceError .statement origin (.unsupported .nonIdentity))
-  let dst ← match source.table.find name with
-    | none => throw (sourceError .output origin (.undeclaredTensor name))
-    | some t => pure t
-  let origin := { origin with declaration := some (source.table.entry dst).declaration }
-  if hw : (source.table.entry dst).role ≠ .input then
+    (slots : List LHSSlot) (rhs : RHSExpr) : Except SourceDiagnostic (AdmittedStatement source) :=
+  admitAssignWith source original name rhs fun dst origin => do
     let forms ← outputForms source.context origin slots
-    let checkedOutput ← admitAffineOutput source.context dst forms origin
-    let output := checkedOutput.val
-    let terms ← rhs.body.terms.zipIdx.mapM fun (term, i) => do
-      let termOrigin := { origin with side := .read, declaration := none, term := some i }
-      let reads ← term.factors.zipIdx.mapM fun (factor, j) =>
-        astRead source { termOrigin with factor := some j } factor
-      admitTerm source.context output.context termOrigin reads
-    pure ⟨original, output, by rw [checkedOutput.property]; exact hw, terms⟩
-  else
-    throw (sourceError .output origin (.role .defined (source.table.entry dst).role))
+    admitAffineOutput source.context dst forms origin
 
 /-- `admitStatement`, plus non-bare `.assign` and `.scatter` (admitted alike: since S3a a scatter has
 no options and colliding writes combine with ⊕). With `sorted` (S2b), a `max`/`min` statement,

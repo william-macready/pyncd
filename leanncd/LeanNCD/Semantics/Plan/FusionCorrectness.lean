@@ -182,52 +182,32 @@ theorem done_correct_F (hv : π.FValid) (η : P.Input) {m : Nat} {M' : Memory K 
       (∀ ρ, P.Models ops η ρ ↔ ρ = P.finalStore c success.2) ∧
       π.Decode m M' = some (P.outputProjection (P.finalStore c success.2)) ∧
       P.denotation ops η (P.successful_admInput ops η c success) =
-        P.outputProjection (P.finalStore c success.2) := by
-  obtain ⟨-, c, -, hR, complete, hd⟩ := terminal_adequacy_F ops hv η hrun
-  let success : P.Successful ops η c := ⟨hR.reach, complete⟩
-  refine ⟨c, success, fun ρ => ⟨P.successful_unique ops η c success ρ, ?_⟩, hd,
-    P.successful_denotation ops η c success⟩
-  rintro rfl
-  exact P.successful_model ops η c success
+        P.outputProjection (P.finalStore c success.2) :=
+  done_correct_of ops (π := π) (η := η) (fun h => terminal_adequacy_F ops hv η h) hrun
 
 /-- **Theorem 31.3 (b), fused.** A `failed` fused run means no model exists (D5, D14: neither
     the failing occurrence nor the pre-command memory is compared). -/
 theorem failed_correct_F (hv : π.FValid) (η : P.Input) {o : OccRef P} {pc : Nat}
     {M' : Memory K π.allocation} (hrun : π.runPlan ops (π.Start η) = .failed o pc M') :
-    ¬ ∃ ρ, P.Models ops η ρ := by
-  rcases runPlan_R_F ops hv η with ⟨_, _, h, -⟩ | ⟨o', _, _, c', _, _, hex⟩
-  · rw [hrun] at h
-    cases h
-  · exact P.failed_no_model ops η o'.1 o'.2 c' (hex.reaches P ops)
+    ¬ ∃ ρ, P.Models ops η ρ :=
+  failed_correct_of ops (runPlan_R_F ops hv η) hrun
 
 /-- **Theorem 31.3 (c), error-free profile, fused.** -/
 theorem done_or_failed_F (hv : π.FValid) (η : P.Input) :
     (∃ M', π.runPlan ops (π.Start η) = .done π.commands.length M') ∨
-      ∃ o pc M', π.runPlan ops (π.Start η) = .failed o pc M' := by
-  rcases runPlan_R_F ops hv η with ⟨M', _, h, -⟩ | ⟨o, pc, M', _, _, h, -⟩
-  · exact Or.inl ⟨M', h⟩
-  · exact Or.inr ⟨o, pc, M', h⟩
+      ∃ o pc M', π.runPlan ops (π.Start η) = .failed o pc M' :=
+  done_or_failed_of ops (runPlan_R_F ops hv η)
 
 /-- **Theorem 31.3 (c), converse, fused.** -/
 theorem done_of_model_F (hv : π.FValid) (η : P.Input) {ρ : Store K σ}
     (hρ : P.Models ops η ρ) :
     ∃ M', π.runPlan ops (π.Start η) = .done π.commands.length M' ∧
-      π.Decode π.commands.length M' = some (P.outputProjection ρ) := by
-  rcases done_or_failed_F ops hv η with ⟨M', h⟩ | ⟨_, _, _, h⟩
-  · obtain ⟨c, success, hmod, hd, -⟩ := done_correct_F ops hv η h
-    rw [(hmod ρ).mp hρ]
-    exact ⟨M', h, hd⟩
-  · exact absurd ⟨ρ, hρ⟩ (failed_correct_F ops hv η h)
+      π.Decode π.commands.length M' = some (P.outputProjection ρ) :=
+  done_of_model_of ops (runPlan_R_F ops hv η) (fun h => terminal_adequacy_F ops hv η h) hρ
 
 /-- (b) + (c), fused: the run is `done` iff a model exists. -/
 theorem done_iff_model_F (hv : π.FValid) (η : P.Input) :
-    (∃ m M', π.runPlan ops (π.Start η) = .done m M') ↔ ∃ ρ, P.Models ops η ρ := by
-  constructor
-  · rintro ⟨m, M', h⟩
-    obtain ⟨c, success, hmod, -⟩ := done_correct_F ops hv η h
-    exact ⟨_, (hmod _).mpr rfl⟩
-  · rintro ⟨ρ, hρ⟩
-    obtain ⟨M', h, -⟩ := done_of_model_F ops hv η hρ
-    exact ⟨_, M', h⟩
+    (∃ m M', π.runPlan ops (π.Start η) = .done m M') ↔ ∃ ρ, P.Models ops η ρ :=
+  done_iff_model_of ops (runPlan_R_F ops hv η) (fun h => terminal_adequacy_F ops hv η h)
 
 end LeanNCD.Semantics.Program.Plan
