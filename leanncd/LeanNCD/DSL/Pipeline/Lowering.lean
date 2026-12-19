@@ -421,7 +421,7 @@ def route (logical : ScheduledProgram) : FreshM ThreadedComposed := do
   match desugarMultiWriters logical with
   | .error e => throw e
   | .ok (collected, _) =>
-  match (writerGroups logical.stmts).find? (·.needsB5 logical.stmts) with
+  match (writerGroups logical.stmts (writerIndex logical.stmts)).find? (·.needsB5) with
   | some g => throw (.routeUnsupportedMultiWriter g.name)
   | none =>
   match physicalizeForRoute collected with

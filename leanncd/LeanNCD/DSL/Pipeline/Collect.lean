@@ -61,47 +61,59 @@ def Decl.cloneAs (fresh : String) : Decl → Option Decl
   | .typedLinear ty _ ax b => some (.typedLinear ty fresh ax b)
   | .axis .. | .iter .. => none
 
-/-- One collected destination: its name and the schedule positions of its writers, in order (two or
-    more, or one for a boxed single writer, `boxedSingleGroups`). -/
-structure WriterGroup where
-  name    : String
-  writers : List Nat
-  deriving Repr, DecidableEq
-
 /-- The plain statement at a schedule position, if that node is `.plain`. -/
-private def plainAt? (stmts : List ScanStmt) (i : Nat) : Option Stmt :=
+def plainAt? (stmts : List ScanStmt) (i : Nat) : Option Stmt :=
   match stmts[i]? with
   | some (.plain s) => some s
   | _ => none
 
+/-- The schedule positions of the nodes that write each name, per name in first-writer order: ONE pass over the
+    schedule, the single answer to "which nodes write `nm`" for `scanWriterConflict?`, `writerGroups`,
+    `boxedSingleGroups` and `scheduleAlgebras`. Writers are counted per NODE (`ScanStmt.writes` dedups the names within
+    one node), so one scan node that writes a name in both its base and recurrence halves is a single writer. An
+    association list, not a `HashMap`: the frozen certificates in `experiments/indexed_execution` evaluate
+    `collectorShapeObligations` by `cbv`, which cannot reduce string hashing. -/
+def writerIndex (stmts : List ScanStmt) : List (String × List Nat) :=
+  stmts.zipIdx.foldl (fun acc (sc, i) =>
+    sc.writes.foldl (fun acc nm =>
+      if acc.any (·.1 == nm) then acc.map fun (n, ws) => if n == nm then (n, ws ++ [i]) else (n, ws)
+      else acc ++ [(nm, [i])]) acc) []
+
+/-- The positions of the nodes that write `nm` (empty for an unwritten name), from `writerIndex`. -/
+def writersOf (idx : List (String × List Nat)) (nm : String) : List Nat := (idx.lookup nm).getD []
+
+/-- One collected destination: its name, the schedule positions of its writers, in order (two or
+    more, or one for a boxed single writer, `boxedSingleGroups`), and whether it is the newly admitted collection
+    surface (bounded scatter writers, a boxed single writer: `needsB5`) rather than a legacy all-bare group. -/
+structure WriterGroup where
+  name    : String
+  writers : List Nat
+  needsB5 : Bool
+  deriving Repr, DecidableEq
+
+/-- The group of `nm` over `writers`, with `needsB5` decided here, once: a single writer (boxed) or any scatter-shaped
+    writer. -/
+private def WriterGroup.ofWriters (stmts : List ScanStmt) (nm : String) (writers : List Nat) : WriterGroup :=
+  { name := nm, writers
+    needsB5 := writers.length == 1 || (writers.filterMap (plainAt? stmts)).any fun
+      | .scatter .. => true
+      | .assign _ ls _ => slotsBecomeScatter ls }
+
 /-- The first name (in first-writer order) written by two or more nodes of which at least one is a
-    scan node (`.scan`): plain + scan, or scan + scan. Writers are counted per NODE
-    (`stmts.filter … sc.writes.contains nm`), so one scan node that writes a name in both
-    its base and recurrence halves is a single writer; `ScanStmt.writes`' own `eraseDups` only
-    dedups the names within one node, and the `eraseDups` here only dedups the candidate names. -/
-def scanWriterConflict? (stmts : List ScanStmt) : Option String :=
-  (stmts.flatMap ScanStmt.writes).eraseDups.find? fun nm =>
-    let writers := stmts.filter fun sc => sc.writes.contains nm
-    writers.length ≥ 2 && writers.any fun sc => match sc with | .plain _ => false | _ => true
+    scan node (`.scan`): plain + scan, or scan + scan. -/
+def scanWriterConflict? (stmts : List ScanStmt) (idx : List (String × List Nat)) : Option String :=
+  (idx.find? fun (_, ws) =>
+    ws.length ≥ 2 && ws.any fun i => match stmts[i]? with | some (.plain _) => false | _ => true).map (·.1)
 
 /-- The names with two or more writers that this pass collects, in first-writer order. A name is
     skipped when one of its writers is a scan node (`desugarMultiWriters` rejects such multi-writer
     names first, through `scanWriterConflict?`). -/
-def writerGroups (stmts : List ScanStmt) : List WriterGroup :=
-  let names := (stmts.flatMap ScanStmt.writes).eraseDups
-  names.filterMap fun nm =>
-    let writers := (List.range stmts.length).filter fun i =>
-      (stmts[i]?.map (fun sc => sc.writes.contains nm)).getD false
+def writerGroups (stmts : List ScanStmt) (idx : List (String × List Nat)) : List WriterGroup :=
+  idx.filterMap fun (nm, writers) =>
     let allPlain := writers.all fun i => match plainAt? stmts i with
       | some (.assign ..) | some (.scatter ..) => true
       | _ => false
-    if writers.length ≥ 2 && allPlain then some ⟨nm, writers⟩ else none
-
-/-- True only for the newly admitted collection surface, not legacy all-bare groups. -/
-def WriterGroup.needsB5 (g : WriterGroup) (stmts : List ScanStmt) : Bool :=
-  g.writers.length == 1 || (g.writers.filterMap (plainAt? stmts)).any fun
-    | .scatter .. => true
-    | .assign _ ls _ => slotsBecomeScatter ls
+    if writers.length ≥ 2 && allPlain then some (.ofWriters stmts nm writers) else none
 
 def Decl.tensorAxes? : Decl → Option (List AxisSpec)
   | .tensor _ ax | .typedTensor _ _ ax | .predicate _ ax
@@ -144,12 +156,9 @@ def writerGroupBasis (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
     `S[=5, b]`) are collected and publish the declared `[8, 3]` (fixtures `r1Surf`/`r2Surf` in
     `ScatterSurfaceTest`). So for such a writer the published shape depends on the writer count; this is
     the documented consequence of D5, not a defect. Every excluded case keeps today's behaviour. -/
-def boxedSingleGroups (env : DeclEnv) (pinned : Std.HashMap UID Nat) (stmts : List ScanStmt) :
-    List WriterGroup :=
-  let names := (stmts.flatMap ScanStmt.writes).eraseDups
-  names.filterMap fun nm =>
-    let writers := (List.range stmts.length).filter fun i =>
-      (stmts[i]?.map (fun sc => sc.writes.contains nm)).getD false
+def boxedSingleGroups (env : DeclEnv) (pinned : Std.HashMap UID Nat) (stmts : List ScanStmt)
+    (idx : List (String × List Nat)) : List WriterGroup :=
+  idx.filterMap fun (nm, writers) =>
     match writers, (env[nm]?).bind Decl.tensorAxes? with
     | [i], some ax =>
         let declUIDs := ax.map (·.uid)
@@ -164,7 +173,7 @@ def boxedSingleGroups (env : DeclEnv) (pinned : Std.HashMap UID Nat) (stmts : Li
               us.length == ls.length && us.length == us.eraseDups.length &&
                 !(sourceUIDs ls).any declUIDs.contains
           | _ => false
-        if boxed && collected then some ⟨nm, [i]⟩ else none
+        if boxed && collected then some (.ofWriters stmts nm [i]) else none
     | _, _ => none
 
 /-- Source geometry retained across renaming for a post-inference equality check. -/
@@ -178,8 +187,9 @@ structure CollectorShapeObligation where
 
 def collectorShapeObligations (sched : ScheduledProgram) (pinned : Std.HashMap UID Nat) :
     Except CompileError (List CollectorShapeObligation) :=
-  ((writerGroups sched.stmts ++ boxedSingleGroups sched.env pinned sched.stmts).filter
-    (·.needsB5 sched.stmts)).mapM fun g => do
+  let idx := writerIndex sched.stmts
+  ((writerGroups sched.stmts idx ++ boxedSingleGroups sched.env pinned sched.stmts idx).filter
+    (·.needsB5)).mapM fun g => do
     let boxed := match (sched.env[g.name]?).bind Decl.tensorAxes? with
       | some ax => ax.all (fun a => pinned.contains a.uid)
       | none => false
@@ -188,10 +198,17 @@ def collectorShapeObligations (sched : ScheduledProgram) (pinned : Std.HashMap U
              writers := (g.writers.filterMap (plainAt? sched.stmts)).map Stmt.slots
              boxed }
 
+/-- A group that passed `checkWriterGroup`, with what the desugar needs from the check: the group's agreed sort and its
+    coordinate basis (the declared or first-assign basis for a B5 group, writer 1's slots for a legacy all-bare group). -/
+structure CheckedWriterGroup where
+  group : WriterGroup
+  sort  : SortAlgebra
+  basis : List LHSSlot
+
 /-- Static geometry, agreed sort, then basis/rank checks for bounded scatter groups.
     Legacy all-bare groups instead retain positionwise UID agreement. -/
 def checkWriterGroup (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
-    Except CompileError SortAlgebra := do
+    Except CompileError CheckedWriterGroup := do
   let ws := g.writers.filterMap (plainAt? stmts)
   for s in ws do
     match s with
@@ -200,17 +217,17 @@ def checkWriterGroup (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
           throw (.multiWriterScatter g.name)
     | .assign _ ls _ =>
         if slotsBecomeScatter ls ||
-            (g.needsB5 stmts && ls.any (fun s => s.freeUID?.isNone)) then
+            (g.needsB5 && ls.any (fun s => s.freeUID?.isNone)) then
           throw (.multiWriterScatter g.name)
   let agreed ← match writerSort? env ws with
     | none => throw (.multiWriterAlgebra g.name)
     | some a => pure a
-  if g.needsB5 stmts then
+  if g.needsB5 then
     let basis ← writerGroupBasis env stmts g
     for s in ws do
       unless s.slots.length == basis.length do
         throw (.rankMismatch g.name basis.length s.slots.length)
-    return agreed
+    return ⟨g, agreed, basis⟩
   let first := (ws.head?.map Stmt.slots).getD []
   for (s, k) in ws.zipIdx 1 do
     let ls := s.slots
@@ -220,7 +237,7 @@ def checkWriterGroup (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
       | _, _ => throw (.writerShapeMismatch g.name k pos)
     unless ls.length == first.length do
       throw (.writerShapeMismatch g.name k (min ls.length first.length))
-  return agreed
+  return ⟨g, agreed, first⟩
 
 /-- The collector statement for `T` with `n` writers, built from the group's coordinate basis
     (writer 1's slots for a legacy all-bare group); `agg` is the group's agreed annotation. -/
@@ -244,15 +261,13 @@ def collectorStmt (nm : String) (basis : List LHSSlot) (n : Nat) (agg : AggOp) :
     (`boxedSingleGroups`) in first-writer order. -/
 def desugarMultiWriters (sched : ScheduledProgram) (pinned : Std.HashMap UID Nat := {}) :
     Except CompileError (ScheduledProgram × List String) := do
-  if let some nm := scanWriterConflict? sched.stmts then throw (.multiWriterScan nm)
-  let groups := writerGroups sched.stmts ++ boxedSingleGroups sched.env pinned sched.stmts
+  let idx := writerIndex sched.stmts
+  if let some nm := scanWriterConflict? sched.stmts idx then throw (.multiWriterScan nm)
+  let groups := writerGroups sched.stmts idx ++ boxedSingleGroups sched.env pinned sched.stmts idx
   if groups.isEmpty then return (sched, [])
-  let mut agreed : List SortAlgebra := []
-  let mut bases : List (List LHSSlot) := []
+  let mut checked : List CheckedWriterGroup := []
   for g in groups do
-    agreed := agreed ++ [← checkWriterGroup sched.env sched.stmts g]
-    bases := bases ++ [← if g.needsB5 sched.stmts then writerGroupBasis sched.env sched.stmts g
-      else pure (((g.writers.head?.bind (plainAt? sched.stmts)).map Stmt.slots).getD [])]
+    checked := checked ++ [← checkWriterGroup sched.env sched.stmts g]
   let generated := groups.flatMap fun g =>
     (List.range g.writers.length).map fun k => collectorName g.name (k + 1)
   let inventory := routeNameInventory sched
@@ -261,9 +276,9 @@ def desugarMultiWriters (sched : ScheduledProgram) (pinned : Std.HashMap UID Nat
       throw (.reservedNameCollision nm)
   -- Rename each writer in place; emit the collector right after its group's last writer.
   let stmts := sched.stmts.zipIdx.flatMap fun (sc, i) =>
-    match groups.zip (agreed.zip bases) |>.find? (fun (g, _) => g.writers.contains i) with
+    match checked.find? (fun c => c.group.writers.contains i) with
     | none => [sc]
-    | some (g, sort, basis) =>
+    | some { group := g, sort, basis } =>
         let k := g.writers.idxOf i + 1
         let renamed : ScanStmt := match sc with
           | .plain (.assign _ ls r) =>

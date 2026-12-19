@@ -78,7 +78,7 @@ def predOne : TLProgram := { one with decls := one.decls.map fun
 
 def groupsOf (p : TLProgram) : List String :=
   match scheduled p with
-  | some s => (boxedSingleGroups s.env (declaredAxisSizes s.decls) s.stmts).map (·.name)
+  | some s => (boxedSingleGroups s.env (declaredAxisSizes s.decls) s.stmts (writerIndex s.stmts)).map (·.name)
   | none => []
 
 def replaceSlot (slot : LHSSlot) (p : TLProgram) : TLProgram :=
