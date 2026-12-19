@@ -21,7 +21,7 @@
 > |---|---|---|
 > | `IndexedAffineScanCompilerCertificate{Stride,Reversal,Deep,Boundary00,Boundary02,Boundary20,Boundary22}.lean` | 7 | `stride_success`, `reversal_success`, `deep_success`, `boundary{22,20,02,00}_success` |
 > | `IndexedAffineScanCompilerCertificateShift.lean` | 1 | `shift_success` (whole staged body) |
-> | `IndexedAffineScanMixedCompilerCertificate.lean` | 2 | `mixed_success`, and `inferAxisSizesCore_of_sized` (original proof kept in a comment: its `if_pos (by simp)` step no longer elaborates) |
+> | `IndexedAffineScanMixedCompilerCertificate.lean` | 2 | `mixed_success`, and `inferAxisSizesCore_of_sized` (original proof kept in a comment: its `if_pos (by simp)` step no longer elaborates; since C11 its hypothesis `readsSized` also demands rank agreement, matching `inferAxisSizesCore`'s `inputRankMismatch`, so a revived proof must discharge that check first) |
 > | `test/Semantics/SourceRawCorrespondenceTest.lean` | 4 sites | `cbv`-computed bound proofs and `he` equalities in `interleaved_tensor`, `equal_tensor`, `formAdmitted`, `form_tensor` |
 >
 > `#audit_axioms ns` (in `test/Semantics/AxiomAudit.lean`) still rejects `sorryAx`; only `#audit_axioms ns allowing sorry` tolerates it, and
