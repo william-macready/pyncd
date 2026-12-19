@@ -4,7 +4,7 @@
     "task": "T1",
     "file": "jax_emit/EvalPlanCodegen.lean",
     "old": "    | .iverson b =>\n        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
-    "new": "    | .iverson b =>\n        unless boolean do throw (.iversonFactor nodeIndex termIndex fi)\n        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
+    "new": "    | .iverson b =>\n        unless (match semiring with | .boolean => true | _ => false) do throw (.iversonFactor nodeIndex termIndex fi)\n        let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b",
     "targets": [
       "EvalPlanCodegenTest"
     ],

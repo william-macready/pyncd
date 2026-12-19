@@ -1,5 +1,7 @@
 import LeanNCD.Eval.Plan.Adapter
 import LeanNCD.Eval.Plan.Executable
+import PyLit
+import PlanRec
 
 /-!
 # Wave C JAX code generation (`docs/superpowers/plans/2026-08-10-jax-full-affine-semantics.md`, Task 2)
@@ -132,12 +134,12 @@ inductive JaxCodegenError
   -- The scan support gate (`checkJaxScanSupport`): a scan state whose cells start at an `initValue`
   -- the active profile does not admit (`.zero` always; a `TropicalDir.initValue`, `.negInf` for max-plus
   -- and `.posInf` for min-plus, only under a tropical-admitting profile: `.maxPlus` and its superset
-  -- `.booleanReach`, which `renderScanNode` passes; the default `.realOnly` refuses both), and a scan over other
+  -- `.booleanReach`, which `lowerScanNode` passes; the default `.realOnly` refuses both), and a scan over other
   -- than exactly one history axis. Both located at the scan's outer step index (the state's index
   -- too for the first).
   | unsupportedScanState   (nodeIndex stateIndex : Nat)
   | unsupportedScanAxes    (nodeIndex : Nat)
-  -- The emitter's own backstops for a scan (`renderScanNode`). A state write's placement would land
+  -- The emitter's own backstops for a scan (`lowerScanNode`). A state write's placement would land
   -- OUTSIDE the complete state (unreachable for a `CheckedScanPlan`; the table is never emitted with
   -- such an entry), and a step-block assignment term whose context position is not exactly `#[0]`
   -- (the runtime reads stacked tables as step-major over a leading step axis).
@@ -219,47 +221,24 @@ def requireNoIverson (nodeIndex : Nat) (a : AssignPlan) : Except JaxCodegenError
 
 /-! ## 2. Deterministic Python string rendering (shared by both modes) -/
 
-/-- Python double-quoted string-literal quoting for source identifiers. -/
-def pyStrLit (s : String) : String :=
-  let escapeChar : Char → String
-    | '\\' => "\\\\"
-    | '"'  => "\\\""
-    | '\n' => "\\n"
-    | '\t' => "\\t"
-    | '\r' => "\\r"
-    | c    => String.singleton c
-  "\"" ++ String.join (s.toList.map escapeChar) ++ "\""
-
 /-- Python tuple literal for a shape, e.g. `#[2, 1]` ↦ `"(2, 1)"`, `#[2]` ↦ `"(2,)"`,
-    `#[] ↦ "()"`. The trailing comma on the singleton case is required Python tuple syntax. -/
+    `#[] ↦ "()"`. -/
 def pyShapeTuple (shape : Array Nat) : String :=
-  match shape.size with
-  | 0 => "()"
-  | 1 => s!"({shape[0]!},)"
-  | _ => "(" ++ String.intercalate ", " (shape.toList.map toString) ++ ")"
+  (PyLit.tuple (shape.toList.map fun n => .int (Int.ofNat n))).print
+
+/-- Python list literal of `Nat`s. -/
+def pyNatListLit (xs : Array Nat) : String := (PyLit.nats xs).print
 
 /-- Python list literal of `UInt64` bit patterns (`Float.toBits` payloads). -/
 def pyUInt64ListLit (xs : Array UInt64) : String :=
-  "[" ++ String.intercalate ", " (xs.toList.map toString) ++ "]"
-
-/-- Python list literal of `Nat`s. -/
-def pyNatListLit (xs : Array Nat) : String :=
-  "[" ++ String.intercalate ", " (xs.toList.map toString) ++ "]"
-
-/-- Python list literal of `Int`s (`toString` renders a leading `-`, valid Python). -/
-def pyIntListLit (xs : Array Int) : String :=
-  "[" ++ String.intercalate ", " (xs.toList.map toString) ++ "]"
-
-/-- Python list literal of booleans (`True`/`False`). -/
-def pyBoolListLit (xs : Array Bool) : String :=
-  "[" ++ String.intercalate ", " (xs.toList.map (fun b => if b then "True" else "False")) ++ "]"
+  (PyLit.list (xs.toList.map fun x => .int (Int.ofNat x.toNat))).print
 
 /-- A concrete tensor rendered as a Python dict `{"shape": (..), "bits": [..]}` — the
     dtype-preserving canonical form (`Float.toBits`, never a bare float literal). Shared
     expected-bit / input-bit rendering for the affine drivers. -/
 def pyTensorEntry (t : DenseTensor) : String :=
-  "{\"shape\": " ++ pyShapeTuple t.shape.toArray ++
-  ", \"bits\": " ++ pyUInt64ListLit (t.data.map Float.toBits) ++ "}"
+  (PyLit.dict [("shape", .tuple (t.shape.map fun n => .int (Int.ofNat n))),
+    ("bits", .list (t.data.toList.map fun x => .int (Int.ofNat (Float.toBits x).toNat)))]).print
 
 /-! ## 3. `einsumOnly`: projection-row recognition and subscript construction -/
 
@@ -541,63 +520,63 @@ private def stateInitMarker : StateInit → String
   | .negInf => "neg_inf"
   | .posInf => "pos_inf"
 
-/-- PRIVATE (Task 4.5): emits one factor's gather semantics; reachable only behind
-    `renderAffineNode`'s contextual support gate. A unary read adds a trailing `"unary"` key (the
-    runtime applies it AFTER the zero-pad mask, as Dense does); a plain read's record is unchanged.
-    `tropical` (a `TropicalDir` node) adds the cast metadata; the cast VALUES come from the node's
-    `algebra` key at runtime. -/
-private def renderAffineFactor (iterationShape : Array Nat) (f : ReadPlan)
-    (tropical : Bool := false) (boolean : Bool := false) : String :=
-  let (idxs, masks) := buildFactorTable iterationShape f
-  let unaryStr := match f.unary with
-    | none => ""
-    | some op => ", \"unary\": " ++ pyStrLit (unaryOpName op)
-  "{\"source_slot\": " ++ toString f.sourceSlot ++
-  ", \"safe_index\": " ++ pyNatListLit idxs ++
-  ", \"mask\": " ++ pyBoolListLit masks ++ unaryStr ++
-  (if tropical then ", \"tag\": \"read\", \"bool_to_tropical\": " ++
-    (if f.boolToTropical then "True" else "False") ++
-    ", \"real_to_bool\": False"
-  else if boolean then ", \"tag\": \"read\", \"real_to_bool\": False" else "") ++ "}"
+/-- The semiring an assignment computes in: the one classification of its `algebra` that every record
+    key below reads. A tropical direction takes precedence over the Boolean algebra. -/
+private inductive Semiring where
+  | real
+  | tropical (d : TropicalDir)
+  | boolean
 
-/-- PRIVATE (Task 4.5): emits one term's semantics; same gate. An Iverson factor lowers to its static
+private def semiringOf (a : AssignPlan) : Semiring :=
+  match TropicalDir.ofAlgebra? a.algebra with
+  | some d => .tropical d
+  | none => if a.algebra == admittedAlgebraBool then .boolean else .real
+
+/-- PRIVATE (Task 4.5): lowers one factor's gather semantics; reachable only behind
+    `lowerAffineNode`'s contextual support gate. A unary read adds a trailing `"unary"` key (the
+    runtime applies it AFTER the zero-pad mask, as Dense does); a plain read's record is unchanged.
+    A tropical node adds the cast metadata; the cast VALUES come from the node's `algebra` key at
+    runtime. -/
+private def lowerAffineFactor (iterationShape : Array Nat) (f : ReadPlan) (semiring : Semiring) :
+    FactorRec :=
+  let (idxs, masks) := buildFactorTable iterationShape f
+  .read f.sourceSlot idxs masks (f.unary.map unaryOpName)
+    (match semiring with
+    | .real => none
+    | .tropical _ => some (.tropical f.boolToTropical)
+    | .boolean => some .boolean)
+
+/-- PRIVATE (Task 4.5): lowers one term's semantics; same gate. An Iverson factor lowers to its static
     include table in every admitted algebra (real sum-product, tropical, Boolean): the runtime folds
     `where(include, factor, reduce_id)`, i.e. guard-false contributions are evaluated and annihilated.
     (The einsum candidate path still refuses Iverson through `requireNoIverson`.) -/
-private def renderAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (tropical : Bool := false)
-    (boolean : Bool := false) : Except JaxCodegenError String := do
-  let mut facStrs : Array String := #[]
+private def lowerAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (semiring : Semiring) :
+    Except JaxCodegenError TermRec := do
+  let mut facs : Array FactorRec := #[]
   for h : fi in [0 : t.factors.size] do
     match t.factors[fi] with
     | .iverson b =>
         let inc ← iversonIncludeTable nodeIndex termIndex fi t.iterationShape b
-        facStrs := facStrs.push ("{\"tag\": \"iverson\", \"include\": " ++ pyNatListLit inc ++ "}")
-    | .read f => facStrs := facStrs.push (renderAffineFactor t.iterationShape f tropical boolean)
-  let facs := String.intercalate ", " facStrs.toList
-  return "{\"iteration_shape\": " ++ pyNatListLit t.iterationShape ++
-    ", \"output_pos\": " ++ pyNatListLit t.outputPos ++
-    ", \"reduction_pos\": " ++ pyNatListLit t.reductionPos ++
-    ", \"factors\": [" ++ facs ++ "]}"
+        facs := facs.push (.iverson inc)
+    | .read f => facs := facs.push (lowerAffineFactor t.iterationShape f semiring)
+  return { iterationShape := t.iterationShape, outputPos := t.outputPos,
+           reductionPos := t.reductionPos, factors := facs }
 
-/-- The compute-half fields of one node record (`"dest"`, `"output_shape"`, `"terms"`), without the
-    braces: shared by an assignment node and a scatter node, whose compute half is an `AssignPlan`
-    rendered by exactly the same tables. PRIVATE and gate-free: every caller has already applied its
+/-- The compute half of one node record (`"dest"`, `"output_shape"`, `"terms"`, and the semiring
+    markers): shared by an assignment node and a scatter node, whose compute half is an `AssignPlan`
+    lowered by exactly the same tables. PRIVATE and gate-free: every caller has already applied its
     own support gate (`requireJaxSupport` / `requireJaxScatterSupport`). -/
-private def renderAffineFields (nodeIndex : Nat) (a : AssignPlan) : Except JaxCodegenError String := do
-  let tropical := TropicalDir.ofAlgebra? a.algebra
-  let boolean := a.algebra == admittedAlgebraBool
-  let mut termStrs : Array String := #[]
+private def lowerAffineFields (nodeIndex : Nat) (a : AssignPlan) :
+    Except JaxCodegenError AssignRec := do
+  let semiring := semiringOf a
+  let mut terms : Array TermRec := #[]
   for h : ti in [0 : a.terms.size] do
-    termStrs := termStrs.push (← renderAffineTerm nodeIndex ti a.terms[ti] tropical.isSome boolean)
-  let terms := String.intercalate ", " termStrs.toList
-  return "\"dest\": " ++ toString a.destinationSlot ++
-    ", \"output_shape\": " ++ pyNatListLit a.outputShape ++
-    ", \"terms\": [" ++ terms ++ "]" ++
-    (match tropical with
-    | some d => ", \"algebra\": " ++ pyStrLit (tropicalAlgebraTag d) ++
-        ", \"semantics\": " ++ pyStrLit (tropicalSemantics d)
-    | none =>
-      if boolean then ", \"algebra\": \"boolean\", \"semantics\": \"ordered_boolean_v1\"" else "")
+    terms := terms.push (← lowerAffineTerm nodeIndex ti a.terms[ti] semiring)
+  return { dest := a.destinationSlot, outputShape := a.outputShape, terms,
+           semiring := match semiring with
+             | .real => none
+             | .tropical d => some (tropicalAlgebraTag d, tropicalSemantics d)
+             | .boolean => some ("boolean", "ordered_boolean_v1") }
 
 /-- The scatter counterpart of `requireJaxSupport` (`checkJaxScatterSupport` in `Executable.lean`):
     the scatter checker is re-run under `sigs`, then the one JAX support policy grades the compute
@@ -620,26 +599,24 @@ def buildScatterPlacement (nodeIndex : Nat) (s : ScatterPlan) :
   (scatterPlacementIndices s).mapError fun (dc, sc) =>
     .scatterPlacementOutOfRange nodeIndex dc sc
 
-/-- The gate-free scatter record shared by an outer scatter (`renderScatterNode`) and a scan block's
-    scratch scatter (`renderScanBlockNodes`, which appends `extra`, its `"context_pos"` field). The
+/-- The gate-free scatter record shared by an outer scatter (`lowerScatterNode`) and a scan block's
+    scratch scatter (`lowerScanBlockNodes`, which sets `stepContext`, its `"context_pos"` field). The
     placement table is context-free: the placement map's domain is the SOURCE coordinate only. -/
-private def renderScatterRecord (nodeIndex : Nat) (s : ScatterPlan) (extra : String := "") :
-    Except JaxCodegenError String := do
+private def lowerScatterRecord (nodeIndex : Nat) (s : ScatterPlan) (stepContext : Bool := false) :
+    Except JaxCodegenError NodeRec := do
   let idxs ← buildScatterPlacement nodeIndex s
-  return "{\"kind\": \"scatter\", " ++ (← renderAffineFields nodeIndex s.compute) ++
-    ", \"dest_shape\": " ++ pyNatListLit s.destShape ++
-    ", \"dest_flat_index\": " ++ pyNatListLit idxs ++ extra ++ "}"
+  return .scatter (← lowerAffineFields nodeIndex s.compute) s.destShape idxs stepContext
 
 /-- One scatter node's static record: `"kind": "scatter"`, the compute half's fields (so the runtime
     evaluates the SOURCE-shaped tensor with the unchanged assignment machinery), `"dest_shape"`, and
     `"dest_flat_index"` — one entry per source coordinate in worker order. No fill or collision
     policy is emitted: like the worker, the runtime starts from the compute half's `reduceId` (its
     algebra's `0_K`: 0, `-inf`, `+inf` or `false`) and folds each write with that `reduceOp`, in
-    table order. PRIVATE: reached only through `renderAffineNodesArray`, after the support gate. -/
-private def renderScatterNode (sigs : Array TensorSignature) (nodeIndex : Nat)
-    (checked : CheckedScatterPlan) : Except JaxCodegenError String := do
+    table order. PRIVATE: reached only through `lowerPlanNodes`, after the support gate. -/
+private def lowerScatterNode (sigs : Array TensorSignature) (nodeIndex : Nat)
+    (checked : CheckedScatterPlan) : Except JaxCodegenError NodeRec := do
   requireJaxScatterSupport sigs nodeIndex checked
-  renderScatterRecord nodeIndex checked.plan
+  lowerScatterRecord nodeIndex checked.plan
 
 /-- The name the Python runtime dispatches a pointwise function on. -/
 def pointwiseFnName : PointwiseFn → String
@@ -665,12 +642,9 @@ def buildAxiswiseInclude (nodeIndex : Nat) (a : RawAxiswisePlan)
 
 /-- One pointwise node's static record: `"source"`/`"dest"` slots, the (shape-preserving) `"shape"`,
     and the function name. No support gate: the evidence's own checker (`checkPlan` under the very
-    `tensorSigs` this renderer reads) is the only authority — see `renderAffineNodesArray`. -/
-private def renderPointwiseNode (p : CheckedPointwisePlan) : String :=
-  "{\"kind\": \"pointwise\", \"source\": " ++ toString p.raw.sourceSlot ++
-    ", \"dest\": " ++ toString p.raw.destinationSlot ++
-    ", \"shape\": " ++ pyNatListLit p.raw.shape ++
-    ", \"fn\": " ++ pyStrLit (pointwiseFnName p.raw.fn) ++ "}"
+    `tensorSigs` this renderer reads) is the only authority — see `lowerPlanNodes`. -/
+private def lowerPointwiseNode (p : CheckedPointwisePlan) : NodeRec :=
+  .pointwise p.raw.sourceSlot p.raw.destinationSlot p.raw.shape (pointwiseFnName p.raw.fn)
 
 /-- One axiswise node's static record: as pointwise plus `"axis_pos"`, and, for a MASKED step only, the
     `"include"` table (`buildAxiswiseInclude`); an unmasked step omits the key (all included). A
@@ -678,34 +652,26 @@ private def renderPointwiseNode (p : CheckedPointwisePlan) : String :=
     `"mask_context_rank": n` right after `"include"`, and its table is stacked step-major
     (`steps × prod(shape)` entries); the runtime slices row `r` per step and refuses the marker outside
     a step block. A rank-0 record has no marker and is byte-identical to the pre-slice text. -/
-private def renderAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
+private def lowerAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
     (stepCtxs : Option (List (List Int)) := none) :
-    Except JaxCodegenError String := do
+    Except JaxCodegenError NodeRec := do
   let inc ← buildAxiswiseInclude nodeIndex a.raw stepCtxs
-  let incStr := match inc with
-    | none => ""
-    | some t => ", \"include\": " ++ pyNatListLit t ++
-        (if a.raw.maskContextRank == 0 then ""
-         else ", \"mask_context_rank\": " ++ toString a.raw.maskContextRank)
-  return "{\"kind\": \"axiswise\", \"source\": " ++ toString a.raw.sourceSlot ++
-    ", \"dest\": " ++ toString a.raw.destinationSlot ++
-    ", \"shape\": " ++ pyNatListLit a.raw.shape ++
-    ", \"axis_pos\": " ++ toString a.raw.axisPos ++
-    ", \"fn\": " ++ pyStrLit (axiswiseFnName a.raw.fn) ++ incStr ++ "}"
+  return .axiswise a.raw.sourceSlot a.raw.destinationSlot a.raw.shape a.raw.axisPos
+    (axiswiseFnName a.raw.fn) inc a.raw.maskContextRank
 
 /-- One assignment node's static data: destination slot, output shape, and every term's precomputed
     tables in checked term-array order. Lowers an Iverson factor to its include table in any algebra
-    (via `renderAffineTerm`); only the einsum candidate path refuses it.
+    (via `lowerAffineTerm`); only the einsum candidate path refuses it.
 
     PRIVATE (Task 4.5), and the single contextual gate of the whole `affineReference` mode: every
     public affine emitter — both plan renderers and the standalone `renderAffineAssign` — reaches a
     node only through here, so `requireJaxSupport` is applied exactly once per node, under the
     table that entry point established (derived for a plan, explicit for a standalone call). It is
     also the only caller that opts in to an inline unary read (`allowUnary := true`). -/
-private def renderAffineNode (sigs : Array TensorSignature) (nodeIndex : Nat)
-    (checked : CheckedAssignPlan) : Except JaxCodegenError String := do
+private def lowerAffineNode (sigs : Array TensorSignature) (nodeIndex : Nat)
+    (checked : CheckedAssignPlan) : Except JaxCodegenError NodeRec := do
   requireJaxSupport sigs nodeIndex checked (allowUnary := true) (profile := .booleanReach)
-  return "{" ++ (← renderAffineFields nodeIndex checked.plan) ++ "}"
+  return .assign (← lowerAffineFields nodeIndex checked.plan) false
 
 /-- A scan write's static placement table (`scanWriteIndices`, `Tables.lean`, which owns the order,
     the `commitWrite` composition and the per-slice injectivity rule). An out-of-range placement is
@@ -719,63 +685,62 @@ def buildScanWriteIndex (nodeIndex stateIndex : Nat) (stateShape outShape : List
     | .outOfRange coord => .scanWriteOutOfRange nodeIndex stateIndex coord
     | .collision flat => .scanWriteCollision nodeIndex stateIndex flat
 
-/-- The node records of one scan block, in block-step order. Assignments render through the SAME
-    `renderAffineFields` path as an outer assignment (gate-free: `checkJaxScanSupport` already ran);
+/-- The node records of one scan block, in block-step order. Assignments lower through the SAME
+    `lowerAffineFields` path as an outer assignment (gate-free: `checkJaxScanSupport` already ran);
     a STEP block assignment additionally carries `"context_pos": [0]` and must in fact have every
     term bound to the one step axis at iteration position `0`, else the located `scanContextPos`
     (the runtime reads a stacked table as step-major, which holds only for that layout).
     Pointwise/axiswise steps render as at the outer level, except that a STEP block (`stepCtxs = some
     ctxs`, the scan's step contexts in step order; `none` for the base block) hands `ctxs` to an
-    axiswise step, so a step-aware mask renders its stacked include table (`renderAxiswiseNode`).
-    A scratch scatter renders as the outer scatter record (`renderScatterRecord`: compute half plus
+    axiswise step, so a step-aware mask lowers its stacked include table (`lowerAxiswiseNode`).
+    A scratch scatter lowers as the outer scatter record (`lowerScatterRecord`: compute half plus
     its static `dest_flat_index` placement table); in a STEP block its compute half also carries
     `"context_pos": [0]` (the same `ctxField` check as a step assignment). The scatter case is
     admitted only after `checkJaxScanSupport`. -/
-private def renderScanBlockNodes (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
-    (ev : CheckedPlanBlock) : Except JaxCodegenError (Array String) := do
+private def lowerScanBlockNodes (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
+    (ev : CheckedPlanBlock) : Except JaxCodegenError (Array NodeRec) := do
   -- a STEP block's assignment or scatter compute half: every term at context position `0`.
-  let ctxField (a : AssignPlan) : Except JaxCodegenError String := do
-    if stepCtxs.isNone then return ""
+  let ctxField (a : AssignPlan) : Except JaxCodegenError Bool := do
+    if stepCtxs.isNone then return false
     for h : ti in [0 : a.terms.size] do
       unless a.terms[ti].contextPos == #[0] do
         throw (.scanContextPos nodeIndex ti a.terms[ti].contextPos)
-    return ", \"context_pos\": [0]"
-  let mut nodes : Array String := #[]
+    return true
+  let mut nodes : Array NodeRec := #[]
   for e in ev.checkedNodes do
     match e with
     | .assign a =>
-        nodes := nodes.push ("{" ++ (← renderAffineFields nodeIndex a.plan) ++ (← ctxField a.plan) ++ "}")
-    | .pointwise p => nodes := nodes.push (renderPointwiseNode p)
-    | .axiswise a => nodes := nodes.push (← renderAxiswiseNode nodeIndex a stepCtxs)
+        nodes := nodes.push (.assign (← lowerAffineFields nodeIndex a.plan) (← ctxField a.plan))
+    | .pointwise p => nodes := nodes.push (lowerPointwiseNode p)
+    | .axiswise a => nodes := nodes.push (← lowerAxiswiseNode nodeIndex a stepCtxs)
     -- a scratch scatter: the outer scatter record, gated by `checkJaxScanSupport`.
-    | .scatter s => nodes := nodes.push (← renderScatterRecord nodeIndex s.plan (← ctxField s.plan.compute))
+    | .scatter s => nodes := nodes.push (← lowerScatterRecord nodeIndex s.plan (← ctxField s.plan.compute))
   return nodes
 
-private def renderScanBlock (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
-    (block : RawPlanBlock) (ev : CheckedPlanBlock) : Except JaxCodegenError String := do
-  let nodes ← renderScanBlockNodes nodeIndex stepCtxs ev
-  return "{\"num_slots\": " ++ toString block.tensorSigs.size ++
-    ", \"input_slots\": " ++ pyNatListLit block.inputs ++
-    ", \"nodes\": [" ++ String.intercalate ", " nodes.toList ++ "]}"
+private def lowerScanBlock (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
+    (block : RawPlanBlock) (ev : CheckedPlanBlock) :
+    Except JaxCodegenError (Block NodeRec) := do
+  return { numSlots := block.tensorSigs.size, inputSlots := block.inputs,
+           nodes := ← lowerScanBlockNodes nodeIndex stepCtxs ev }
 
-private def renderScanCapture (c : BlockCapture) : String :=
-  match c.source with
-  | .external o => "{\"input_slot\": " ++ toString c.inputSlot ++ ", \"external\": " ++ toString o ++ "}"
-  | .state i => "{\"input_slot\": " ++ toString c.inputSlot ++ ", \"state\": " ++ toString i ++ "}"
+private def lowerScanCapture (c : BlockCapture) : CaptureRec :=
+  { inputSlot := c.inputSlot
+    source := match c.source with
+      | .external o => .external o
+      | .state i => .state i }
 
-private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
+private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     (block : RawPlanBlock) (ws : Array StateWriteMap) (ctxs : List (List Int)) :
-    Except JaxCodegenError String := do
-  let mut out : Array String := #[]
+    Except JaxCodegenError (Array WriteRec) := do
+  let mut out : Array WriteRec := #[]
   for w in ws do
     let some outSig := block.tensorSigs[w.outputSlot]?
       | throw (.invalidSignatureContext nodeIndex (.slotOutOfRange w.outputSlot block.tensorSigs.size))
     let some stShape := stateShapes[w.stateIndex]?
       | throw (.invalidSignatureContext nodeIndex (.slotOutOfRange w.stateIndex stateShapes.size))
     let idxs ← buildScanWriteIndex nodeIndex w.stateIndex stShape.toList outSig.shape.toList w ctxs
-    out := out.push ("{\"output_slot\": " ++ toString w.outputSlot ++ ", \"state\": " ++
-      toString w.stateIndex ++ ", \"index\": " ++ pyNatListLit idxs ++ "}")
-  return "[" ++ String.intercalate ", " out.toList ++ "]"
+    out := out.push { outputSlot := w.outputSlot, state := w.stateIndex, index := idxs }
+  return out
 
 /-- One scan node's static record (the `affineReference` scan lowering). Gated by
     `checkJaxScanSupport` first. Record format, a contract with the Python runtime (one record per
@@ -849,7 +814,7 @@ private def renderScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     table of a step-block factor is STACKED, step-major: entry `r * local + j` is the lookup at
     step `r`, local iteration coordinate `j`, `local = prod(iteration_shape[1:])`. Dtype is not
     emitted (the caller supplies it, as for every other node). -/
-def renderScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCodegenError String := do
+def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCodegenError ScanRec := do
   match checkJaxScanSupport nodeIndex checked (profile := .booleanReach) with
   | .ok _ => pure ()
   | .error e => throw (codegenErrorOfSupport e)
@@ -861,77 +826,74 @@ def renderScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCod
     stateShapes := stateShapes.push sig.shape
   let stepCtxs := (List.range (mixedRadixDomainSize checked.stepExtents)).map fun r =>
     (mixedRadixUnrank checked.stepExtents r).toList.map Int.ofNat
-  let base ← renderScanBlock nodeIndex none raw.baseBlock checked.checkedBase
-  let step ← renderScanBlock nodeIndex (some stepCtxs) raw.stepBlock checked.checkedStep
-  let baseWrites ← renderScanWrites nodeIndex stateShapes raw.baseBlock raw.baseWrites [[]]
-  let stepWrites ← renderScanWrites nodeIndex stateShapes raw.stepBlock raw.stepWrites stepCtxs
-  let caps (cs : Array BlockCapture) := "[" ++ String.intercalate ", " (cs.toList.map renderScanCapture) ++ "]"
+  let base ← lowerScanBlock nodeIndex none raw.baseBlock checked.checkedBase
+  let step ← lowerScanBlock nodeIndex (some stepCtxs) raw.stepBlock checked.checkedStep
+  let baseWrites ← lowerScanWrites nodeIndex stateShapes raw.baseBlock raw.baseWrites [[]]
+  let stepWrites ← lowerScanWrites nodeIndex stateShapes raw.stepBlock raw.stepWrites stepCtxs
   let nonZeroInit := raw.states.any (fun st => st.initValue != .zero)
-  return "{\"kind\": \"scan\", \"dests\": " ++ pyNatListLit (raw.states.map (·.destSlot)) ++
-    ", \"state_shapes\": [" ++ String.intercalate ", " (stateShapes.toList.map pyNatListLit) ++ "]" ++
-    (if nonZeroInit then ", \"state_init\": [" ++ String.intercalate ", " (raw.states.toList.map fun st =>
-      pyStrLit (stateInitMarker st.initValue)) ++
-      "], \"semantics\": \"ordered_scan_v1\"" else "") ++
-    ", \"step_count\": " ++ toString (mixedRadixDomainSize checked.stepExtents) ++
-    ", \"base\": " ++ base ++ ", \"base_captures\": " ++ caps raw.baseCaptures ++
-    ", \"base_writes\": " ++ baseWrites ++
-    ", \"step\": " ++ step ++ ", \"step_captures\": " ++ caps raw.stepCaptures ++
-    ", \"step_writes\": " ++ stepWrites ++ "}"
+  return { dests := raw.states.map (·.destSlot), stateShapes
+           stateInit := if nonZeroInit then some (raw.states.map fun st => stateInitMarker st.initValue)
+             else none
+           stepCount := mixedRadixDomainSize checked.stepExtents
+           base, baseCaptures := raw.baseCaptures.map lowerScanCapture, baseWrites
+           step, stepCaptures := raw.stepCaptures.map lowerScanCapture, stepWrites }
+
+/-- `lowerScanNode`, printed: the text of one scan node's record. -/
+def renderScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCodegenError String := do
+  return (← lowerScanNode nodeIndex checked).encode.print
 
 /-- Every checked node in graph order (`checkedNodes` order is exactly raw-graph order, by
-    `checkPlan`'s construction). Supported assignments pass `renderAffineNode`'s semantic gate; a
+    `checkPlan`'s construction). Supported assignments pass `lowerAffineNode`'s semantic gate; a
     `.scatter` node passes `requireJaxScatterSupport` (its compute half graded by the same policy)
-    and renders as a source-driven record (`renderScatterNode`: compute fields + `dest_shape` + the
+    and renders as a source-driven record (`lowerScatterNode`: compute fields + `dest_shape` + the
     static `dest_flat_index` placement table, ordered mode); a `.pointwise`/`.axiswise` node renders
-    as a gate-free record (`renderPointwiseNode`/`renderAxiswiseNode`: slots, shape, function name,
+    as a gate-free record (`lowerPointwiseNode`/`lowerAxiswiseNode`: slots, shape, function name,
     and for a masked axiswise step the static `include` table — the checker that produced the
     evidence already ran under this very `tensorSigs`, so a re-run would add nothing); a `.scan` node
-    renders as ONE record (`renderScanNode`, behind `checkJaxScanSupport`): a scan the gate refuses
+    renders as ONE record (`lowerScanNode`, behind `checkJaxScanSupport`): a scan the gate refuses
     fails with that located error. `einsumOnly`, both candidate conversions and the evidence path
     keep rejecting a scan with `unsupportedStep`. -/
-private def renderAffineNodesArray (c : CheckedEvalPlan) : Except JaxCodegenError String := do
+private def lowerPlanNodes (c : CheckedEvalPlan) : Except JaxCodegenError (Block PlanNode) := do
   let sigs := c.raw.tensorSigs
-  let mut entries : Array String := #[]
+  let mut entries : Array PlanNode := #[]
   for h : ni in [0 : c.checkedNodes.size] do
     match c.checkedNodes[ni] with
-    | .assign a => entries := entries.push (← renderAffineNode sigs ni a)
-    | .scatter s => entries := entries.push (← renderScatterNode sigs ni s)
-    | .pointwise p => entries := entries.push (renderPointwiseNode p)
-    | .axiswise a => entries := entries.push (← renderAxiswiseNode ni a)
-    | .scan sc => entries := entries.push (← renderScanNode ni sc)
-  return "[" ++ String.intercalate ", " entries.toList ++ "]"
-
-private def renderBindingList (bs : Array SlotBinding) : String :=
-  "[" ++ String.intercalate ", "
-    (bs.toList.map (fun b => "(" ++ pyStrLit b.name ++ ", " ++ toString b.slot ++ ")")) ++ "]"
+    | .assign a => entries := entries.push (.node (← lowerAffineNode sigs ni a))
+    | .scatter s => entries := entries.push (.node (← lowerScatterNode sigs ni s))
+    | .pointwise p => entries := entries.push (.node (lowerPointwiseNode p))
+    | .axiswise a => entries := entries.push (.node (← lowerAxiswiseNode ni a))
+    | .scan sc => entries := entries.push (.scan (← lowerScanNode ni sc))
+  return { numSlots := sigs.size, inputSlots := c.raw.inputSlots, nodes := entries }
 
 /-- Positional `CheckedEvalPlan` static plan data: slot count, ordered input slots, and every
     checked node's affine tables. The complete-graph boundary. -/
-def renderAffinePlanPositional (c : CheckedEvalPlan) : Except JaxCodegenError String := do
+def lowerAffinePlanPositional (c : CheckedEvalPlan) : Except JaxCodegenError PlanRec := do
   -- Plan-level storage gate, before node iteration. One of the two entries here with no
   -- pre-existing check of its own to race against.
   requireModeStorage .affineReference c.storageKind
-  let nodes ← renderAffineNodesArray c
-  return "{\"num_slots\": " ++ toString c.raw.tensorSigs.size ++
-    ", \"input_slots\": " ++ pyNatListLit c.raw.inputSlots ++
-    ", \"nodes\": " ++ nodes ++ "}"
+  return { block := ← lowerPlanNodes c, bindings := none }
 
 /-- Named `PreparedPlan` static plan data: the positional plan plus its source-name bindings
     (`requiredInputs` in `inputSlots` order, `materializedNames` in schedule order). The
     source/corpus boundary. -/
-def renderAffinePlanNamed (plan : PreparedPlan) : Except JaxCodegenError String := do
+def lowerAffinePlanNamed (plan : PreparedPlan) : Except JaxCodegenError PlanRec := do
   -- Plan-level storage gate, before prepared-binding validation and before node iteration.
   requireModeStorage .affineReference plan.plan.storageKind
   let checked ← match checkPreparedBindings plan with
     | .ok checked => pure checked
     | .error e => throw (.invalidBindings e)
-  let c := plan.plan
-  let nodes ← renderAffineNodesArray c
-  return "{\"num_slots\": " ++ toString c.raw.tensorSigs.size ++
-    ", \"input_slots\": " ++ pyNatListLit c.raw.inputSlots ++
-    ", \"required_inputs\": " ++ renderBindingList checked.requiredInputs.bindings ++
-    ", \"materialized\": " ++ renderBindingList checked.materializedBindings ++
-    ", \"nodes\": " ++ nodes ++ "}"
+  let binding (b : SlotBinding) : String × Nat := (b.name, b.slot)
+  return { block := ← lowerPlanNodes plan.plan
+           bindings := some (checked.requiredInputs.bindings.map binding,
+             checked.materializedBindings.map binding) }
+
+/-- `lowerAffinePlanPositional`, printed. -/
+def renderAffinePlanPositional (c : CheckedEvalPlan) : Except JaxCodegenError String := do
+  return (← lowerAffinePlanPositional c).encode.print
+
+/-- `lowerAffinePlanNamed`, printed. -/
+def renderAffinePlanNamed (plan : PreparedPlan) : Except JaxCodegenError String := do
+  return (← lowerAffinePlanNamed plan).encode.print
 
 /-- Positional single `CheckedAssignPlan` static data (one node, no synthetic graph or source
     names). Its runtime call accepts a positional store and returns one result tensor, directly
@@ -940,16 +902,16 @@ def renderAffinePlanNamed (plan : PreparedPlan) : Except JaxCodegenError String 
 
     Standalone, so it takes the complete signature table explicitly (Task 4.5): that table is this
     call's semantic authority, re-established through `checkAssign` and then the support policy by
-    `renderAffineNode`'s gate. -/
+    `lowerAffineNode`'s gate. -/
 def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
-    Except JaxCodegenError String :=
-  renderAffineNode sigs 0 c
+    Except JaxCodegenError String := do
+  return (← lowerAffineNode sigs 0 c).encode.print
 
 /-- Check, Dense-run, and render one checked-assignment fixture as a `FIXTURES`-list entry. Its
     existing `sigs` argument is now that fixture's explicit semantic authority (Task 4.5): the same
     table checks the assignment and gates its rendering, so a Boolean-source or otherwise
     unsupported fixture fails loud here instead of producing Python. "Unsupported" is the
-    `affineReference` policy (`renderAffineNode` runs `requireJaxSupport` under the `.booleanReach`
+    `affineReference` policy (`lowerAffineNode` runs `requireJaxSupport` under the `.booleanReach`
     profile): a real source in a Boolean
     statement or a contextual assignment is refused, but a max-plus or min-plus assignment and its
     Boolean-source reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors
@@ -1003,7 +965,7 @@ function's own doc comment for the two Task 5 signature/scope rulings this refle
 -/
 
 /-- Convert `affineReference` lowering to `OrderedAffineTableKernelCandidate`: reuse
-    `buildFactorTable` (§6, the exact primitive `renderAffineFactor` already calls) to compute each
+    `buildFactorTable` (§6, the exact primitive `lowerAffineFactor` already calls) to compute each
     factor's safe-index/validity-mask table, one table array per term (outer), one table per factor
     within that term (inner) — matching `tables`'s documented "one per term, then per factor" shape.
 
@@ -1111,7 +1073,7 @@ def lowerCheckPlanToCandidate (plan : PreparedPlan) :
     -- A scatter stays refused HERE (the evidence path): there is no `JaxKernelCandidate` shape a
     -- placement map fits into, so handing this loop `s.compute` — the one thing here that IS a
     -- checked assignment — would build a kernel for the source-shaped compute result and stamp it
-    -- with this step's index. The RENDERING path (`renderAffineNodesArray`) does admit a scatter;
+    -- with this step's index. The RENDERING path (`lowerPlanNodes`) does admit a scatter;
     -- it carries no `ExecutionEvidence`.
     | .scatter _ | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)
   return { source := plan, steps

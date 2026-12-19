@@ -18,8 +18,8 @@ namespace ScanAffineEmitTest
 
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
 open JaxBridge
--- `renderScanBlockNodes` is private to the generator; pin (a) below needs the per-block node array.
-open private renderScanBlockNodes from EvalPlanCodegen
+-- `lowerScanBlockNodes` is private to the generator; pin (a) below needs the per-block node array.
+open private lowerScanBlockNodes from EvalPlanCodegen
 
 def zeros (shape : List Nat) : DenseTensor :=
   ⟨shape, Array.replicate (shape.foldl (· * ·) 1) 0.0⟩
@@ -94,11 +94,11 @@ def has (s sub : String) : Bool := (s.splitOn sub).length > 1
 -- (a) one node record per block step, in both blocks, and every record appears in the scan record.
 #guard withScan fun i c =>
   let r := rendered i c
-  (match renderScanBlockNodes i none c.checkedBase with
-    | .ok ns => ns.size == c.raw.baseBlock.steps.size && ns.all (has r)
+  (match lowerScanBlockNodes i none c.checkedBase with
+    | .ok ns => ns.size == c.raw.baseBlock.steps.size && ns.all (fun n => has r n.encode.print)
     | .error _ => false) &&
-  (match renderScanBlockNodes i (some [[0], [1]]) c.checkedStep with
-    | .ok ns => ns.size == c.raw.stepBlock.steps.size && ns.size > 1 && ns.all (has r)
+  (match lowerScanBlockNodes i (some [[0], [1]]) c.checkedStep with
+    | .ok ns => ns.size == c.raw.stepBlock.steps.size && ns.size > 1 && ns.all (fun n => has r n.encode.print)
     | .error _ => false)
 
 -- (b) write index tables: state `H[q, m, l]` of shape `[3, 4, 3]`. The step write sends the layer

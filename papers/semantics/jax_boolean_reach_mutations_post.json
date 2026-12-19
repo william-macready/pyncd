@@ -82,8 +82,8 @@
   "label": "BR-T2-NO-BOOLEAN-NODE-META",
   "task": "T2",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "    | none =>\n      if boolean then \", \\\"algebra\\\": \\\"boolean\\\", \\\"semantics\\\": \\\"ordered_boolean_v1\\\"\" else \"\")",
-  "new": "    | none =>\n      \"\")",
+  "old": "             | .boolean => some (\"boolean\", \"ordered_boolean_v1\") }",
+  "new": "             | .boolean => none }",
   "targets": [
    "JaxEmit"
   ],
@@ -95,8 +95,8 @@
   "label": "BR-T2-NO-BOOLEAN-READ-TAG",
   "task": "T2",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "  else if boolean then \", \\\"tag\\\": \\\"read\\\", \\\"real_to_bool\\\": False\" else \"\") ++ \"}\"",
-  "new": "  else \"\") ++ \"}\"",
+  "old": "    | .boolean => some .boolean)",
+  "new": "    | .boolean => none)",
   "targets": [
    "JaxEmit"
   ],
@@ -108,8 +108,8 @@
   "label": "BR-T2-IVERSON-ADMITTED-EVERYWHERE",
   "task": "T2",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "a.terms[ti] tropical.isSome boolean)",
-  "new": "a.terms[ti] tropical.isSome true)",
+  "old": "(← lowerAffineTerm nodeIndex ti a.terms[ti] semiring)",
+  "new": "(← lowerAffineTerm nodeIndex ti a.terms[ti] .boolean)",
   "targets": [
    "JaxEmit"
   ],
