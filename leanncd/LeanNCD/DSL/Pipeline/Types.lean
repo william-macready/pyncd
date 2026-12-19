@@ -11,12 +11,34 @@ open Std
 -- `ScheduledValidation → Structural → Eval.Contract` cycle, since removed). They are re-exported here by
 -- this module's `import LeanNCD.DSL.Ast`; every caller's spelling is unchanged.
 
-/-- A statement after finalizeScans grouped iterAt/iterNext pairs into Scan nodes.
-    The trailing `Bool` on `scan` is the ScanAffine flag. -/
+/-- One scan node: the base statements (the `iterAt` cases) and the recurrence body (state recurrences and the per-step
+    intermediates they read, in source order) over the axes `axes` (step slot order). `name` is the first body (else
+    base) statement's tensor, `isAffine` the ScanAffine flag (Prop 8.7). A step's role is not stored: it is its own
+    shape (a state recurrence has an `iterNext` slot, an intermediate has no iteration slot), and the state NAMES are
+    `ScanNode.stateNames`, the one definition both backends read. -/
+structure ScanNode where
+  name     : String
+  axes     : List AxisSpec
+  base     : List Stmt
+  recur    : List Stmt
+  isAffine : Bool
+  deriving Inhabited
+
+/-- A statement after finalizeScans grouped iterAt/iterNext pairs into Scan nodes. Written `.scan name axes base recur
+    isAffine` (`ScanStmt.scan`, a pattern-capable spelling of `.node ⟨…⟩`). -/
 inductive ScanStmt
   | plain   : Stmt → ScanStmt
-  | scan    : String → List AxisSpec → List Stmt → List Stmt → Bool → ScanStmt  -- axis list, final Bool = isAffine
+  | node    : ScanNode → ScanStmt
   deriving Inhabited
+
+/-- The positional spelling of a scan node, usable as a term and in patterns. -/
+@[match_pattern] def ScanStmt.scan (name : String) (axes : List AxisSpec) (base recur : List Stmt) (isAffine : Bool) :
+    ScanStmt :=
+  .node ⟨name, axes, base, recur, isAffine⟩
+
+/-- The scan states: the tensors the base statements initialise. The single definition both backends use (the reference
+    evaluator's `evalScan` and the plan compiler's `compileScan` read the state names off the node, nowhere else). -/
+def ScanNode.stateNames (n : ScanNode) : List String := (n.base.map Stmt.lhsName).eraseDups
 
 /-! ### `ScanStmt` accessors
 

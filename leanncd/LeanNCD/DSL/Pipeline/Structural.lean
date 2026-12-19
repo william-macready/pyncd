@@ -586,7 +586,10 @@ A scan is a base case (`LHSSlot.iterAt`, the `l = 0` slot) plus a recurrence ste
 iteration-axis UID form a COUPLED scan (the §12.1 example: `G` and `H` both recur over `l`), so
 they are grouped into ONE `ScanStmt.scan`. Validation: every recur step needs a matching base
 step of the same name (else `missingBaseCase`); and a recur step may not read its iteration axis
-"ahead" (`l+1` look-ahead on the RHS — else `causalityViolation`). -/
+"ahead" (`l+1` look-ahead on the RHS — else `causalityViolation`).
+
+The phase is three steps over one record: `analyzeScans` (pure: dependence, components, one `ScanRole` per statement),
+`ScanAnalysis.check` (the refusals, in the order the tests pin), `ScanAnalysis.assemble` (the nodes). -/
 
 /-- All `IdxExpr`s read on the RHS of a stmt (concatenated per factor, in order). -/
 def Stmt.rhsReads (s : Stmt) : List IdxExpr := s.readFactors.flatMap (·.2)
@@ -669,199 +672,258 @@ def scanDependence (stmts : List Stmt) (seeds : List (String × List UID) := [])
     unless changed do break
   return dep
 
-/-- Group `iterAt`/`iterNext` stmts by iteration-axis UID into (coupled) `ScanStmt.scan` nodes;
-    pass everything else through as `ScanStmt.plain`. Validates base-case coverage and causality.
+/-- Where a statement sits relative to the scans (`analyzeScans`). `i` indexes `ScanAnalysis.comps`. A role is a function
+    of the program, computed once: the checks and the assembly below read it and re-derive nothing. -/
+inductive ScanRole
+  /-- no scan dependency: loop-invariant, evaluated once, before the scans -/
+  | plain
+  /-- an `iterAt` base case of component `i` -/
+  | base (i : Nat)
+  /-- a state recurrence (some `iterNext` slot) of component `i` -/
+  | state (i : Nat)
+  /-- a per-step intermediate of component `i`: it feeds the recurrence and is folded into its body -/
+  | inter (i : Nat)
+  /-- a per-step intermediate whose scan dependence spans several components: refused -/
+  | straddle
+  /-- scan-dependent but feeding no recurrence: emitted after the scans -/
+  | post
 
-    PRE-PASS: each recurrence (`iterNext`) carries the real iteration axis (name + uid); each base
-    case (`iterAt`) carries only the E1 placeholder axis (`idxAxis ""`). Before grouping, every base
-    case adopts the iteration axis of a recurrence with the same tensor name, so base and recurrence
-    land in the same UID group. -/
-def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
-  -- Recover each base case's iteration axes from the matching (same-name) step, BY SLOT POSITION.
-  -- A base stmt has `iterAt` slots (no `iterNext`); its matching step has `iterNext` slots. Each
-  -- base `iterAt` adopts the step's `iterNext` axis at the same slot position (multi-axis general).
+/-- The analysis of a lowered program's scans: the statements (base cases having adopted their step's iteration axes),
+    the scan-dependence map, the components (connected components over iteration-axis UIDs: two iteration statements are
+    coupled iff their axis sets share a UID), and each statement's role (aligned with `stmts`). Pure data; every check
+    and the assembly read it. -/
+structure ScanAnalysis where
+  stmts : List Stmt
+  dep   : HashMap String (List UID)
+  comps : List (List UID)
+  roles : List ScanRole
+
+/-- The iteration-axis UIDs of a statement, without duplicates. -/
+def Stmt.iterAxisUids (s : Stmt) : List UID := (s.iterInfo.map (·.axis.uid)).eraseDups
+
+/-- The analysis of `lp`'s scans: base-axis adoption, the dependence fixpoint, the components, the fed names, and one
+    role per statement.
+
+    BASE-AXIS ADOPTION: each recurrence (`iterNext`) carries the real iteration axis (name + uid); each base case
+    (`iterAt`) carries only the E1 placeholder axis (`idxAxis ""`). Before grouping, every base case adopts, BY SLOT
+    POSITION, the axis of the same-name recurrence, so base and recurrence land in one component.
+
+    DEPENDENCE (the per-step-intermediate fix): `scanDependence` maps each produced name to the iteration axes it
+    transitively depends on. A non-iteration statement whose name acquires a nonempty set is a per-step *intermediate*
+    of that scan (the transformer's Q/K/V/S/…, recomputed from the layer state every step) and belongs in the
+    recurrence body; one with the empty set is loop-invariant and stays plain (evaluated once).
+
+    POST-SCAN CONSUMERS (role-based, PER COMPONENT). A name FEEDS a component's recurrence when it is a state of the
+    component, is read by an iteration statement of the component, or is read by a fed scan-dependent non-iteration
+    statement (closure by NAME: all writers of a fed name are fed). Only a component's OWN seeds count (`touches`), so a
+    statement that does not depend on the component's axes (`Pc[j] := S[j, 2]` read by a LATER scan, `S` belonging to an
+    earlier one) is a loop-invariant capture for it. A scan-dependent non-iteration statement fed by a component it
+    depends on is a per-step intermediate of it; every other one is POST-SCAN, free to read states pinned or free, with
+    the scan axis an ordinary axis, and may not read a per-step intermediate (`checkPostReads`). With ONE component
+    every scan-dependent statement touches it, so this is the former global closure. Fixpoints are bounded by `#stmts`. -/
+def analyzeScans (lp : LoweredProgram) : ScanAnalysis := Id.run do
   let stepFor (nm : String) : Option Stmt :=
     lp.stmts.find? (fun s => s.lhsName == nm && s.iterInfo.any (fun t => t.isRecur == true))
-  let stmts0 := lp.stmts.map (fun s =>
+  let stmts := lp.stmts.map (fun s =>
     if s.iterInfo.any (fun t => t.isRecur == false) && !s.iterInfo.any (fun t => t.isRecur == true) then
       match stepFor s.lhsName with
       | some step => s.adoptBaseIterAxes step
       | none      => s
     else s)
-  let lp := { lp with stmts := stmts0 }
-  let iterStmts  := lp.stmts.filter (fun s => !s.iterInfo.isEmpty)
-  -- DEPENDENCY ANALYSIS (the per-step-intermediate fix). Map each produced tensor name to the set
-  -- of scan iteration-axis UIDs it (transitively) depends on: seed every scan-state name with ALL
-  -- of its own iteration axes, then propagate through reads to a fixpoint. A NON-iter stmt whose LHS
-  -- name acquires a nonempty set is a per-step *intermediate* of that scan — e.g. the transformer's
-  -- Q/K/V/S/…, recomputed from the layer state every step — and belongs in the recurrence body. A
-  -- non-iter stmt with the empty set is genuinely loop-invariant and stays `.plain` (evaluated once,
-  -- the original behaviour). Bounded fixpoint: `dep` grows monotonically, capped by #stmts passes.
-  let dep := scanDependence lp.stmts lp.scanSeeds
-  -- CONNECTED COMPONENTS over iteration-axis UIDs: two iter-stmts are coupled iff their axis-sets
-  -- share a UID (the §12.1 `G`/`H` coupled scan, and each axis of a genuine multi-axis scan). One
-  -- `ScanStmt.scan` per component. Bounded union-find: repeated merge, capped by #stmts passes.
-  let axSet : Stmt → List UID := fun s => (s.iterInfo.map (·.axis.uid)).eraseDups
-  let mut comps : List (List UID) := iterStmts.map axSet
+  let iterStmts := stmts.filter (fun s => !s.iterInfo.isEmpty)
+  let dep := scanDependence stmts lp.scanSeeds
+  -- one component per connected class of axis-UID sets (bounded union-find: repeated merge)
+  let mut comps : List (List UID) := iterStmts.map Stmt.iterAxisUids
   for _ in List.range (iterStmts.length + 1) do
     comps := comps.foldl (fun acc c =>
       match acc.find? (fun d => d.any (fun u => c.contains u)) with
       | some d => (acc.erase d) ++ [(d ++ c).eraseDups]
       | none   => acc ++ [c]) []
-  -- POST-SCAN CONSUMERS (role-based, PER COMPONENT). Which names FEED a component's recurrence?
-  -- `fedIn comp` is the least set of names containing (1) every state name of that component (a
-  -- non-iter statement written under a state's name is per-step), (2) every name read by a statement
-  -- with an iteration slot in that component (a state's base or step), and (3) closed backward through
-  -- scan-dependent non-iter statements. The closure is by NAME (all writers of a fed name are fed).
-  -- Only a component's OWN seeds count, so a statement that does not depend on the component's axes
-  -- (e.g. `Pc[j] := S[j, 2]` read by a LATER scan, where `S` belongs to an earlier one) is a
-  -- loop-invariant capture for it: fed by it, but not per-step in it (`touches`; `dep` is transitive,
-  -- so such a statement never reads a name that does). A scan-dependent non-iter statement fed by
-  -- a component it depends on is a per-step intermediate of that component (folded into its
-  -- recurrence body, never published); every other one is POST-SCAN: emitted as `.plain` after the
-  -- scan nodes (`schedule` places it before any later scan that captures it), free to read states
-  -- pinned or free, with the scan axis an ordinary axis. It may not read a per-step intermediate
-  -- (`readsPerStepIntermediate`). Bounded fixpoint, capped by #stmts. With ONE component every
-  -- scan-dependent statement touches it, so this is the former global closure.
   let isScanDep : String → Bool := fun n => !(dep.getD n []).isEmpty
   let touches : List UID → String → Bool := fun comp n => (dep.getD n []).any (fun u => comp.contains u)
   let fedIn : List UID → List String := fun comp => Id.run do
-    let inComp : Stmt → Bool := fun s => (axSet s).any (fun u => comp.contains u)
+    let inComp : Stmt → Bool := fun s => s.iterAxisUids.any (fun u => comp.contains u)
     let states : List String :=
-      (lp.stmts.filter (fun s => inComp s && s.iterInfo.any (·.isRecur))).map (·.lhsName)
+      (stmts.filter (fun s => inComp s && s.iterInfo.any (·.isRecur))).map (·.lhsName)
     let mut fed : List String :=
       (states ++ (iterStmts.filter inComp).flatMap (·.readNames)).eraseDups
-    for _ in List.range (lp.stmts.length + 1) do
-      let grown := (fed ++ lp.stmts.flatMap (fun s =>
+    for _ in List.range (stmts.length + 1) do
+      let grown := (fed ++ stmts.flatMap (fun s =>
         if s.iterInfo.isEmpty && isScanDep s.lhsName && fed.contains s.lhsName
         then s.readNames else [])).eraseDups
       if grown.length == fed.length then break
       fed := grown
     return fed
   let fedPer : List (List UID × List String) := comps.map (fun c => (c, fedIn c))
-  let stateNames : List String := (lp.stmts.filter (fun s => s.iterInfo.any (·.isRecur))).map (·.lhsName)
   let isPost : Stmt → Bool := fun s => s.iterInfo.isEmpty && isScanDep s.lhsName &&
     !fedPer.any (fun cf => cf.2.contains s.lhsName && touches cf.1 s.lhsName)
-  -- A per-step (fed) non-iter intermediate whose scan-axis deps span more than ONE component is an unsupported
-  -- cross-scan coupling (no §12.1 example needs it); fail loud. Within a single (possibly
-  -- multi-axis) component it is a normal per-step intermediate.
-  for s in lp.stmts do
-    if s.iterInfo.isEmpty && !isPost s then
+  let roleOf : Stmt → ScanRole := fun s =>
+    if !s.iterInfo.isEmpty then
+      let i := (comps.findIdx? (fun c => s.iterAxisUids.any (fun u => c.contains u))).getD 0
+      if s.iterInfo.any (·.isRecur) then .state i else .base i
+    else
       let d := dep.getD s.lhsName []
-      if !d.isEmpty && !comps.any (fun c => d.all (fun u => c.contains u)) then
-        -- names the user's state when the intermediate is a generated state-scatter scratch (C8b, `scratchOwnerName`)
-        throw (CompileError.shapeMismatch
-          s!"{scratchOwnerName lp.scratchOwners s.lhsName}: per-step intermediate spans multiple scan components"
-          "a single scan component")
-  let mut nodes : List ScanStmt := []
-  for comp in comps do
-    -- membership tested against the ORIGINAL `lp.stmts` order so the recurrence body keeps source
-    -- order (producers before consumers — exactly what `evalScan`'s step loop relies on).
-    let inComp  : Stmt → Bool := fun s => (axSet s).any (fun u => comp.contains u)
-    let isBase  : Stmt → Bool := fun s => inComp s && s.iterInfo.all (fun t => t.isRecur == false)
-    let isState : Stmt → Bool := fun s => inComp s && s.iterInfo.any (fun t => t.isRecur == true)
-    let isInter : Stmt → Bool := fun s => s.iterInfo.isEmpty && !isPost s &&
-      (let d := dep.getD s.lhsName []; !d.isEmpty && d.all (fun u => comp.contains u))
-    let baseStmts  := lp.stmts.filter (fun s => !s.iterInfo.isEmpty && isBase s)
-    let stateRecur := lp.stmts.filter isState
-    -- axis list in step slot order, from a representative step (each advancing slot ⇒ one axis).
-    let axes : List AxisSpec := (stateRecur.head?.map (fun st =>
-      ((st.iterInfo.filter (·.isRecur)).mergeSort (fun a b => a.pos ≤ b.pos)).map (·.axis))).getD []
-    -- FAIL LOUD (design §5): every state recurrence in a component MUST advance over the
-    -- component's FULL axis set. A heterogeneous coupling — e.g. `H` advancing over `{c}` coupled
-    -- (via shared `c`) with `G` advancing over `{r,c}` — would drop the non-head axes when `axes`
-    -- is taken from the head alone, and `evalScan` would silently mis-address the shorter tensor.
-    -- Compare axis-UID SETS (order-independent) against the component's unioned axis set `comp`.
-    for r in stateRecur do
-      let radv := ((r.iterInfo.filter (·.isRecur)).map (·.axis.uid)).eraseDups
-      unless radv.length == comp.length && comp.all (fun u => radv.contains u) do
-        throw (CompileError.inconsistentScanAxes
-          s!"{r.lhsName}: coupled scan statements advance over different axis sets (each must advance over the component's full axis set)")
-    -- the base-case check concerns only the genuine state recurrences (per-step intermediates have no base case);
-    -- the causality check covers the state recurrences and, below, the per-step intermediates.
-    for r in stateRecur do
-      unless baseStmts.any (fun b => b.lhsName == r.lhsName) do
-        throw (CompileError.missingBaseCase r.lhsName)
-      for u in comp do
-        if readsIterAhead (scanStatesOver lp.stmts u) r u then throw (CompileError.causalityViolation r.lhsName)
-    -- the same causality rule holds for a per-step INTERMEDIATE: it is recomputed at the current step, so a look-ahead read
-    -- (`E[o] := U[o, t + 1] · Z[o, t]`) has no value to see. (Only fed intermediates: a post-scan statement ranges over the axis.)
-    for s in lp.stmts do
-      if isInter s then
-        for u in comp do
-          if readsIterAhead (scanStatesOver lp.stmts u) s u then throw (CompileError.causalityViolation s.lhsName)
-    -- FAIL LOUD (KG-scanprojection): an `isInter` statement (a per-step intermediate with no
-    -- base case, or one written under a state's name) whose OWN LHS references the component's
-    -- iteration axis is ambiguous — it looks like the user wants a per-step read-out tracked across
-    -- every `l`, but that's not materialized (only same-step scratch intermediates, which never
-    -- reference `l` on their own LHS, are supported here). Reject rather than silently discard. A
-    -- statement that does not feed the recurrence is post-scan (classified above, `.plain` after the
-    -- scan) and never reaches this loop, so this fires only for a fed statement.
-    for s in lp.stmts do
-      if isInter s then
-        if (s.slots.filterMap (·.axisUID?)).any (fun u => comp.contains u) then
-          throw (CompileError.scanProjectionUnsupported s.lhsName)
-    -- recurrence body = per-step intermediates ++ state recurrences, in source order.
-    let recurStmts := lp.stmts.filter (fun s => isInter s || isState s)
-    let repName := ((recurStmts.head?.orElse (fun _ => baseStmts.head?)).map Stmt.lhsName).getD ""
-    -- ScanAffine (Prop 8.7): affine only for a genuine 1-axis component (multi-axis ⇒ sequential)
-    -- whose every recurrence stmt (intermediates included) is identity-nonlin.
-    let isAffine : Bool := axes.length ≤ 1 && recurStmts.all (fun s => Stmt.nonlinOf s == Nonlin.identity)
-    nodes := nodes ++ [ ScanStmt.scan repName axes baseStmts recurStmts isAffine ]
-  -- A post statement may not read a per-step intermediate. Checked after the component loop so a
-  -- program with a scan defect (`missingBaseCase`, `causalityViolation`, ...) reports that first.
-  for s in lp.stmts do
-    if isPost s then
-      for r in s.readNames do
-        if !stateNames.contains r &&
-            lp.stmts.any (fun t => t.iterInfo.isEmpty && isScanDep r && t.lhsName == r && !isPost t) then
-          throw (CompileError.readsPerStepIntermediate s.lhsName r)
-  -- A statement with an iteration slot may not read a per-step intermediate of ANOTHER component: the
-  -- intermediate is block-local to its own scan and never published, so there is no value for the reader
-  -- to see. (`schedule`'s readiness rule would refuse it anyway, but as a generic `cyclicDataflow`; this
-  -- reports the cause.) Its own component's intermediates and state names are fine.
-  let interOwner : String → Option (List UID) := fun r =>
-    if lp.stmts.any (fun t => t.iterInfo.isEmpty && t.lhsName == r && isScanDep r && !isPost t)
-    then comps.find? (fun c => (dep.getD r []).all (fun u => c.contains u)) else none
-  for s in iterStmts do
-    for r in s.readNames do
-      unless stateNames.contains r do
-        match comps.find? (fun c => (axSet s).any (fun u => c.contains u)), interOwner r with
-        | some mine, some owner =>
-            if mine != owner then throw (CompileError.readsPerStepIntermediate s.lhsName r)
+      if d.isEmpty then .plain
+      else if isPost s then .post
+      else match comps.findIdx? (fun c => d.all (fun u => c.contains u)) with
+        | some i => .inter i
+        | none   => .straddle
+  return { stmts, dep, comps, roles := stmts.map roleOf }
+
+namespace ScanAnalysis
+
+/-- Each statement with its role, in source order. -/
+def tagged (a : ScanAnalysis) : List (ScanRole × Stmt) := a.roles.zip a.stmts
+
+/-- The statements whose role satisfies `p`, in source order. -/
+def stmtsWhere (a : ScanAnalysis) (p : ScanRole → Bool) : List Stmt :=
+  (a.tagged.filter (fun rs => p rs.1)).map (·.2)
+
+/-- The scan states: every name a state recurrence writes. -/
+def stateNames (a : ScanAnalysis) : List String :=
+  (a.stmtsWhere (fun | .state _ => true | _ => false)).map Stmt.lhsName
+
+/-- Is this role a per-step intermediate (of one component, or spanning several)? -/
+def isStepIntermediate : ScanRole → Bool
+  | .inter _ | .straddle => true
+  | _ => false
+
+/-- The iteration axes a statement's mask may mention besides its own output axes: those of its OWN enclosing scan, for
+    a step statement (a state recurrence or a per-step intermediate), both evaluators binding them to the live step
+    coordinate. A base statement's pinned scan axis, and every other role, has none. -/
+def stepScanAxes (a : ScanAnalysis) : ScanRole → List UID
+  | .state i | .inter i => a.comps.getD i []
+  | _ => []
+
+/-- (1) A per-step intermediate whose scan-axis dependence spans more than ONE component is an unsupported cross-scan
+    coupling (no §12.1 example needs it); fail loud. Within one (possibly multi-axis) component it is normal. -/
+def checkNoStraddle (a : ScanAnalysis) (owners : List (String × String)) : Except CompileError Unit := do
+  for (r, s) in a.tagged do
+    if let .straddle := r then
+      -- names the user's state when the intermediate is a generated state-scatter scratch (C8b, `scratchOwnerName`)
+      throw (CompileError.shapeMismatch
+        s!"{scratchOwnerName owners s.lhsName}: per-step intermediate spans multiple scan components"
+        "a single scan component")
+
+/-- (2)-(5) The checks of component `i`, in this order. -/
+def checkComponent (a : ScanAnalysis) (i : Nat) : Except CompileError Unit := do
+  let comp := a.comps.getD i []
+  let states := a.stmtsWhere (fun | .state j => j == i | _ => false)
+  let bases  := a.stmtsWhere (fun | .base j => j == i | _ => false)
+  let inters := a.stmtsWhere (fun | .inter j => j == i | _ => false)
+  -- FAIL LOUD (design §5): every state recurrence in a component MUST advance over the component's FULL axis set. A
+  -- heterogeneous coupling (`H` over `{c}` coupled via `c` with `G` over `{r,c}`) would drop the non-head axes from the
+  -- node's axis list and `evalScan` would silently mis-address the shorter tensor. Compared as UID sets.
+  for r in states do
+    let radv := ((r.iterInfo.filter (·.isRecur)).map (·.axis.uid)).eraseDups
+    unless radv.length == comp.length && comp.all (fun u => radv.contains u) do
+      throw (CompileError.inconsistentScanAxes
+        s!"{r.lhsName}: coupled scan statements advance over different axis sets (each must advance over the component's full axis set)")
+  -- Per state recurrence (per-step intermediates have no base case): a base case, then causality.
+  for r in states do
+    unless bases.any (fun b => b.lhsName == r.lhsName) do
+      throw (CompileError.missingBaseCase r.lhsName)
+    for u in comp do
+      if readsIterAhead (scanStatesOver a.stmts u) r u then throw (CompileError.causalityViolation r.lhsName)
+  -- The same causality rule holds for a per-step INTERMEDIATE: it is recomputed at the current step, so a look-ahead
+  -- read (`E[o] := U[o, t + 1] · Z[o, t]`) has no value to see. (Only fed intermediates: a post statement ranges over
+  -- the axis.)
+  for s in inters do
+    for u in comp do
+      if readsIterAhead (scanStatesOver a.stmts u) s u then throw (CompileError.causalityViolation s.lhsName)
+  -- FAIL LOUD (KG-scanprojection): an intermediate (no base case, or written under a state's name) whose OWN LHS
+  -- references the component's iteration axis looks like a per-step read-out tracked across every `l`, which is not
+  -- materialized (only same-step scratch intermediates, which never reference `l` on their own LHS, are supported).
+  -- Reject rather than silently discard. A statement that does not feed the recurrence is post-scan and never reaches
+  -- this loop.
+  for s in inters do
+    if (s.slots.filterMap (·.axisUID?)).any (fun u => comp.contains u) then
+      throw (CompileError.scanProjectionUnsupported s.lhsName)
+
+/-- (6) A post statement may not read a per-step intermediate. Checked after the component loop so a program with a scan
+    defect (`missingBaseCase`, `causalityViolation`, ...) reports that first. -/
+def checkPostReads (a : ScanAnalysis) : Except CompileError Unit := do
+  let states := a.stateNames
+  for (r, s) in a.tagged do
+    if let .post := r then
+      for n in s.readNames do
+        if !states.contains n && a.tagged.any (fun (t, w) => isStepIntermediate t && w.lhsName == n) then
+          throw (CompileError.readsPerStepIntermediate s.lhsName n)
+
+/-- (7) A statement with an iteration slot may not read a per-step intermediate of ANOTHER component: the intermediate
+    is block-local to its own scan and never published, so there is no value for the reader to see. (`schedule`'s
+    readiness rule would refuse it anyway, but as a generic `cyclicDataflow`; this reports the cause.) Its own
+    component's intermediates and the state names are fine. -/
+def checkCrossReads (a : ScanAnalysis) : Except CompileError Unit := do
+  let states := a.stateNames
+  let owner : String → Option Nat := fun n =>
+    if a.tagged.any (fun (t, w) => isStepIntermediate t && w.lhsName == n)
+    then a.comps.findIdx? (fun c => (a.dep.getD n []).all (fun u => c.contains u)) else none
+  for (r, s) in a.tagged do
+    let mine? := match r with | .base i | .state i => some i | _ => none
+    for n in s.readNames do
+      unless states.contains n do
+        match mine?, owner n with
+        | some mine, some theirs =>
+            if mine != theirs then throw (CompileError.readsPerStepIntermediate s.lhsName n)
         | _, _ => pure ()
-  -- A `(where …)` mask may only mention the statement's OWN output axes (its `.free`/`.freeNorm`
-  -- slots): that is the basis the mask is evaluated over, on the reference evaluator and the checked plan
-  -- alike, and any other axis has no column and reads coordinate 0. So `where k ≥ 1` over a contracted
-  -- `k` masked everything and `where k ≤ 5` masked nothing, and inside a scan `where s ≤ t` meant
-  -- `s ≤ 0` (a seeded scan axis is an `.iterAt`/`.iterNext` slot, not an output axis). Refuse rather
-  -- than misread. The one exception is a STEP statement (a state recurrence or a per-step
-  -- intermediate): its mask may also mention its OWN enclosing scan's iteration axes, which both
-  -- evaluators bind to the LIVE step coordinate. A BASE statement's pinned scan axis stays refused. A
-  -- POST-SCAN statement that ranges over the scan axis (`Sm[j, l.] := softmax(where l ≤ 1)(S[j, l])`)
-  -- is fine: there it is an output axis. An EARLIER scan's axis as a free axis of a later scan's
-  -- state is fine for the same reason.
-  let stepScanAxes : Stmt → List UID := fun s =>
-    if s.iterInfo.any (·.isRecur) then
-      (comps.find? (fun c => (axSet s).any (fun u => c.contains u))).getD []
-    else if s.iterInfo.isEmpty && !isPost s then
-      let d := dep.getD s.lhsName []
-      if d.isEmpty then [] else (comps.find? (fun c => d.all (fun u => c.contains u))).getD []
-    else []
-  for s in lp.stmts do
+
+/-- (8) A `(where …)` mask may only mention the statement's OWN output axes (its `.free`/`.freeNorm` slots): that is the
+    basis the mask is evaluated over, on the reference evaluator and the checked plan alike, and any other axis has no
+    column and reads coordinate 0. So `where k ≥ 1` over a contracted `k` masked everything, `where k ≤ 5` masked
+    nothing, and inside a scan `where s ≤ t` meant `s ≤ 0` (a seeded scan axis is an `.iterAt`/`.iterNext` slot, not an
+    output axis). Refuse rather than misread. The one exception is a STEP statement (`stepScanAxes`). A BASE
+    statement's pinned scan axis stays refused. A POST-SCAN statement that ranges over the scan axis
+    (`Sm[j, l.] := softmax(where l ≤ 1)(S[j, l])`) is fine: there it is an output axis. An EARLIER scan's axis as a free
+    axis of a later scan's state is fine for the same reason. -/
+def checkMasks (a : ScanAnalysis) : Except CompileError Unit := do
+  for (r, s) in a.tagged do
     let outs : List UID := s.slots.filterMap (fun sl => match sl with
-      | .free a | .freeNorm a => some a.uid
+      | .free x | .freeNorm x => some x.uid
       | _ => none)
-    let visible := outs ++ stepScanAxes s
-    match (specsNonlin s.nonlinOf).find? (fun a => !visible.contains a.uid) with
-    | some a => throw (CompileError.maskAxisNotOutput s.lhsName a.name)
+    let visible := outs ++ a.stepScanAxes r
+    match (specsNonlin s.nonlinOf).find? (fun x => !visible.contains x.uid) with
+    | some x => throw (CompileError.maskAxisNotOutput s.lhsName x.name)
     | none => pure ()
-  -- plain = non-iter stmts with NO scan dependency (loop-invariant; evaluated once).
-  let plainStmts := lp.stmts.filter (fun s => s.iterInfo.isEmpty && (dep.getD s.lhsName []).isEmpty)
-  -- post = statements that do not feed the recurrence, after every scan node (source order).
-  let postStmts := lp.stmts.filter isPost
-  return { decls := lp.decls,
-           stmts := plainStmts.map ScanStmt.plain ++ nodes ++ postStmts.map ScanStmt.plain,
+
+/-- Every check, in the precedence the tests pin: (1) the straddling intermediate; then COMPONENT BY COMPONENT in
+    order of first appearance, (2) inconsistent axes, (3) per state its base case then its causality, (4) causality of
+    the intermediates, (5) scan projection; then (6) post reads, (7) cross-component reads, (8) masks. The first
+    failure wins. -/
+def check (a : ScanAnalysis) (owners : List (String × String)) : Except CompileError Unit := do
+  a.checkNoStraddle owners
+  for i in List.range a.comps.length do a.checkComponent i
+  a.checkPostReads
+  a.checkCrossReads
+  a.checkMasks
+
+/-- The scan program's statements: the plain (loop-invariant) ones, then one `ScanStmt.scan` per component (its base
+    cases, and the recurrence body of per-step intermediates and state recurrences in source order, which is what
+    `evalScan`'s step loop relies on: producers before consumers), then the post statements. -/
+def assemble (a : ScanAnalysis) : List ScanStmt :=
+  let nodes := (List.range a.comps.length).map fun i =>
+    let bases  := a.stmtsWhere (fun | .base j => j == i | _ => false)
+    let states := a.stmtsWhere (fun | .state j => j == i | _ => false)
+    let body   := a.stmtsWhere (fun | .state j | .inter j => j == i | _ => false)
+    -- axis list in step slot order, from a representative step (each advancing slot is one axis)
+    let axes : List AxisSpec := (states.head?.map (fun st =>
+      ((st.iterInfo.filter (·.isRecur)).mergeSort (fun x y => x.pos ≤ y.pos)).map (·.axis))).getD []
+    let name := ((body.head?.orElse (fun _ => bases.head?)).map Stmt.lhsName).getD ""
+    -- ScanAffine (Prop 8.7): affine only for a genuine 1-axis component (multi-axis ⇒ sequential) whose every
+    -- recurrence statement (intermediates included) is identity-nonlin.
+    ScanStmt.scan name axes bases body (axes.length ≤ 1 && body.all (fun s => Stmt.nonlinOf s == Nonlin.identity))
+  (a.stmtsWhere (fun | .plain => true | _ => false)).map ScanStmt.plain ++ nodes ++
+    (a.stmtsWhere (fun | .post => true | _ => false)).map ScanStmt.plain
+
+end ScanAnalysis
+
+/-- Group `iterAt`/`iterNext` statements by iteration-axis UID into (coupled) `ScanStmt.scan` nodes; pass everything else
+    through as `ScanStmt.plain`. `analyzeScans`, then `ScanAnalysis.check` (base-case coverage, causality and the other
+    refusals, in a fixed precedence), then `ScanAnalysis.assemble`. -/
+def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
+  let a := analyzeScans lp
+  liftExcept (a.check lp.scratchOwners)
+  return { decls := lp.decls, stmts := a.assemble,
            env := lp.env, extNames := lp.extNames, scratchOwners := lp.scratchOwners }
 
 end LeanNCD

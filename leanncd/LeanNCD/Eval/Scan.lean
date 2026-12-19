@@ -409,7 +409,7 @@ def checkPlainStateReads (stateAdv : HashMap String (List Nat)) (env : HashMap S
 def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : HashMap UID Nat) :
     ScanStmt → Except EvalError (List (String × DenseTensor))
   | .plain _      => .error (.invalidScanNode .plainNotHandledHere)
-  | .scan scanName axes base recur _ => do
+  | .node n@⟨scanName, axes, base, recur, _⟩ => do
       rejectUnsupportedStorage decls ((base ++ recur).flatMap stmtStorageNames)
       -- Sort-neutral writers adopt their destination's sort (`scanStateStmts`); the state init
       -- below reads the same sort. `rejectUnsupportedStorage` has already built this env once.
@@ -433,7 +433,7 @@ def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Has
         match sizes[a.uid]? with
         | some n => pure n
         | none   => throw (.shape (.unsizedAxis a.uid (.scanIteration a.name))))
-      let stateNames := (base.map Stmt.lhsName).eraseDups
+      let stateNames := n.stateNames
       checkScanStructure scanName axes sizes denv stateNames base recur
       -- The state's own sort: its `unit0` allocates a cell, its `combine` is the ⊕ a write folds in.
       let stateCombine : String → Combine := fun nm =>

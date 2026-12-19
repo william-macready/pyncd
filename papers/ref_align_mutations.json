@@ -116,7 +116,7 @@
   { "label": "C8B-FE (the front end names the generated scratch in the multi-component refusal)",
     "task": "c8",
     "file": "LeanNCD/DSL/Pipeline/Structural.lean",
-    "old": "{scratchOwnerName lp.scratchOwners s.lhsName}: per-step intermediate",
+    "old": "{scratchOwnerName owners s.lhsName}: per-step intermediate",
     "new": "{s.lhsName}: per-step intermediate",
     "targets": ["DSL.Pipeline.StateScatterTest"],
     "expect": ["StateScatterTest.lean:535:0"] },

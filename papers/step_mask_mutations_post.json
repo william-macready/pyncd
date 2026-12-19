@@ -3,8 +3,8 @@
     "label": "M1 (source guard accepts an axis named k)",
     "task": "T3",
     "file": "LeanNCD/DSL/Pipeline/Structural.lean",
-    "old": "    match (specsNonlin s.nonlinOf).find? (fun a => !visible.contains a.uid) with",
-    "new": "    match (specsNonlin s.nonlinOf).find? (fun a => !visible.contains a.uid && a.name != \"k\") with",
+    "old": "    match (specsNonlin s.nonlinOf).find? (fun x => !visible.contains x.uid) with",
+    "new": "    match (specsNonlin s.nonlinOf).find? (fun x => !visible.contains x.uid && x.name != \"k\") with",
     "targets": [
       "DSL.Pipeline.StructuralTest"
     ],
@@ -82,8 +82,8 @@
     "label": "M7 (source guard widens step visibility to every scan component's axes)",
     "task": "T3",
     "file": "LeanNCD/DSL/Pipeline/Structural.lean",
-    "old": "      (comps.find? (fun c => (axSet s).any (fun u => c.contains u))).getD []",
-    "new": "      comps.flatten",
+    "old": "  | .state i | .inter i => a.comps.getD i []",
+    "new": "  | .state _ | .inter _ => a.comps.flatten",
     "targets": [
       "DSL.Pipeline.StructuralTest"
     ],

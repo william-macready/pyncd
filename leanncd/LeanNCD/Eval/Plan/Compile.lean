@@ -242,12 +242,11 @@ def checkScanBlockStmt (scratch : Bool := false) : Stmt → Except CapabilityErr
     semantic version change (§9.2's discipline). -/
 def checkScanStmt : ScanStmt → Except CapabilityError Unit
   | .plain s      => checkStmt s
-  | .scan nm axes base recur _ => do
-      if axes.isEmpty then throw (.noAdvancingAxis nm)
-      for s in base do checkScanBlockStmt false s
+  | .node n => do
+      if n.axes.isEmpty then throw (.noAdvancingAxis n.name)
+      for s in n.base do checkScanBlockStmt false s
       -- a recurrence statement whose name no base statement writes is step-local scratch.
-      let stateNames := base.map Stmt.lhsName
-      for s in recur do checkScanBlockStmt (!stateNames.contains s.lhsName) s
+      for s in n.recur do checkScanBlockStmt (!n.stateNames.contains s.lhsName) s
 
 /-- Capability preflight over a whole `ScheduledProgram`: decls in order, then stmts in order, first
     failure wins. `dynamicShape` is never thrown below (see `CapabilityError`'s doc comment);

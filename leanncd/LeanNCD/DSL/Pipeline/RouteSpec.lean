@@ -189,7 +189,9 @@ theorem buildStep_ok_guard
     simp only [Bool.not_eq_true] at hg
     cases sc with
     | plain s => simp [hg, bind, Except.bind, pure, Except.pure] at h
-    | scan nm ax bs rs aff => simp [hg, bind, Except.bind, pure, Except.pure] at h
+    | node n =>
+        obtain ⟨nm, ax, bs, rs, aff⟩ := n
+        simp [hg, bind, Except.bind, pure, Except.pure] at h
 
 /-- The second component of a successful `(B >>= fun x => pure (s, x)) = .ok (b, w)` is `B = .ok w`. -/
 private theorem bind_pure_pair_ok_snd {ε γ δ : Type} {B : Except ε γ} {s b : δ} {w : γ}
@@ -220,7 +222,8 @@ theorem buildStep_ok_eq
   | plain s =>
       simp only [hg, Bool.not_true, pure_bind] at h
       exact ⟨bind_pure_pair_ok h, bind_pure_pair_ok_snd h⟩
-  | scan nm ax bs rs aff =>
+  | node n =>
+      obtain ⟨nm, ax, bs, rs, aff⟩ := n
       simp only [hg, Bool.not_true, pure_bind] at h
       exact ⟨bind_pure_pair_ok h, bind_pure_pair_ok_snd h⟩
 
