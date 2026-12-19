@@ -300,7 +300,7 @@ and the factors. Under the strict default profile, a contextful assignment with 
 or a tropical algebra reports THAT, and one with a Boolean source or a unary read reports the CONTEXT.
 The renderer's `.maxPlus` profile admits max-plus and its Boolean-source reads, but does not permit
 an outer contextual assignment. Its `.booleanReach` profile (what `lowerAffineNode` and
-`renderScanNode` pass) admits everything `.maxPlus` does plus a Boolean destination under
+`lowerScanNode` pass) admits everything `.maxPlus` does plus a Boolean destination under
 `admittedAlgebraBool` and a Boolean source under the real sum-product algebra; a real source in a
 Boolean statement (`realToBool`) stays refused (`sourceDType` at the gate). All profiles preserve checker revalidation before policy.
 `contextPos`/`contextShape` disagreement is never conflated with the context

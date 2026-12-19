@@ -1853,6 +1853,10 @@ runtime depends on. Both are total, so none of these can fail by an `Except`. -/
 #guard (PyLit.str "a\"b").print == "\"a\\\"b\""
 #guard (PyLit.dict [("k", .int 1), ("l", .nats #[2, 3])]).print == "{\"k\": 1, \"l\": [2, 3]}"
 #guard pyShapeTuple #[2] == "(2,)" && pyNatListLit #[] == "[]"
+-- a table is one list of hundreds of thousands of entries: printing it must not recurse per item.
+-- 12,888,890 digits + 1,999,999 separators of two characters + 2 brackets (a one-million list does
+-- not overflow a per-item recursion here; two million does).
+#guard (pyNatListLit (List.range 2000000).toArray).length == 16888890
 
 private def recAssign (semiring : Option (String × String)) : AssignRec :=
   { dest := 1, outputShape := #[2], terms := #[], semiring }
@@ -1886,6 +1890,35 @@ private def recAssign (semiring : Option (String × String)) : AssignRec :=
 #guard (FactorRec.read 0 #[1] #[true] none (some .boolean)).encode.print ==
   "{\"source_slot\": 0, \"safe_index\": [1], \"mask\": [True], \"tag\": \"read\", " ++
   "\"real_to_bool\": False}"
+-- a capture names an outer slot (`"external"`) or a state (`"state"`); a write names its slots and table.
+#guard (CaptureRec.encode { inputSlot := 1, source := .external 0 }).print ==
+  "{\"input_slot\": 1, \"external\": 0}"
+#guard (CaptureRec.encode { inputSlot := 1, source := .state 2 }).print ==
+  "{\"input_slot\": 1, \"state\": 2}"
+#guard (WriteRec.encode { outputSlot := 1, state := 0, index := #[4, 5] }).print ==
+  "{\"output_slot\": 1, \"state\": 0, \"index\": [4, 5]}"
+
+private def recScan (stateInit : Option (Array String)) : ScanRec :=
+  { dests := #[1], stateShapes := #[#[2]], stateInit, stepCount := 3,
+    base := { numSlots := 2, inputSlots := #[0], nodes := #[] }
+    baseCaptures := #[{ inputSlot := 0, source := .external 0 }], baseWrites := #[]
+    step := { numSlots := 2, inputSlots := #[0], nodes := #[] }
+    stepCaptures := #[], stepWrites := #[] }
+
+-- a scan carries `"state_init"` with its `"semantics"` marker only when a state does not start at zero.
+#guard (recScan none).encode.print ==
+  "{\"kind\": \"scan\", \"dests\": [1], \"state_shapes\": [[2]], \"step_count\": 3, " ++
+  "\"base\": {\"num_slots\": 2, \"input_slots\": [0], \"nodes\": []}, " ++
+  "\"base_captures\": [{\"input_slot\": 0, \"external\": 0}], \"base_writes\": [], " ++
+  "\"step\": {\"num_slots\": 2, \"input_slots\": [0], \"nodes\": []}, " ++
+  "\"step_captures\": [], \"step_writes\": []}"
+#guard (recScan (some #["neg_inf"])).encode.print ==
+  "{\"kind\": \"scan\", \"dests\": [1], \"state_shapes\": [[2]], \"state_init\": [\"neg_inf\"], " ++
+  "\"semantics\": \"ordered_scan_v1\", \"step_count\": 3, " ++
+  "\"base\": {\"num_slots\": 2, \"input_slots\": [0], \"nodes\": []}, " ++
+  "\"base_captures\": [{\"input_slot\": 0, \"external\": 0}], \"base_writes\": [], " ++
+  "\"step\": {\"num_slots\": 2, \"input_slots\": [0], \"nodes\": []}, " ++
+  "\"step_captures\": [], \"step_writes\": []}"
 -- a plan's bindings sit between its input slots and its nodes, as `(name, slot)` tuples.
 #guard (PlanRec.encode { block := { numSlots := 2, inputSlots := #[0], nodes := #[] }
                          bindings := some (#[("x", 0)], #[]) }).print ==

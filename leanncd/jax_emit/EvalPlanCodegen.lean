@@ -134,12 +134,12 @@ inductive JaxCodegenError
   -- The scan support gate (`checkJaxScanSupport`): a scan state whose cells start at an `initValue`
   -- the active profile does not admit (`.zero` always; a `TropicalDir.initValue`, `.negInf` for max-plus
   -- and `.posInf` for min-plus, only under a tropical-admitting profile: `.maxPlus` and its superset
-  -- `.booleanReach`, which `renderScanNode` passes; the default `.realOnly` refuses both), and a scan over other
+  -- `.booleanReach`, which `lowerScanNode` passes; the default `.realOnly` refuses both), and a scan over other
   -- than exactly one history axis. Both located at the scan's outer step index (the state's index
   -- too for the first).
   | unsupportedScanState   (nodeIndex stateIndex : Nat)
   | unsupportedScanAxes    (nodeIndex : Nat)
-  -- The emitter's own backstops for a scan (`renderScanNode`). A state write's placement would land
+  -- The emitter's own backstops for a scan (`lowerScanNode`). A state write's placement would land
   -- OUTSIDE the complete state (unreachable for a `CheckedScanPlan`; the table is never emitted with
   -- such an entry), and a step-block assignment term whose context position is not exactly `#[0]`
   -- (the runtime reads stacked tables as step-major over a leading step axis).
@@ -850,7 +850,7 @@ def renderScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCod
     as a gate-free record (`lowerPointwiseNode`/`lowerAxiswiseNode`: slots, shape, function name,
     and for a masked axiswise step the static `include` table — the checker that produced the
     evidence already ran under this very `tensorSigs`, so a re-run would add nothing); a `.scan` node
-    renders as ONE record (`renderScanNode`, behind `checkJaxScanSupport`): a scan the gate refuses
+    renders as ONE record (`lowerScanNode`, behind `checkJaxScanSupport`): a scan the gate refuses
     fails with that located error. `einsumOnly`, both candidate conversions and the evidence path
     keep rejecting a scan with `unsupportedStep`. -/
 private def lowerPlanNodes (c : CheckedEvalPlan) : Except JaxCodegenError (Block PlanNode) := do

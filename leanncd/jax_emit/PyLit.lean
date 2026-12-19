@@ -34,18 +34,20 @@ def PyLit.print : PyLit → String
   | .int n => toString n
   | .bool b => if b then "True" else "False"
   | .str s => pyStrLit s
-  | .list xs => "[" ++ String.intercalate ", " (PyLit.printAll xs) ++ "]"
+  | .list xs => "[" ++ String.intercalate ", " (PyLit.printAll xs []) ++ "]"
   | .tuple [x] => "(" ++ x.print ++ ",)"
-  | .tuple xs => "(" ++ String.intercalate ", " (PyLit.printAll xs) ++ ")"
-  | .dict kvs => "{" ++ String.intercalate ", " (PyLit.printEntries kvs) ++ "}"
+  | .tuple xs => "(" ++ String.intercalate ", " (PyLit.printAll xs []) ++ ")"
+  | .dict kvs => "{" ++ String.intercalate ", " (PyLit.printEntries kvs []) ++ "}"
 
-def PyLit.printAll : List PyLit → List String
-  | [] => []
-  | x :: xs => x.print :: PyLit.printAll xs
+/-- The items' text in order. An accumulator keeps the recursion a tail call: a table is one list of
+hundreds of thousands of entries, and a non-tail recursion overflows the stack on it. -/
+def PyLit.printAll : List PyLit → List String → List String
+  | [], acc => acc.reverse
+  | x :: xs, acc => PyLit.printAll xs (x.print :: acc)
 
-def PyLit.printEntries : List (String × PyLit) → List String
-  | [] => []
-  | (k, v) :: kvs => (pyStrLit k ++ ": " ++ v.print) :: PyLit.printEntries kvs
+def PyLit.printEntries : List (String × PyLit) → List String → List String
+  | [], acc => acc.reverse
+  | (k, v) :: kvs, acc => PyLit.printEntries kvs ((pyStrLit k ++ ": " ++ v.print) :: acc)
 end
 
 /-- A list of naturals. -/
