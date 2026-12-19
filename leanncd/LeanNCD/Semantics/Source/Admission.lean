@@ -654,7 +654,7 @@ structure AdmittedStatement (source : AdaptedSource) where
 /-- The write body of an `.assign`, shared by `admitStatement` (bare indices) and `admitAffineWrite` (affine
 forms): everything except how the output is admitted from the LHS slots (`admitOut`, given the destination and the
 declaration-carrying origin). -/
-private def admitAssignWith (source : AdaptedSource) (original : Nat) (name : String) (rhs : RHSExpr)
+def admitAssignWith (source : AdaptedSource) (original : Nat) (name : String) (rhs : RHSExpr)
     (admitOut : (dst : source.table.declarations.Tensor) → SourceOrigin →
       Except SourceDiagnostic {o : AdmittedOutput source.context source.table.declarations // o.tensor = dst}) :
     Except SourceDiagnostic (AdmittedStatement source) := do

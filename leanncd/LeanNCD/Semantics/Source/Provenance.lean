@@ -6,7 +6,7 @@ namespace LeanNCD.Semantics.Source
 theorem admitStatement_original (source : AdaptedSource) (i : Nat) (stmt : Stmt)
     (checked : AdmittedStatement source) (h : admitStatement source i stmt = .ok checked) :
     checked.original = i := by
-  cases stmt <;> simp only [admitStatement, bind, pure, Except.bind, Except.pure,
+  cases stmt <;> simp only [admitStatement, admitAssignWith, bind, pure, Except.bind, Except.pure,
     throw, MonadExceptOf.throw, throwThe] at h
   all_goals repeat' (first | contradiction | split at h)
   all_goals simp_all
