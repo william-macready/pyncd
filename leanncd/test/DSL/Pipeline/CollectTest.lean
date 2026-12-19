@@ -646,4 +646,30 @@ private def directRoute (stmts : List ScanStmt) : Except CompileError Nat :=
   | .ok n => n == 4
   | .error _ => false
 
+/-! ## Groups are checked in first-writer order (D8: `writerIndex`)
+
+Two groups that both fail, each with its own error. The one whose FIRST writer comes earlier in the
+schedule is reported, whichever name sorts first or has the later last writer. -/
+
+-- O1 (donors: c5 and c7): the scatter group `S` starts first, the shape-mismatch group `Y` second.
+def o1 : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  axis j : ℕ = 2
+  S[2*i] := X[i]
+  Y[i] := A[i]
+  S[2*i + 1] := Z[i]
+  Y[j] := B[j]
+}
+#guard errorOf o1 == some (.multiWriterNeedsDeclaredShape "S")
+-- O1' (clone O1, groups' first writers swapped): `Y` starts first now, so its error is reported.
+def o1' : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  axis j : ℕ = 2
+  Y[i] := A[i]
+  S[2*i] := X[i]
+  Y[j] := B[j]
+  S[2*i + 1] := Z[i]
+}
+#guard errorOf o1' == some (.writerShapeMismatch "Y" 2 0)
+
 end LeanNCD.CollectTest

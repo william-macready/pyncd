@@ -15,7 +15,7 @@ open Std
     intermediates they read, in source order) over the axes `axes` (step slot order). `name` is the first body (else
     base) statement's tensor, `isAffine` the ScanAffine flag (Prop 8.7). A step's role is not stored: it is its own
     shape (a state recurrence has an `iterNext` slot, an intermediate has no iteration slot), and the state NAMES are
-    `ScanNode.stateNames`, the one definition both backends read. -/
+    `ScanNode.stateNames`. -/
 structure ScanNode where
   name     : String
   axes     : List AxisSpec
@@ -36,8 +36,8 @@ inductive ScanStmt
     ScanStmt :=
   .node ⟨name, axes, base, recur, isAffine⟩
 
-/-- The scan states: the tensors the base statements initialise. The single definition both backends use (the reference
-    evaluator's `evalScan` and the plan compiler's `compileScan` read the state names off the node, nowhere else). -/
+/-- The scan states: the tensors the base statements initialise. Read by the reference evaluator's `evalScan` and the
+    plan checker's `checkScanStmt`; `compileScan` still builds its own array (the D2 slice replaces it). -/
 def ScanNode.stateNames (n : ScanNode) : List String := (n.base.map Stmt.lhsName).eraseDups
 
 /-! ### `ScanStmt` accessors

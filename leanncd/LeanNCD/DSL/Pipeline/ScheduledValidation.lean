@@ -136,6 +136,7 @@ sort collection will give the collector); a conflicting group gets none, so coll
     every scan node, entry or not). -/
 def scheduleAlgebras (env : DeclEnv) (stmts : List ScanStmt) :
     Except CompileError (Std.HashMap String SortAlgebra) := do
+  let idx := writerIndex stmts
   let mut m : Std.HashMap String SortAlgebra := {}
   for (nm, d) in env.toList do
     match d with
@@ -145,16 +146,14 @@ def scheduleAlgebras (env : DeclEnv) (stmts : List ScanStmt) :
     match sc with
     | .plain s =>
         let nm := s.lhsName
-        let writers := stmts.filter (fun n => n.writes.contains nm)
+        let writers := writersOf idx nm
         if writers.length == 1 then
           m := m.insert nm (s.algebra env)
         else
           -- A multi-writer group of plain assign/scatter writers gets its agreed sort when that sort is
           -- tropical (collection will realize it); a conflict gets no entry, so collection's
           -- `multiWriterAlgebra` stays the refusal. Real and bool groups get none.
-          let ws := writers.filterMap fun
-            | .plain w@(.assign ..) | .plain w@(.scatter ..) => some w
-            | _ => none
+          let ws := writers.filterMap (plainAt? stmts)
           if ws.length == writers.length then
             match writerSort? env ws with
             | some a => if a.isTropical then m := m.insert nm a
@@ -165,7 +164,7 @@ def scheduleAlgebras (env : DeclEnv) (stmts : List ScanStmt) :
           let agreed ← match writerSort? env (ss.filter (fun s => s.lhsName == nm)) with
             | none => throw (.scanStateAlgebraMismatch nm)
             | some a => pure a
-          if (stmts.filter (fun n => n.writes.contains nm)).length == 1 then
+          if (writersOf idx nm).length == 1 then
             m := m.insert nm agreed
   return m
 
