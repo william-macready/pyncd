@@ -139,6 +139,12 @@ inductive ShapeError
       user-facing, source-located form of `PlanError.scatterWriteOutOfRange`, raised while
       compiling so that error never has to travel as the compiler-bug `invalidPlan`. -/
   | scatterImageOutOfRange (name : String) (dimension : Nat) (minImage maxImage : Int) (extent : Nat)
+  /-- A supplied tensor whose rank differs from the number of index positions its program reads it with
+      (`reads`: the read's index count, which the pipeline has already pinned to the declaration;
+      `supplied`: the rank of the tensor handed in). Raised once, by `inferAxisSizesCore`, the one place a
+      concrete input shape meets a read position, so the reference evaluator and the checked plan refuse the
+      same input the same way instead of one evaluating it and the other reaching `invalidPlan`. -/
+  | inputRankMismatch (name : String) (reads supplied : Nat)
   deriving DecidableEq
 
 /-- The sole renderer for `ShapeError` — reproduces every pre-4h message byte-for-byte. -/
@@ -166,6 +172,8 @@ coefficients in all reads; sources: {sources}); add an explicit axis declaration
       s!"multi-writer {name}: writer {writer}, dimension {dimension}: extent {actual} exceeds declared box extent {box}"
   | .scatterImageOutOfRange name dimension minImage maxImage extent =>
       s!"scatter {name}: dimension {dimension}: writes span [{minImage}, {maxImage}] but the destination extent is {extent}"
+  | .inputRankMismatch name reads supplied =>
+      s!"input {name}: the program reads it with {reads} index position(s) but the supplied tensor has rank {supplied}"
 
 instance : ToString ShapeError := ⟨ShapeError.render⟩
 
@@ -215,6 +223,7 @@ def ShapeError.renameScratch (own : String → String) : ShapeError → ShapeErr
       .writerExtentExceedsBox (own name) writer dimension box actual
   | .scatterImageOutOfRange name dimension minImage maxImage extent =>
       .scatterImageOutOfRange (own name) dimension minImage maxImage extent
+  | .inputRankMismatch name reads supplied => .inputRankMismatch name reads supplied  -- a caller-supplied input, never a scratch
 
 /-- The one non-fatal diagnostic `inferAxisSizes` can emit (Issue H: a fully-known multi-term
     read whose max index reaches or exceeds its tensor's dimension — valid under padded semantics,

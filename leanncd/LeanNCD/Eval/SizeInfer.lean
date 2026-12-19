@@ -109,6 +109,14 @@ private def insertWarningSortedUnique (acc : List EvalWarning) (w : EvalWarning)
     step fails. Only bare-axis positions (`name[a]`) receive a hard conflict check. -/
 def inferAxisSizesCore (seed : HashMap UID Nat) (shapeOf : String → Option (List Nat))
     (stmts : List Stmt) : Except EvalFailure (HashMap UID Nat × List EvalWarning) := do
+  -- a supplied tensor's rank must be its read's index count: `affinePositionsOf` pairs indices with dimensions
+  -- positionally and would silently drop the surplus, leaving the reference to evaluate a short read and the
+  -- checked plan to reach `invalidPlan`. This is the one place both backends meet a concrete input shape.
+  for s in stmts do
+    for (nm, es) in Stmt.readFactors s do
+      if let some shape := shapeOf nm then
+        if shape.length != es.length then
+          throw { error := .shape (.inputRankMismatch nm es.length shape.length), warnings := [] }
   -- collect every (affine-form, dim) read position once
   let positions : List AffinePosition := stmts.flatMap (fun s =>
     (Stmt.readFactors s).flatMap (fun (nm, es) =>
