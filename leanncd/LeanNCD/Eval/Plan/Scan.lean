@@ -475,6 +475,25 @@ inductive ScanPlanError
   | causalityFailure             (stateIndex blockStepIndex termIndex factorIndex : Nat)  -- F3 Task 2
   deriving DecidableEq, BEq, Repr, Inhabited
 
+/-- One scan write the checker accepted, with its geometry PARSED: `rows[d]` is the recognised kind of state dimension
+    `d`'s row (`writeRowKinds` with no `Option` left: `checkWrites` threw `writeGeometryNotAdmitted` for any
+    unrecognised row). The runner commits from these rows, never from the raw `AffineMap` the kinds were read off. -/
+structure CheckedWrite where
+  stateIndex : Nat
+  outputSlot : Nat
+  rows       : Array WriteRowKind
+  deriving Repr
+
+/-- The state coordinate one row places an output element at, given the scan context `ctx` and the output coordinate
+    `oc`: a pinned row is its literal, a free row the output coordinate at its position, an advancing row the context
+    coordinate at its position plus one, a strided row `scale * oc[p] + offset`. These are the kinds' own definitions
+    (`classifyWriteRow`), so this equals `applyAffine` of the map the row was classified from. -/
+def WriteRowKind.coord (ctx oc : List Int) : WriteRowKind → Int
+  | .pinned lit => lit
+  | .free p => oc.getD p 0
+  | .advancing i => ctx.getD i 0 + 1
+  | .strided p scale offset => scale * oc.getD p 0 + offset
+
 /-- Evidence that one `RawScanPlan` is a sound checked scan: both blocks are checked, every
     capture/write obligation in proposal §7.3 holds, and causality holds for every state read.
     `stepExtents` is retained rather than recomputed by every consumer.
@@ -502,6 +521,10 @@ structure CheckedScanPlan where private mk ::
   checkedBase : CheckedPlanBlock
   checkedStep : CheckedPlanBlock
   stepExtents : Array Nat
+  /-- The accepted writes with their geometry parsed, in `raw.baseWrites`/`raw.stepWrites` order: what the runner commits
+      from. -/
+  baseWrites  : Array CheckedWrite
+  stepWrites  : Array CheckedWrite
   /-- The carrier this scan was checked for, set only by `checkScanPlan` (`.float64`) and
       `checkScanPlanF32` (`.float32`); both blocks carry the same kind. `runDenseScan`/
       `runDenseScan32` refuse a mismatch as their FIRST statement. -/
@@ -626,10 +649,11 @@ private def checkCaptures (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
     can reach — the same judgement recorded for the unreachable conjuncts in `Executable.lean`. -/
 private def checkWrites (sigs : Array TensorSignature) (block : RawPlanBlock)
     (writes : Array StateWriteMap) (states : Array StateSlot) (isBase : Bool) :
-    Except ScanPlanError (Array (Array (Nat × Array (Option WriteRowKind)))) := do
+    Except ScanPlanError (Array (Array (Nat × Array (Option WriteRowKind))) × Array CheckedWrite) := do
   let mut writtenOutputs : Array (Option Nat) := Array.replicate block.tensorSigs.size none
   let mut rowsByState : Array (Array (Nat × Array (Option WriteRowKind))) :=
     Array.replicate states.size #[]
+  let mut checked : Array CheckedWrite := #[]
   for h : wi in [0 : writes.size] do
     let w := writes[wi]
     unless w.stateIndex < states.size do
@@ -659,6 +683,9 @@ private def checkWrites (sigs : Array TensorSignature) (block : RawPlanBlock)
       throw (.writeFreeExtentMismatch isBase wi w.stateIndex stateShape outputShape)
     unless pinnedLiteralsInRange stateShape rows do
       throw (.writePinnedLiteralOutOfRange isBase wi w.stateIndex stateShape)
+    -- admission already required every row recognised (`rows.all Option.isSome`), so the parse cannot fail here
+    let some parsed := rows.mapM id | throw (.writeGeometryNotAdmitted isBase wi)
+    checked := checked.push { stateIndex := w.stateIndex, outputSlot := w.outputSlot, rows := parsed }
     rowsByState := rowsByState.set! w.stateIndex (rowsByState.getD w.stateIndex #[] |>.push (wi, rows))
   for outputSlot in block.outputs do
     unless writtenOutputs.getD outputSlot none |>.isSome do
@@ -676,7 +703,7 @@ private def checkWrites (sigs : Array TensorSignature) (block : RawPlanBlock)
         for h3 : b in [0 : stateRows.size] do
           if a < b then
             if writesCollide stateRows[a].2 stateRows[b].2 then throw (.baseWritesOverlap si a b)
-  return rowsByState
+  return (rowsByState, checked)
 
 /-- Tie each state's `initValue` to the algebra of every assignment that writes it: a state cell
     that no write has reached must hold the `0_K` of the algebra later writes fold into, so a state
@@ -811,8 +838,8 @@ def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
   let checkedStep ← (checkPlanBlockCore kind raw.stepBlock).mapError .stepBlockError
   checkCaptures kind sigs raw.baseBlock raw.baseCaptures raw.states.size raw.states true
   checkCaptures kind sigs raw.stepBlock raw.stepCaptures raw.states.size raw.states false
-  let baseRowsByState ← checkWrites sigs raw.baseBlock raw.baseWrites raw.states true
-  let stepRowsByState ← checkWrites sigs raw.stepBlock raw.stepWrites raw.states false
+  let (baseRowsByState, baseChecked) ← checkWrites sigs raw.baseBlock raw.baseWrites raw.states true
+  let (stepRowsByState, stepChecked) ← checkWrites sigs raw.stepBlock raw.stepWrites raw.states false
   checkStateInitTie raw
   for h : si in [0 : raw.states.size] do
     if (baseRowsByState.getD si #[]).size == 0 then throw (.noBaseWriteForState si) else pure ()
@@ -826,7 +853,7 @@ def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
   match stepCausalityViolation raw with
   | some (si, ai, ti, fi) => throw (.causalityFailure si ai ti fi)
   | none => pure ()
-  return CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents kind
+  return CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents baseChecked stepChecked kind
 
 /-- Check a scan for the binary64 carrier. -/
 def checkScanPlan (sigs : Array TensorSignature) (raw : RawScanPlan) :
@@ -918,13 +945,12 @@ def mixedRadixDomainSize (D : Array Nat) : Nat := D.foldl (· * ·) 1
       fixed it (this function returns a `DenseTensor`, not an `Except`, so it could only silently
       drop the write) — it belongs in `checkWrites` beside `outputRowExtentsAgree`, which is where it
       now lives. -/
-private def commitWrite {α : Type} (zero : α) (target : DenseTensorOf α) (w : StateWriteMap)
+private def commitWrite {α : Type} (zero : α) (target : DenseTensorOf α) (w : CheckedWrite)
     (blockStore : Array (DenseTensorOf α)) (ctx : List Int) : DenseTensorOf α := Id.run do
   let out := blockStore.getD w.outputSlot { shape := [], data := #[] }
   let mut target := target
   for oc in allCoords out.shape do
-    let iter := ctx ++ oc
-    let coord := (applyAffine w.map iter).map Int.toNat
+    let coord := (w.rows.toList.map (·.coord ctx oc)).map Int.toNat
     let v := out.data.getD (flatIndex out.shape (oc.map Int.toNat)) zero
     target := { target with data := target.data.set! (flatIndex target.shape coord) v }
   return target
@@ -992,7 +1018,7 @@ private def runDenseScanWith {α : Type} (zero negInf posInf : α)
       | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
       | .state _ => throw (PositionalInputError.arityMismatch 0 0))  -- unreachable: checked
   let baseStore ← runBlock c.checkedBase [] baseExternalInputs
-  for w in raw.baseWrites do
+  for w in c.baseWrites do
     let target := states.getD w.stateIndex { shape := [], data := #[] }
     states := states.set! w.stateIndex (commitWrite zero target w baseStore [])
   let domainSize := mixedRadixDomainSize c.stepExtents
@@ -1008,7 +1034,7 @@ private def runDenseScanWith {α : Type} (zero negInf posInf : α)
     let ctx : List Int := q.toList.map Int.ofNat
     let stepStore ← runBlock c.checkedStep ctx stepInputs
     let mut nextStates := states
-    for w in raw.stepWrites do
+    for w in c.stepWrites do
       let target := nextStates.getD w.stateIndex { shape := [], data := #[] }
       nextStates := nextStates.set! w.stateIndex (commitWrite zero target w stepStore ctx)
     states := nextStates
