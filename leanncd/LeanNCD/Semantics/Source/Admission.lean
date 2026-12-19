@@ -435,7 +435,7 @@ structure AdmittedOutput (source : Context) (σ : Declarations Unit) where
   write. Tied to `dest` by `AdmittedOutput.FormsSpec`, proved for the two output builders
   `admitOutput` (by `admitOutput_formsSpec`) and `admitAffineOutput` (by
   `admitAffineOutput_formsSpec`); NOT stated as a theorem for the full `admitSourceAffine` result
-  (`admitAffineWrite` is private). Not stored: a stored proof would stop `{ o with dest := … }`
+  (not yet proved). Not stored: a stored proof would stop `{ o with dest := … }`
   retargeting. -/
   forms : List WriteForm
 

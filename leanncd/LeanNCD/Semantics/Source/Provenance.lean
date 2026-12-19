@@ -72,7 +72,7 @@ def admitIdentifiedSource (snapshot : SourceSnapshot) :
   | .ok source => .ok ⟨source, admitSource_originals snapshot source h⟩
 
 /-- `admitIdentifiedSource` over `admitSourceAffine`. Affine statements have no raw-parse theorem
-(`admitAffineWrite` is private), so uniqueness of the originals is checked, not proved; the failing
+proved yet, so uniqueness of the originals is checked, not proved; the failing
 branch is unreachable in practice (`adaptSource_originals`, and admission keeps the index) and is
 reported, not hidden. -/
 def admitIdentifiedSourceAffine (snapshot : SourceSnapshot) :
