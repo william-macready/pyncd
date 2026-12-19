@@ -55,8 +55,8 @@
     "label": "Q5 (checkScanCore stamps .float64 whatever the kind)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents kind",
-    "new": "CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents .float64",
+    "old": "CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents baseChecked stepChecked kind",
+    "new": "CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents baseChecked stepChecked .float64",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
