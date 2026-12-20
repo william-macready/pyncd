@@ -1,4 +1,5 @@
 import LeanNCD.Eval.Plan.EvalPlan
+import Common.Except
 
 /-!
 # Wave C C2 checker tests
@@ -8,7 +9,7 @@ exact error constructor AND payload, so a checker that rejects for the wrong rea
 -/
 
 namespace LeanNCD.Eval.Plan.KernelCheckTest
-open LeanNCD.Eval.Plan
+open LeanNCD.Eval.Plan TestCommon
 
 def sigs : Array TensorSignature :=
   #[ { shape := #[4], dtype := .f64 }
@@ -28,12 +29,6 @@ def goodPlan : AssignPlan :=
   , terms := #[{ iterationShape := #[4, 3], contextPos := #[], outputPos := #[0], reductionPos := #[1]
                , factors := #[.read readA, .read readB] }]
   , algebra := admittedAlgebra }
-
-def isOk : Except PlanError CheckedAssignPlan → Bool
-  | .ok _ => true | .error _ => false
-
-def errOf : Except PlanError CheckedAssignPlan → Option PlanError
-  | .ok _ => none | .error e => some e
 
 -- the reference plan is accepted
 #guard isOk (checkAssign sigs goodPlan)

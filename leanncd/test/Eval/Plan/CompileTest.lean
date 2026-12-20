@@ -2,6 +2,7 @@ import LeanNCD.Eval.Entry
 import LeanNCD.Eval.Plan.Compile
 import LeanNCD.Eval.Plan.Adapter   -- `runPreparedDense`: the explicitSizes-authority fixture runs its plan
 import Eval.ExplicitF64
+import Common.Except
 
 /-!
 # Wave C C4 capability preflight tests
@@ -37,7 +38,7 @@ defaulting to a scalar `f64` signature.
 -/
 
 namespace LeanNCD.Eval.Plan.CompileTest
-open LeanNCD LeanNCD.Eval.Plan LeanNCD.Eval.ExplicitF64
+open LeanNCD LeanNCD.Eval.Plan LeanNCD.Eval.ExplicitF64 TestCommon
 open Std
 
 /-- `sched` with every UNDECLARED tensor name declared `tensor f64` (`explicitF64Decls` over the
@@ -48,12 +49,6 @@ open Std
     `f32`, `predicate`) is left exactly as written. -/
 def explicitF64Sched (sched : ScheduledProgram) : ScheduledProgram :=
   { sched with decls := explicitF64Decls sched.decls (sched.stmts.flatMap ScanStmt.sourceStmts) }
-
-def isOk : Except CapabilityError Unit → Bool
-  | .ok _ => true | .error _ => false
-
-def errOf : Except CapabilityError Unit → Option CapabilityError
-  | .ok _ => none | .error e => some e
 
 -- accepted: an ordinary in-fragment scheduled program (`Y[i] := X[i]`)
 def acceptedSched : ScheduledProgram :=

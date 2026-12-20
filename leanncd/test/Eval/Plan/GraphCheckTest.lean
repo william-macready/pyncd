@@ -1,4 +1,5 @@
 import LeanNCD.Eval.Plan.EvalPlan
+import Common.Except
 
 /-!
 # Wave C C3 graph checker tests
@@ -12,7 +13,7 @@ generalized to `PlanStepError` (every `PlanError`-shaped expectation below wrapp
 -/
 
 namespace LeanNCD.Eval.Plan.GraphCheckTest
-open LeanNCD.Eval.Plan
+open LeanNCD.Eval.Plan TestCommon
 
 /-- An identity read: `Y[i] := X[slot][i]`. -/
 def idRead (slot : TensorSlot) : ReadPlan :=
@@ -38,12 +39,6 @@ def chainSigs : Array TensorSignature :=
 def chainPlan : RawEvalPlan :=
   { tensorSigs := chainSigs, inputSlots := #[0]
   , steps := #[.assign (idNode 1 0), .assign (idNode 2 1)] }
-
-def isOk : Except PlanStepError CheckedEvalPlan → Bool
-  | .ok _ => true | .error _ => false
-
-def errOf : Except PlanStepError CheckedEvalPlan → Option PlanStepError
-  | .ok _ => none | .error e => some e
 
 -- the chain is accepted
 #guard isOk (checkPlan chainPlan)

@@ -1,11 +1,10 @@
 import Eval.ExplicitF64
 import LeanNCD.Eval.Entry
+import Common.Axes
+import Common.Tensors
 
 namespace LeanNCD.Eval
-open Std
-
-private def ax (nm : String) (u : Nat) : AxisSpec := { name := nm, uid := u, kind := .real }
-private def tensorOf (shape : List Nat) (xs : List Float) : DenseTensor := ⟨shape, xs.toArray⟩
+open Std TestCommon
 
 -- Two affine read equations determine both output axes exactly:
 --   X[i + j]   with X:[7]  => i + j = 8

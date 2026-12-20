@@ -1,9 +1,9 @@
 import LeanNCD.Eval.Scatter
 import Eval.Portfolio.Harness
+import Common.Axes
+import Common.Tensors
 namespace LeanNCD.Eval
-open Std
-private def ax (nm : String) (u : Nat) : AxisSpec := { name := nm, uid := u, kind := .real }
-private def tensorOf (shape : List Nat) (xs : List Float) : DenseTensor := ⟨shape, xs.toArray⟩
+open Std TestCommon
 -- `evalScatter` refuses a binary32-committed name (undeclared names are binary32 since the F32
 -- flip), so every fixture below spells its involved names `f64` explicitly.
 private def f64Decls : List Decl :=
@@ -113,7 +113,6 @@ run_cmd do
 -- cell `2*i`, and the odd cells are the EMPTY fibre. Donor: the S3a sum-collision fixture above.
 -- A max-plus scatter starts at -inf and folds with max; min-plus starts at +inf and folds with min.
 private def ninf : Float := -1.0 / 0.0
-private def pinf : Float := 1.0 / 0.0
 
 private def s3bRhs (agg : AggOp) (twoFactor : Bool) : RHSExpr :=
   let i := ax "i" 1; let j := ax "j" 2

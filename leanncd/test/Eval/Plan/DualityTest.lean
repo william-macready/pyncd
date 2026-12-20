@@ -4,6 +4,7 @@ import LeanNCD.Eval.Plan.Adapter32
 import Eval.ExplicitF64
 import Eval.PropertyOracle.Gen
 import Eval.PropertyOracle.ScanGen
+import Common.Tensors
 
 /-!
 # Negation duality of the max-plus and min-plus algebras (S3b T8)
@@ -45,6 +46,7 @@ not mirror images.
 
 namespace LeanNCD.Eval.Plan.DualityTest
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan LeanNCD.PropertyOracle Std
+open TestCommon (pinf)
 
 /-- Tag every statement of `p` with `agg := a`. -/
 private def retagAll (a : AggOp) (p : TLProgram) : TLProgram :=
@@ -201,8 +203,6 @@ run_cmd do
       c.refDual == 13 && c.planDual == 13 && c.plan32Dual == 13 &&
       c.refRefused == 0 && c.planRefused == 0 && c.plan32Refused == 0
   | .error _ => false
-
-private def pinf : Float := 1.0 / 0.0
 
 -- TEST THE TESTER: the comparison is a real negation check, not a shape check.
 #guard dualEqOf (α := Float) (HashMap.ofList [("Y", ⟨[2], #[1.0, -2.0]⟩)])

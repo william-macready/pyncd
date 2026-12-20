@@ -1,7 +1,9 @@
 import Eval.ExplicitF64
 import LeanNCD.Eval.Scan
+import Common.Axes
+import Common.Tensors
 namespace LeanNCD.Eval
-open Std
+open Std TestCommon
 
 /-! # Wave B regression freeze (Stage 0)
 
@@ -9,9 +11,6 @@ Three confirmed defects, corroborated against HEAD by `papers/copilot_code_analy
 "Spike 4 assessment". Each `run_cmd` below asserts the CORRECT behavior and is expected to fail
 today for the stated reason — Task 3 (4a) turns #1 and #2 green; Task 5 (4c) turns #3 green.
 Do not weaken these into "assert current behavior" — that would freeze the bug, not the fix. -/
-
-private def ax (nm : String) (u : Nat) : AxisSpec := { name := nm, uid := u, kind := .real }
-private def tensorOf (shape : List Nat) (xs : List Float) : DenseTensor := ⟨shape, xs.toArray⟩
 
 -- #1 (evalAssignSeeded): an unseeded free output axis absent from `sizes` must be REJECTED, not
 -- silently produce an empty shape-[0] tensor. i (free, uid 1) genuinely reads X and would be
