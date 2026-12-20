@@ -885,4 +885,24 @@ def constRowGroup : TLProgram := tlprog!{
 #guard (scheduled constRowGroup).any fun sp => (declNames sp).filter (·.endsWith "__scatter") == ["Z__scatter"]
 #guard (scheduled constRowGroup).any fun sp => (zWrites sp).length == 1
 
+/-- D12: after `lowerArith` a surface `.assign` with an affine or repeated-axis slot IS a `.scatter`, so a hand-built
+`.scatter` writer (a programmatic `TLProgram`; the parser never produces one) is indistinguishable from it when the rewrite runs and is
+rewritten the same way. The pre-D12 phase order kept such a group whole (its guard asked every writer to be an `.assign`), and
+the later checks then refused it; that guard cannot come back without remembering which `.scatter`s `lowerArith` made. -/
+private def asScatter : Stmt → Stmt
+  | .assign n ls r => if slotsBecomeScatter ls then .scatter n ls r else .assign n ls r
+  | s => s
+
+/-- Donor: `shiftGroup`, with every recurrence writer spelled as `Stmt.scatter`: the two shifted rows and the carry (whose
+`t +1` slot is an `.affine` shift until `reclassifyIterSlots`). Only the base `Z[o, 0]` stays an `.assign`. -/
+def shiftGroupHand : TLProgram := { shiftGroup with stmts := shiftGroup.stmts.map asScatter }
+-- the twin really holds `.scatter` writers, the donor none
+#guard (shiftGroupHand.stmts.filter fun | .scatter .. => true | _ => false).length == 3
+#guard (shiftGroup.stmts.filter fun | .scatter .. => true | _ => false).length == 0
+-- and compiles to the very same scratches and recurrence (two scratches, one commit)
+#guard (scheduled shiftGroupHand).any fun sp => (declNames sp).filter (·.endsWith "__scatter") == ["Z__scatter"]
+#guard (scheduled shiftGroupHand).any fun sp => (declNames sp).contains "Z__scatter2" && (zWrites sp).length == 1
+#guard (scheduled shiftGroupHand).map recurOf == (scheduled shiftGroup).map recurOf
+#guard (scheduled shiftGroupHand).map declNames == (scheduled shiftGroup).map declNames
+
 end LeanNCD.StateScatterTest
