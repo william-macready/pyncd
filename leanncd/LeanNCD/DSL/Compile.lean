@@ -8,7 +8,7 @@ import LeanNCD.DSL.Elab     -- elabTLProgram, tl_program syntax
 # `TLProgram.compile` + the `tl!{ … }` term macro (Milestone E2a, Task 12)
 
 `TLProgram.compile` chains the §12.4 pipeline phases in `FreshM` (the named prefixes `toChecked`,
-`toResolved`, `toFinalized`, `toScan`, then `schedule`, then `route`), each phase
+`toFinalized`, `toScan`, then `schedule`, then `route`), each phase
 narrowing the structural invariant. The `tl!{ … }` macro runs Stage 1 (parse, via
 `elabTLProgram`) and Stage 2 (compile) at elaboration time and embeds the resulting
 computable `ThreadedComposed` via its derived `ToExpr`.
@@ -24,14 +24,11 @@ def TLProgram.toChecked : TLProgram → FreshM ResolvedProgram :=
   assignUIDs >=> resolveDecls >=> reclassifyIterSlots >=> checkReadRanks >=> checkDtypes >=>
     checkScatterNonlin
 
-/-- `toChecked` then `desugarStateScatter`: the resolved program the arithmetic lowering receives. -/
-def TLProgram.toResolved : TLProgram → FreshM ResolvedProgram :=
-  toChecked >=> desugarStateScatter
-
-/-- `toResolved` then `lowerArith` and `finalizeScans`: the scan program BEFORE step-mask
-    propagation, which is what `propagateStepMasks` itself receives. -/
+/-- `toChecked` then `lowerArith`, `finalizeScans` and `desugarStateScatter` (which needs scan membership, so it
+    follows `finalizeScans`): the scan program BEFORE step-mask propagation, which is what `propagateStepMasks`
+    itself receives. -/
 def TLProgram.toFinalized : TLProgram → FreshM ScanProgram :=
-  toResolved >=> lowerArith >=> finalizeScans
+  toChecked >=> lowerArith >=> finalizeScans >=> desugarStateScatter
 
 /-- `toFinalized` then `propagateStepMasks`: the scan program `schedule` receives. -/
 def TLProgram.toScan : TLProgram → FreshM ScanProgram :=

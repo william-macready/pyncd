@@ -8,7 +8,8 @@ one source axis, `Z[2*p + k, c, t +1] := rhs`, has no native placement: the chec
 `classifyWriteRow` has no kind for a multi-coefficient row (`multiAxisScatterLhs`). Step-local SCRATCH
 already takes exactly that scatter (the top-level `ScatterPlan` worker places it, ⊕-folding collisions, on
 the reference, the checked plan and JAX), and a plain state write of the scratch is admitted today. So the
-statement is rewritten, before `lowerArith`, into the pair a user could have written by hand:
+statement is rewritten, after `lowerArith` and `finalizeScans`, into the pair a user could have written by hand (the
+rewrite is slightly more permissive than the hand-written pair: see the phase-order paragraph below):
 
 ```
 Tmp[2*p + k, c]  := rhs        -- scratch scatter: the original slots minus the iteration slot
@@ -49,27 +50,26 @@ several writers to one name, so the merge is the hand-written single row. A LONE
 (a free, strided single-axis or lowered constant row) keeps it. A repeated-axis BASE row (`Z[j, j, 0]`) is not rewritten and stays refused by the plan. The group is rewritten WHOLE or not at all (no half rewrite). It is left as written when:
 the state is not a `tensor` / `typedTensor` / `predicate` declaration of matching rank (a `linear` declaration),
 a writer's slots are not the declaration's rank or place the iteration slot differently, a slot is a scan slot
-other than `.iterNext`, a writer of the name is not an `.assign` (hand-built `.scatter`), the
+other than `.iterNext`, the
 writers' votes conflict (`writerSort?` is `none`: a mixed sort keeps `scanStateAlgebraMismatch`, this phase must
 not second-guess it), or a writer has a SOURCE-FREE affine slot (`Z[0 * j, t +1]`, `Z[0 * j + 2, t +1]`, `Z[0 * j + 0 * k, t +1]`: an `.affine` slot, not the
 constant `[=n]`, whose net coefficients are all zero; the reference and the plan refuse such a row, so a group holding one stays whole and a
 carry-plus-row group keeps its `duplicateStateResult` on both backends, where a rewrite would have made the plans accept a scratch the reference
-refuses). (A scratch that would not join the scan is MARKED, below, not refused). The sort is `writerSort?` over EVERY writer
+refuses). The sort is `writerSort?` over EVERY writer
 of the name, base and recurrence, the same vote `scanStateAlgebra` and `desugarMultiWriters` count (a
 `predicate` destination votes `bool` whatever the annotation, so a Boolean state with a `maxreduce`
 recurrence is rewritten).
 
-**The scratch must join the scan: the scan-dependence marker.** `finalizeScans` keeps a non-iteration statement in the
-recurrence only if it (transitively) reads a scan state (`scanDependence`); a scratch whose right-hand side reads no
-state (`Z[2*p + k, t +1] := U[p, t]` with `U` external) would be hoisted out as a loop-invariant statement and its free
-`t` CONTRACTED instead of bound per step, a silent wrong value. A general "an external read indexed by the iteration
-axis is dependent" rule is unsafe (a legitimate loop-invariant `Tot[j] := X[j, t]` is a contraction), so the rewrite
-MARKS exactly such a scratch: `ResolvedProgram.scanSeeds` records `(scratch name, the state's iteration-axis UIDs)`,
-`lowerArith` carries it to `LoweredProgram.scanSeeds`, and `finalizeScans` seeds `scanDependence` with it. A scratch that
-already reads a name depending on the state's OWN iteration axes gets no marker, so nothing admitted before moves; one that reads only a
-different scan's names (`Z[2*p + k, t +1] := S[p, 2] · U[p, t]` with `S` a scan over `u`) is marked too, and then spans two scan components, which
-`finalizeScans` refuses loudly instead of summing `t` away. An external-only identity-row
-writer is still a commit TERM and needs neither scratch nor marker, since the commit carries the `iterNext` slot.
+**Phase order: the rewrite runs AFTER `finalizeScans`, on each scan node's recurrence body.** The scratch is placed in the
+node body, so it is a per-step intermediate of that scan by construction: a scratch whose right-hand side reads no state
+(`Z[2*p + k, t +1] := U[p, t]` with `U` external), or only a different scan's names (`... := S[p, 2] · U[p, t]` with `S` a scan over
+`u`), still binds `t` per step. (Run before `finalizeScans` it would be hoisted out as loop-invariant and its free `t` contracted,
+a silent wrong value, which needed a scan-dependence marker; there is none now.) Causality (`causalityViolation`, a look-ahead
+read) was already checked on the recurrence as the user wrote it, so the rewrite needs no look-ahead guard of its own. `ScanNode.ofParts`
+re-derives the node's `name` and `isAffine` from the rewritten body (a node with no rewritten group is left untouched). This is
+deliberately MORE permissive than the hand-written pair: writing `Tmp[...] := S[p, 2] · U[p, t]` by hand is still refused as a
+per-step intermediate spanning two scan components. An external-only identity-row writer is a commit TERM and
+needs no scratch, since the commit carries the `iterNext` slot.
 
 **Neutral writers.** A sort-neutral writer abstains from the vote (`writerVotes`), so a scratch it feeds, and every neutral base of
 the state, is given the state's `agg` explicitly: the commit of a one-writer group is a single read, hence neutral, and an
@@ -77,30 +77,27 @@ all-neutral state is voted by the annotations of its neutral writers.
 
 **Names.** The scratch is `<state>__scatter` (the second `<state>__scatter2`, ...), with `_` appended until it
 equals no declared, written or read name of the program. Each scratch is recorded with its state in `scratchOwners`
-(carried to `ScheduledProgram`), so every diagnostic a scratch can raise under its own name (the front end's
-multi-component refusal; and, through `renameScratch` over the whole failure, each reference and plan refusal) names the user's
-state (`scratchOwnerName`); a tensor the user happened to call `Z__scatter` has no entry and keeps its name. -/
+(carried to `ScheduledProgram`), so every diagnostic a scratch can raise under its own name (through `renameScratch` over
+the whole failure, each reference and plan refusal) names the user's state (`scratchOwnerName`); a tensor the user happened to call `Z__scatter` has no entry and keeps its name. -/
 
 namespace LeanNCD
 
 /-- A SOURCE-FREE row: an `.affine` slot that is not the constant slot `[=n]` (`.affine (.const n)`, which the
 backends place as a unit-axis row) yet names no source axis, every net coefficient being zero (`0 * j`, `0 * j + 2`,
 `0 * j + 0 * k`). The reference refuses it (`affineWithoutSource`, "names no source axis") and the plan refuses it
-(`scanWriteRowNotAdmitted`). This is `LHSSlot.affineWithoutSource` MINUS the constant slot: the reference's own
-predicate refuses a raw constant slot too, but a surface constant never reaches it (`lowerArith` rewrites it to a
-unit-axis row), so a group holding one must still be rewritten. -/
+(`scanWriteRowNotAdmitted`). A surface constant slot has already become a unit-axis row by `lowerArith`, so it never
+matches, and a group holding one is still rewritten. -/
 private def hasSourceFreeSlot (ls : List LHSSlot) : Bool :=
-  ls.any fun sl => sl.affineWithoutSource && !sl.view.isConst
+  ls.any LHSSlot.affineWithoutSource
 
 /-- THE predicate "this state writer needs a scratch": a recurrence write into a state that the native state
 path cannot place: an `.iterNext` slot plus either a multi-axis affine slot or a repeated axis (a diagonal, slice 3).
 It is trigger (a) of the rewrite (see the module docstring for the group trigger (b)) and the reason a writer is never a commit term. Its sort is whatever its `agg` and
 destination say. -/
 def Stmt.needsStateScratch : Stmt → Bool
-  | .assign _ ls _ =>
+  | .assign _ ls _ | .scatter _ ls _ =>
       ls.any LHSSlot.isIterNext &&
       (ls.any (fun | .affine e => scatterAffineClass e == .multiAxis | _ => false) || slotsRepeatAxis ls)
-  | _ => false
 
 /-- A declaration's axes when it is a `tensor` / `typedTensor` / `predicate` (the sorts a scratch scatter
 runs in); `none` for a `linear` declaration. -/
@@ -124,13 +121,12 @@ private def stmtNames (s : Stmt) : List String :=
   s.lhsName :: s.readFactors.map (·.1)
 
 /-- Every declared, written or read name: nothing the rewrite invents may equal one. -/
-private def programNames (rp : ResolvedProgram) : List String :=
-  rp.decls.map Decl.name ++ rp.stmts.flatMap stmtNames
+private def programNames (sp : ScanProgram) : List String :=
+  sp.decls.map Decl.name ++ (sp.stmts.flatMap ScanStmt.sourceStmts).flatMap stmtNames
 
-/-- A recurrence statement writing `nm`: an `.assign` with an `.iterNext` slot. -/
-private def isStateRecurOf (nm : String) : Stmt → Bool
-  | .assign n ls _ => n == nm && ls.any LHSSlot.isIterNext
-  | _ => false
+/-- A recurrence statement writing `nm`: a statement with an `.iterNext` slot. -/
+private def isStateRecurOf (nm : String) (s : Stmt) : Bool :=
+  s.lhsName == nm && s.slots.any LHSSlot.isIterNext
 
 /-- The iteration axis an `.iterNext` slot carries, for comparing the writers' iteration slots. -/
 private def iterKey : LHSSlot → Option UID
@@ -153,99 +149,87 @@ private structure GroupRewrite where
   decls : List Decl
   legs  : List (List Stmt)
   terms : List ProdTerm
-  seeds : List (String × List UID) := []
   owners : List (String × String) := []   -- (scratch, the state it stands for), for diagnostics (`scratchOwnerName`)
 
 /-- The rewrite of the whole group `ws` of recurrence writers of `nm` (state declaration `decl`, sort
 annotation `agg`): the scratch declarations and per-writer replacements, and the one commit. `none`, leaving the
 group untouched, if ANY writer cannot be rewritten (the state is not a `tensor` / `typedTensor` / `predicate`,
 a rank mismatch, a scan slot other than `.iterNext`, an iteration slot placed differently from the first writer's,
-a writer with a source-free affine slot (`hasSourceFreeSlot`), or a writer that reads its iteration axis ahead (`readsIterAhead` with `stmts`' states, so `Z[p, 2*t + 1]` counts), which keeps its
-`causalityViolation`). -/
-private def rewriteGroup (stmts : List Stmt) (joinsScan : Stmt → Bool) (used : List String) (decl : Decl) (nm : String)
+or a writer with a source-free affine slot (`hasSourceFreeSlot`). -/
+private def rewriteGroup (used : List String) (decl : Decl) (nm : String)
     (agg : AggOp) (ws : List Stmt) : Option (GroupRewrite × Stmt) := do
   let axes ← scatterableAxes? decl
   let first ← ws.head?
   let key := first.slots.map iterKey
   let mut acc : GroupRewrite := { used, decls := [], legs := [], terms := [] }
   for s in ws do
-    let .assign _ ls rhs := s | none
+    let (ls, rhs) := match s with | .assign _ ls rhs | .scatter _ ls rhs => (ls, rhs)
     guard (ls.length == axes.length)
     guard (ls.map iterKey == key)
     guard (ls.all (fun | .iterAt .. => false | _ => true))
     -- a source-free row (`Z[0 * j, t +1]`) is refused by the reference and the plan alike (and its scratch would be ACCEPTED by the
     -- plan, which places a scratch scatter the reference then refuses): leave the group as written so both keep `duplicateStateResult`
     guard (!hasSourceFreeSlot ls)
-    -- `finalizeScans` checks causality (`readsIterAhead`) on a state RECURRENCE only, never on a per-step intermediate, which
-    -- the rewritten writer becomes: a look-ahead writer is left as written so it still reports `causalityViolation`
-    guard (!(s.iterInfo.any fun it => readsIterAhead (scanStatesOver stmts it.axis.uid) s it.axis.uid))
     if !s.needsStateScratch && isTermWriter axes ls rhs then
       acc := { acc with legs := acc.legs ++ [[]], terms := acc.terms ++ rhs.body.terms }
     else
-      -- a scratch that reads nothing scan-dependent is MARKED as depending on the scan's iteration axes: otherwise
-      -- `finalizeScans` would hoist it out of the scan as loop-invariant and contract `t`
-      let seed := !joinsScan s
       let n := acc.decls.length + 1
       let tmp := freshName acc.used (nm ++ "__scatter" ++ (if n == 1 then "" else toString n))
         (acc.used.length + 1)
       let keptAxes := ((ls.zip axes).filter (fun (sl, _) => !sl.isIterNext)).map (·.2)
       let tmpDecl ← renameDecl tmp keptAxes decl
-      let scratch := Stmt.assign tmp (ls.filter (fun sl => !sl.isIterNext)) rhs
+      let kept := ls.filter (fun sl => !sl.isIterNext)
+      let scratch := if slotsBecomeScatter kept then Stmt.scatter tmp kept rhs else Stmt.assign tmp kept rhs
       -- a sort-neutral writer abstains from the vote: its scratch must carry the state's sort explicitly
       acc := { used := tmp :: acc.used, decls := acc.decls ++ [tmpDecl]
-               seeds := acc.seeds ++ (if seed then [(tmp, first.iterInfo.map (·.axis.uid))] else [])
                owners := acc.owners ++ [(tmp, nm)]
                legs := acc.legs ++ [[if s.isSortNeutral then scratch.withAgg agg else scratch]]
                terms := acc.terms ++ [{ factors := [.read tmp (keptAxes.map IdxExpr.axis)] }] }
   let commitSlots := (first.slots.zip axes).map (fun (sl, ax) => if sl.isIterNext then sl else .free ax)
   return (acc, .assign nm commitSlots { body := { terms := acc.terms }, nonlin := .identity, agg })
 
-/-- The state-scatter rewrite phase: see the module docstring. Run between `checkScatterNonlin` and
-`lowerArith`. -/
-def desugarStateScatter (rp : ResolvedProgram) : FreshM ResolvedProgram := do
-  let dep := scanDependence rp.stmts
-  -- the scratch joins THIS state's scan only if the right-hand side reads something that depends on the state's own iteration axes
-  -- (a read that depends on another scan only does not: the scratch is then marked, and spans two components)
-  let joinsScan (s : Stmt) : Bool :=
-    let own := s.iterInfo.map (·.axis.uid)
-    s.readNames.any (fun r => (dep.getD r []).any own.contains)
-  let names := (rp.stmts.map Stmt.lhsName).eraseDups.filter fun nm =>
-    let ws := rp.stmts.filter (isStateRecurOf nm)
-    ws.any Stmt.needsStateScratch || ws.length ≥ 2
-  let mut used := programNames rp
-  let mut decls := rp.decls
-  let mut env := rp.env
-  let mut repl : List (Nat × List Stmt) := []
-  let mut seeds := rp.scanSeeds
-  let mut owners := rp.scratchOwners
-  for nm in names do
-    let idxs := (List.range rp.stmts.length).filter (fun i => (rp.stmts[i]?.map (isStateRecurOf nm)).getD false)
-    let allWriters := rp.stmts.filter (·.lhsName == nm)
-    -- every writer of `nm` (base and recurrence) votes; a non-`.assign` writer is never rewritten around
-    if allWriters.all (fun | .assign .. => true | _ => false) then
-      match rp.env[nm]?, writerSort? rp.env allWriters with
-      | some decl, some sort =>
-          match rewriteGroup rp.stmts joinsScan used decl nm sort.stateAgg (idxs.filterMap (rp.stmts[·]?)) with
-          | some (r, commit) =>
-              used := r.used
-              seeds := seeds ++ r.seeds
-              owners := owners ++ r.owners
-              decls := decls ++ r.decls
-              env := r.decls.foldl (fun e d => e.insert d.name d) env
-              repl := repl ++ (idxs.zip r.legs).map
-                (fun (i, leg) => (i, if some i == idxs.getLast? then leg ++ [commit] else leg))
-              -- the commit of a one-writer group is a single read, so sort-neutral: a neutral BASE of the state must carry the
-              -- state's sort too, or the fallback vote of an all-neutral state would count its own annotation
-              repl := repl ++ ((List.range rp.stmts.length).filterMap (fun i =>
-                (rp.stmts[i]?).bind fun s =>
-                  if s.lhsName == nm && !idxs.contains i && s.isSortNeutral then some (i, [s.withAgg sort.stateAgg])
-                  else none))
-          | none => pure ()
-      | _, _ => pure ()
-  let out := rp.stmts.zipIdx.flatMap fun (s, i) =>
-    match repl.find? (·.1 == i) with
-    | some (_, ss) => ss
-    | none => [s]
-  return { rp with decls := decls, stmts := out, env := env, scanSeeds := seeds, scratchOwners := owners }
+/-- The state-scatter rewrite phase: see the module docstring. Run after `finalizeScans`, on each scan node's
+recurrence body. -/
+def desugarStateScatter (sp : ScanProgram) : FreshM ScanProgram := do
+  let all := sp.stmts.flatMap ScanStmt.sourceStmts
+  let mut used := programNames sp
+  let mut decls := sp.decls
+  let mut env := sp.env
+  let mut owners := sp.scratchOwners
+  let mut out : List ScanStmt := []
+  for st in sp.stmts do
+    match st with
+    | .plain _ => out := out ++ [st]
+    | .node n =>
+        let names := (n.recur.map Stmt.lhsName).eraseDups.filter fun nm =>
+          let ws := n.recur.filter (isStateRecurOf nm)
+          ws.any Stmt.needsStateScratch || ws.length ≥ 2
+        let mut repl : List (Nat × List Stmt) := []
+        let mut base := n.base
+        for nm in names do
+          let idxs := (List.range n.recur.length).filter (fun i => (n.recur[i]?.map (isStateRecurOf nm)).getD false)
+          -- every writer of `nm` (base and recurrence) votes
+          match env[nm]?, writerSort? env (all.filter (·.lhsName == nm)) with
+          | some decl, some sort =>
+              match rewriteGroup used decl nm sort.stateAgg (idxs.filterMap (n.recur[·]?)) with
+              | some (r, commit) =>
+                  used := r.used
+                  owners := owners ++ r.owners
+                  decls := decls ++ r.decls
+                  env := r.decls.foldl (fun e d => e.insert d.name d) env
+                  repl := repl ++ (idxs.zip r.legs).map
+                    (fun (i, leg) => (i, if some i == idxs.getLast? then leg ++ [commit] else leg))
+                  -- the commit of a one-writer group is a single read, so sort-neutral: a neutral BASE of the state must carry the
+                  -- state's sort too, or the fallback vote of an all-neutral state would count its own annotation
+                  base := base.map fun s => if s.lhsName == nm && s.isSortNeutral then s.withAgg sort.stateAgg else s
+              | none => pure ()
+          | _, _ => pure ()
+        let recur := n.recur.zipIdx.flatMap fun (s, i) =>
+          match repl.find? (·.1 == i) with
+          | some (_, ss) => ss
+          | none => [s]
+        -- a node with no rewritten group is passed through untouched (its `name`/`isAffine` are not re-derived)
+        out := out ++ [if repl.isEmpty then st else .node (ScanNode.ofParts n.axes base recur)]
+  return { sp with decls := decls, stmts := out, env := env, scratchOwners := owners }
 
 end LeanNCD

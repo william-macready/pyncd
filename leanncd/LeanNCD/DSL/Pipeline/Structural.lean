@@ -577,7 +577,7 @@ def lowerArith (rp : ResolvedProgram) : FreshM LoweredProgram := do
         let (slots', ds) ← lowerConstSlots slots
         return (Stmt.scatter nm slots' rhs, ds))
   return { decls := rp.decls ++ (pairs.map (·.2)).flatten, stmts := pairs.map (·.1), env := rp.env,
-           extNames := rp.extNames, scanSeeds := rp.scanSeeds, scratchOwners := rp.scratchOwners }
+           extNames := rp.extNames }
 
 /-! ## The `finalizeScans` phase (Phase 5 — recurrence → Scan nodes)
 
@@ -651,13 +651,10 @@ def Stmt.adoptBaseIterAxes (base step : Stmt) : Stmt :=
     iteration-axis UIDs it (transitively) depends on. Every name written by a statement with an
     iteration slot is seeded with that statement's iteration axes, then the sets propagate through
     reads to a fixpoint (bounded: `dep` grows monotonically, capped by #stmts passes). A read of an
-    EXTERNAL tensor adds nothing, even when it is indexed by an iteration axis. Shared by `finalizeScans`
-    (which statements are per-step intermediates of a scan) and `desugarStateScatter` (whether a
-    rewritten scratch would join the scan). -/
-def scanDependence (stmts : List Stmt) (seeds : List (String × List UID) := []) : HashMap String (List UID) := Id.run do
+    EXTERNAL tensor adds nothing, even when it is indexed by an iteration axis. Used by `analyzeScans`
+    (which statements are per-step intermediates of a scan). -/
+def scanDependence (stmts : List Stmt) : HashMap String (List UID) := Id.run do
   let mut dep : HashMap String (List UID) := {}
-  for (n, us) in seeds do
-    dep := dep.insert n ((dep.getD n [] ++ us).eraseDups)
   for s in stmts do
     unless s.iterInfo.isEmpty do
       dep := dep.insert s.lhsName ((dep.getD s.lhsName [] ++ s.iterInfo.map (·.axis.uid)).eraseDups)
@@ -731,7 +728,7 @@ def analyzeScans (lp : LoweredProgram) : ScanAnalysis := Id.run do
       | none      => s
     else s)
   let iterStmts := stmts.filter (fun s => !s.iterInfo.isEmpty)
-  let dep := scanDependence stmts lp.scanSeeds
+  let dep := scanDependence stmts
   -- one component per connected class of axis-UID sets (bounded union-find: repeated merge)
   let mut comps : List (List UID) := iterStmts.map Stmt.iterAxisUids
   for _ in List.range (iterStmts.length + 1) do
@@ -770,6 +767,14 @@ def analyzeScans (lp : LoweredProgram) : ScanAnalysis := Id.run do
         | none   => .straddle
   return { stmts, dep, comps, roles := stmts.map roleOf }
 
+/-- A scan node from its axes, base cases and recurrence body: `name` is the first body (else base) statement's tensor.
+    ScanAffine (Prop 8.7): affine only for a genuine 1-axis component (multi-axis ⇒ sequential) whose every
+    recurrence statement (intermediates included) is identity-nonlin. -/
+def ScanNode.ofParts (axes : List AxisSpec) (bases body : List Stmt) : ScanNode :=
+  { name := ((body.head?.orElse (fun _ => bases.head?)).map Stmt.lhsName).getD ""
+  , axes, base := bases, recur := body
+  , isAffine := axes.length ≤ 1 && body.all (fun s => Stmt.nonlinOf s == Nonlin.identity) }
+
 namespace ScanAnalysis
 
 /-- Each statement with its role, in source order. -/
@@ -797,12 +802,11 @@ def stepScanAxes (a : ScanAnalysis) : ScanRole → List UID
 
 /-- (1) A per-step intermediate whose scan-axis dependence spans more than ONE component is an unsupported cross-scan
     coupling (no §12.1 example needs it); fail loud. Within one (possibly multi-axis) component it is normal. -/
-def checkNoStraddle (a : ScanAnalysis) (owners : List (String × String)) : Except CompileError Unit := do
+def checkNoStraddle (a : ScanAnalysis) : Except CompileError Unit := do
   for (r, s) in a.tagged do
     if let .straddle := r then
-      -- names the user's state when the intermediate is a generated state-scatter scratch (C8b, `scratchOwnerName`)
       throw (CompileError.shapeMismatch
-        s!"{scratchOwnerName owners s.lhsName}: per-step intermediate spans multiple scan components"
+        s!"{s.lhsName}: per-step intermediate spans multiple scan components"
         "a single scan component")
 
 /-- (2)-(5) The checks of component `i`, in this order. -/
@@ -890,8 +894,8 @@ def checkMasks (a : ScanAnalysis) : Except CompileError Unit := do
     order of first appearance, (2) inconsistent axes, (3) per state its base case then its causality, (4) causality of
     the intermediates, (5) scan projection; then (6) post reads, (7) cross-component reads, (8) masks. The first
     failure wins. -/
-def check (a : ScanAnalysis) (owners : List (String × String)) : Except CompileError Unit := do
-  a.checkNoStraddle owners
+def check (a : ScanAnalysis) : Except CompileError Unit := do
+  a.checkNoStraddle
   for i in List.range a.comps.length do a.checkComponent i
   a.checkPostReads
   a.checkCrossReads
@@ -908,10 +912,7 @@ def assemble (a : ScanAnalysis) : List ScanStmt :=
     -- axis list in step slot order, from a representative step (each advancing slot is one axis)
     let axes : List AxisSpec := (states.head?.map (fun st =>
       ((st.iterInfo.filter (·.isRecur)).mergeSort (fun x y => x.pos ≤ y.pos)).map (·.axis))).getD []
-    let name := ((body.head?.orElse (fun _ => bases.head?)).map Stmt.lhsName).getD ""
-    -- ScanAffine (Prop 8.7): affine only for a genuine 1-axis component (multi-axis ⇒ sequential) whose every
-    -- recurrence statement (intermediates included) is identity-nonlin.
-    ScanStmt.scan name axes bases body (axes.length ≤ 1 && body.all (fun s => Stmt.nonlinOf s == Nonlin.identity))
+    .node (ScanNode.ofParts axes bases body)
   (a.stmtsWhere (fun | .plain => true | _ => false)).map ScanStmt.plain ++ nodes ++
     (a.stmtsWhere (fun | .post => true | _ => false)).map ScanStmt.plain
 
@@ -922,8 +923,7 @@ end ScanAnalysis
     refusals, in a fixed precedence), then `ScanAnalysis.assemble`. -/
 def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
   let a := analyzeScans lp
-  liftExcept (a.check lp.scratchOwners)
-  return { decls := lp.decls, stmts := a.assemble,
-           env := lp.env, extNames := lp.extNames, scratchOwners := lp.scratchOwners }
+  liftExcept a.check
+  return { decls := lp.decls, stmts := a.assemble, env := lp.env, extNames := lp.extNames }
 
 end LeanNCD

@@ -451,9 +451,9 @@ def predScanStridedBase : TLProgram := tlprog!{
 #guard (planErr64 predScanStridedBase).any (·.isSome)
 #guard (planErr32 predScanStridedBase).any (·.isSome)
 
--- `desugarStateScatter` rewrites a state scatter whose right-hand side reads NO scan-dependent name too, and marks its scratch
--- scan-dependent (`scanSeeds`). `extOnly` reads only the external `U[p, t]`: without the marker the scratch would be hoisted out of
--- the scan and `t` contracted (a silent wrong value: `Z[., 1]` = 10 + 20 + 30 instead of 10). Pinned by hand below, after `extIn64`.
+-- `desugarStateScatter` rewrites a state scatter whose right-hand side reads NO scan-dependent name too, and places its scratch in
+-- the scan body (it runs after `finalizeScans`). `extOnly` reads only the external `U[p, t]`: a scratch left outside the scan
+-- would be hoisted and `t` contracted (a silent wrong value: `Z[., 1]` = 10 + 20 + 30 instead of 10). Pinned by hand below, after `extIn64`.
 def extOnly : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 4
@@ -860,7 +860,7 @@ def grpMixed : TLProgram := tlprog!{
 #guard (compErr grpMixed).any (fun m => (m.splitOn "multiAxisScatterLhs").length > 1)
 #guard (refErr grpMixed (gsIn64 grpTermsX grpNonlinExtra)).any
   (fun m => (m.splitOn "scanStateAlgebraMismatch").length > 1)
--- An EXTERNAL-only scatter writer in a group: its scratch is marked scan-dependent, so the group is rewritten whole.
+-- An EXTERNAL-only scatter writer in a group: its scratch stays in the scan body, so the group is rewritten whole.
 -- `A = [[1, 10], [2, 20]]`, `X = [1, 2, 3, 4]`, `V[p, k, t] = (2p + k + 1) * 100 * (t + 1)`. Step 1: A-scatter = [1, 14, 40, 0],
 -- V-scatter (cells p + k) = [100, 500, 400, 0]: Z1 = [101, 514, 440, 0]. Step 2: A-scatter = [101, 2038, 10280, 0],
 -- V-scatter = [200, 1000, 800, 0]: Z2 = [301, 3038, 11080, 0].
@@ -939,7 +939,7 @@ def diagPlainCells : Array Float := #[1, 10, 100, 2, 0, 0, 3, 0, 0, 4, 400, 4000
 #guard agreeOf "Z" diagPlain [2, 2, 3] diagPlainCells (diagPlainCells.map Float.toFloat32)
   (gsIn64 #[] diagPlainExtra) (gsIn32 #[] diagPlainExtra)
 
-/-- The same diagonal driven only by an EXTERNAL `U[j, t]` (the marker's case, on a repeated-axis row): `U = [[10, 20, 30],
+/-- The same diagonal driven only by an EXTERNAL `U[j, t]` (`extOnly`'s case, on a repeated-axis row): `U = [[10, 20, 30],
 [100, 200, 300]]`, step 1 diagonal = [10, 100], step 2 = [20, 200]. -/
 def diagExt : TLProgram := tlprog!{
   iter t = 3
@@ -1114,8 +1114,8 @@ def shiftNonlinCells : Array Float := #[1, 0, 0, 2, 10, 4, 3, 3, 3, 4, 203, 1203
 #guard agreeOf "Z" shiftNonlin [5, 3] shiftNonlinCells (shiftNonlinCells.map Float.toFloat32)
   (gsIn64 #[1, 2, 3, 4, 5] shiftNonlinExtra) (gsIn32 #[1, 2, 3, 4, 5] shiftNonlinExtra)
 
--- (G4) an EXTERNAL-only shifted writer beside a carry: `Z[q + 1] := U[q, t]` reads no state (the scan-dependence marker keeps it in the scan,
--- else it would be hoisted and its `t` contracted). o = 4, `Z0 = [1, 2, 3, 4]`, `E[o, t]` as below, `U[q, t] = 100 * 10^q * (t + 1)`. Step 1 =
+-- (G4) an EXTERNAL-only shifted writer beside a carry: `Z[q + 1] := U[q, t]` reads no state (it sits in the scan body,
+-- so `t` is bound per step, not contracted). o = 4, `Z0 = [1, 2, 3, 4]`, `E[o, t]` as below, `U[q, t] = 100 * 10^q * (t + 1)`. Step 1 =
 -- carry E[., 0] Z0 = [1, 2, 6, 4] + U[., 0] at cells 1..3 ([100, 1000, 10000]) = Z1 = [1, 102, 1006, 10004] (a hoisted `t`-contracted U would give 602 at
 -- cell 1). Step 2 likewise. Z[o, t] cells o0 = [1, 1, 2], o1 = [2, 102, 302],
 -- o2 = [3, 1006, 3006], o3 = [4, 10004, 30004].
@@ -1604,5 +1604,25 @@ def rankIn3 : NamedDenseEnv := ({} : NamedDenseEnv).insert "X" ⟨[4, 2, 1], #[1
   refErr p rankIn3 == some (toString (EvalError.shape (.inputRankMismatch "X" 2 3))) &&
   planErr64 p rankIn3 == some (some (.shape (.inputRankMismatch "X" 2 3))) &&
   refErr p rankIn2 == none && planErr64 p rankIn2 == some none
+
+-- D12: a state scatter whose scratch reads only ANOTHER scan's finished state (`S`, a scan over `u`) and the external `U[p, t]`: the
+-- scratch lands in `Z`'s scan body, so `t` is bound per step (this was refused, as spanning two scan components, before D12).
+-- By hand (A = [1, 2], so `S[p, 2] = A[p]`; X, U as `extIn64`): `Z[2p + k, t + 1] = A[p] · U[p, t]`, so step 1 = [10, 10, 200, 200]
+-- and step 2 = [20, 20, 400, 400].
+def crossScanValues : TLProgram := tlprog!{
+  iter u = 3
+  iter t = 3
+  axis o : ℕ = 4
+  axis p : ℕ = 2
+  axis k : ℕ = 2
+  tensor f32 S(p, u), A(p), Z(o, t), X(o), U(p, t)
+  S[p, 0] := A[p]
+  S[p, u +1] := S[p, u]
+  Z[o, 0] := X[o]
+  Z[2 * p + k, t +1] := S[p, 2] · U[p, t]
+}
+#guard compErr crossScanValues == none
+#guard agreeOf "Z" crossScanValues [4, 3] #[1, 10, 20, 2, 10, 20, 3, 200, 400, 4, 200, 400]
+  #[1, 10, 20, 2, 10, 20, 3, 200, 400, 4, 200, 400] (extIn64.insert "A" ⟨[2], #[1, 2]⟩) (extIn32.insert "A" ⟨[2], #[1, 2]⟩)
 
 end LeanNCD.Eval.Plan.ScatterSurfaceTest

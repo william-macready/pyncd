@@ -95,26 +95,19 @@ structure ResolvedProgram where
   stmts      : List Stmt
   env        : DeclEnv
   extNames   : Finset String  -- externally declared (input) tensor names
-  /-- Scan-dependence MARKERS (`desugarStateScatter`): a generated scratch name with the iteration axes it must be
-  treated as depending on, though its right-hand side reads no scan-dependent name (an externally driven state scatter). -/
-  scanSeeds  : List (String × List UID) := []
-  /-- Each scratch `desugarStateScatter` generated, with the user's state it stands for (see `scratchOwnerName`). -/
-  scratchOwners : List (String × String) := []
 
 structure LoweredProgram where
   decls    : List Decl
   stmts    : List Stmt         -- no const/affine IdxExprs in reads
   env      : DeclEnv
   extNames : Finset String
-  scanSeeds : List (String × List UID) := []  -- carried from `ResolvedProgram` unchanged
-  scratchOwners : List (String × String) := []  -- carried from `ResolvedProgram` unchanged
 
 structure ScanProgram where
   decls    : List Decl
   stmts    : List ScanStmt     -- iterAt/iterNext grouped
   env      : DeclEnv
   extNames : Finset String
-  scratchOwners : List (String × String) := []  -- carried unchanged
+  scratchOwners : List (String × String) := []  -- set by `desugarStateScatter` (the last phase to touch this type), carried unchanged
 
 structure ScheduledProgram where
   decls    : List Decl
