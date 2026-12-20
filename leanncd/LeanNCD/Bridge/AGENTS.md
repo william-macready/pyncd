@@ -29,7 +29,7 @@ Bridge imports `Base.Br`/`Base.BrWiring`/`Base.SizeExpr` (math tower), `DSL.Targ
 | `realize (tc) (h : tc.WellFormed)` | `SBr.lean`, `Agreement.lean` | signature change breaks both downstream files |
 | `compile_wellFormed` | `realizeCompiled` | core compiler-soundness contract — "any real compiled program can be realized" |
 | `fromThreadedComposed`/`toThreadedComposed` | `SBr.realizeSBr`, `Agreement`'s agreement proof | codec changes must re-prove `toThreadedComposed_fromThreadedComposed` |
-| `realizeSBr` | external CSV/Python-interop consumers | `noncomputable`; total via classical `Decidable` + empty-identity fallback on malformed input |
+| `realizeSBr` | tests and `Agreement` only (D11: no external CSV/Python consumer exists; do not extend) | `noncomputable`; total via classical `Decidable` + empty-identity fallback on malformed input. Decode is total ON PURPOSE (the round-trip theorem is over it): a Python-read instance would decode every op to `.contract`, so never feed it one; making it partial is [06 P2-a], to be done only if a consumer appears |
 | `realize_fromThreadedComposed_agree` / `agree_dom`/`agree_cod` | top-level correctness claim of the whole bridge (Prop 8/8′) | — |
 
 ### Core Types

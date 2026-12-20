@@ -404,7 +404,7 @@ decisions.
 | D8 | Mutation manifests: live (re-anchor each stage) or history? | triage: live for scan/state-scatter/CTC/JAX; rest history | per-stage cost of every refactor |
 | D9 | What do the producer-less error constructors protect? (no serializer exists) | delete or document the external consumer | error taxonomy cleanup |
 | D10 | Is the assign-then-nonlinearity *pair* load-bearing beyond history? | probe whether JAX or the causality argument needs the intermediate slot observable | publication interface, `rawPublicationSlots` |
-| D11 | Is there any consumer, current or planned, of Lean-written acset CSV for Python? | none today: make decode partial; do not extend | codec |
+| D11 | Is there any consumer, current or planned, of Lean-written acset CSV for Python? | none today: do not extend. **Taken 2026-12-20 (E11):** decode stays total (making it partial restates the round-trip theorem for a codec nothing reads); reopen if a consumer appears | codec |
 | D12 | Is accepting the cross-scan scratch case (`Z[2p+k,t+1] := S[p,2]·U[p,t]`) a desired widening? | decide per use case | move of `desugarStateScatter` |
 | D13 | Wanted: CI / pre-merge hook running the full gate? | yes, at least a local hook | Wave 0 |
 
