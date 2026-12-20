@@ -1,6 +1,6 @@
 # Plan IR retyping: design (draft for decision)
 
-Status: proposal, 2026-12-20. Nothing here is implemented. It refines D4 of the
+Status: proposal, 2026-12-20, revised the same day against the post-refactor reassessment (section 8). Nothing here is implemented. It refines D4 of the
 [assessment](lean_architecture_assessment.md) (`PlanStep := local | scan`, `Located` errors) and adds one
 question the assessment did not ask: can the same IR carry the categorical reading of a program?
 
@@ -14,8 +14,11 @@ Marks: **[V]** verified against the tree on 2026-12-20; **[R]** taken from
    (its docstring says so). The two checkers (`checkPlan`, `checkPlanBlock`) each re-dispatch the same per-kind facts. [V]
 2. **The generic wiring check already exists, but as closures.** `checkStepGraph` (`Eval/Plan/Block.lean`) takes
    `WiringNode` records (`contextCheck`, `destinationSlots`, `sourceCheck`, `localCheck`). It enforces: inputs in range, unique and ordered;
-   every destination in range and written once; reads see only earlier writes; every non-input slot is produced. That is
-   single assignment in topological order. Each checker rebuilds those closures from the step kind. [V]
+   every destination in range and not already written *by an earlier node*; every non-input slot is produced. Each checker rebuilds the closures from the step kind. [V]
+   **It is not, by itself, single assignment.** It tests each destination against the availability snapshot taken before the node, and marks destinations only after the node passes, so one node listing a slot twice
+   is accepted: a node with `destinationSlots = #[0, 0]` over one slot was run through `checkStepGraph` on 2026-12-20 and returned `ACCEPTED` (two nodes writing slot 0 are refused as `duplicateDestination`). [V, executed]
+   `sourceCheck` is also a caller-supplied function, so read availability is only as good as the closure the caller built. Current production steps are safe (a local step has one destination;
+   `checkScanCore` rejects duplicate state destinations), so this is not a defect in plans, but a theorem about the generic helper needs these as explicit premises (L4).
 3. **Error shape.** `PlanStepError.assign` wraps every `PlanError` (about 40 sites), `nodeError` recurses, nonlinear steps fake
    `invalidForwardRead ni 0 0 slot`, and error types live in six modules. [R]
 4. **`ThreadedComposed` is a shape, not a semantics.** `BrBaseP` is `op tag + degree + input/output weaves + reindexings`; there is
@@ -26,23 +29,39 @@ Marks: **[V]** verified against the tree on 2026-12-20; **[R]** taken from
 
 ## 2. Design
 
-Four layers. Each lands alone and each leaves the build green with plans byte-identical (golden EMPTY), because they are type-level.
+Layers L0-L4. Each lands alone and each leaves the build green with plans byte-identical (golden EMPTY), because they are type-level.
+(Revised after reading section 5 of the [post-refactor reassessment](lean_architecture_reassessment.md); the corrections to the first draft are listed in section 8.)
 
-### L1. One generator signature, one coproduct
+### L0. Make the raw vocabulary upstream of interpretation (prerequisite, S-M)
+
+`RawStep` imports `Plan/Nonlin` only to name the two raw nonlinear node records, and `Plan/Nonlin` also holds checked evidence, checkers and workers and imports `Plan/Carrier`.
+Measured 2026-12-20 over the `import LeanNCD.*` closure: `Eval/Plan/Graph` reaches **13 `Eval` modules** (`Error Gather Nonlin Plan.Carrier Plan.Coordinates Plan.Error Plan.Graph Plan.Kernel Plan.Nonlin Plan.RawStep Plan.Types Slots Tensor`),
+`RawStep` 12; `Plan/Kernel` reaches 2. [V] So an IR analysis, a serializer or a formal interpretation that only wants to name a node pulls in the numerical workers.
+Move `RawPointwisePlan`, `RawAxiswisePlan` and the elementary instances they need into the raw layer (next to `Kernel`); leave checked construction and workers downstream.
+Gate: the import closure of `Graph` excludes `Plan.Carrier` and the dense and nonlinear implementation modules. This is a measurable dependency improvement and it comes before L1, because L1 changes the very
+types this closure is about. It is also rules C1 of [design_rules.md](design_rules.md) (the `RawStep` row of H1).
+
+### L1. One local-step check, one coproduct (the gain is the shared check, not the nesting)
 
 ```lean
-structure Ports where
-  reads   : Array TensorSlot
-  writes  : Array TensorSlot
-  context : Option (Array Nat)      -- none for the context-free nonlinear steps
+inductive PlanStep | local (s : BlockStep) | scan (s : RawScanPlan)   -- non-nesting stays a type fact: a scan's blocks hold `BlockStep`s
 
-def BlockStep.ports : BlockStep → Ports           -- the only accessor
-inductive PlanStep | local (s : BlockStep) | scan (s : RawScanPlan)
-def PlanStep.ports : PlanStep → Ports             -- match; scan reads captures' external slots, writes state dests
+structure LocalPolicy (E : Type) where   -- what differs between the outer graph and a block (verified, section 4 P1)
+  liftWiring    : PlanError → E         -- `PlanStepError.assign` outside, `BlockError.wiring` inside
+  contextRule   : Option (Array Nat)    -- outer: must be empty; block: must equal the block's `contextShape`
+  nonlinSource  : Bool                  -- block only: a nonlinear step's source must be a PRECEDING `.assign` destination
+def checkLocalStep (p : LocalPolicy) (kind) (sigs) (step : BlockStep) : ...    -- ONE read-availability traversal, ONE local dispatch
 ```
 
-Deletes the four per-kind accessors on each type (about 30 lines), the dead `BlockStep.sourceSlots`, and one evidence sum. `WiringNode`'s
-`destinationSlots` becomes `ports.writes`. Scans do not nest *as a type fact*: `RawScanPlan.baseBlock/stepBlock` hold `BlockStep`s.
+What it deletes: the read-availability traversal written twice (`readCheck` in `checkPlan`; the inline loops in `checkPlanBlockCore` for `.assign` and `.scatter`), the four-arm local-check dispatch written twice,
+the four per-kind accessors on each sum (about 30 lines), the dead `BlockStep.sourceSlots`, and one evidence sum. Replacing four flat constructors by four nested ones, with no shared check, would gain nothing.
+
+Two constraints the first draft got wrong:
+- **Keep the detailed read enumeration.** A flat `reads : Array TensorSlot` cannot replace read validation: `invalidForwardRead` needs the original term and factor indices, and the nonlinear steps rely on the documented `0 0` convention.
+  Use one detailed read enumeration (steps yield `(term, factor, slot)` triples) from which a port summary `{reads, writes, context}` is *derived* for interface analysis. Do not flatten and then reconstruct locators for diagnostics.
+- **Keep the stronger nonlinear provenance rule inside blocks.** A block requires a nonlinear step's source to be a preceding `.assign` destination; this is one of four guards that together keep scan causality complete
+  (`checkPlanBlockCore`'s docstring), and the outer graph has no such rule. It is the `nonlinSource` field above; it must not be weakened or lost when the dispatch is shared.
+
 No compatibility constructors (`PlanStep.assign` as a `def` would be a shim): construction sites in tests become `.local (.assign a)`.
 Churn: about 160 lines in 29 files match `PlanStep|BlockStep|.assign (` (an upper bound; `.assign (` also hits `Stmt.assign`), 15 uses in `EvalPlanCodegen`. [V count, R codegen]
 
@@ -57,10 +76,10 @@ structure Located (C : Type) where (path : List Loc) (cause : C)
 a nonlinear step is `Located [node ni] ...` with no `0 0` placeholder. `nodeError` and the `assign` misnomer disappear. Do it after L1, as its own commit.
 Cost: about 101 test assertions change shape [R]. The D4 phase-5 item (`checkScanWrites` behind one parser with a typed reason) belongs here.
 
-### L3. Diagram parametric in its generators (P1: the shapes coincide on a common core)
+### L3. Diagram parametric in its generators (optional; a design change, not an established equivalence)
 
 ```lean
-structure Diagram (G : Type) [Sig G] where        -- the common core of both plan shapes [V, P1]
+structure Diagram (G : Type) where                 -- the field-level common core of both plan shapes [V, P1]
   tensorSigs : Array TensorSignature
   inputs     : Array TensorSlot
   steps      : Array G
@@ -68,33 +87,61 @@ structure RawPlanBlock extends Diagram BlockStep where   -- a block adds what th
   contextShape : Array Nat
   outputs      : Array TensorSlot
 -- RawEvalPlan := Diagram PlanStep (its `inputSlots` is the core's `inputs`); published names live in PlanBindings, not the IR
-def checkDiagram [Sig G] : Diagram G → Except _ _   -- checkStepGraph, specialised by `Sig.ports`
+def checkDiagram (p : LocalPolicy E) : Diagram G → Except _ _   -- checkStepGraph plus the policy of L1
 ```
 
-This names what is already shared. Future flexibility: a new step kind is one constructor plus its `ports`; a nested scan is a change to the
-body's generator parameter (`Diagram PlanStep`, a nested inductive, or a depth-indexed family), not a new checker. Not designed further now.
+The records share three fields, but the two graphs do not share a *policy*: a block has a context and explicit outputs, a different context rule, the stronger nonlinear provenance rule, and a different error lifting, and
+`PreparedPlan` defines materialization by adjacency and hidden slots. So `Diagram` is only worth having if it carries that policy (the `LocalPolicy` of L1); without it the "common core" hides differences the checkers depend on.
+Gain, if taken: a new step kind is one constructor plus its detailed read enumeration; a nested scan is a change to the body's generator parameter (`Diagram PlanStep`, a nested inductive or a depth-indexed family), not
+a new checker. Not designed further now; decide after L1 shows how much of the policy is really shared.
+
+### L3b. An ordered checked interface view (before any categorical claim)
+
+For compositional reasoning, first define the *interface* of a checked plan: its inputs, its outputs, their signatures, and the mapping into slots, in order. Derive it from checked construction (the checked evidence
+already records signatures); do not add a second source. Preserve the current contract (every slot is materialized, intermediates are published, `PreparedPlan` decides materialization by adjacency) unless a change is
+explicitly chosen, and do not fuse assign and nonlinearity to obtain an interface (D10 stays deferred).
+This is the missing piece P2 found: the outer plan has no designated output, so nothing says what a plan's codomain is. It also settles one of the five decisions option R3 of section 6 needs.
 
 ### L4. The categorical reading (decision-gated, section 3)
 
-A `Diagram G` is a presentation of a morphism in the free symmetric monoidal category on `G` (objects: tensor signatures; generators: steps;
-slots are wires; single assignment makes the wiring a DAG with no sharing ambiguity). Three consequences, in order of confidence:
+The production plan can support a categorical description, and a useful one keeps payload and states its semantic model and its observation relation. **Three distinct claims**, proved in this order, none depending on `Br`:
 
-1. **Wiring soundness (tractable).** Prove `checkDiagram_ok → Valid` where `Valid` is a Prop: every slot written once, every read from an earlier write.
-   One theorem about one function (`checkStepGraph`); no per-step reasoning.
-2. **Shape functor.** `shape : BlockStep → BrBaseP` (forget payload) extends to `Diagram BlockStep → ThreadedComposed`. P3 measured this: it is faithful on the
-   einsum fragment (section 4), with five limits: scans are not a projection, route refuses the B5 groups the plan runs, `route` gives a scatter a rank-0 output, the plan is concrete where `Br` is
-   symbolic, and payload is invisible in `Br`. Section 6 turns those into the options for reopening `route` and `Br`.
-3. **Scan stays a higher-order generator.** In `Br`, `scan`/`scanAffine` are atomic `BrOp`s with no body; in the plan a scan carries two sub-diagrams.
-   Categorically it is a parametrised fold or trace. P3 shows the plan-to-`Br` map for a scan is a gluing of base and step axes, not a projection (section 4).
-   The review's note stands that `Semantics.Plan` would need a uniform iteration construct in `Program` for scans [R, review 07]. Do not promise more than the einsum fragment.
+1. **Typed wiring.** Generators with explicit ordered ports; composition by valid slot reindexing; tensoring over disjoint interfaces. State an independent `WiringValid` proposition (every slot written exactly once, every read
+   from an earlier write, inputs and outputs in range) and prove that success of the wiring checker implies it, with explicit per-node premises: destinations are pairwise distinct *within* a node (the executed witness
+   above shows the helper does not check this) and `sourceCheck` soundly reflects the node's reads. Alternatively make those facts data owned by the checker. Do not define validity as "the checker returned ok".
+   Keep local numerical admission and the scan causality argument separate.
+2. **Local semantics.** Affine reads as pullbacks; contractions and scatters as ordered folds and pushforwards; unary and nonlinear operations as generators with their real domain behaviour. `Semantics/Collection`
+   has exact-carrier pullback and pushforward laws that can be reused under their hypotheses; its `AddCommMonoid` sums are not the Float workers' ordered folds, so reuse the lemmas, not their conclusions under another model.
+3. **Iteration semantics.** A bounded causal history construction with an explicit base overlay and immutable pre-step snapshots. Prove properties of this construction, not arbitrary feedback equations.
 
-`Semantics.Plan` is a different object (memory-indexed commands). It relates to `Diagram` through D2's translation validation on the einsum fragment, not
-through this layer; L1-L3 make that decoder's input one type instead of two.
+**A DAG with sharing is not a free symmetric monoidal category on the operation nodes.** A slot can be read by several later nodes and a produced slot can be left out of the output interface; a free SMC supplies neither
+fan-out nor discard. (The first draft said "free SMC, no sharing ambiguity": wrong. Single assignment makes producers unambiguous, not consumers linear.) Represent copy and discard explicitly or choose a copy/discard
+calculus, and state the copying and aliasing policy rather than inferring it from SSA. `Br` already has per-wire `copyW` and discard with comonoid laws and deliberately no naturality (so it is non-cartesian), which is
+the right shape for the structure but not an adequate semantics for the production plan: its generators are shape-only (section 4).
+
+**Laws that do not hold for the operational model; do not import them:**
+- Float arithmetic is ordered: reassociation, distributivity, permuting colliding scatter folds, or flattening nested reductions is not bit-preserving (Dense has three distinct folds).
+- Boolean-tagged tensors are real-carrier min/max, not a Boolean-logic quotient (non-binary values, NaNs and signed zeros matter).
+- Definedness is strict: a complete successful array is required before selection, and a false Iverson factor does not license skipping an undefined unary read.
+- Errors are observations: reordering two independent failing computations can change the first reported error, so a symmetric interpretation needs a coarser equivalence or restrictions.
+- Scans are bounded, policy-specific histories: assume neither the axioms of a general traced category, nor a floating fixpoint solver, nor a parallel scan.
+
+Use an exact total model for algebraic identities, an ordered machine model for execution, and an explicit partial/error model for domain-sensitive rewrites, and say when an equivalence ignores diagnostics or assumes
+both sides succeed (discarding an unused partial computation is not automatically semantics-preserving).
+
+**Proof ladder (highest return first):** (1) the independent wiring invariant and its success theorem for the production checker; (2) coordinate and table lemmas (lengths, bounds, ordering, table lookup equals checked
+affine gather); (3) an ordered assignment semantics with a refinement result for the worker, preserving the three nested fold orders. Connecting all three towers is not on the ladder.
+
+What L4 means for `Br` is in section 6. Two facts from P3 bear on it. `shape : BlockStep → BrBaseP` forgets payload and is faithful on the einsum fragment, with five limits: scans are not a projection, `route` refuses the B5
+groups the plan runs, `route` gives a scatter a rank-0 output, the plan is concrete where `Br` is symbolic, and payload is invisible in `Br`. And in `Br` a scan is an atomic `BrOp` with no body while the plan's scan
+carries two blocks, so the plan-to-`Br` map for a scan is a gluing of base and step axes (section 4), and `Semantics.Plan` would need a uniform iteration construct in `Program` for scans [R, review 07]. Do not promise
+more than the einsum fragment. `Semantics.Plan` is a different object (memory-indexed commands); it relates to the plan through D2's translation validation on that fragment, not through this layer.
+Do not build a second feature-rich categorical IR beside the executable plan: it would drift from it.
 
 ## 3. Decisions for the owner
 
-1. **Is the categorical link a goal, and how far?** L1-L3 stand without it. The probe results and the options for reopening `route` and `Br` (declared historical by D1,
-   quarantined in B6) are in sections 4 and 6. Recommendation: do L1-L2 now; take option R1 of section 6 next.
+1. **Is the categorical link a goal, and how far?** L0-L3 stand without it. The probe results and the options for reopening `route` and `Br` (declared historical by D1,
+   quarantined in B6) are in sections 4 and 6. Recommendation: do L0, then L1-L2; take option R1 of section 6 next; do L3b and the wiring theorem of L4 when a formal result is wanted.
 2. **No shims, mechanical test churn.** Accept rewriting about 160 + 101 test lines rather than adding compatibility constructors. Recommendation: yes.
 3. **Naming.** Keep `BlockStep` (least churn) rather than renaming to `LocalStep`.
 
@@ -105,8 +152,9 @@ L1 and L2 need no probe: they are type-level, golden is the oracle (`golden.sh c
 ### P1. Do the two plan shapes coincide? Yes, on a core.
 
 `RawEvalPlan` is `{tensorSigs, inputSlots, steps}`. `RawPlanBlock` is `{contextShape, tensorSigs, inputs, steps, outputs}`. The three shared fields are the same types, and both are checked by the same
-`checkStepGraph`. A block adds a `contextShape` and explicit `outputs`; the outer plan has no outputs field (published names live in `PlanBindings`, outside the IR). L3 therefore holds as `Diagram G`
-plus an `extends` for the block (written into L3 above).
+`checkStepGraph`. A block adds a `contextShape` and explicit `outputs`; the outer plan has no outputs field (published names live in `PlanBindings`, outside the IR).
+**Caveat (post-reassessment):** the records coincide on those fields only. The checkers differ in context rule (outer: empty; block: equal to the block's `contextShape`), in the nonlinear source rule (block only: a preceding
+`.assign` destination), and in error lifting (`PlanStepError.assign` against `BlockError.wiring`), as `checkPlanBlockCore` and `checkPlan` show. L3 holds only together with the policy of L1.
 
 ### P2. What does `checkStepGraph` give toward `ThreadedComposed.WellFormed`?
 
@@ -117,7 +165,7 @@ plus an `extends` for the block (written into L3 above).
 | `wellFormedDom`: every external slot is referenced, and ports reading one external agree on rank | rank agreement: yes (each read's `sourceShape` is checked equal to its slot's signature). **Referencedness: no**: a plan may carry an input no step reads, and `Br` then fails `wellFormedDom` |
 | each read wire's type equals the consuming step's input weave | yes in kind (producer signature = consumer `sourceShape`), but as concrete extents, not `Br`'s symbolic `ArrayType` |
 | every step has at least one output | yes by construction (every step writes at least one slot) |
-| every read wire is in `poolAt i` (an external, or an earlier step's output) | **yes: this is exactly `checkStepGraph`'s availability and single-assignment check** |
+| every read wire is in `poolAt i` (an external, or an earlier step's output) | **yes for the availability half**: `checkStepGraph` checks each read against the snapshot of earlier writes, through the caller-supplied `sourceCheck`. It is *not* a single-assignment guarantee for a generic node (an executed witness shows a node with `destinationSlots = #[0,0]` is accepted); current production steps are safe, see section 1 |
 
 One structural gap: `Br` designates the last step's output as the codomain (`codObj`); the plan has no designated output, only the bindings a caller publishes.
 
@@ -163,11 +211,13 @@ Findings:
 
 | Step | Size | Gate |
 |---|---|---|
-| L1 coproduct + `ports` | M | `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11 |
+| L0 raw vocabulary upstream | S-M | `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored; the import closure of `Eval/Plan/Graph` excludes `Plan.Carrier` and the dense/nonlinear implementation modules (a one-off measurement, not a new script) |
+| L1 coproduct + `LocalPolicy` + derived ports | M | `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11; the nonlinear-provenance rule keeps its mutant |
 | L2 `Located` | M | same; plus a fixture per `Loc` shape so a wrong path fails |
 | P1, P2, P3 | done 2026-12-20 | section 4 |
-| L3 `Diagram` | S-M | same gates as L1; unblocked by P1 |
-| L4 | see section 6 | depends on the option chosen there |
+| L3 `Diagram` (optional) | S-M | same gates as L1; only if it carries `LocalPolicy`; unblocked by P1 |
+| L3b interface view | S-M | same gates; a fixture per input/output ordering claim, and the all-materialized contract unchanged |
+| L4 | see section 6 | depends on the option chosen there; the wiring theorem needs L3b and explicit per-node premises |
 
 ## 6. Reopening `route` and `Br`: options from the probe results
 
@@ -203,3 +253,27 @@ the real argument for or against R3.
 
 Dependent slots (`Fin sigs.size`), storage-kind indexing of `CheckedEvalPlan`, `BoolExprF` and a `Semantics.Plan` rewrite: review 03 measured each as not paying now (items (e), (f), (h)).
 The front-end items filed under D4 (`Decl` as a record, merging `Stmt.assign`/`Stmt.scatter`, a typed binding stage) are separate and not examined here.
+
+## 8. Review against the reassessment
+
+Section 5 of `lean_architecture_reassessment.md` (backend IR: what to keep and change), its section 6 (categorical reasoning) and notes N3 and N4 were read against the first draft of this document.
+Each load-bearing claim was re-measured before being adopted or rejected.
+
+**Adopted.**
+
+- N4 as **L0**: the raw vocabulary must sit upstream of the dense/nonlinear implementation modules. Measured: the import closure of `Eval/Plan/Graph` reaches 13 `Eval` modules (`Error`, `Gather`, `Nonlin`,
+  `Plan.Carrier`, `Plan.Coordinates`, `Plan.Error`, `Plan.Graph`, `Plan.Kernel`, `Plan.Nonlin`, `Plan.RawStep`, `Plan.Types`, `Slots`, `Tensor`); `RawStep` reaches 12; `Plan/Kernel` reaches 2.
+- Ports derived from the detailed read enumeration, not a flat `reads` list; the gain of L1 is a shared local-step check (`LocalPolicy`), not nesting; the block-only stronger nonlinear provenance rule stays.
+- `Diagram` is a design change, worthwhile only if it carries `LocalPolicy`.
+- **L3b**, an ordered checked interface view; it fills the "no designated output" gap of P2 and one R3 decision.
+- Section 6 of the reassessment as L4 content: the three claims, the non-laws, the proof ladder, explicit per-node premises for the wiring theorem (N3), and "no second feature-rich categorical IR".
+
+**Corrected in the first draft.**
+
+- "`checkStepGraph` is exactly single assignment" was wrong for a generic node. Executed witness: a `WiringNode` with `destinationSlots = #[0,0]` and one node was accepted; two nodes writing slot 0 gave
+  `duplicateDestination 0 0 1`. Production steps are safe (local steps have one destination; `checkScanCore` rejects duplicate state destinations), but the kernel does not state the premise.
+- "A DAG is a free symmetric monoidal category" was wrong once sharing exists: sharing needs explicit copy/discard, and `Br` has a per-wire `copyW`/discard comonoid with deliberately no naturality (`Base/Br.lean`).
+- P1's "records coincide" held on three fields only; the checkers differ in context rule, nonlinear source rule and error lifting (read in `checkPlanBlockCore` and `checkPlan`).
+- The P2 table's availability row: yes, through a caller-supplied `sourceCheck`, not a guarantee of the kernel.
+
+**Not considered.** Reassessment sections 1-4 and notes N1, N2, N5, N6 were not read; if they bear on the plan IR, this document does not reflect them.
