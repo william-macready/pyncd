@@ -21,7 +21,7 @@ process-marker LeanNCD/Eval/Plan/Adapter.lean 5
 process-marker LeanNCD/Eval/Plan/Adapter32.lean 2
 process-marker LeanNCD/Eval/Plan/Block.lean 1
 process-marker LeanNCD/Eval/Plan/Check.lean 9
-process-marker LeanNCD/Eval/Plan/Compile.lean 42
+process-marker LeanNCD/Eval/Plan/Compile.lean 41
 process-marker LeanNCD/Eval/Plan/Dense.lean 9
 process-marker LeanNCD/Eval/Plan/Dense32.lean 2
 process-marker LeanNCD/Eval/Plan/Error.lean 16

@@ -21,8 +21,8 @@ Wave F F4 Task 4 extends the same treatment to SOURCE SCANS at the end of this f
 `ScanCompileTest.lean`'s twelve acceptance fixtures assert the STRUCTURE the compiler residualized;
 the section below asserts what that structure DOES — that each one executes through
 `prepareEvalPlan`/`runPreparedDense` to a result bit-identical to `evalScheduled`, and that the
-curated `enumScanCases` generator splits exactly 17 accepted / 0 `unsupportedNonlin` /
-0 `unsupportedAgg` with every accepted case matching the legacy evaluator.
+curated `enumScanCases` generator splits exactly 17 accepted / 0 `unsupportedNonlin`
+with every accepted case matching the legacy evaluator.
 -/
 
 namespace LeanNCD.Eval.Plan.DifferentialTest
@@ -99,17 +99,10 @@ private def wrongShapeProbe : HashMap String DenseTensor :=
 #guard !scanEnvEq inventoryProbe wrongShapeProbe
 
 private def capabilityCategory : CapabilityError → String
-  | .scanNode _ => "scanNode"
   | .scatterOrAffineLhs _ => "scatterOrAffineLhs"
   | .unsupportedLhsSlot _ => "unsupportedLhsSlot"
   | .unsupportedNonlin _ => "unsupportedNonlin"
-  | .maskOrPredicate _ => "maskOrPredicate"
-  | .unaryFactor _ => "unaryFactor"
-  | .unsupportedAgg _ => "unsupportedAgg"
-  | .booleanOutput _ => "booleanOutput"
   | .unsupportedDtype _ => "unsupportedDtype"
-  | .dynamicShape _ => "dynamicShape"
-  | .recurrenceOrCallback _ => "recurrenceOrCallback"
   | .noAdvancingAxis _ => "noAdvancingAxis"
   | .multiAxisScatterLhs _ => "multiAxisScatterLhs"
   | .unloweredScatterAssign _ => "unloweredScatterAssign"
@@ -1052,7 +1045,6 @@ run_cmd do
 private inductive ScanCaseOutcome
   | accepted
   | rejectedNonlin
-  | rejectedAgg
 
 /-- One generated case. A rejected case is rejected at COMPILE time, so no `PreparedPlan` exists and
     `runDensePlan` is unreachable for it by construction — the `.ok` arm below is the only path that
@@ -1067,7 +1059,6 @@ compile: {repr e}"
   | .error f =>
       match f.cause with
       | .capability (.unsupportedNonlin _) => pure .rejectedNonlin
-      | .capability (.unsupportedAgg _) => pure .rejectedAgg
       | cause =>
           throw s!"scan case {i}: rejected for an unexpected reason: {PlanCompileCause.render cause}"
   | .ok _ =>
@@ -1077,20 +1068,19 @@ compile: {repr e}"
       | .ok () => pure .accepted
       | .error m => throw m
 
-/-- (total, accepted, `unsupportedNonlin`, `unsupportedAgg`) over the whole curated corpus.
+/-- (total, accepted, `unsupportedNonlin`) over the whole curated corpus.
     `foldlM` short-circuits: the first parity disagreement or unexpected rejection aborts. -/
-private def scanCorpusSplit : Except String (Nat × Nat × Nat × Nat) :=
+private def scanCorpusSplit : Except String (Nat × Nat × Nat) :=
   (LeanNCD.PropertyOracle.enumScanCases.zipIdx).foldlM
-    (fun (acc : Nat × Nat × Nat × Nat) (ci : LeanNCD.PropertyOracle.ScanCase × Nat) => do
-      let (total, accepted, nonlin, agg) := acc
+    (fun (acc : Nat × Nat × Nat) (ci : LeanNCD.PropertyOracle.ScanCase × Nat) => do
+      let (total, accepted, nonlin) := acc
       match ← checkScanCase ci.2 ci.1 with
-      | .accepted => pure (total + 1, accepted + 1, nonlin, agg)
-      -- Both rejection arms are now unreached — no template produces an `unsupportedNonlin` or
-      -- `unsupportedAgg` rejection any longer — but kept so a future fragment narrowing is counted
-      -- here rather than surfacing as an "unexpected reason" throw.
-      | .rejectedNonlin => pure (total + 1, accepted, nonlin + 1, agg)
-      | .rejectedAgg => pure (total + 1, accepted, nonlin, agg + 1))
-    (0, 0, 0, 0)
+      | .accepted => pure (total + 1, accepted + 1, nonlin)
+      -- The rejection arm is now unreached — no template produces an `unsupportedNonlin`
+      -- rejection any longer — but kept so a future fragment narrowing is counted here rather
+      -- than surfacing as an "unexpected reason" throw.
+      | .rejectedNonlin => pure (total + 1, accepted, nonlin + 1))
+    (0, 0, 0)
 
 -- The counts, independently re-derived from `ScanGen.lean`'s six templates:
 -- 4×template1 + 4×template2 + 2×template3 + 2×template4 + 4×template5 + 1×template6 = 17, all now
@@ -1106,12 +1096,12 @@ private def scanCorpusSplit : Except String (Nat × Nat × Nat × Nat) :=
 run_cmd do
   match scanCorpusSplit with
   | .error msg => throwError s!"SCAN CORPUS GATE FAILED:\n{msg}"
-  | .ok (total, accepted, nonlin, agg) =>
+  | .ok (total, accepted, nonlin) =>
       dbg_trace s!"DifferentialTest scan corpus: total={total} accepted={accepted} \
-unsupportedNonlin={nonlin} unsupportedAgg={agg}"
-      unless total == 17 && accepted == 17 && nonlin == 0 && agg == 0 do
+unsupportedNonlin={nonlin}"
+      unless total == 17 && accepted == 17 && nonlin == 0 do
         throwError s!"scan corpus split counts changed: total={total} accepted={accepted} \
-nonlin={nonlin} agg={agg}"
+nonlin={nonlin}"
 
 /-! ## S-B Task 7 — source-generated scan-scatter three-way corpus
 

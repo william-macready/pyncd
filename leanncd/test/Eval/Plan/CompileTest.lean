@@ -20,8 +20,7 @@ its former rejection fixture becomes an accepted-case fixture below (immediately
 donor confirming the NEXT statement is still checked, not skipped). Plus three Thread-4
 accepted-case fixtures pinning what preflight now admits at top level (`.freeNorm`, `.pointwise`,
 unmasked `.axiswise`) that Wave C used to reject.
-the structurally-unreachable category `dynamicShape` is exercised directly on the constructor
-rather than through `capabilityPreflight`; `unsupportedDtype` is reachable there only through
+`unsupportedDtype` is reachable there only through
 `checkDecl`'s complex-element-type rejection (table in `test/DSL/ComplexElementTypeTest.lean`),
 its schedule-wide producer being `prepareEvalPlan`'s Step 0b. Also covers `prepareEvalPlan`
 end-to-end on accepted programs — an identity copy, a zero-coefficient contraction, and a
@@ -62,22 +61,11 @@ def acceptedSched : ScheduledProgram :=
 #guard isOk (capabilityPreflight acceptedSched)
 
 -- noAdvancingAxis: a `.scan` ScanStmt declaring no advancing axis. (Wave C rejected EVERY `.scan`
--- here with `scanNode`; F4 admits well-formed ones, so this fixture now pins the empty-axis
+-- here; F4 admits well-formed ones, so this fixture now pins the empty-axis
 -- rejection specifically — see `Eval.Plan.ScanCompileTest` for the admitted cases.)
 #guard errOf (capabilityPreflight
     { acceptedSched with stmts := [.scan "s" [] [] [] false] })
   == some (.noAdvancingAxis "s")
-
--- `scanNode` has no producer left in `Compile.lean` (F4 replaced both of its throw sites), but the
--- constructor is retained on `CapabilityError` — deleting a shipped closed-family constructor is
--- itself a semantic version change. Exercised directly, same pattern as `unsupportedDtype` below.
-#guard (CapabilityError.scanNode "retained") == CapabilityError.scanNode "retained"
-
--- `recurrenceOrCallback` likewise has no producer left: its only sources, `Stmt.recurMorphism` and
--- `ScanStmt.scanPre`, were removed (the callback-bearing escape hatch had no checked-plan meaning).
--- The constructor stays on the closed family for the same reason as `scanNode`.
-#guard (CapabilityError.recurrenceOrCallback "retained") ==
-  CapabilityError.recurrenceOrCallback "retained"
 
 -- A TOP-LEVEL scatter statement is now ADMITTED (S-A): `checkStmt` checks its sub-constructs
 -- through `checkScatterLHSSlot`/`checkNonlinScatter` instead of rejecting the
@@ -337,11 +325,6 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
   == some (.scatterOrAffineLhs "Out: constant affine LHS slot")
 
--- `booleanOutput` has no producer left in this file (Task 4.3 replaced its one throw site), but the
--- constructor is retained on `CapabilityError` — deleting a shipped closed-family constructor is
--- itself a semantic version change, same discipline as `scanNode`/`unsupportedDtype`/`dynamicShape`.
-#guard (CapabilityError.booleanOutput "retained") == CapabilityError.booleanOutput "retained"
-
 -- A top-level `Stmt.scatter` whose destination is `predicate`-declared is ADMITTED. It used to be refused
 -- (`predicateScatterDest`) because the reference `evalScatter` was not dtype-aware and ran real
 -- sum-product there (`Out[2*i] := A[i] + B[i]` gave `[2, 0, 2, 0]`, the checked Boolean min/max
@@ -432,12 +415,6 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 #guard isOk (capabilityPreflight
     { acceptedSched with decls := [.typedTensor .f32 "Out" [⟨"i", 0, .nat⟩]] })
 #guard (CapabilityError.unsupportedDtype "unreachable") == CapabilityError.unsupportedDtype "unreachable"
-
--- dynamicShape: structurally unreachable via `capabilityPreflight` — `IdxExpr` (`DSL/Ast.lean`) has
--- exactly five constructors (`axis`, `const`, `scale`, `shift`, `affine`), all integer-affine over
--- declared `AxisSpec`s; there is no value-dependent/runtime-shape construct anywhere in the AST for
--- this checker to reject. Exercised directly, same pattern as `unsupportedDtype` above.
-#guard (CapabilityError.dynamicShape "unreachable") == CapabilityError.dynamicShape "unreachable"
 
 -- Example 1: identity copy `Y[i] := X[i]`, axis i : ℕ = 3.
 def axI1 : AxisSpec := { name := "i", uid := 1, kind := .nat }
@@ -1452,7 +1429,7 @@ def emptySig : InputSignature := InputSignature.mk ({} : HashMap String TensorSi
     slot from the `scatterOrAffineLhs` donor above, and `X`'s required input signature is omitted.
     Source-invariant validation runs first, so the reported cause is `sourceInvariant
     predicateNonlin` — not the capability rejection its LHS would earn, not the missing signature,
-    and not the `booleanOutput` its predicate declaration still earns at preflight. -/
+    and not a preflight rejection of its predicate declaration (admitted since Task 4.3). -/
 def predicateSourceSched : ScheduledProgram :=
   { acceptedSched with
       decls := [.tensor "X" [], .predicate "Y" []]

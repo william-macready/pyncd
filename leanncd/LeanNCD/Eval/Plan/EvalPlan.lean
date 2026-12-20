@@ -132,30 +132,7 @@ inductive PlanStepError
   | assign (cause : PlanError)
   | scan   (stepIndex : Nat) (cause : ScanPlanError)
   | nonlin (stepIndex : Nat) (cause : NonlinPlanError)
-  /-- A `.float32` graph contains a step kind binary32 execution does not admit. Since F32-C, every
-      top-level statement kind a `.float32` schedule can name is admitted; this constructor is
-      retained producer-less (closed-family discipline, `PlanStepKind.scatter`'s F32-D precedent).
-      Carries the ORIGINAL outer step
-      index — not an index into the assignments-only sublist — and a closed `PlanStepKind`
-      (`Error.lean`) rather than a rendered string.
-
-      Step-kind-specific like `.scan`/`.nonlin`, and for the same reason: the offending step's own
-      kind IS the rejection, so the constructor doubles as "which step kind was refused." It is a
-      CAPABILITY verdict, not a wiring or local-checker failure — the step may be perfectly
-      well-formed, as `checkPlan` never gets far enough to find out. -/
-  | f32UnsupportedStep (stepIndex : Nat) (kind : PlanStepKind)
   deriving DecidableEq, BEq, Repr, Inhabited
-
-/-- Which constructor a `PlanStep` is, as the closed diagnostic payload `f32UnsupportedStep`
-    carries. Total over `PlanStep`; the `.assign`, `.pointwise`, `.axiswise`, and `.scatter` answers
-    are never actually reported by that error, since those are exactly the kinds a binary32 graph
-    admits. Since F32-C, `.scan` joins them: `f32UnsupportedStep` has no live producer at all. -/
-def PlanStep.kind : PlanStep → PlanStepKind
-  | .assign _    => .assign
-  | .scatter _   => .scatter
-  | .scan _      => .scan
-  | .pointwise _ => .pointwise
-  | .axiswise _  => .axiswise
 
 /-- Validate an open evaluation graph. Generalizes Wave C's `checkPlan` (previously in `Check.lean`)
     to `PlanStep`: an ordinary node still uses `checkAssign` verbatim and requires empty context
