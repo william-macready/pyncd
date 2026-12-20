@@ -1813,7 +1813,8 @@ private def prepareEvalPlanCore (sched : ScheduledProgram) (sig : InputSignature
   let (plan, bindings) ←
     (compileSteps sched sig declEnv sizes extOrder definedNames checked).mapError
       (fun cause => { cause, warnings })
-  return { plan, bindings, warnings }
+  (PreparedPlan.ofParts plan bindings warnings).mapError
+    (fun cause => { cause := .preparedBindings cause, warnings })
 
 /-- THE entry point: every refusal, from whichever step raised it, names the user's tensor and not a generated state-scatter
 scratch (`<state>__scatter`, recorded in `sched.scratchOwners`). Renamed once, here, over the whole failure (C8b for the scatter
@@ -1822,7 +1823,7 @@ def prepareEvalPlan (sched : ScheduledProgram) (sig : InputSignature) :
     Except PlanCompileFailure PreparedPlan :=
   let own := scratchOwnerName sched.scratchOwners
   match prepareEvalPlanCore sched sig with
-  | .ok pp => .ok { pp with warnings := pp.warnings.map (·.renameScratch own) }
+  | .ok pp => .ok (pp.mapWarnings (·.renameScratch own))
   | .error f => .error (f.renameScratch own)
 
 end LeanNCD.Eval.Plan

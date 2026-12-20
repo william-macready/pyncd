@@ -359,6 +359,7 @@ inductive PlanCompileCause
   | scan           (cause : ScanCompileError)
   | invalidPlan    (cause : PlanStepError)
   | bindings       (cause : BindingsError)
+  | preparedBindings (cause : PreparedBindingsError)
   | nonlin         (cause : NonlinCompileError)
   /-- A hand-built `ScheduledProgram` violates an invariant the SOURCE pipeline establishes
       (duplicate tensor declaration, predicate-output nonlinearity/aggregation). Reported FIRST,
@@ -381,6 +382,7 @@ def PlanCompileCause.render : PlanCompileCause → String
   | .scan c            => s!"scan: {repr c}"
   | .invalidPlan c     => s!"invalidPlan: {repr c}"
   | .bindings c        => s!"bindings: {repr c}"
+  | .preparedBindings c => s!"preparedBindings: {repr c}"
   | .nonlin c          => s!"nonlin: {repr c}"
   | .sourceInvariant c => s!"sourceInvariant: {repr c}"
 
@@ -395,6 +397,7 @@ def PlanCompileCause.renameScratch (own : String → String) : PlanCompileCause 
   | .scan c           => .scan (c.renameScratch own)
   | .invalidPlan c    => .invalidPlan c
   | .bindings c       => .bindings (c.renameScratch own)
+  | .preparedBindings c => .preparedBindings c
   | .nonlin c         => .nonlin (c.renameScratch own)
   | .sourceInvariant c => .sourceInvariant c
 

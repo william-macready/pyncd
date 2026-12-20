@@ -560,12 +560,10 @@ inductive PreparedBindingsError
 
 /-- Everything `pack` can detect wrong with the concrete tensor `env` supplies once prepared bindings
     itself is already known-good (`PlanBindings.requiredInputs : RequiredBindings`, checked by
-    `checkBindings` — a clean, name-unique bijection, but onto `RequiredBindings`' OWN stored
-    `inputSlots` field, NOT — by anything the type system enforces — onto the enclosing
-    `PreparedPlan`'s `plan.raw.inputSlots`; the two agree for every plan `prepareEvalPlan` produces
-    only because it is the sole real-world producer that builds both together from the same array,
-    a producer-discipline fact, not a type-level guarantee). If that coupling were ever broken by a
-    hand-built `PreparedPlan`, `pack` still fails loud — a `.missingEnvBinding` naming the unmatched
+    `checkBindings` — a clean, name-unique bijection, onto `RequiredBindings`' OWN stored
+    `inputSlots` field; `PreparedPlan.ofParts` then checks that field against the enclosing plan's
+    `plan.raw.inputSlots`, so no `PreparedPlan` can disagree with it). Were that coupling ever broken,
+    `pack` still fails loud — a `.missingEnvBinding` naming the unmatched
     slot, not a silent wrong-tensor pack. The three constructors this type used to carry for that
     case, `missingRequiredBinding`/`duplicateRequiredBinding`/`extraRequiredBinding`, are gone:
     unreachable for every `RequiredBindings` `prepareEvalPlan` actually produces, since

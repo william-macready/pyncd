@@ -9,7 +9,7 @@
    "Eval.Plan.ExecutableTest"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:2082:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:2089:0: Expression"
   ]
  },
  {
@@ -35,7 +35,7 @@
    "Eval.Plan.ExecutableTest"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:2096:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:2103:0: Expression"
   ]
  },
  {
@@ -48,7 +48,7 @@
    "Eval.Plan.ExecutableTest"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:2071:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:2078:0: Expression"
   ]
  },
  {
@@ -61,8 +61,8 @@
    "Eval.Plan.ExecutableTest"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:2057:0: Expression",
-   "error: test/Eval/Plan/ExecutableTest.lean:2071:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:2064:0: Expression",
+   "error: test/Eval/Plan/ExecutableTest.lean:2078:0: Expression"
   ]
  },
  {
@@ -127,7 +127,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1667:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1645:0: Expression"
   ]
  },
  {
@@ -140,7 +140,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1676:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1654:0: Expression"
   ]
  }
 ]

@@ -189,7 +189,7 @@
   { "label": "C9-WARNOK (a successful plan reports its warnings under the scratch name)",
     "task": "c9",
     "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "  | .ok pp => .ok { pp with warnings := pp.warnings.map (·.renameScratch own) }",
+    "old": "  | .ok pp => .ok (pp.mapWarnings (·.renameScratch own))",
     "new": "  | .ok pp => .ok pp",
     "targets": ["Eval.Plan.ScatterSurfaceTest"],
     "expect": ["ScatterSurfaceTest.lean:1566:0"] },

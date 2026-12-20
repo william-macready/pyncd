@@ -21,6 +21,7 @@ def causeTag : PlanCompileCause → String
   | .scan e => s!"scan {repr e}"
   | .invalidPlan e => s!"invalidPlan {repr e}"
   | .bindings e => s!"bindings {repr e}"
+  | .preparedBindings e => s!"preparedBindings {repr e}"
   | .nonlin e => s!"nonlin {repr e}"
   | .sourceInvariant e => s!"sourceInvariant {repr e}"
 

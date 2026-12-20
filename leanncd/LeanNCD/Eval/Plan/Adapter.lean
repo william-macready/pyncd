@@ -172,10 +172,9 @@ def pack (plan : PreparedPlan) (env : NamedDenseEnv) :
     plan is therefore `PlanError.slotOutOfRange` under `PlanRunCause.materialization` — reported
     BEFORE any name is published, since `mapM` short-circuits — rather than the empty scalar tensor
     this function once substituted silently and then inserted under that binding's name. That
-    default was the worst possible lie here: `materializedNames` is public and caller-constructible
-    (`PlanBindings` has a public constructor and `AdapterTest` builds one by struct update), so an
-    out-of-range slot is genuinely reachable, and an empty tensor published under a real output name
-    is indistinguishable from a legitimately empty result.
+    default was the worst possible lie here: an empty tensor published under a real output name is
+    indistinguishable from a legitimately empty result. (`PreparedPlan.ofParts` now refuses such a
+    sidecar at construction; this resolution is the second line.)
 
     The return type is `PlanRunCause` (not `PlanError`) precisely so a DIRECT `unpack` call reports
     the exact value `runPreparedDense` reports for the same malformation: that function now
@@ -230,7 +229,7 @@ def unpack (plan : PreparedPlan) (env : NamedDenseEnv) (result : Array DenseTens
     whole named runner, and a caller must see the adapter-tier cause
     (`PlanRunCause.storageKindMismatch`) for "you handed the Float runner a binary32 plan", not a
     nested `.binding` or `.execution` diagnostic that names a boundary further in. It is ONE line,
-    shared by both runners: `AdapterTest` fixture 21 and `Adapter32Test` fixtures 10c/10d pin it
+    shared by both runners: `AdapterTest` fixture 21 and `Adapter32Test` fixture 10c pin it
     from each carrier's side. -/
 def runPreparedDenseOf {α : Type} [StorageCarrier α]
     (worker : CheckedEvalPlan → Array (DenseTensorOf α) →
