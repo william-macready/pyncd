@@ -1,4 +1,6 @@
-/-! Shared test predicates over `Except`: accepted, and the refusal (if any). Open `TestCommon` to use them. -/
+/-! Shared test predicates over `Except`: accepted, and the refusal (if any). Open `TestCommon` to use them.
+They are generic in the error and result types; the per-file copies they replaced pinned both, so a test
+that needs the checker's return type fixed states it with a local annotation. -/
 namespace TestCommon
 
 def isOk : Except ε α → Bool
