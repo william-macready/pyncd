@@ -299,12 +299,13 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
   let checkedNodes ← checkStepGraph n raw.inputSlots PlanStepError.assign nodes
   return CheckedEvalPlan.mk raw checkedNodes storageKind
 
-/-- Execute a checked graph over positional Dense inputs. Generalizes `runDensePlan` (previously in
-    `Dense.lean`): a `.assign` node uses `runDenseAssign` exactly as before; a `.scan` node uses
-    `runDenseScan` and writes every one of its state destinations into the store; a
-    `.pointwise`/`.axiswise` node (Thread 4) uses `runDensePointwise`/`runDenseAxiswise`
-    respectively, reading its one source slot and writing its one destination slot; a `.scatter`
-    node (S-A) uses `runDenseScatter` and writes its one destination slot — which is the nested
+/-- Execute a checked graph over positional Dense inputs of carrier `α` (`Float` is `runDensePlan`,
+    `Float32` is `runDensePlan32`). Generalizes `runDensePlan` (previously in `Dense.lean`): a
+    `.assign` node uses `runDenseAssignOf`; a `.scan` node uses `runDenseScanOf` and writes every
+    one of its state destinations into the store; a `.pointwise`/`.axiswise` node (Thread 4) uses
+    `runDensePointwiseOf`/`runDenseAxiswiseOf` respectively, reading its one source slot and writing
+    its one destination slot; a `.scatter` node (S-A) uses `runDenseScatterOf` and writes its one
+    destination slot — which is the nested
     compute plan's own `destinationSlot`, exactly as `PlanStep.destinationSlots` derives it, since
     A-nesting carries no second destination field. Only the SHAPE of what lands there differs from
     an assignment's (`ScatterPlan.destShape`, which `runDenseScatter` returns). -/

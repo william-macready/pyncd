@@ -19,7 +19,9 @@ why the two instances below are separate records and not one generic one.
 This class is not an unchecked execution door. Every public `runDense…Of` takes CHECKED evidence and
 begins with `unless c.storageKind == Carrier.kind α`, so no caller can pair a plan checked for one
 precision with the other precision's scalar runtime; the legacy `…`/`…32` names are one-line aliases
-fixing `α`.
+fixing `α`. The class is public only because those cores' signatures mention it. Nothing but
+convention ties `kind` to `α`, so the two instances below are the only ones: an instance must state
+its own storage kind honestly, and a new precision is a new `StorageKind` plus an instance.
 
 It is deliberately FALLIBLE where a carrier may lack semantics. `binOp` SELECTS an implementation of
 one `ScalarBinOp` and may refuse — a total `ScalarBinOp → α → α → α` would force a future complex

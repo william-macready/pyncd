@@ -152,7 +152,7 @@ inductive PositionalInputError
   /-- The BINARY32 sibling of `unaryDomain`: a checked binary32 read's inline unary factor rejected
       the value it gathered. `valueBits` is a `UInt32` `Float32.toBits` payload — a binary32 fact,
       never widened — and `slot` is the read's positional source slot, matching `unaryDomain`'s own
-      locator. The only producer is the `Float32` scalar kernel's unary callback (`Dense.lean`,
+      locator. The only producer is the `Float32` carrier's unary callback (`Carrier.lean`,
       f32 slice Task 2), which delegates to `UnaryOp.applyChecked32` (`Eval/Error.lean`) exactly as
       `instCarrierFloat.applyUnary` delegates to `UnaryOp.applyChecked` for this constructor's binary64
       sibling. -/

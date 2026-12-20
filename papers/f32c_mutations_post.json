@@ -259,5 +259,160 @@
     "expect": [
       "ScanDense32Test.lean:296:0: Expression"
     ]
+  },
+  {
+    "label": "D7-M1 (assign core guard bypassed for float32)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  validateContext c.plan ctx\n  validateStore c.plan store\n  let a := c.plan\n  let out",
+    "new": "  unless ops.kind == .float32 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  validateContext c.plan ctx\n  validateStore c.plan store\n  let a := c.plan\n  let out",
+    "targets": [
+      "Eval.Plan.KernelDense32Test",
+      "Eval.Plan.KernelDenseTest",
+      "Eval.Plan.Adapter32Test",
+      "Eval.Plan.AdapterTest"
+    ],
+    "expect": [
+      "KernelDense32Test.lean:491:0: Expression",
+      "KernelDense32Test.lean:498:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M2 (assign core guard bypassed for float64)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  validateContext c.plan ctx\n  validateStore c.plan store\n  let a := c.plan\n  let out",
+    "new": "  unless ops.kind == .float64 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  validateContext c.plan ctx\n  validateStore c.plan store\n  let a := c.plan\n  let out",
+    "targets": [
+      "Eval.Plan.KernelDense32Test",
+      "Eval.Plan.KernelDenseTest",
+      "Eval.Plan.Adapter32Test",
+      "Eval.Plan.AdapterTest"
+    ],
+    "expect": [
+      "KernelDenseTest.lean:1044:0: Expression",
+      "KernelDenseTest.lean:1052:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M3 (scatter core guard bypassed for float32)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let s := c.plan\n  let a := s.compute",
+    "new": "  unless ops.kind == .float32 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let s := c.plan\n  let a := s.compute",
+    "targets": [
+      "Eval.Plan.ScatterDense32Test",
+      "Eval.Plan.KernelDense32Test",
+      "Eval.Plan.KernelDenseTest"
+    ],
+    "expect": [
+      "ScatterDense32Test.lean:198:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M4 (scatter core guard bypassed for float64)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let s := c.plan\n  let a := s.compute",
+    "new": "  unless ops.kind == .float64 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let s := c.plan\n  let a := s.compute",
+    "targets": [
+      "Eval.Plan.ScatterDense32Test",
+      "Eval.Plan.KernelDense32Test",
+      "Eval.Plan.KernelDenseTest"
+    ],
+    "expect": [
+      "ScatterDense32Test.lean:194:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M5 (pointwise core guard bypassed for float32)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/Nonlin.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store\n  return ops.pointwise",
+    "new": "  unless ops.kind == .float32 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store\n  return ops.pointwise",
+    "targets": [
+      "Eval.Plan.NonlinDense32Test",
+      "Eval.Plan.NonlinDenseTest"
+    ],
+    "expect": [
+      "NonlinDense32Test.lean:52:0: Expression",
+      "NonlinDense32Test.lean:54:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M6 (pointwise core guard bypassed for float64)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/Nonlin.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store\n  return ops.pointwise",
+    "new": "  unless ops.kind == .float64 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store\n  return ops.pointwise",
+    "targets": [
+      "Eval.Plan.NonlinDense32Test",
+      "Eval.Plan.NonlinDenseTest"
+    ],
+    "expect": [
+      "NonlinDenseTest.lean:179:0: Expression",
+      "NonlinDenseTest.lean:181:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M7 (axiswise core guard bypassed for float32)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/Nonlin.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store\n  let included?",
+    "new": "  unless ops.kind == .float32 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store\n  let included?",
+    "targets": [
+      "Eval.Plan.NonlinDense32Test",
+      "Eval.Plan.NonlinDenseTest"
+    ],
+    "expect": [
+      "NonlinDense32Test.lean:58:0: Expression",
+      "NonlinDense32Test.lean:60:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M8 (axiswise core guard bypassed for float64)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/Nonlin.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store\n  let included?",
+    "new": "  unless ops.kind == .float64 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store\n  let included?",
+    "targets": [
+      "Eval.Plan.NonlinDense32Test",
+      "Eval.Plan.NonlinDenseTest"
+    ],
+    "expect": [
+      "NonlinDenseTest.lean:185:0: Expression",
+      "NonlinDenseTest.lean:187:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M9 (plan core guard bypassed for float32)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let raw := c.raw\n  unless inputs.size == raw.inputSlots.size",
+    "new": "  unless ops.kind == .float32 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let raw := c.raw\n  unless inputs.size == raw.inputSlots.size",
+    "targets": [
+      "Eval.Plan.EvalPlan32Test",
+      "Eval.Plan.EvalPlanTest",
+      "Eval.Plan.GraphDenseTest"
+    ],
+    "expect": [
+      "EvalPlan32Test.lean:142:0: Expression"
+    ]
+  },
+  {
+    "label": "D7-M10 (plan core guard bypassed for float64)",
+    "task": "D7",
+    "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
+    "old": "  unless c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let raw := c.raw\n  unless inputs.size == raw.inputSlots.size",
+    "new": "  unless ops.kind == .float64 || c.storageKind == ops.kind do\n    throw (.storageKindMismatch ops.kind c.storageKind)\n  let raw := c.raw\n  unless inputs.size == raw.inputSlots.size",
+    "targets": [
+      "Eval.Plan.EvalPlan32Test",
+      "Eval.Plan.EvalPlanTest",
+      "Eval.Plan.GraphDenseTest"
+    ],
+    "expect": [
+      "GraphDenseTest.lean:334:0: Expression",
+      "EvalPlan32Test.lean:173:0: Expression"
+    ]
   }
 ]
