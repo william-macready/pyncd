@@ -37,11 +37,7 @@ namespace LeanNCD.Eval.Plan
     likewise checked at the `LHSSlot` check below, but (Thread 4) only rejected there for a
     scan-block statement — a top-level `.freeNorm` is now admitted (`checkLHSSlot`). A `.predicate`
     declaration is now (Task 4.3) structurally ADMITTED too: `prepareEvalPlan` derives its Boolean
-    destination signature/algebra from `dtypeOfDecl` (`Signature.lean`) instead of rejecting it here.
-    `booleanOutput` has no producer left in this file, retained on `CapabilityError` for the same
-    reason `scanNode`/`unaryFactor`/`maskOrPredicate` are — a serialized rejection from before this
-    thread may still carry it, and deleting a shipped closed-family constructor is itself a semantic
-    version change (§9.2). -/
+    destination signature/algebra from `dtypeOfDecl` (`Signature.lean`) instead of rejecting it here. -/
 def checkDecl : Decl → Except CapabilityError Unit
   | .tensor ..    => pure ()
   -- An explicit element type is decided by `isComplex`, so a FUTURE complex type fails closed here.
@@ -233,13 +229,7 @@ def checkScanBlockStmt (scratch : Bool := false) : Stmt → Except CapabilityErr
 /-- Whole-`ScanStmt` capability check. `.plain` is unchanged Wave C. A `.scan` is now admitted
     syntactically (F4) when it declares at least one advancing axis and every base/recurrence
     statement individually passes `checkScanBlockStmt` — `base ++ recur` in that order, so the first
-    rejected statement in source order wins.
-
-    `scanNode` and `recurrenceOrCallback` therefore have no producer left (the latter's only one
-    was the removed `Stmt.recurMorphism`/`ScanStmt.scanPre` escape hatch). Both are retained on
-    `CapabilityError` because a `RawEvalPlan`/`PreparedPlan` consumer may still hold a serialized
-    rejection carrying one, and because deleting a shipped closed-family constructor is itself a
-    semantic version change (§9.2's discipline). -/
+    rejected statement in source order wins. -/
 def checkScanStmt : ScanStmt → Except CapabilityError Unit
   | .plain s      => checkStmt s
   | .node n => do
@@ -249,8 +239,7 @@ def checkScanStmt : ScanStmt → Except CapabilityError Unit
       for s in n.recur do checkScanBlockStmt (!n.stateNames.contains s.lhsName) s
 
 /-- Capability preflight over a whole `ScheduledProgram`: decls in order, then stmts in order, first
-    failure wins. `dynamicShape` is never thrown below (see `CapabilityError`'s doc comment);
-    `unsupportedDtype` is thrown here only by `checkDecl`, for a complex element type.
+    failure wins. `unsupportedDtype` is thrown here only by `checkDecl`, for a complex element type.
 
     After the per-`ScanStmt` checks, one further pass over every source statement, including scan
     base and recurrence lists, rejects any `Stmt.assign` whose LHS `slotsBecomeScatter`
@@ -730,9 +719,7 @@ def resolveNonlinAxis (stmtName : String) (nonlin : Nonlin) (slots : List LHSSlo
   match nonlin with
   | .axiswise _ _ =>
       -- Masked and unmasked axiswise alike resolve their marked reduction axis here; the mask (if
-      -- any) is lowered separately via `lowerMaskPredicate` at each construction site. The masked
-      -- rejection producer for `NonlinCompileError.maskedAxiswiseNotSupported` was removed with
-      -- Slice 5's mask parity; the constructor is kept producer-less as a compatibility marker.
+      -- any) is lowered separately via `lowerMaskPredicate` at each construction site.
       match normPositions with
       | [] => throw (.noMarkedReductionAxis stmtName)
       | [p] => pure (some p)

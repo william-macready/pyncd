@@ -78,9 +78,7 @@ inductive PlanError
       PRODUCER-LESS as of the f32 slice's Task 2: `checkAssignF32` (`Check.lean`) admitted binary32
       unary math end to end (native `Float32.log`/`exp`/`sqrt`/`recip`/`sin`/`cos` through
       `instCarrierFloat32.applyUnary`, `Carrier.lean`), so no current carrier lacks an inline-unary
-      implementation. Kept for a FUTURE carrier that genuinely has none — the same discipline every
-      other producer-less constructor in this file follows (§9.2) — rather than deleted, which would
-      be a semantic version change. Carries the DTYPE rather than the storage kind: it is the
+      implementation. Kept as a placeholder for a FUTURE carrier that genuinely has none. Carries the DTYPE rather than the storage kind: it is the
       destination's own declared dtype the rejection would be about, matching `dtypeNotAdmitted`. -/
   | unaryNotAdmittedForDtype      (termIndex factorIndex : Nat) (dtype : ScalarDType)
   /-- One signature table names two different REAL storage kinds. `slot` is the FIRST signature slot
@@ -95,21 +93,6 @@ inductive PlanError
       A mixed table has no meaning to compile: no worker and no algebra in this backend expresses a
       per-tensor precision boundary, and nothing inserts a conversion. -/
   | mixedStorageKinds             (slot : TensorSlot) (first actual : ScalarDType)
-  deriving DecidableEq, BEq, Repr, Inhabited
-
-/-- Which `PlanStep` constructor an outer graph step is, as a closed diagnostic payload rather than
-    a rendered string. Defined here beside the other plan-layer diagnostics; its one consumer,
-    `PlanStepError.f32UnsupportedStep`, lives in `EvalPlan.lean` for the same import-order reason
-    `PlanStepError` itself does (it needs `ScanPlanError`), but this vocabulary needs nothing from
-    that layer.
-
-    `.assign`, `.pointwise`, `.axiswise`, `.scatter`, and `.scan` are carried for completeness of the
-    vocabulary — `PlanStep.kind` is total — and are deliberately NOT producers of
-    `f32UnsupportedStep`: those are exactly the step kinds an `f32` graph admits (the nonlinearity
-    pair since F32-B; top-level scatter since F32-D; scan since F32-C). Derives the same four classes
-    `PlanStepError` does so that type's own derivations keep working. -/
-inductive PlanStepKind
-  | assign | scatter | scan | pointwise | axiswise
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- A checked plan met a positional tensor store that does not conform to the shapes the checker
@@ -212,8 +195,7 @@ inductive PositionalInputError
       unary member is FALLIBLE rather than total — a carrier without inline unary math at all must
       be able to say so, instead of being forced to invent an answer or to route the value through
       the binary64 helper, which would be false to that carrier's own precision — and is kept for a
-      FUTURE carrier that genuinely has none, the same discipline every other producer-less
-      constructor in this file follows (§9.2).
+      FUTURE carrier that genuinely has none.
 
       Deliberately NOT a reuse of `unaryDomain`/`unaryDomain32`: those constructors' `valueBits` are
       the OFFENDING VALUE's own bits, and this rejection is not a domain violation at all — it is
@@ -240,19 +222,9 @@ def checkTensorFits (slot : TensorSlot) (expected : Array Nat) (shape : List Nat
     `PlanContract.Classification` category names (`test/Eval/Plan/ContractTest.lean`) into a real,
     closed error type a real function can throw — no `unsupported : String` escape hatch (§3.2). -/
 inductive CapabilityError
-  | scanNode             (context : String)  -- ScanStmt.scan
   | scatterOrAffineLhs   (context : String)  -- scatter statements, affine LHS slots
   | unsupportedLhsSlot   (context : String)  -- freeNorm, iterAt, iterNext
   | unsupportedNonlin    (context : String)  -- pointwise/axiswise nonlinearities
-  | maskOrPredicate      (context : String)  -- masks, predicates, Iverson factors: RETAINED, no
-                                             -- producer left (predicate/mask parity thread admits
-                                             -- source Iverson factors, lowered via
-                                             -- `lowerFactorPredicate`); kept per §9.2, like scanNode
-  | unaryFactor          (context : String)
-  | unsupportedAgg       (context : String)  -- max/min aggregation: RETAINED, no producer left
-                                             -- (the preflight admits max/min since they compile to the
-                                             -- tropical algebras); kept per §9.2, like scanNode
-  | booleanOutput        (context : String)
   /-- A schedule the compiler will not compile FOR ITS DERIVED STORAGE KIND. Its schedule-wide
       producer is in `prepareEvalPlan` (`capabilityPreflight` is per-declaration and per-statement
       and cannot see a schedule-wide derivation); since F32-C only Step 0b remains of those. The one
@@ -270,16 +242,12 @@ inductive CapabilityError
         `"{name}: f32 unary factor {termIndex}:{factorIndex}"` — have NO PRODUCER LEFT as of F32-C,
         F32-D, and F32-B Tasks 4 and 2 respectively: every top-level statement kind a `.float32`
         schedule can name is structurally admitted at Step 0c's former position, with
-        `prepareEvalPlan`'s later steps emitting each kind's real dtype/algebra. Retained here
-        producer-less for the same reason every other retired context/constructor in this file is
-        (§9.2), not deleted.
+        `prepareEvalPlan`'s later steps emitting each kind's real dtype/algebra.
 
       Task 1's temporary blanket `"f32 execution not yet admitted"` context is GONE: a homogeneous
       f32 schedule inside this slice's fragment now compiles to checked binary32 evidence. -/
   | unsupportedDtype     (context : String)
-  | dynamicShape         (context : String)  -- backend- or value-dependent shapes
-  | recurrenceOrCallback (context : String)
-  | noAdvancingAxis      (context : String)  -- `.scan` declaring an empty advancing-axis list
+  | noAdvancingAxis     (context : String)  -- `.scan` declaring an empty advancing-axis list
   /-- A SCAN-LOCAL scatter's affine LHS slot whose coefficient row names MORE THAN ONE source axis
       (`Out[i+j]`), where the single-axis strided forms (`Out[2*i]`, `Out[i+2]`) are admitted.
       Since scatter-geometry slice A the TOP-LEVEL checked plan admits such a row (its extent is the
@@ -398,7 +366,6 @@ inductive NonlinCompileError
   | noMarkedReductionAxis       (stmtName : String)
   | multipleMarkedReductionAxes (stmtName : String) (firstPos secondPos : Nat)
   | unmarkedReductionAxis       (stmtName : String) (pos : Nat)
-  | maskedAxiswiseNotSupported  (stmtName : String)
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- A required signature is missing, malformed, or incompatible with the scheduled declarations
@@ -474,17 +441,10 @@ identity on every name the program did not generate, so it is applied to every n
 
 /-- `context` is free text quoting statement/declaration names (`"{name}: mixed f32/f64 storage in one schedule"`). -/
 def CapabilityError.renameScratch (own : String → String) : CapabilityError → CapabilityError
-  | .scanNode c => .scanNode (renameIdents own c)
   | .scatterOrAffineLhs c => .scatterOrAffineLhs (renameIdents own c)
   | .unsupportedLhsSlot c => .unsupportedLhsSlot (renameIdents own c)
   | .unsupportedNonlin c => .unsupportedNonlin (renameIdents own c)
-  | .maskOrPredicate c => .maskOrPredicate (renameIdents own c)
-  | .unaryFactor c => .unaryFactor (renameIdents own c)
-  | .unsupportedAgg c => .unsupportedAgg (renameIdents own c)
-  | .booleanOutput c => .booleanOutput (renameIdents own c)
   | .unsupportedDtype c => .unsupportedDtype (renameIdents own c)
-  | .dynamicShape c => .dynamicShape (renameIdents own c)
-  | .recurrenceOrCallback c => .recurrenceOrCallback (renameIdents own c)
   | .noAdvancingAxis c => .noAdvancingAxis (renameIdents own c)
   | .multiAxisScatterLhs c => .multiAxisScatterLhs (renameIdents own c)
   | .unloweredScatterAssign c => .unloweredScatterAssign (renameIdents own c)
@@ -528,7 +488,6 @@ def NonlinCompileError.renameScratch (own : String → String) : NonlinCompileEr
   | .noMarkedReductionAxis stmt => .noMarkedReductionAxis (own stmt)
   | .multipleMarkedReductionAxes stmt a b => .multipleMarkedReductionAxes (own stmt) a b
   | .unmarkedReductionAxis stmt pos => .unmarkedReductionAxis (own stmt) pos
-  | .maskedAxiswiseNotSupported stmt => .maskedAxiswiseNotSupported (own stmt)
 
 /-- Every name here is one the CALLER supplied a signature for (or failed to), never a generated scratch: shown as given. -/
 def InputSignatureError.renameScratch (_own : String → String) : InputSignatureError → InputSignatureError

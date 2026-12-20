@@ -280,8 +280,8 @@ def f32BoolChainPlan : RawEvalPlan :=
 /-! ### Fixture 8: a structurally valid pointwise step in an f32 graph
 
 `nonlinFailPlan` with its deliberately mismatched pointwise `shape` corrected from `#[3]` to `#[2]`
-and both signatures retagged `f32`. Originally the CAPABILITY rejection `f32UnsupportedStep 0
-.pointwise`; since F32-B Task 3 (fixture 3.10) it is ACCEPTED, and the graph records `.float32` —
+and both signatures retagged `f32`. Originally a CAPABILITY rejection (a binary32 graph could not
+hold a pointwise step); since F32-B Task 3 (fixture 3.10) it is ACCEPTED, and the graph records `.float32` —
 which only `checkPointwiseF32` can produce here, since the binary64 `checkPointwise` refuses an
 `.f32` destination (`dtypeNotAdmitted 1 .f32`). -/
 def f32PointwiseStep : RawPointwisePlan :=
@@ -306,9 +306,9 @@ def f32PointwisePlan : RawEvalPlan :=
 A VALID f32 assignment at step 0, a VALID f32 pointwise node at step 1, and a scatter at step 2
 (F32-B fixture 3.11 re-pointed this from the `[assign, pointwise]` graph that reported index 1,
 now that pointwise is admitted; F32-D now admits the scatter too). The graph is therefore ACCEPTED
-as `.float32` outright — there is no remaining step kind for `f32UnsupportedStep` to report an
-index for. The original-outer-index claim moves to `f32StepOrderWithScan` below (Fixture 14's
-index witness, re-pointed), which appends scan steps this graph still lacks.
+as `.float32` outright — there is no step kind a binary32 graph refuses. The outer-index claim moves
+to `f32StepOrderWithScan` below (Fixture 14's index witness, re-pointed), which appends scan steps
+this graph still lacks.
 
 The scatter is `f32Scatter`'s shape (fixture 16 below) renumbered to read the pointwise destination
 (slot 2, `[2]`) and write a fresh `f32` slot 3 (`[4]`, `Out[2*i] := Z[i]`). Acceptance now requires
@@ -334,7 +334,7 @@ def f32UnsupportedStepOrder : RawEvalPlan :=
 #guard storageOf (checkPlan f32UnsupportedStepOrder) == some LeanNCD.StorageKind.float32
 
 -- Control: the same graph in binary64 (signatures and both algebras retagged) is ACCEPTED, so the
--- scatter above is well-formed and the rejection is the capability verdict alone.
+-- scatter above is well-formed.
 #guard isOk (checkPlan
   { tensorSigs := #[ { shape := #[2], dtype := .f64 }
                    , { shape := #[2], dtype := .f64 }
@@ -355,22 +355,7 @@ S0`; `S[iterNext l] := S[l] + X[l]`), and `NonlinCheckTest`'s `baselineAxiswise`
 constructors.
 
 The scatter case is an acceptance since F32-D; the scan case is ALSO an acceptance, since F32-C. The
-axiswise case is an ACCEPTANCE since F32-B Task 3 (fixture 3.10).
-
-**The two `#guard !(isF32Unsupported …)` controls below are now VACUOUS, kept as structural
-documentation rather than regression guards.** They pair the scan case with the same graph under a
-BINARY64 table and assert it does NOT report `f32UnsupportedStep` — originally so the fixture could
-not pass for an implementation that refused `.scan` unconditionally rather than for binary32
-specifically. Since F32-C, `f32UnsupportedStep` has no producer anywhere (`checkPlan`'s `.scan`
-refusal, its last producer, is deleted), so `isF32Unsupported` is `false` on every `checkPlan`
-result and these guards cannot fail. They are retained, not deleted, under the same closed-family
-discipline that retains the producer-less constructor itself: they record where the binary32-only
-refusal used to be distinguished from an unconditional one. If `f32UnsupportedStep` ever regains a
-producer, they become live guards again unchanged. -/
-
-def isF32Unsupported (i : Nat) (k : PlanStepKind) : Except PlanStepError CheckedEvalPlan → Bool
-  | .error (.f32UnsupportedStep i' k') => i == i' && k == k'
-  | _ => false
+axiswise case is an ACCEPTANCE since F32-B Task 3 (fixture 3.10). -/
 
 -- Scatter. `upScatter`'s geometry verbatim, with the compute half's algebra and the coherent `fill`
 -- moved to the binary32 table so the plan is f32 throughout rather than half-converted.
@@ -436,11 +421,6 @@ def f32ScanPlan : RawEvalPlan :=
 #guard errOf (checkPlan f32ScanPlan) == none
 #guard storageOf (checkPlan f32ScanPlan) == some LeanNCD.StorageKind.float32
 
-#guard !(isF32Unsupported 0 .scan (checkPlan
-  { f32ScanPlan with
-    tensorSigs := #[ { shape := #[], dtype := .f64 }, { shape := #[3], dtype := .f64 }
-                   , { shape := #[3], dtype := .f64 } ] }))
-
 /-- Fixture 14's index witness, re-pointed by F32-D and again by F32-C: `f32UnsupportedStepOrder`
     (now accepted) with `f32Scan` appended TWICE, at outer indices 3 and 4. With no capability
     refusal left to fire (F32-C admits `.scan` outright), both scans instead write the same
@@ -453,13 +433,6 @@ def f32StepOrderWithScan : RawEvalPlan :=
 
 -- F32-C: no capability refusal remains; the two scans' shared destination is now what fires.
 #guard errOf (checkPlan f32StepOrderWithScan) == some (.assign (.duplicateDestination 2 1 3))
-
-#guard !(isF32Unsupported 3 .scan (checkPlan
-  { f32StepOrderWithScan with
-    tensorSigs := f32StepOrderWithScan.tensorSigs.map (fun s => { s with dtype := .f64 })
-    steps := #[ .assign (idNode 1 0)
-              , .pointwise { sourceSlot := 1, destinationSlot := 2, shape := #[2], fn := .relu }
-              , .scatter (stepOrderScatter admittedAlgebra), .scan f32Scan, .scan f32Scan ] }))
 
 -- Axiswise. `baselineAxiswise`'s own field values (`softmax` over axis 0, shape `#[2]`).
 def f32AxiswiseStep : RawAxiswisePlan :=
@@ -477,10 +450,5 @@ def f32AxiswisePlan : RawEvalPlan :=
   { f32AxiswisePlan with
     tensorSigs := #[ { shape := #[2], dtype := .f64 }, { shape := #[2], dtype := .f64 } ] })
   == some LeanNCD.StorageKind.float64
-
-/- `PlanStepKind.assign` is deliberately never a `f32UnsupportedStep` payload — an assignment is
-   a step kind a binary32 graph admits (fixture 6). `PlanStep.kind` is still total over
-   it; named directly so the vocabulary's own `.assign` answer stays exercised. -/
-#guard (PlanStep.kind (.assign (idNode 1 0))) == PlanStepKind.assign
 
 end LeanNCD.Eval.Plan.GraphCheckTest
