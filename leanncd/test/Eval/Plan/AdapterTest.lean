@@ -139,9 +139,10 @@ run_cmd do
 -- CHECKED PLAN must fail loud at EXECUTION, not publish a fabricated empty tensor — and the store
 -- `unpack` accepts is the checked plan's own, not whatever the caller supplies (round 4). ──
 --
--- `PreparedPlan`/`PlanBindings` have public constructors (Check 5 above already builds one by
--- struct update), so a `materializedNames` entry naming an out-of-range slot is constructible even
--- though `prepareEvalPlan` cannot emit one. `PreparedPlan.materializedSignatures` has reported that
+-- (Since D5, `PreparedPlan.ofParts` refuses a `materializedNames` entry naming an out-of-range slot
+-- at construction, so the execution-time hole this check once closed can no longer be reached
+-- through a `PreparedPlan`; the history below is why `unpack` still validates.)
+-- `PreparedPlan.materializedSignatures` has reported that
 -- as `PlanError.slotOutOfRange` since the previous review round (`CompileTest`'s own fixtures), but
 -- `unpack` — the EXECUTION half of the same binding list — silently substituted
 -- `{ shape := [], data := #[] }` and inserted it under the binding's name, so the metadata boundary
@@ -177,78 +178,50 @@ run_cmd do
       unless tableSize == 3 do
         throwError s!"fixture drifted: expected a 3-slot table, got {tableSize}"
       let ySlot := (prepared.bindings.materializedNames[0]!).slot
-      -- (a) leading out-of-range slot: rejected before anything is published.
-      let leadingBad : PreparedPlan :=
-        { prepared with bindings := { prepared.bindings with
-            materializedNames := #[{ name := "Y", slot := 99 }, { name := "Y", slot := ySlot }] } }
-      match runPreparedDense leadingBad zeroCoeffInputs with
-      | .ok report =>
-          throwError s!"leading out-of-range materialized slot was accepted: {repr (report.env.get? "Y")}"
-      | .error failure =>
-        unless failure.cause ==
-            .binding (.invalidPreparedBindings (.materializedSlot (.slotOutOfRange 99 3))) do
-          throwError s!"wrong cause for a leading out-of-range slot: {repr failure.cause}"
-        unless failure.warnings == prepared.warnings do
-          throwError s!"materialization-failure warnings dropped/changed: {failure.warnings}"
-      match pack leadingBad zeroCoeffInputs with
-      | .ok _ => throwError "pack accepted invalid materialized bindings"
-      | .error (.invalidPreparedBindings (.materializedSlot (.slotOutOfRange 99 3))) => pure ()
-      | .error e => throwError s!"pack reported the wrong invalid-binding cause: {repr e}"
-      -- …and the same list through `unpack` directly: the SAME typed cause `runPreparedDense`
-      -- reported just above (`unpack` is now `PlanRunCause`-valued and that function propagates it
-      -- verbatim), and NO name published.
+      -- A sidecar that does not describe the plan cannot become a `PreparedPlan`: `ofParts` refuses it
+      -- with the located error the doors below used to re-derive, so no door can be handed one.
+      let offer (names : Array SlotBinding) : Except PreparedBindingsError PreparedPlan :=
+        PreparedPlan.ofParts prepared.plan { prepared.bindings with materializedNames := names }
+          prepared.warnings
+      -- (a) leading out-of-range slot.
+      match offer #[{ name := "Y", slot := 99 }, { name := "Y", slot := ySlot }] with
+      | .ok _ => throwError "leading out-of-range materialized slot was accepted"
+      | .error e =>
+        unless e == .materializedSlot (.slotOutOfRange 99 3) do
+          throwError s!"wrong refusal for a leading out-of-range slot: {repr e}"
+      -- (b) TRAILING out-of-range entry after a legal one: a valid prefix does not license it.
+      match offer #[{ name := "Y", slot := ySlot }, { name := "W", slot := 7 }] with
+      | .ok _ => throwError "a trailing out-of-range slot was accepted"
+      | .error e =>
+        unless e == .materializedSlot (.slotOutOfRange 7 3) do
+          throwError s!"wrong refusal for a trailing out-of-range slot: {repr e}"
+      -- (c) `Y` bound twice, to `A`'s input slot first: not the plan's publication sequence.
+      match offer #[{ name := "Y", slot := 0 }, { name := "Y", slot := ySlot }] with
+      | .ok _ => throwError "non-publication input slot was accepted"
+      | .error (.publicationSlots expected actual) =>
+          unless expected == #[ySlot] && actual == #[0, ySlot] do
+            throwError s!"wrong repeated publication payload: {repr expected} {repr actual}"
+      | .error e => throwError s!"wrong repeated-name refusal: {repr e}"
+      -- (d) a binding at slot 3: in range for a 4-entry store, out of range for the 3-slot plan, and
+      -- the PLAN is the authority.
+      match offer #[{ name := "Y", slot := 3 }] with
+      | .ok _ => throwError "an out-of-plan slot was accepted"
+      | .error e =>
+        unless e == .materializedSlot (.slotOutOfRange 3 3) do
+          throwError s!"wrong refusal for an out-of-plan slot: {repr e}"
       match pack prepared zeroCoeffInputs with
       | .error e => throwError s!"pack unexpectedly failed: {repr e}"
       | .ok packed =>
-        match runDensePlan leadingBad.plan packed with
+        match runDensePlan prepared.plan packed with
         | .error e => throwError s!"runDensePlan unexpectedly failed: {repr e}"
         | .ok result =>
             unless result.size == 3 do
               throwError s!"fixture drifted: runDensePlan returned {result.size} slots, expected 3"
-            match unpack leadingBad zeroCoeffInputs result with
-            | .ok env =>
-                throwError s!"unpack published a fabricated tensor: {repr (env.get? "Y")}"
-            | .error c =>
-                unless c == .invalidBindings (.materializedSlot (.slotOutOfRange 99 3)) do
-                  throwError s!"unpack: wrong error for a leading out-of-range slot: {repr c}"
-            -- (b) TRAILING out-of-range entry: the legal prefix must not be published either.
-            let trailingBad : PreparedPlan :=
-              { prepared with bindings := { prepared.bindings with
-                  materializedNames := #[{ name := "Y", slot := ySlot }, { name := "W", slot := 7 }] } }
-            match unpack trailingBad zeroCoeffInputs result with
-            | .ok env =>
-                throwError s!"unpack published a partial array: {repr (env.get? "Y")}"
-            | .error c =>
-                unless c == .invalidBindings (.materializedSlot (.slotOutOfRange 7 3)) do
-                  throwError s!"unpack: wrong error for a trailing out-of-range slot: {repr c}"
-            -- (c) VALID repeats: `Y` bound twice — to `A`'s slot first, then its own — so the LAST
-            -- entry is what survives. A `foldr`/reversed traversal would publish `A`'s tensor here.
-            let repeats : PreparedPlan :=
-              { prepared with bindings := { prepared.bindings with
-                  materializedNames :=
-                    #[{ name := "Y", slot := 0 }, { name := "Y", slot := ySlot }] } }
-            match unpack repeats zeroCoeffInputs result with
-            | .ok _ => throwError "non-publication input slot was accepted"
-            | .error (.invalidBindings (.publicationSlots expected actual)) =>
-                unless expected == #[ySlot] && actual == #[0, ySlot] do
-                  throwError s!"wrong repeated publication payload: {repr expected} {repr actual}"
-            | .error c => throwError s!"wrong repeated-name rejection: {repr c}"
-            -- (d) OVERSIZED store: a binding at slot 3 is in range for the 4-entry store the caller
-            -- hands over, and out of range for the 3-slot CHECKED PLAN. The plan is the authority,
-            -- so this is a wrong STORE (`resultStore`), decided before any binding is resolved —
-            -- validating against `result.size` accepted it and published slot 3's tensor as `Y`.
+            -- an OVERSIZED store: a wrong STORE (`resultStore`), decided before any binding is
+            -- resolved — validating against `result.size` once accepted a slot-3 binding.
             let oversized := result.push ⟨[1], #[123.0]⟩
-            let slot3Bad : PreparedPlan :=
-              { prepared with bindings := { prepared.bindings with
-                  materializedNames := #[{ name := "Y", slot := 3 }] } }
-            match unpack slot3Bad zeroCoeffInputs oversized with
-            | .ok env =>
-                throwError s!"an oversized store licensed an out-of-plan slot: {repr (env.get? "Y")}"
-            | .error c =>
-                unless c == .invalidBindings (.materializedSlot (.slotOutOfRange 3 3)) do
-                  throwError s!"unpack: wrong error for an oversized store: {repr c}"
-            -- …and the plan's OWN (valid) bindings against that same oversized store are rejected
-            -- too: the store is wrong regardless of which bindings ride on it.
+            -- the plan's OWN (valid) bindings against that oversized store are rejected: the store is
+            -- wrong regardless of which bindings ride on it.
             match unpack prepared zeroCoeffInputs oversized with
             | .ok _ => throwError "an oversized store was accepted with valid bindings"
             | .error c =>
@@ -304,13 +277,15 @@ run_cmd do
       | .ok reorderedRB =>
           unless rb.bindings != reorderedRB.bindings do
             throwError "reversal of a two-element array should differ from the original — fixture is broken"
-          let reordered : PreparedPlan :=
-            { prepared with bindings := { prepared.bindings with requiredInputs := reorderedRB } }
-          match runPreparedDense reordered swapInputs with
-          | .error e => throwError s!"reordered-bindings run failed: {repr e.cause}"
-          | .ok report =>
-              unless expectTensor report.env["W"]? [2] #[30.0, 300.0] do
-                throwError s!"reordered requiredInputs produced a wrong slotting: {repr (report.env["W"]?)}"
+          match PreparedPlan.ofParts prepared.plan
+              { prepared.bindings with requiredInputs := reorderedRB } prepared.warnings with
+          | .error e => throwError s!"reordered bindings were refused: {repr e}"
+          | .ok reordered =>
+            match runPreparedDense reordered swapInputs with
+            | .error e => throwError s!"reordered-bindings run failed: {repr e.cause}"
+            | .ok report =>
+                unless expectTensor report.env["W"]? [2] #[30.0, 300.0] do
+                  throwError s!"reordered requiredInputs produced a wrong slotting: {repr (report.env["W"]?)}"
       -- Sanity check on the well-formed fixture the four malformed variants below are derived
       -- from — confirms it still succeeds (Checks 6–9 mutate exactly one aspect of it each).
       match checkBindings rb.inputSlots rb.bindings with
@@ -398,17 +373,12 @@ run_cmd do
           match failure.cause with
           | .binding (.missingEnvBinding nm) => unless nm == "X" do throwError s!"wrong missing name: {nm}"
           | c => throwError s!"expected a binding failure, got: {repr c}"
-      -- A malformed sidecar precedes environment lookup and retains the same nonempty warning list.
-      let malformed : PreparedPlan :=
-        { prepared with bindings := { prepared.bindings with materializedNames := #[] } }
-      match runPreparedDense malformed (({} : HashMap String DenseTensor)) with
+      -- A malformed sidecar never becomes a `PreparedPlan`, so it cannot reach environment lookup.
+      match PreparedPlan.ofParts prepared.plan { prepared.bindings with materializedNames := #[] }
+          prepared.warnings with
       | .ok _ => throwError "malformed publication bindings were accepted"
-      | .error failure =>
-          unless failure.warnings == prepared.warnings do
-            throwError s!"invalid-binding warnings dropped/changed: {failure.warnings}"
-          match failure.cause with
-          | .binding (.invalidPreparedBindings (.publicationSlots _ #[])) => pure ()
-          | c => throwError s!"expected invalid prepared bindings before environment lookup, got: {repr c}"
+      | .error (.publicationSlots _ #[]) => pure ()
+      | .error e => throwError s!"expected a publication-slots refusal, got: {repr e}"
 
 -- PlanRunCause.execution: pack's own validation (Adapter.lean) and runDenseAssign's
 -- self-consistent output construction (Dense.lean) together rule out every *shape/arity/storage*
@@ -664,9 +634,8 @@ three must report a storage-kind cause, each at its own tier. -/
 def f32Prepared : Option PreparedPlan :=
   match checkPlan GraphCheckTest.f32OneNodePlan, checkBindings #[0] #[{ name := "X", slot := 0 }] with
   | .ok plan, .ok requiredInputs =>
-      some { plan
-           , bindings := { requiredInputs, materializedNames := #[{ name := "Y", slot := 1 }] }
-           , warnings := [] }
+      (PreparedPlan.ofParts plan
+        { requiredInputs, materializedNames := #[{ name := "Y", slot := 1 }] } []).toOption
   | _, _ => none
 
 -- The bindings sidecar really is valid, so nothing below is a disguised `invalidBindings`.
@@ -753,9 +722,8 @@ def f64OneNodePrepared : Option PreparedPlan :=
     , steps := #[.assign (GraphCheckTest.idNode 1 0)] }
   match checkPlan raw, checkBindings #[0] #[{ name := "X", slot := 0 }] with
   | .ok plan, .ok requiredInputs =>
-      some { plan
-           , bindings := { requiredInputs, materializedNames := #[{ name := "Y", slot := 1 }] }
-           , warnings := [] }
+      (PreparedPlan.ofParts plan
+        { requiredInputs, materializedNames := #[{ name := "Y", slot := 1 }] } []).toOption
   | _, _ => none
 
 -- The control donor really is a `.float64` plan with valid bindings.

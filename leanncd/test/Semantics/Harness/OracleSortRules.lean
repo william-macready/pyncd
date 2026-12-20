@@ -362,6 +362,7 @@ def productionShapedVerdict (decls : List Decl) (stmts : List Stmt)
       | .scan e => .error (s!"unmodelled scan: {repr e}", "")
       | .invalidPlan e => .error (s!"unmodelled plan: {repr e}", "")
       | .bindings e => .error (s!"unmodelled bindings: {repr e}", "")
+      | .preparedBindings e => .error (s!"unmodelled prepared bindings: {repr e}", "")
       | .nonlin e => .error (s!"unmodelled nonlin: {repr e}", "")
       | .sourceInvariant e => .error (s!"unmodelled source invariant: {repr e}", "")
 

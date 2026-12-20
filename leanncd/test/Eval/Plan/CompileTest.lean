@@ -32,9 +32,9 @@ input signature contradicting the source declaration (`inputSignature.dtypeMisma
 directions), an external input's validated dtype carried into the checked plan rather than
 hard-coded, and `PreparedPlan.materializedSignatures`'s repeated-name, per-slot dtype ordering.
 The whole-branch review adds that accessor's failure side: `materializedSignatures` is
-`Except PlanError`-valued, and two hand-built `PreparedPlan`s (a leading and a trailing slot
-outside `plan.raw.tensorSigs`) pin the exact `slotOutOfRange` it must raise instead of
-defaulting to a scalar `f64` signature.
+`Except PlanError`-valued, and two `PreparedPlan.ofParts` refusals (a leading and a trailing slot
+outside `plan.raw.tensorSigs`) pin the exact `slotOutOfRange` raised instead of defaulting to a
+scalar `f64` signature.
 -/
 
 namespace LeanNCD.Eval.Plan.CompileTest
@@ -634,82 +634,57 @@ def matSigsOf (p : Option PreparedPlan) :
       sigs.map (fun e => (e.1, e.2.dtype)) == #[("Y", .bool), ("Z", .f64)]
   | _ => false
 
--- Whole-branch review finding 2: `materializedSignatures` is a PUBLIC accessor on a PUBLIC
--- structure, so a `PreparedPlan` whose `materializedNames` names a slot outside `plan.raw.tensorSigs`
--- is constructible by struct update (the same authority-substitution idiom `AdapterTest` Check 5
--- uses to reorder `requiredInputs`) — `prepareEvalPlan` is merely the only PRODUCER that cannot
--- emit one. Slot 99 against this plan's 6-entry signature table must be the located
--- `PlanError.slotOutOfRange 99 6`, not a fabricated scalar `f64` signature (which would misreport
--- `Y`'s declared-`bool` destination as real) and not a silently shortened array (which would break
--- the positional correspondence with `materializedNames` that the fixture above pins).
+-- `PreparedPlan`'s constructor is private: a sidecar that does not describe its own plan cannot be
+-- built, only offered to `PreparedPlan.ofParts`, which refuses it with the located error that
+-- `checkPreparedBindings` (and so `materializedSignatures`) used to report on a forged plan. Slot 99
+-- against this plan's 6-entry signature table must be the located `PlanError.slotOutOfRange 99 6`, not a
+-- fabricated scalar `f64` signature (which would misreport `Y`'s declared-`bool` destination as
+-- real) and not a silently shortened array (which would break the positional correspondence with
+-- `materializedNames` that the fixture above pins).
 #guard repeatPredPrepared.map (fun p => p.plan.raw.tensorSigs.size) == some 6
 
-def repeatPredBadSlot : Option PreparedPlan :=
-  repeatPredPrepared.map (fun p =>
-    { p with bindings := { p.bindings with
-        materializedNames := #[{ name := "Y", slot := 99 }] } })
+/-- `repeatPredPrepared` offered to `ofParts` with its bindings rewritten by `f`. -/
+def repeatPredWith (f : PlanBindings → PlanBindings) :
+    Option (Except PreparedBindingsError PreparedPlan) :=
+  repeatPredPrepared.map (fun p => PreparedPlan.ofParts p.plan (f p.bindings) p.warnings)
 
-#guard match matSigsOf repeatPredBadSlot with
+#guard match repeatPredWith (fun b => { b with materializedNames := #[{ name := "Y", slot := 99 }] }) with
   | some (.error (.materializedSlot (.slotOutOfRange 99 6))) => true
   | _ => false
 
--- The out-of-range entry is rejected even when it TRAILS legal ones — the accessor's failure is not
+-- The out-of-range entry is rejected even when it TRAILS legal ones — the failure is not
 -- "the first entry is bad", and a valid prefix does not license a partial array.
-def repeatPredTrailingBadSlot : Option PreparedPlan :=
-  repeatPredPrepared.map (fun p =>
-    { p with bindings := { p.bindings with
-        materializedNames := p.bindings.materializedNames.push { name := "Z", slot := 7 } } })
-
-#guard match matSigsOf repeatPredTrailingBadSlot with
+#guard match repeatPredWith (fun b =>
+    { b with materializedNames := b.materializedNames.push { name := "Z", slot := 7 } }) with
   | some (.error (.materializedSlot (.slotOutOfRange 7 6))) => true
   | _ => false
 
 -- Exact publication is structural slot identity, not name authentication.  Omitting a public
 -- output is rejected even though the remaining slots are increasing; changing only names is valid.
-def repeatPredMissingPublication : Option PreparedPlan :=
-  repeatPredPrepared.map (fun p =>
-    { p with bindings := { p.bindings with
-        materializedNames := p.bindings.materializedNames.drop 1 } })
-
-#guard match repeatPredPrepared, repeatPredMissingPublication with
-  | some valid, some malformed =>
-      match checkPreparedBindings malformed with
-      | .error (.publicationSlots expected actual) =>
-          expected == valid.bindings.materializedNames.map (·.slot) &&
-            actual == malformed.bindings.materializedNames.map (·.slot)
-      | _ => false
+#guard match repeatPredPrepared, repeatPredWith (fun b =>
+    { b with materializedNames := b.materializedNames.drop 1 }) with
+  | some valid, some (.error (.publicationSlots expected actual)) =>
+      expected == valid.bindings.materializedNames.map (·.slot) &&
+        actual == (valid.bindings.materializedNames.drop 1).map (·.slot)
   | _, _ => false
 
-#guard match matSigsOf repeatPredMissingPublication with
-  | some (.error (.publicationSlots _ _)) => true
+#guard match repeatPredWith (fun b =>
+    { b with materializedNames := b.materializedNames.map fun x => { x with name := "renamed" } }) with
+  | some (.ok _) => true
   | _ => false
-
-#guard repeatPredPrepared.map (fun p =>
-  match checkPreparedBindings
-      { p with bindings := { p.bindings with
-          materializedNames := p.bindings.materializedNames.map fun b => { b with name := "renamed" } } } with
-  | .ok _ => true
-  | .error _ => false) == some true
 
 -- Hidden (private) publications are still accounted for: a plan whose `privateSlots` was forgotten
 -- (hand-built, or a producer that omitted `Y#1`/`Y#2` from `materializedNames` without recording
 -- them) no longer matches the raw publication sequence. `expected` is the full sequence here
 -- because nothing is declared hidden.
-#guard match repeatPredPrepared with
-  | some valid =>
-      match checkPreparedBindings { valid with bindings := { valid.bindings with privateSlots := #[] } } with
-      | .error (.publicationSlots expected actual) =>
-          expected.size == 4 && actual == valid.bindings.materializedNames.map (·.slot)
-      | _ => false
-  | none => false
+#guard match repeatPredPrepared, repeatPredWith (fun b => { b with privateSlots := #[] }) with
+  | some valid, some (.error (.publicationSlots expected actual)) =>
+      expected.size == 4 && actual == valid.bindings.materializedNames.map (·.slot)
+  | _, _ => false
 -- A `privateSlots` entry the raw plan never publishes (the input slot 0) is rejected by name.
-#guard match repeatPredPrepared with
-  | some valid =>
-      match checkPreparedBindings { valid with bindings := { valid.bindings with
-          privateSlots := valid.bindings.privateSlots.push 0 } } with
-      | .error (.privateSlotUnpublished 0) => true
-      | _ => false
-  | none => false
+#guard match repeatPredPrepared, repeatPredWith (fun b => { b with privateSlots := b.privateSlots.push 0 }) with
+  | some valid, some (.error (.privateSlotUnpublished 0)) => true
+  | _, _ => false
 -- Accept-neighbour: the unmodified producer output is accepted (`repeatPredPrepared` itself).
 #guard repeatPredPrepared.map (fun p => (checkPreparedBindings p).toOption.isSome) == some true
 

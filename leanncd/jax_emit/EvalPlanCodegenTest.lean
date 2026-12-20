@@ -70,10 +70,10 @@ def testLowerCheckPlanToCandidateValid : Bool :=
     match checkBindings #[0] #[{ name := "x", slot := 0 }] with
     | .error _ => false
     | .ok requiredInputs =>
-      let prepared : PreparedPlan :=
-        { plan := checkedPlan
-        , bindings := { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] }
-        , warnings := [] }
+      match PreparedPlan.ofParts checkedPlan
+          { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] } [] with
+      | .error _ => false
+      | .ok prepared =>
       match lowerCheckPlanToCandidate prepared with
       | .error _ => false
       | .ok candidate =>
@@ -88,21 +88,25 @@ def testLowerCheckPlanToCandidateValid : Bool :=
 def idPreparedWith (materializedNames : Array SlotBinding) : Option PreparedPlan :=
   match checkPlan idRaw, checkBindings #[0] #[{ name := "x", slot := 0 }] with
   | .ok plan, .ok requiredInputs =>
-      some { plan, bindings := { requiredInputs, materializedNames }, warnings := [] }
+      (PreparedPlan.ofParts plan { requiredInputs, materializedNames } []).toOption
   | _, _ => none
 
-def namedEntriesRejectMissingPublication : Bool :=
-  match idPreparedWith #[] with
-  | some p =>
-      match generateForward p, renderAffinePlanNamed p, lowerCheckPlanToCandidate p with
-      | .error e1, .error e2, .error e3 =>
-          e1 == .invalidBindings (.publicationSlots #[1] #[]) &&
-          e2 == .invalidBindings (.publicationSlots #[1] #[]) &&
-          e3 == .invalidBindings (.publicationSlots #[1] #[])
-      | _, _, _ => false
-  | none => false
+/-- The located refusal `PreparedPlan.ofParts` gives a plan whose materialized bindings are
+    `materialized`: `none` when the fixture's own plumbing fails or the bindings are accepted. -/
+def refusedBindings (raw : RawEvalPlan) (inputs materialized : Array SlotBinding) :
+    Option PreparedBindingsError :=
+  match checkPlan raw, checkBindings raw.inputSlots inputs with
+  | .ok c, .ok requiredInputs =>
+      match PreparedPlan.ofParts c { requiredInputs, materializedNames := materialized } [] with
+      | .error e => some e
+      | .ok _ => none
+  | _, _ => none
 
-#guard namedEntriesRejectMissingPublication
+-- A missing publication never reaches a door: no `PreparedPlan` carrying one can be built, so the
+-- refusal that `generateForward`, `renderAffinePlanNamed` and `lowerCheckPlanToCandidate` each used
+-- to report is now the construction's (D5).
+#guard refusedBindings idRaw #[{ name := "x", slot := 0 }] #[] ==
+  some (.publicationSlots #[1] #[])
 
 def validIdFixtureInputs : HashMap String DenseTensor :=
   HashMap.ofList [("x", { shape := [3], data := #[1.0, 2.0, 3.0] })]
@@ -115,14 +119,6 @@ def undersizedIdFixtureInputs : HashMap String DenseTensor :=
 
 def oversizedIdFixtureInputs : HashMap String DenseTensor :=
   HashMap.ofList [("x", { shape := [3], data := #[1.0, 2.0, 3.0, 4.0] })]
-
--- Prepared bindings are validated before concrete fixture tensors, even when both are invalid.
-#guard (match idPreparedWith #[] with
-  | some p =>
-      match renderInputConstants p sameSizeWrongShapeInputs with
-      | .error e => e == .invalidBindings (.publicationSlots #[1] #[])
-      | .ok _ => false
-  | none => false)
 
 -- Shape validation is exact, not merely an element-count check.
 #guard (match idPreparedWith #[{ name := "y", slot := 1 }] with
@@ -262,11 +258,11 @@ def rejectsLocatedAt1 (raw : RawEvalPlan) (inputBindings : Array SlotBinding)
     match checkBindings raw.inputSlots inputBindings with
     | .error _ => false
     | .ok requiredInputs =>
-      let prepared : PreparedPlan :=
-        { plan := checkedPlan
-        , bindings := { requiredInputs
-                      , materializedNames := materializedSlots.map (fun slot => { name := "out", slot }) }
-        , warnings := [] }
+      match PreparedPlan.ofParts checkedPlan
+          { requiredInputs
+          , materializedNames := materializedSlots.map (fun slot => { name := "out", slot }) } [] with
+      | .error _ => false
+      | .ok prepared =>
       match lowerCheckPlanToCandidate prepared with
       | .error (.unsupportedStep idx) => idx == 1
       | _ => false
@@ -350,10 +346,10 @@ def iversonRejectedUnder (mode : LoweringMode) : Bool :=
     match checkBindings idIversonRaw.inputSlots #[{ name := "x", slot := 0 }] with
     | .error _ => false
     | .ok requiredInputs =>
-      let prepared : PreparedPlan :=
-        { plan := checkedPlan
-        , bindings := { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] }
-        , warnings := [] }
+      match PreparedPlan.ofParts checkedPlan
+          { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] } [] with
+      | .error _ => false
+      | .ok prepared =>
       match generateNamed mode prepared with
       | .error (.iversonFactor n t f) => n == 0 && t == 0 && f == 1
       | _ => false
@@ -372,10 +368,10 @@ def testIversonAffineAccepted : Bool :=
     match checkBindings idIversonRaw.inputSlots #[{ name := "x", slot := 0 }] with
     | .error _ => false
     | .ok requiredInputs =>
-      let prepared : PreparedPlan :=
-        { plan := checkedPlan
-        , bindings := { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] }
-        , warnings := [] }
+      match PreparedPlan.ofParts checkedPlan
+          { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] } [] with
+      | .error _ => false
+      | .ok prepared =>
       match generateNamed .affineReference prepared with
       | .ok s => (s.splitOn "{\"tag\": \"iverson\", \"include\": [1, 1, 1]}").length == 2
       | .error _ => false
@@ -408,9 +404,7 @@ private def preparedOf (raw : RawEvalPlan) (inputs materialized : Array SlotBind
     match checkBindings raw.inputSlots inputs with
     | .error _ => none
     | .ok requiredInputs =>
-        some { plan := checkedPlan
-             , bindings := { requiredInputs, materializedNames := materialized }
-             , warnings := [] }
+        (PreparedPlan.ofParts checkedPlan { requiredInputs, materializedNames := materialized } []).toOption
 
 /-! #### Fixture 2 — only the SOURCE signature is Boolean (`bool` slot 0 feeding the real slot 1).
 The checked plan accepts it; the einsum and candidate entry points must reject it with the same
@@ -996,12 +990,6 @@ def f32ZeroStepRaw : RawEvalPlan :=
 def f32ZeroStepPrepared? : Option PreparedPlan :=
   preparedOf f32ZeroStepRaw #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }] #[]
 
-/-- Fixture 24's donor: fixture 23 with an out-of-range materialized binding, which
-    `checkPreparedBindings` rejects as `materializedSlot (.slotOutOfRange 99 2)`. -/
-def f32BadBindingPrepared? : Option PreparedPlan :=
-  preparedOf f32ZeroStepRaw #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }]
-    #[{ name := "z", slot := 99 }]
-
 -- The zero-step f32 plan really does check, and really does record `.float32` — otherwise every
 -- rejection below would be vacuous.
 #guard (match f32ZeroStepPrepared? with
@@ -1107,31 +1095,23 @@ reference claim, `orderedReference32` — never `orderedReference64`. -/
        | .error _ => false)
   | none => false)
 
-/-! ### Fixture 24 (re-pointed by F32-JAX): binding validation is not skipped for binary32
+/-! ### Fixture 24 (re-pointed by F32-JAX, then by D5): binding validation is not skipped for binary32
 
-Same zero-step plan with a materialized binding naming slot 99 over a two-slot table: the affine
-door now reaches `checkPreparedBindings` and reports the SAME located cause as the binary64
-control below. -/
+Same zero-step plan with a materialized binding naming slot 99 over a two-slot table. A
+`PreparedPlan` with such bindings can no longer be built (its constructor is private and
+`PreparedPlan.ofParts` checks them), so no door ever sees one: the refusal is the construction's, and
+it is the SAME located cause for binary32 as for the binary64 control below. -/
 
-#guard (match f32BadBindingPrepared? with
-  | some p =>
-      (match lowerCheckPlanToCandidate p with
-       | .error e => e == .invalidBindings (.materializedSlot (.slotOutOfRange 99 2))
-       | .ok _ => false)
-  | none => false)
+#guard refusedBindings f32ZeroStepRaw #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }]
+    #[{ name := "z", slot := 99 }] == some (.materializedSlot (.slotOutOfRange 99 2))
 
--- Control: the SAME out-of-range binding over a BINARY64 zero-step plan reports `invalidBindings`.
+-- Control: the SAME out-of-range binding over a BINARY64 zero-step plan is refused identically.
 def f64ZeroStepRaw : RawEvalPlan :=
   { tensorSigs := #[ { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 } ]
   , inputSlots := #[0, 1], steps := #[] }
 
-#guard (match preparedOf f64ZeroStepRaw
-      #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }] #[{ name := "z", slot := 99 }] with
-  | some p =>
-      (match lowerCheckPlanToCandidate p with
-       | .error e => e == .invalidBindings (.materializedSlot (.slotOutOfRange 99 2))
-       | .ok _ => false)
-  | none => false)
+#guard refusedBindings f64ZeroStepRaw #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }]
+    #[{ name := "z", slot := 99 }] == some (.materializedSlot (.slotOutOfRange 99 2))
 
 /-! ### Fixture 25 (re-pointed by F32-JAX): the zero-step plan through every renderer
 
@@ -1424,10 +1404,9 @@ def ntPrepared (raw : RawEvalPlan) (shapeSlots : Array TensorSlot) : Option Prep
   | .ok c => match checkBindings raw.inputSlots #[{ name := "x", slot := 0 }] with
     | .error _ => none
     | .ok requiredInputs =>
-        some { plan := c
-             , bindings := { requiredInputs
-                           , materializedNames := shapeSlots.map (fun slot => { name := "out", slot }) }
-             , warnings := [] }
+        (PreparedPlan.ofParts c
+          { requiredInputs
+          , materializedNames := shapeSlots.map (fun slot => { name := "out", slot }) } []).toOption
 
 -- Record text, observed from a real run (`#eval ntRender …`): a pointwise node …
 #guard ntRender ntPointwiseRaw ==
@@ -1502,10 +1481,9 @@ def ntPreparedNamed (raw : RawEvalPlan) (inputs : Array SlotBinding) (published 
   | .ok c => match checkBindings raw.inputSlots inputs with
     | .error _ => none
     | .ok requiredInputs =>
-        some { plan := c
-             , bindings := { requiredInputs
-                           , materializedNames := published.map (fun slot => { name := "out", slot }) }
-             , warnings := [] }
+        (PreparedPlan.ofParts c
+          { requiredInputs
+          , materializedNames := published.map (fun slot => { name := "out", slot }) } []).toOption
 
 def ntScanInputs : Array SlotBinding := #[{ name := "s0", slot := 0 }, { name := "x", slot := 1 }]
 

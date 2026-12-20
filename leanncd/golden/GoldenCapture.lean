@@ -25,6 +25,7 @@ def renderCause : PlanCompileCause → String
   | .scan c           => s!"scan: {repr c}"
   | .invalidPlan c    => s!"invalidPlan: {repr c}"
   | .bindings c       => s!"bindings: {repr c}"
+  | .preparedBindings c => s!"preparedBindings: {repr c}"
   | .nonlin c         => s!"nonlin: {repr c}"
   | .sourceInvariant c => s!"sourceInvariant: {repr c}"
 

@@ -30,14 +30,10 @@ structure SlotBinding where
     `Perm`-based proof lets a reordering of `bindings` (`AdapterTest.lean` Check 5) stay provably
     legal — and `bindings.map (·.name)` has no duplicates. IMPORTANT SCOPE NOTE: `aligned` proves
     the permutation against `inputSlots` as stored HERE, not against the enclosing
-    `PreparedPlan.plan.raw.inputSlots` — nothing in the type ties the two together.
-    They coincide for every plan `prepareEvalPlan` produces only because it is the sole real
-    producer that builds a `RequiredBindings` and its enclosing `PreparedPlan` together from the
-    same array; `PlanBindings`/`PreparedPlan`'s public constructors don't enforce that coupling, so
-    a hand-built `PreparedPlan` could pair a validly-checked `RequiredBindings` with a mismatched
-    `raw.inputSlots` — `Adapter.lean`'s `pack` still fails loud on it (a `.missingEnvBinding` naming
-    the unmatched slot, see `Error.lean`'s `InputBindingError` doc comment), just not as a
-    type-level guarantee the way alignment against ITS OWN `inputSlots` is. Private constructor:
+    `PreparedPlan.plan.raw.inputSlots` — nothing in this type ties the two together. The tie is
+    `PreparedPlan.ofParts`, the only way to build a `PreparedPlan`: it checks `requiredInputs`
+    against the plan's own `raw.inputSlots` (`checkPartsBindings`), so a validly-checked
+    `RequiredBindings` paired with a mismatched `raw.inputSlots` is refused at construction. Private constructor:
     the only way to build one from outside this module is `checkBindings`, so a `RequiredBindings`
     misaligned against ITS OWN
     `inputSlots` field (duplicate/extra/missing slot, or a name bound twice) is unconstructable,
@@ -104,7 +100,9 @@ def checkBindings (inputSlots : Array TensorSlot) (bindings : Array SlotBinding)
       They are still published by the raw plan (`rawPublicationSlots`), so `checkPreparedBindings`
       expects `materializedNames`' slots to be exactly the publication sequence MINUS these. The
       hidden slots are trusted like the names are (nothing authenticates that they belong to
-      generated `T#k` writers), and `prepareEvalPlan` is the sole producer; hardening (store the
+      generated `T#k` writers), and `prepareEvalPlan` is the only producer in practice (a
+      `PreparedPlan` of any other origin is still validated by `ofParts`, but this trust is
+      not); hardening (store the
       hidden `SlotBinding`s and require `<base>#<digits>` with a visible base whose slot is later)
       is parked.
     * `definedNames` — every name the schedule writes (public, private, and scan-local scratch),
@@ -131,7 +129,7 @@ def firstDefinedName (definedNames : Array String) (supplied : String → Bool) 
     `List EvalWarning` has no `Repr`. Tests compare through field projections (`.bindings`,
     `.plan.raw`, ...) rather than whole-struct equality — the same idiom already used elsewhere for
     private-constructor types. -/
-structure PreparedPlan where
+structure PreparedPlan where private mk ::
   plan     : CheckedEvalPlan
   bindings : PlanBindings
   warnings : List EvalWarning
@@ -200,25 +198,44 @@ structure CheckedPreparedBindings where private mk ::
 
 /-- Validate the name sidecar against this plan's own raw slots.  Names remain deliberately
     unauthenticated: positional raw IR can prove slots and required-name uniqueness, not origins. -/
-def checkPreparedBindings (source : PreparedPlan) :
+def checkPartsBindings (plan : CheckedEvalPlan) (bindings : PlanBindings) :
     Except PreparedBindingsError CheckedPreparedBindings := do
-  let raw := source.plan.raw
-  let requiredInputs ← match checkBindings raw.inputSlots source.bindings.requiredInputs.bindings with
+  let raw := plan.raw
+  let requiredInputs ← match checkBindings raw.inputSlots bindings.requiredInputs.bindings with
     | .ok checked => pure checked
     | .error e => throw (.requiredInputs e)
-  match rawMaterializedWith source.bindings.materializedNames raw.tensorSigs with
+  match rawMaterializedWith bindings.materializedNames raw.tensorSigs with
   | .error e => throw (.materializedSlot e)
   | .ok _ => pure ()
   let published := rawPublicationSlots raw
   -- A hidden (private) slot must be one the raw plan really publishes; the visible bindings then
   -- cover exactly the rest of the publication sequence, in order.
-  for s in source.bindings.privateSlots do
+  for s in bindings.privateSlots do
     unless published.contains s do throw (.privateSlotUnpublished s)
-  let expected := published.filter (fun s => !source.bindings.privateSlots.contains s)
-  let actual := source.bindings.materializedNames.map (·.slot)
+  let expected := published.filter (fun s => !bindings.privateSlots.contains s)
+  let actual := bindings.materializedNames.map (·.slot)
   unless actual == expected do
     throw (.publicationSlots expected actual)
-  return { requiredInputs, materializedBindings := source.bindings.materializedNames }
+  return { requiredInputs, materializedBindings := bindings.materializedNames }
+
+/-- `checkPartsBindings` on a built `PreparedPlan`: the consumers (`pack`, `unpack`, the JAX gate)
+    still call it for the `CheckedPreparedBindings` view, which `PreparedPlan.ofParts` discards.
+    It cannot fail for a `PreparedPlan` (construction already ran it); keeping the redundant check
+    is deliberate and its removal is parked. -/
+def checkPreparedBindings (source : PreparedPlan) :
+    Except PreparedBindingsError CheckedPreparedBindings :=
+  checkPartsBindings source.plan source.bindings
+
+/-- The only public way to build a `PreparedPlan`: the sidecar is validated against the plan's own raw
+    slots first. -/
+def PreparedPlan.ofParts (plan : CheckedEvalPlan) (bindings : PlanBindings)
+    (warnings : List EvalWarning) : Except PreparedBindingsError PreparedPlan := do
+  let _ ← checkPartsBindings plan bindings
+  return { plan, bindings, warnings }
+
+/-- The same prepared plan with its warnings rewritten (plan and bindings, hence validity, unchanged). -/
+def PreparedPlan.mapWarnings (p : PreparedPlan) (f : EvalWarning → EvalWarning) : PreparedPlan :=
+  { p with warnings := p.warnings.map f }
 
 /-- Resolve the materialized bindings after `checkPreparedBindings` has established that their
     slots are exactly the raw plan's publication sequence. -/
@@ -237,12 +254,9 @@ def CheckedPreparedBindings.materializedWith {α : Type} (checked : CheckedPrepa
     This accessor validates the whole sidecar first, then uses the checked resolver against the
     signature table.  Its failure is a `PreparedBindingsError`, preserving the nested
     `PlanError.slotOutOfRange` when bounds are the first failed obligation.
-    Out-of-range is unreachable for any plan `prepareEvalPlan` produces (it allocates every
-    materialized slot in `tensorSigs` itself), but `PreparedPlan`'s constructor is public and stays
-    public — `AdapterTest`'s authority-substitution checks build one by struct update — so
-    "unreachable via the real producer" is a producer-discipline fact, not a type-level guarantee,
-    exactly as `RequiredBindings`'s own doc comment says of its alignment against
-    `plan.raw.inputSlots`. -/
+    Out-of-range is unreachable for every `PreparedPlan`: its constructor is private and
+    `PreparedPlan.ofParts` runs `checkPartsBindings` first, so the check here re-establishes what
+    construction already guarantees and can only report the `ofParts` error family. -/
 def PreparedPlan.materializedSignatures (p : PreparedPlan) :
     Except PreparedBindingsError (Array (String × TensorSignature)) := do
   let checked ← checkPreparedBindings p

@@ -276,10 +276,10 @@ def testValidPlanCandidate : Bool :=
       match checkBindings #[0] #[{ name := "x", slot := 0 }] with
       | .error _ => false
       | .ok requiredInputs =>
-        let prepared : PreparedPlan :=
-          { plan := checkedPlan
-          , bindings := { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] }
-          , warnings := [] }
+        match PreparedPlan.ofParts checkedPlan
+            { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] } [] with
+        | .error _ => false
+        | .ok prepared =>
         let table : AffineTableReadCandidate :=
           { source := 0, safeIndex := #[0, 1, 2], validMask := #[true, true, true] }
         let kernel : OrderedAffineTableKernelCandidate :=
@@ -316,10 +316,10 @@ def testValidPlanCandidateEvidence : Bool :=
       match checkBindings #[0] #[{ name := "x", slot := 0 }] with
       | .error _ => false
       | .ok requiredInputs =>
-        let prepared : PreparedPlan :=
-          { plan := checkedPlan
-          , bindings := { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] }
-          , warnings := [] }
+        match PreparedPlan.ofParts checkedPlan
+            { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] } [] with
+        | .error _ => false
+        | .ok prepared =>
         let table : AffineTableReadCandidate :=
           { source := 0, safeIndex := #[0, 1, 2], validMask := #[true, true, true] }
         let kernel : OrderedAffineTableKernelCandidate :=
@@ -346,10 +346,10 @@ def testMalformedPlanCandidateRejected : Bool :=
     match checkBindings #[0] #[{ name := "x", slot := 0 }] with
     | .error _ => false
     | .ok requiredInputs =>
-      let prepared : PreparedPlan :=
-        { plan := checkedPlan
-        , bindings := { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] }
-        , warnings := [] }
+      match PreparedPlan.ofParts checkedPlan
+          { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] } [] with
+      | .error _ => false
+      | .ok prepared =>
       let steps : Array SomeJaxKernel := #[]
       let candidate : JaxExecutableCandidate :=
         { source := prepared, steps
@@ -400,12 +400,11 @@ def testMixedKernelPlanEvidence : Bool :=
       match checkBindings #[0] #[{ name := "x", slot := 0 }] with
       | .error _ => false
       | .ok requiredInputs =>
-        let prepared : PreparedPlan :=
-          { plan := checkedPlan
-          , bindings :=
-              { requiredInputs
-              , materializedNames := #[{ name := "y", slot := 1 }, { name := "z", slot := 2 }] }
-          , warnings := [] }
+        match PreparedPlan.ofParts checkedPlan
+            { requiredInputs
+            , materializedNames := #[{ name := "y", slot := 1 }, { name := "z", slot := 2 }] } [] with
+        | .error _ => false
+        | .ok prepared =>
         -- Step 0: affine-table kernel (`orderedReference64`), same table shape as `idAssign`'s
         -- other uses above (identity read, 3-entry iteration domain, all in-bounds).
         let affineTable : AffineTableReadCandidate :=
@@ -540,9 +539,7 @@ private def preparedOf (raw : RawEvalPlan) (inputs materialized : Array SlotBind
     match checkBindings raw.inputSlots inputs with
     | .error _ => none
     | .ok requiredInputs =>
-        some { plan := checkedPlan
-             , bindings := { requiredInputs, materializedNames := materialized }
-             , warnings := [] }
+        (PreparedPlan.ofParts checkedPlan { requiredInputs, materializedNames := materialized } []).toOption
 
 private def executableAccepted (prepared : PreparedPlan) (steps : Array SomeJaxKernel) : Bool :=
   let candidate : JaxExecutableCandidate :=
@@ -1374,8 +1371,10 @@ def twoInTable1 : AffineTableReadCandidate :=
   { source := 1, safeIndex := #[0, 1, 2], validMask := #[true, true, true] }
 
 /-- The two-input fixture's own executable candidate with `bindings` substituted into its prepared
-    source, run through the real validator. `none` means the fixture's OWN plumbing failed
-    (`checkPlan`/kernel validation), which would be a fixture bug rather than a binding verdict. -/
+    source, run through the real validator. A tie violation is now refused by `PreparedPlan.ofParts`
+    before any candidate exists; it is reported here as `.invalidBindings` so the verdict guards
+    below keep one shape. `none` means the fixture's OWN plumbing failed (`checkPlan`/kernel
+    validation), which would be a fixture bug rather than a binding verdict. -/
 def twoInExecutableWith (bindings : PlanBindings) :
     Option (Except JaxExecutableValidationError SomeJaxExecutable) :=
   match checkPlan twoInRaw with
@@ -1389,9 +1388,12 @@ def twoInExecutableWith (bindings : PlanBindings) :
       | .error _ => none
       | .ok someKernel =>
         let steps := #[someKernel]
+        match PreparedPlan.ofParts checkedPlan bindings [] with
+        | .error e => some (.error (.invalidBindings e))
+        | .ok source =>
         some (validateAndConstructExecutable
-          { source := { plan := checkedPlan, bindings, warnings := [] }
-          , steps, evidence := aggregateEvidenceList checkedPlan.storageKind (steps.map (·.evidence))
+          { source, steps
+          , evidence := aggregateEvidenceList source.plan.storageKind (steps.map (·.evidence))
           , aggregated := rfl })
     | _ => none
 
@@ -1485,9 +1487,12 @@ def mixedExecutableWith (bindings : PlanBindings) :
             validateAndConstructKernel mixedSigs (.einsum einsumKernel) with
       | .ok someAffine, .ok someEinsum =>
         let steps := #[someAffine, someEinsum]
+        match PreparedPlan.ofParts checkedPlan bindings [] with
+        | .error e => some (.error (.invalidBindings e))
+        | .ok source =>
         some (validateAndConstructExecutable
-          { source := { plan := checkedPlan, bindings, warnings := [] }
-          , steps, evidence := aggregateEvidenceList checkedPlan.storageKind (steps.map (·.evidence))
+          { source, steps
+          , evidence := aggregateEvidenceList source.plan.storageKind (steps.map (·.evidence))
           , aggregated := rfl })
       | _, _ => none
     | _, _ => none
@@ -1531,13 +1536,14 @@ def mixedVerdict (materialized : Array SlotBinding) :
   | some (.error (.invalidBindings (.publicationSlots #[1, 2] #[1, 1]))) => true
   | _ => false
 
-/-! #### The PROPOSITION, not merely the validator's pre-check
+/-! #### The PROPOSITION, and the unforgeable source
 
-`validateAndConstructExecutable` reports the located cause before deciding the whole predicate, so
-these guards confirm the tie lives in `JaxExecutableWellFormed` itself — the proposition
-`JaxExecutable.valid` stores. The candidate carries its REAL two kernels, so every OTHER conjunct
-(step count, per-step tie, aggregation) holds and the bindings tie is the only thing that can
-decide it: without the conjunct, `decide` answers `true` for the malformed one too. -/
+`PreparedPlan`'s constructor is private, so a candidate whose source violates the bindings tie
+cannot be written at all: the builder below is `none` for the malformed bindings because
+`PreparedPlan.ofParts` refuses them. The candidate carries its REAL two kernels, so every OTHER
+conjunct (step count, per-step tie, aggregation) holds, and the positive control shows the builder
+does produce a candidate (satisfying the whole of `JaxExecutableWellFormed`) when the bindings are
+the plan's own. -/
 
 def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutableCandidate :=
   match checkPlan mixedRaw with
@@ -1556,25 +1562,28 @@ def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutable
             validateAndConstructKernel mixedSigs (.einsum einsumKernel) with
       | .ok someAffine, .ok someEinsum =>
         let steps := #[someAffine, someEinsum]
-        some { source := { plan := checkedPlan
-                         , bindings := { requiredInputs, materializedNames := materialized }
-                         , warnings := [] }
-             , steps, evidence := aggregateEvidenceList checkedPlan.storageKind (steps.map (·.evidence))
+        match PreparedPlan.ofParts checkedPlan
+            { requiredInputs, materializedNames := materialized } [] with
+        | .error _ => none
+        | .ok source =>
+        some { source, steps
+             , evidence := aggregateEvidenceList source.plan.storageKind (steps.map (·.evidence))
              , aggregated := rfl }
       | _, _ => none
     | _, _, _ => none
 
-#guard match mixedCandidateWith #[{ name := "y", slot := 99 }] with
-  | some c =>
-      preparedBindingsTied c.source == false &&
-      decide (JaxExecutableWellFormed c) == false &&
-      (match validateAndConstructExecutable c with
-       | .error (.invalidBindings (.materializedSlot (.slotOutOfRange 99 3))) => true
-       | _ => false)
-  | none => false
+-- The malformed bindings never reach a candidate: `ofParts` refuses them with the located cause
+-- (asserted directly, so a builder failing for any OTHER reason cannot satisfy it).
+#guard match checkPlan mixedRaw, checkBindings #[0] #[{ name := "x", slot := 0 }] with
+  | .ok checkedPlan, .ok requiredInputs =>
+      match PreparedPlan.ofParts checkedPlan
+          { requiredInputs, materializedNames := #[{ name := "y", slot := 99 }] } [] with
+      | .error (.materializedSlot (.slotOutOfRange 99 3)) => true
+      | _ => false
+  | _, _ => false
 
--- The same candidate with the plan's own bindings satisfies the WHOLE proposition — so the guard
--- above is about the bindings conjunct, not about some other conjunct these fixtures happen to miss.
+-- The same builder with the plan's own bindings satisfies the WHOLE proposition — so the guard
+-- above is about the bindings, not about some other part of the fixture.
 #guard match mixedCandidateWith #[{ name := "y", slot := 1 }, { name := "z", slot := 2 }] with
   | some c =>
       preparedBindingsTied c.source == true &&
@@ -1642,11 +1651,12 @@ def idStepCandidate (raw : RawEvalPlan) : Option JaxExecutableCandidate :=
     | .error _ => none
     | .ok someKernel =>
       let steps := #[someKernel]
-      some { source := { plan := checkedPlan
-                       , bindings := { requiredInputs
-                                     , materializedNames := #[{ name := "y", slot := 1 }] }
-                       , warnings := [] }
-           , steps, evidence := aggregateEvidenceList checkedPlan.storageKind (steps.map (·.evidence))
+      match PreparedPlan.ofParts checkedPlan
+          { requiredInputs, materializedNames := #[{ name := "y", slot := 1 }] } [] with
+      | .error _ => none
+      | .ok source =>
+      some { source, steps
+           , evidence := aggregateEvidenceList source.plan.storageKind (steps.map (·.evidence))
            , aggregated := rfl }
   | _, _, _ => none
 
@@ -1839,8 +1849,7 @@ def preparedOfLocal (raw : RawEvalPlan) (inputs materialized : Array SlotBinding
     Option PreparedPlan :=
   match checkPlan raw, checkBindings raw.inputSlots inputs with
   | .ok plan, .ok requiredInputs =>
-      some { plan, bindings := { requiredInputs, materializedNames := materialized }
-           , warnings := [] }
+      (PreparedPlan.ofParts plan { requiredInputs, materializedNames := materialized } []).toOption
   | _, _ => none
 
 def f32ZeroStepPrepared : Option PreparedPlan :=
@@ -1884,26 +1893,30 @@ def f64ZeroStepRaw : RawEvalPlan :=
   | some p => testValidateExecutable p
   | none => false)
 
--- Fixture 24 (re-pointed by F32-JAX): the same f32 plan with an out-of-range materialized binding
--- (slot 99 over a two-slot table) now reaches binding validation exactly as its binary64 control
--- below does — a binary32 plan gets the SAME located `invalidBindings` cause, not a free pass.
-#guard (match preparedOfLocal f32ZeroStepRaw
-      #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }] #[{ name := "z", slot := 99 }] with
-  | some p =>
-      (match validateAndConstructExecutable (emptyPlanCandidate p) with
-       | .error (.invalidBindings (.materializedSlot (.slotOutOfRange 99 2))) => true
-       | _ => false)
-  | none => false)
+/-- The located refusal `PreparedPlan.ofParts` gives `raw` with the named inputs and materialized
+    bindings: `none` when the fixture's own plumbing fails or the bindings are accepted. -/
+def refusedBindingsLocal (raw : RawEvalPlan) (inputs materialized : Array SlotBinding) :
+    Option PreparedBindingsError :=
+  match checkPlan raw, checkBindings raw.inputSlots inputs with
+  | .ok plan, .ok requiredInputs =>
+      match PreparedPlan.ofParts plan { requiredInputs, materializedNames := materialized } [] with
+      | .error e => some e
+      | .ok _ => none
+  | _, _ => none
 
--- Control: the SAME out-of-range binding over the BINARY64 zero-step plan does report
--- `invalidBindings`, so fixture 24 pins an ORDER rather than an unreachable check.
-#guard (match preparedOfLocal f64ZeroStepRaw
-      #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }] #[{ name := "z", slot := 99 }] with
-  | some p =>
-      (match validateAndConstructExecutable (emptyPlanCandidate p) with
-       | .error (.invalidBindings (.materializedSlot (.slotOutOfRange 99 2))) => true
-       | _ => false)
-  | none => false)
+-- Fixture 24 (re-pointed by F32-JAX, then D5): the f32 plan with an out-of-range materialized
+-- binding (slot 99 over a two-slot table) is refused with the located cause, exactly as its binary64
+-- control below — a binary32 plan gets the SAME `materializedSlot` cause, not a free pass. The
+-- refusal is the construction's: no such `PreparedPlan` reaches the validator.
+#guard refusedBindingsLocal f32ZeroStepRaw
+    #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }] #[{ name := "z", slot := 99 }] ==
+  some (.materializedSlot (.slotOutOfRange 99 2))
+
+-- Control: the SAME out-of-range binding over the BINARY64 zero-step plan is refused identically,
+-- so fixture 24 pins a reachable refusal rather than an unreachable check.
+#guard refusedBindingsLocal f64ZeroStepRaw
+    #[{ name := "x", slot := 0 }, { name := "y", slot := 1 }] #[{ name := "z", slot := 99 }] ==
+  some (.materializedSlot (.slotOutOfRange 99 2))
 
 /-! ## f32 slice Task 5, fixture 1: the standalone gate re-checks in the EVIDENCE'S OWN mode
 
