@@ -112,10 +112,15 @@ run_cmd do
 
 /-! ## L2: idempotence of the two source rewrites -/
 
-/-- Same flattened statements and the same node count. -/
+def scanStmtEq : ScanStmt → ScanStmt → Bool
+  | .plain a, .plain b => a == b
+  | .scan n ax b r f, .scan n' ax' b' r' f' => n == n' && ax == ax' && b == b' && r == r' && f == f'
+  | _, _ => false
+
+/-- The same decls, scratch owners and statements: every node field (name, axes, base/recur split, `isAffine`) included. -/
 def sameStmts (a b : ScanProgram) : Bool :=
-  a.stmts.length == b.stmts.length &&
-    (a.stmts.flatMap ScanStmt.sourceStmts) == (b.stmts.flatMap ScanStmt.sourceStmts)
+  a.decls == b.decls && a.scratchOwners == b.scratchOwners && a.stmts.length == b.stmts.length &&
+    (a.stmts.zip b.stmts).all fun (x, y) => scanStmtEq x y
 
 def desugarIdempotent (p : TLProgram) : Option Bool :=
   match ((do let d1 ← p.toFinalized; let d2 ← desugarStateScatter d1
@@ -136,10 +141,6 @@ def desugarIdentityOff (p : TLProgram) : Option Bool :=
   | .ok (b, d) _ => some (b.decls == d.decls && sameStmts b d)
   | .error _ _ => none
 
-def scanStmtEq : ScanStmt → ScanStmt → Bool
-  | .plain a, .plain b => a == b
-  | .scan n ax b r f, .scan n' ax' b' r' f' => n == n' && ax == ax' && b == b' && r == r' && f == f'
-  | _, _ => false
 
 def masksIdempotent (p : TLProgram) : Option Bool :=
   match p.toFinalized.run 0 with

@@ -533,7 +533,8 @@ def crossScan : TLProgram := tlprog!{
 #guard schedError crossScan == none
 
 /-- A look-ahead read (`U[j, t + 1]`, `Z[j, j, t + 1]`) is a `causalityViolation` that `finalizeScans` reports for a state recurrence only, never
-for a per-step intermediate; the rewrite turns the writer into an intermediate, so it must leave a look-ahead writer as written. -/
+for a per-step intermediate. The rewrite turns the writer into an intermediate, so causality must be checked BEFORE it runs: `finalizeScans`
+(which precedes the rewrite) refuses these on the recurrence as written. -/
 def aheadDiag : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 2
@@ -766,7 +767,7 @@ def shiftMixed : TLProgram := tlprog!{
 #guard (scheduled shiftMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
 #guard (scheduled shiftMixed).any fun sp => (zWrites sp).length == 2
 
-/-- A group whose carry is a look-ahead writer is left as written (`causalityViolation`), not rewritten around. -/
+/-- A group whose carry is a look-ahead writer is refused (`causalityViolation`) by `finalizeScans`, before the rewrite runs. -/
 def shiftAhead : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 5

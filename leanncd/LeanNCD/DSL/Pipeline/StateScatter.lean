@@ -8,7 +8,8 @@ one source axis, `Z[2*p + k, c, t +1] := rhs`, has no native placement: the chec
 `classifyWriteRow` has no kind for a multi-coefficient row (`multiAxisScatterLhs`). Step-local SCRATCH
 already takes exactly that scatter (the top-level `ScatterPlan` worker places it, ⊕-folding collisions, on
 the reference, the checked plan and JAX), and a plain state write of the scratch is admitted today. So the
-statement is rewritten, after `lowerArith` and `finalizeScans`, into the pair a user could have written by hand:
+statement is rewritten, after `lowerArith` and `finalizeScans`, into the pair a user could have written by hand (the
+rewrite is slightly more permissive than the hand-written pair: see the phase-order paragraph below):
 
 ```
 Tmp[2*p + k, c]  := rhs        -- scratch scatter: the original slots minus the iteration slot
@@ -65,7 +66,9 @@ node body, so it is a per-step intermediate of that scan by construction: a scra
 `u`), still binds `t` per step. (Run before `finalizeScans` it would be hoisted out as loop-invariant and its free `t` contracted,
 a silent wrong value, which needed a scan-dependence marker; there is none now.) Causality (`causalityViolation`, a look-ahead
 read) was already checked on the recurrence as the user wrote it, so the rewrite needs no look-ahead guard of its own. `ScanNode.ofParts`
-re-derives the node's `name` and `isAffine` from the rewritten body. An external-only identity-row writer is a commit TERM and
+re-derives the node's `name` and `isAffine` from the rewritten body (a node with no rewritten group is left untouched). This is
+deliberately MORE permissive than the hand-written pair: writing `Tmp[...] := S[p, 2] · U[p, t]` by hand is still refused as a
+per-step intermediate spanning two scan components. An external-only identity-row writer is a commit TERM and
 needs no scratch, since the commit carries the `iterNext` slot.
 
 **Neutral writers.** A sort-neutral writer abstains from the vote (`writerVotes`), so a scratch it feeds, and every neutral base of
@@ -74,9 +77,8 @@ all-neutral state is voted by the annotations of its neutral writers.
 
 **Names.** The scratch is `<state>__scatter` (the second `<state>__scatter2`, ...), with `_` appended until it
 equals no declared, written or read name of the program. Each scratch is recorded with its state in `scratchOwners`
-(carried to `ScheduledProgram`), so every diagnostic a scratch can raise under its own name (the front end's
-multi-component refusal; and, through `renameScratch` over the whole failure, each reference and plan refusal) names the user's
-state (`scratchOwnerName`); a tensor the user happened to call `Z__scatter` has no entry and keeps its name. -/
+(carried to `ScheduledProgram`), so every diagnostic a scratch can raise under its own name (through `renameScratch` over
+the whole failure, each reference and plan refusal) names the user's state (`scratchOwnerName`); a tensor the user happened to call `Z__scatter` has no entry and keeps its name. -/
 
 namespace LeanNCD
 
@@ -226,7 +228,8 @@ def desugarStateScatter (sp : ScanProgram) : FreshM ScanProgram := do
           match repl.find? (·.1 == i) with
           | some (_, ss) => ss
           | none => [s]
-        out := out ++ [.node (ScanNode.ofParts n.axes base recur)]
+        -- a node with no rewritten group is passed through untouched (its `name`/`isAffine` are not re-derived)
+        out := out ++ [if repl.isEmpty then st else .node (ScanNode.ofParts n.axes base recur)]
   return { sp with decls := decls, stmts := out, env := env, scratchOwners := owners }
 
 end LeanNCD
