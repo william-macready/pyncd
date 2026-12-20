@@ -1,6 +1,6 @@
 # Rules against code deterioration (leanncd)
 
-Status: proposed 2026-12-20, for the owner's review. Each rule comes from a defect the
+Status: adopted by the owner 2026-12-20; the reviewer's checklist (section F) is Rule 15 of the root `CLAUDE.md`. Each rule comes from a defect the
 [architecture assessment](lean_architecture_assessment.md) measured or from a Stage A-E refactor; none is generic advice.
 Section references (T1-T6, section 10) are to that assessment.
 

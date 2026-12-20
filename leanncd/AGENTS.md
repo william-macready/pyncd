@@ -296,7 +296,7 @@ JAX emission or the quarantined stack**: the one-command gate is `bash leanncd/s
 - **Isolate hard proofs, keep load-bearing instances sorry-free (`Br` only)**: `Br`'s core `ColoredPROP` instance is fully proved; its deferred content (`brCancelPoint`) is in the opt-in `Elemental` mixin. `St` does not follow this: its two hexagon lemmas are `sorry` inside the instance.
 - **Contracts live in AGENTS.md and module docs; history lives in the slice records.** Status claims in comments drift faster than code; verify a "sorry-free" or "N sorries" claim in the file.
 - **First-failure error order is part of the contract** (101 test assertions pin it): validators may be merged only as an explicit ordered list.
-- **Rules against code deterioration** (`docs/design_rules.md`): one owner per decision, no second copy, no silent defaults, no process residue in code, imports point down. Read the reviewer's checklist (section F) before a fix or feature that touches shared logic.
+- **Rules against code deterioration** (`docs/design_rules.md`): one owner per decision, no second copy, no silent defaults, no process residue in code, imports point down. Adopted; the reviewer's checklist (section F) is Rule 15 of the root `CLAUDE.md` and applies before every change under `LeanNCD/`.
 
 ### Patterns
 

@@ -146,6 +146,20 @@ executing an agreed task, not widening it. Pick the process weight for any chang
 (`.claude/skills/slice-plan/` section 0): small guard additions take the Direct path, not the full
 slice pipeline.
 
+## Rule 15 — leanncd design rules: consult before any change under `leanncd/LeanNCD/`
+The owner adopted `leanncd/docs/design_rules.md` (22 rules, each from a measured defect). Before editing
+library code, ask these of your own diff; the rule IDs are in that file, which you open when one fires:
+1. Which decision does this touch, and who owns it? `rg` its other sites; call the owner, never add a copy (A1, A2).
+2. Does it re-derive a classification or compare against a constant instead of asking the owner? (A3)
+3. Does it add a `| _ =>` on a closed family, a `getD` default that invents a value, or a placeholder (`uid := 0`, `""`)? (B3, B4, B6)
+4. Does every new constructor have a producer, and does every new enumeration fail to compile where incomplete? (B5, B6)
+5. Does it add an upward import or a file nothing reaches? Does a new representation state its role and its tie to its neighbours? (C1-C3)
+6. Do comments state the present contract, with no slice/finding IDs or history? (D1)
+7. Pinning fixture + nearest legal neighbour + a mutant that fails it; golden EMPTY or a marked recapture. (E1, E2)
+8. Was the premise measured before building on it, and the AGENTS node and moved numbers updated? (E4, D4)
+Gates that enforce the rest: `check-hygiene.py`, `check-build-coverage.py`, `golden.sh`, `check-live-manifests.py`,
+`laws-mutants.py`, `full-build.sh`. A rule that is `convention` and violated twice becomes a gate or is accepted in writing (E5).
+
 ## Intent Layer
 
 > TL;DR: pyncd formally expresses deep learning models as morphisms in a category (`data_structure/`), built via operator overloading (`construction_helpers/`), compiled to PyTorch (`torch_compile/`), rendered as text (`display/`) or serialized to ACSet/CSV (`acset/`). Start at Entry Points, check Subsystems for deep dives.
