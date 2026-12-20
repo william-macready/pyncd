@@ -368,7 +368,6 @@ inductive EvalError
   | invalidSeed (nm : String) (uid : UID) (value : Int) (bound : Nat)
   | unaryDomain (op : UnaryDomainOp) (value : Float) (context : EvalContext)
   | invalidNormAxis (reason : NormAxisReason)
-  | scatterCollision (nm : String) (outCoord : List Nat) (firstSource : List Nat) (secondSource : List Nat)
   /-- B6: a scatter source coordinate whose affine image lies outside the destination extent. This
       was a silent skip (a vestige of overwrite semantics); it is now an error. `outCoord` is the
       full destination coordinate (every slot, signed: a negative bias or coefficient gives a
@@ -491,9 +490,6 @@ def EvalError.render : EvalError → String
       match reason with
       | .notAmongOutputAxes => "resolveNonlin: marked norm axis is not among its output axes"
       | .notMarked => "resolveNonlin: applies softmax/normalize but no output axis is marked (·)"
-  | .scatterCollision nm outCoord firstSource secondSource =>
-      s!"evalScatter {nm}: collision writing output coord {outCoord} — source coords \
-{firstSource} and {secondSource} both write here"
   | .scatterWriteOutOfRange nm outCoord sourceCoord =>
       s!"evalScatter {nm}: write to output coord {outCoord} (from source coord {sourceCoord}) \
 is outside the destination extent"
@@ -551,8 +547,6 @@ def EvalError.renameScratch (own : String → String) : EvalError → EvalError
   | .invalidSeed nm uid value bound   => .invalidSeed (own nm) uid value bound
   | .unaryDomain op value context     => .unaryDomain op value { context with tensor := own context.tensor }
   | .invalidNormAxis reason           => .invalidNormAxis reason
-  | .scatterCollision nm outCoord firstSource secondSource =>
-      .scatterCollision (own nm) outCoord firstSource secondSource
   | .scatterWriteOutOfRange nm outCoord sourceCoord => .scatterWriteOutOfRange (own nm) outCoord sourceCoord
   | .unsupportedScatterNonlin nm      => .unsupportedScatterNonlin (own nm)
   | .invalidScanNode reason           => .invalidScanNode reason

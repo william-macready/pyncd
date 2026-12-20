@@ -25,8 +25,6 @@ def evalErrorEq : EvalError → EvalError → Bool
   | .unaryDomain oa va ca, .unaryDomain ob vb cb =>
       decide (oa = ob ∧ ca = cb) && va == vb
   | .invalidNormAxis a, .invalidNormAxis b => decide (a = b)
-  | .scatterCollision na oa fa sa, .scatterCollision nb ob fb sb =>
-      decide (na = nb ∧ oa = ob ∧ fa = fb ∧ sa = sb)
   | .scatterWriteOutOfRange na oa sa, .scatterWriteOutOfRange nb ob sb =>
       decide (na = nb ∧ oa = ob ∧ sa = sb)
   | .unsupportedScatterNonlin a, .unsupportedScatterNonlin b => decide (a = b)
@@ -191,7 +189,7 @@ run_cmd do
   let info ← getConstInfoInduct ``LeanNCD.Eval.EvalError
   let covered : List Name :=
     [``EvalError.compile, ``EvalError.shape, ``EvalError.unknownTensor, ``EvalError.invalidSeed,
-     ``EvalError.unaryDomain, ``EvalError.invalidNormAxis, ``EvalError.scatterCollision,
+     ``EvalError.unaryDomain, ``EvalError.invalidNormAxis,
      ``EvalError.scatterWriteOutOfRange, ``EvalError.unsupportedScatterNonlin,
      ``EvalError.invalidScanNode,
      ``EvalError.unsupportedDtype, ``EvalError.baseWriteNotAtBoundary,
