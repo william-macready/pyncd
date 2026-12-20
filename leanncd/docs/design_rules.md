@@ -136,7 +136,7 @@ Candidate gates, in order of the damage they would have prevented. Add one only 
 
 | Rule | Candidate gate | Measured gap |
 |---|---|---|
-| B6 | a ratcheted count of wildcard arms (`_ =>`) on closed families | not measured |
-| B5 | a producer count per error constructor | E9 deleted 7 + 1 + 1 + 2 by hand |
+| B6 | a ratcheted count of wildcard arms (`_ =>`) on closed families | 92 wildcard arms in 26 library files (2026-12-20), not yet classified by family; e.g. 3 of 5 in `Eval/Plan/Compile.lean` fall through on `LHSSlot` |
+| B5 | a producer count per error constructor | a heuristic scan (2026-12-20) finds 4 candidates over the error families: 3 documented placeholders and `CompileError.scatterInScan`; too few to justify a gate yet |
 | C1 | an import-direction check against a declared layer list | 6 inversions listed in T5 |
 | A2 | a duplicate-block detector over `Eval/Plan` | not measured; T1 lists the known copies |
