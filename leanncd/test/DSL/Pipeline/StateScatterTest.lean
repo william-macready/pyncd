@@ -23,11 +23,13 @@ private def scheduled (p : TLProgram) : Option ScheduledProgram :=
 private def recurOf (sp : ScheduledProgram) : List Stmt :=
   (sp.stmts.filterMap fun | .scan _ _ _ r _ => some r | _ => none).flatten
 
-/-- The scratch names `desugarStateScatter` marks scan-dependent (the scan-dependence marker), in order; `none` if the
-program does not compile as far as that phase. -/
-private def scanSeedNames (p : TLProgram) : Option (List String) :=
-  match p.toResolved.run 0 with
-  | .ok rp _ => some (rp.scanSeeds.map (·.1))
+/-- The scratch names `desugarStateScatter` generated that sit in a scan node's recurrence body, in order; `none` if the
+program does not compile as far as that phase (`toFinalized`). -/
+private def scratchInBody (p : TLProgram) : Option (List String) :=
+  match p.toFinalized.run 0 with
+  | .ok sp _ =>
+      some ((sp.stmts.flatMap fun | .node n => n.recur | _ => []).map Stmt.lhsName
+        |>.filter (fun n => (n.splitOn "__scatter").length > 1))
   | .error _ _ => none
 
 /-- Why the program fails to compile (the `CompileError`, as text); `none` if it compiles to a schedule. -/
@@ -149,7 +151,7 @@ def upStateClash : TLProgram := tlprog!{
 }
 
 
-/-- `upState` driven only by an external read `U[p, t]`: the scratch is SEEDED as scan-dependent (the marker), so it is rewritten. -/
+/-- `upState` driven only by an external read `U[p, t]`: the scratch is placed in the scan body (it is a per-step intermediate there), so it is rewritten. -/
 def extOnly : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 8
@@ -193,15 +195,14 @@ def extOnly : TLProgram := tlprog!{
 #guard (scheduled upStateMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
 #guard (scheduled upStateMixed).any fun sp =>
   (recurOf sp).any fun s => s.lhsName == "Z" && slotKinds s == ["affine", "free", "iterNext"]
--- (e) a state scatter whose right-hand side reads no scan-dependent name IS rewritten, its scratch carrying the scan-dependence
--- marker (without it the scratch would be hoisted out of the scan and `t` contracted, a silent wrong value). Values are
--- pinned in `ScatterSurfaceTest` (`extOnly`).
+-- (e) a state scatter whose right-hand side reads no scan-dependent name IS rewritten, its scratch placed in the scan body (the
+-- rewrite runs after `finalizeScans`, so nothing can hoist it out and contract `t`). Values are pinned in
+-- `ScatterSurfaceTest` (`extOnly`).
 #guard (scheduled extOnly).any fun sp => ((recurOf sp).filter (isScatterTo "Z__scatter")).length == 1
 #guard (scheduled extOnly).any fun sp => commitReads sp == some ["Z__scatter"]
--- the marker is recorded for exactly the scratch that needs it, over the state's iteration axis.
-#guard scanSeedNames extOnly == some ["Z__scatter"]
--- a scratch that reads the state needs no marker.
-#guard scanSeedNames upState == some []
+-- the scratch is in the body whether or not it reads the state.
+#guard scratchInBody extOnly == some ["Z__scatter"]
+#guard scratchInBody upState == some ["Z__scatter"]
 
 -- (d) a user name equal to the generated one forces a longer one.
 #guard (scheduled upStateClash).any fun sp =>
@@ -324,7 +325,7 @@ def groupMixed : TLProgram := tlprog!{
 #guard (scheduled groupMixed).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
 #guard (scheduled groupMixed).any fun sp => (zWrites sp).length == 2
 
-/-- An EXTERNAL-only scatter writer in a group: its scratch is seeded (marked scan-dependent), so the group is
+/-- An EXTERNAL-only scatter writer in a group: its scratch sits in the scan body like any other, so the group is
 rewritten as a unit: two scratches, one commit. -/
 def groupExtScatter : TLProgram := tlprog!{
   iter t = 3
@@ -336,11 +337,10 @@ def groupExtScatter : TLProgram := tlprog!{
 }
 #guard (scheduled groupExtScatter).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
 #guard (scheduled groupExtScatter).any fun sp => (zWrites sp).length == 1
--- only the external-only writer's scratch is marked.
-#guard scanSeedNames groupExtScatter == some ["Z__scatter2"]
+#guard scratchInBody groupExtScatter == some ["Z__scatter", "Z__scatter2"]
 
-/-- A NONLINEAR external-only identity-row writer needs a plain scratch (never a commit term); the scratch is marked
-scan-dependent, so it stays inside the scan. -/
+/-- A NONLINEAR external-only identity-row writer needs a plain scratch (never a commit term); the scratch stays
+inside the scan. -/
 def groupExtNonlin : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 3
@@ -351,7 +351,7 @@ def groupExtNonlin : TLProgram := tlprog!{
 }
 #guard (scheduled groupExtNonlin).any fun sp => commitReads sp == some ["Z__scatter", "Z__scatter2"]
 #guard (scheduled groupExtNonlin).any fun sp => (zWrites sp).length == 1
-#guard scanSeedNames groupExtNonlin == some ["Z__scatter2"]
+#guard scratchInBody groupExtNonlin == some ["Z__scatter", "Z__scatter2"]
 
 /-- Two identity-row TERM writers and NO writer that needs a scratch (a carry plus an external read): the group still triggers,
 since both backends refuse two recurrence writers to one state (`duplicateStateResult`) and top-level collection sums them. No scratch is
@@ -368,8 +368,8 @@ def groupNoTrigger : TLProgram := tlprog!{
 #guard (scheduled groupNoTrigger).any fun sp => (zWrites sp).length == 1
 #guard (scheduled groupNoTrigger).any fun sp => commitReads sp == some ["Z", "U"]
 #guard (scheduled groupNoTrigger).any fun sp => (zWrites sp).all fun s => slotKinds s == ["free", "iterNext"] && aggOf s == some .sum
--- the commit reads the state, so it joins the scan on its own: no marker
-#guard scanSeedNames groupNoTrigger == some []
+-- no scratch at all
+#guard scratchInBody groupNoTrigger == some []
 
 /-- A LONE identity-row writer is not a group: nothing about it moves (one write, no scratch). -/
 def loneTerm : TLProgram := tlprog!{
@@ -473,8 +473,7 @@ def diagState : TLProgram := tlprog!{
   (recurOf sp).any fun s => isScatterTo "Z__scatter" s && slotKinds s == ["free", "free"]
 #guard (scheduled diagState).any fun sp =>
   (zWrites sp).all fun s => slotKinds s == ["free", "free", "iterNext"]
--- it reads the state, so it needs no marker.
-#guard scanSeedNames diagState == some []
+#guard scratchInBody diagState == some ["Z__scatter"]
 
 /-- A strided-and-repeated row (`2 * j` beside `j`). -/
 def diagStrided : TLProgram := tlprog!{
@@ -498,7 +497,7 @@ def diagExt : TLProgram := tlprog!{
   Z[o, d, 0] := X[o, d]
   Z[j, j, t +1] := U[j, t]
 }
-#guard scanSeedNames diagExt == some ["Z__scatter"]
+#guard scratchInBody diagExt == some ["Z__scatter"]
 #guard (scheduled diagExt).any fun sp => commitReads sp == some ["Z__scatter"]
 
 /-- A diagonal writer beside an identity-row carry: the carry stays a commit TERM, the diagonal gets the scratch. -/
@@ -515,8 +514,9 @@ def diagGroup : TLProgram := tlprog!{
 #guard (scheduled diagGroup).any fun sp => (zWrites sp).length == 1
 
 /-- A scratch that reads only the capture of ANOTHER scan (`S` runs over `u`) and the external `U[p, t]`: it depends on `u`, not on this
-state's iteration axis `t`, so it is marked as depending on `t` too. Unmarked it would be emitted after the scans and `t` summed
-away; marked, it spans two scan components, which `finalizeScans` refuses loudly. -/
+state's iteration axis `t`. It sits in `Z`'s scan body (the rewrite runs after `finalizeScans`), so `t` is bound per step and the
+program compiles; run before `finalizeScans` it spanned two scan components and was refused. Values are pinned in
+`ScatterSurfaceTest` (`crossScanValues`). -/
 def crossScan : TLProgram := tlprog!{
   iter u = 3
   iter t = 3
@@ -529,11 +529,8 @@ def crossScan : TLProgram := tlprog!{
   Z[o, 0] := X[o]
   Z[2 * p + k, t +1] := S[p, 2] · U[p, t]
 }
-#guard scanSeedNames crossScan == some ["Z__scatter"]
--- the refusal is the loud cross-component one, not some other failure; it names the user's `Z`, not the generated scratch
--- `Z__scatter` the check actually ran on (C8b, `scratchOwnerName`)
-#guard schedError crossScan ==
-  some "LeanNCD.CompileError.shapeMismatch \"Z: per-step intermediate spans multiple scan components\" \"a single scan component\""
+#guard scratchInBody crossScan == some ["Z__scatter"]
+#guard schedError crossScan == none
 
 /-- A look-ahead read (`U[j, t + 1]`, `Z[j, j, t + 1]`) is a `causalityViolation` that `finalizeScans` reports for a state recurrence only, never
 for a per-step intermediate; the rewrite turns the writer into an intermediate, so it must leave a look-ahead writer as written. -/
@@ -565,7 +562,7 @@ def aheadState : TLProgram := tlprog!{
 #guard schedError aheadDiag == some "LeanNCD.CompileError.causalityViolation \"Z\""
 #guard schedError aheadMulti == some "LeanNCD.CompileError.causalityViolation \"Z\""
 #guard schedError aheadState == some "LeanNCD.CompileError.causalityViolation \"Z\""
-#guard scanSeedNames aheadDiag == some []
+#guard scratchInBody aheadDiag == none
 /-- C9: the same, for a STATE read at a scaled index (`Z[p, 2 * t + 1]`): the checked plan refuses it, so the front end must too, and
 the rewrite must not have run (the error would then name the generated scratch). -/
 def aheadScaled : TLProgram := tlprog!{
@@ -578,7 +575,7 @@ def aheadScaled : TLProgram := tlprog!{
   Z[2 * p + k, t +1] := V[p, k] · Z[p, 2 * t + 1]
 }
 #guard schedError aheadScaled == some "LeanNCD.CompileError.causalityViolation \"Z\""
-#guard scanSeedNames aheadScaled == some []
+#guard scratchInBody aheadScaled == none
 
 /-! ### A hand-written per-step intermediate that reads its iteration axis ahead
 
@@ -641,7 +638,7 @@ def zeroCoeff : TLProgram := tlprog!{
 }
 #guard (scheduled zeroCoeff).any fun sp => !(declNames sp).any (·.endsWith "__scatter")
 #guard (scheduled zeroCoeff).any fun sp => (zWrites sp).any fun s => slotKinds s == ["affine", "free", "iterNext"]
-#guard scanSeedNames zeroCoeff == some []
+#guard scratchInBody zeroCoeff == some []
 
 /-! ### Several SINGLE-axis recurrence writers to one state (the group trigger)
 
@@ -672,8 +669,7 @@ def shiftGroup : TLProgram := tlprog!{
         posOf sp (fun s => s.lhsName == "Z" && slotKinds s == ["free", "iterNext"]) with
   | some a, some b, some c => a < b && b < c
   | _, _, _ => false
--- the shifted rows read the state, so they join the scan on their own: no marker
-#guard scanSeedNames shiftGroup == some []
+#guard scratchInBody shiftGroup == some ["Z__scatter", "Z__scatter2"]
 
 /-- Max-plus: carry plus a shifted row, the commit carrying `max`. -/
 def shiftGroupMax : TLProgram := tlprog!{
@@ -731,7 +727,7 @@ def shiftNonlin : TLProgram := tlprog!{
 #guard (scheduled shiftNonlin).any fun sp =>
   (recurOf sp).any fun s => s.lhsName == "Z__scatter2" && slotKinds s == ["affine"] && s.nonlinOf == .identity
 
-/-- An EXTERNAL-only shifted writer in the group: its scratch reads no scan state, so it is marked scan-dependent (else it would be hoisted). -/
+/-- An EXTERNAL-only shifted writer in the group: its scratch reads no scan state and stays in the scan body. -/
 def shiftExt : TLProgram := tlprog!{
   iter t = 3
   axis o : ℕ = 5
@@ -742,7 +738,7 @@ def shiftExt : TLProgram := tlprog!{
 }
 #guard (scheduled shiftExt).any fun sp => commitReads sp == some ["E", "Z", "Z__scatter"]
 #guard (scheduled shiftExt).any fun sp => (zWrites sp).length == 1
-#guard scanSeedNames shiftExt == some ["Z__scatter"]
+#guard scratchInBody shiftExt == some ["Z__scatter"]
 
 /-- A sort-NEUTRAL shifted writer (a bare state read) in a max-plus group: its scratch must carry the state's `max` explicitly. -/
 def shiftNeutral : TLProgram := tlprog!{
@@ -887,6 +883,5 @@ def constRowGroup : TLProgram := tlprog!{
 }
 #guard (scheduled constRowGroup).any fun sp => (declNames sp).filter (·.endsWith "__scatter") == ["Z__scatter"]
 #guard (scheduled constRowGroup).any fun sp => (zWrites sp).length == 1
-
 
 end LeanNCD.StateScatterTest

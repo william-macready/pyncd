@@ -112,10 +112,15 @@ run_cmd do
 
 /-! ## L2: idempotence of the two source rewrites -/
 
+/-- Same flattened statements and the same node count. -/
+def sameStmts (a b : ScanProgram) : Bool :=
+  a.stmts.length == b.stmts.length &&
+    (a.stmts.flatMap ScanStmt.sourceStmts) == (b.stmts.flatMap ScanStmt.sourceStmts)
+
 def desugarIdempotent (p : TLProgram) : Option Bool :=
-  match ((do let b ← p.toChecked; let d1 ← desugarStateScatter b; let d2 ← desugarStateScatter d1
-             pure (d1, d2)) : FreshM (ResolvedProgram × ResolvedProgram)).run 0 with
-  | .ok (d1, d2) _ => some (d1.decls == d2.decls && d1.stmts == d2.stmts && d1.scanSeeds == d2.scanSeeds)
+  match ((do let d1 ← p.toFinalized; let d2 ← desugarStateScatter d1
+             pure (d1, d2)) : FreshM (ScanProgram × ScanProgram)).run 0 with
+  | .ok (d1, d2) _ => some (d1.decls == d2.decls && sameStmts d1 d2)
   | .error _ _ => none
 
 /-- A statement can trigger the rewrite only if it is a `scatter` or writes through an affine LHS slot. -/
@@ -126,9 +131,9 @@ def mayScatter : Stmt → Bool
 /-- Off its precondition (no scatter, no affine LHS slot anywhere) `desugarStateScatter` changes nothing. -/
 def desugarIdentityOff (p : TLProgram) : Option Bool :=
   if p.stmts.any mayScatter then none else
-  match ((do let b ← p.toChecked; let d ← desugarStateScatter b; pure (b, d)) :
-      FreshM (ResolvedProgram × ResolvedProgram)).run 0 with
-  | .ok (b, d) _ => some (b.decls == d.decls && b.stmts == d.stmts && d.scanSeeds.isEmpty)
+  match ((do let b ← (p.toChecked >>= lowerArith >>= finalizeScans); let d ← desugarStateScatter b; pure (b, d)) :
+      FreshM (ScanProgram × ScanProgram)).run 0 with
+  | .ok (b, d) _ => some (b.decls == d.decls && sameStmts b d)
   | .error _ _ => none
 
 def scanStmtEq : ScanStmt → ScanStmt → Bool
