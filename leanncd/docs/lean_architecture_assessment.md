@@ -2,6 +2,9 @@
 
 Reviewed against commit `097db840` (14 December 2026). Written as the basis for future framing and refactoring slices.
 
+The [post-refactor reassessment](lean_architecture_reassessment.md) reviews what the program accomplished
+against the 20 December 2026 tree, with new priorities and a backend-IR/categorical-reasoning recommendation.
+
 > **The work program that follows this assessment is [`refactor_program.md`](refactor_program.md)**: the ordered stages (A safety net, B subtract, C one owner per decision, D structure, E decision-gated), their gates, the owner decisions taken so far, and baseline-versus-target metrics. Read this document for the evidence and the reasoning; follow that one for what to do next and in what order.
 
 This is an **independent** second review. It was produced without reading the earlier GPT review
