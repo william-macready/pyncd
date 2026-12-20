@@ -24,7 +24,7 @@ binary64, O5 the SCATTER STATEMENT ALONE in binary64 over the native binary32 `W
 own arithmetic, not only the preceding assignment's, must be binary32).
 
 What this cannot catch, by construction: a defect in the traversal both legs share
-(`denseValueAtWith`, `float32Ops`, `residualizeAssignment`); the destination-extent convention (the
+(`denseValueAtWith`, `instCarrierFloat32`, `residualizeAssignment`); the destination-extent convention (the
 oracle takes `destShape` as given); collision and out-of-range behaviour (every case in THIS oracle
 is collision-free and in range — collisions and out-of-range placement are both expressible from
 OTHER surface syntax: collisions via an RHS-only axis with extent > 1, e.g. `Out[2*i] := X[i]·Y[j]`

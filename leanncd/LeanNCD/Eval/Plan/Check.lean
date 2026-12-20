@@ -53,7 +53,7 @@ def admittedAlgebraMin : ContractionAlgebra := ContractionAlgebra.ofSort .f64 .m
     `.bool` here is a SEMANTIC tag over whichever real carrier the graph's storage kind selects, not
     a native carrier of its own — both graphs' tables (`admittedAlgebrasFor`,
     `admittedAlgebrasForF32`) use this one algebra for a `bool` destination. Each carrier's private
-    scalar runtime (`floatOps`/`float32Ops`, `Dense.lean`) decodes `.bool true`/`.bool false` to its
+    scalar runtime (`instCarrierFloat`/`instCarrierFloat32`, `Carrier.lean`) decodes `.bool true`/`.bool false` to its
     own exact one/zero and runs its own `min`/`max` over them. Runtime values are therefore NOT
     restricted to `0`/`1`; a non-binary value retains literal `min`/`max` behavior rather than being
     coerced or rejected. The out-of-bounds `zeroPad` policy needs no Boolean special case: a padded

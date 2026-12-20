@@ -13,7 +13,7 @@ namespace LeanNCD.Eval
     of this layer that genuinely has nothing carrier-specific in it, so parameterizing it is what
     lets a binary32 worker reuse the row-major coordinate and affine primitives verbatim instead of
     copying them. Everything with real arithmetic in it — the helpers below, the folds, the constant
-    decoders — stays carrier-specific by design (see `Eval/Plan/Dense.lean`'s `ScalarKernelOps`). -/
+    decoders — stays carrier-specific by design (see `Eval/Plan/Carrier.lean`'s `Carrier`). -/
 structure DenseTensorOf (α : Type) where
   shape : List Nat
   data  : Array α

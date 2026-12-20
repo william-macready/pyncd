@@ -1,6 +1,7 @@
 import LeanNCD.Eval.Plan.Kernel
 import LeanNCD.Eval.Plan.Coordinates
 import LeanNCD.Eval.Plan.Error
+import LeanNCD.Eval.Plan.Carrier
 import LeanNCD.Eval.Nonlin
 
 /-!
@@ -242,7 +243,7 @@ inductive AxiswiseIncludeError
 
     A step with a nonzero `maskContextRank` (a step-aware mask, which reads the live scan step) needs
     the step contexts `stepCtxs` of its scan's step block (`some`, one context per step, in
-    `mixedRadixUnrank stepExtents` order, the order `runDenseScanWith` hands `ctx` to the worker);
+    `mixedRadixUnrank stepExtents` order, the order `runDenseScanOf` hands `ctx` to the worker);
     without them (`none`: top level or a base block) it is refused FIRST, as `contextMask`. With them
     the table is STACKED step-major, `steps × prod(shape)` entries: entry `r * prod(shape) + j` is
     `axiswiseIncluded` under context `stepCtxs[r]` at coordinate `j` (its context-length check fails
@@ -267,64 +268,65 @@ def axiswiseIncludeEntries (a : RawAxiswisePlan)
       | .ok inc => out := out ++ coords.map fun c => if inc c then 1 else 0
     return some out
 
-/-- Run one checked pointwise operation over a binary64 store. **The storage-kind guard is the FIRST
-    statement, before the store is looked at:** `.float32` evidence (from `checkPointwiseF32`) is
-    refused as `storageKindMismatch .float64 .float32` even when the store is empty, rather than
-    reporting the store's `missingSlot`. Then re-validates its source slot against the checked shape
-    (`validateNonlinSourceOf`) — same runtime trust boundary `runDenseAssignAt` honors — and reuses
-    `PointwiseFn.apply` (`LeanNCD.Eval.Nonlin`) — no new math. -/
-def runDensePointwise (c : CheckedPointwisePlan) (store : Array DenseTensor) :
-    Except PositionalInputError DenseTensor := do
-  unless c.storageKind == .float64 do
-    throw (.storageKindMismatch .float64 c.storageKind)
+/-- Run one checked pointwise operation over a store of carrier `α`. **The storage-kind guard is the
+    FIRST statement, before the store is looked at:** evidence checked for the other precision (from
+    `checkPointwise`/`checkPointwiseF32`) is refused as `storageKindMismatch` even when the store is
+    empty, rather than reporting the store's `missingSlot`. Then re-validates its source slot against
+    the checked shape (`validateNonlinSourceOf`) — same runtime trust boundary `runDenseAssignAtOf`
+    honors — and applies the carrier's own `pointwise` (`PointwiseFn.apply`/`apply32`,
+    `LeanNCD.Eval.Nonlin`): no new math, and for binary32 never binary64 math with a widen/narrow. -/
+def runDensePointwiseOf {α : Type} [ops : Carrier α] (c : CheckedPointwisePlan)
+    (store : Array (DenseTensorOf α)) : Except PositionalInputError (DenseTensorOf α) := do
+  unless c.storageKind == ops.kind do
+    throw (.storageKindMismatch ops.kind c.storageKind)
   let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store
-  return c.raw.fn.apply src
+  return ops.pointwise c.raw.fn src
 
-/-- Run one checked pointwise operation over a native binary32 store: the sibling of
-    `runDensePointwise`, guarded `.float32` as its FIRST statement, sharing its source validation,
-    and applying the native binary32 formula `PointwiseFn.apply32` — never binary64 math with a
-    widen/narrow. -/
-def runDensePointwise32 (c : CheckedPointwisePlan) (store : Array DenseTensor32) :
-    Except PositionalInputError DenseTensor32 := do
-  unless c.storageKind == .float32 do
-    throw (.storageKindMismatch .float32 c.storageKind)
-  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store
-  return c.raw.fn.apply32 src
-
-/-- Run one checked axiswise operation over a binary64 store. **The storage-kind guard is the FIRST
-    statement, before the store is looked at**, exactly as in `runDensePointwise`. Then
+/-- Run one checked axiswise operation over a store of carrier `α`. **The storage-kind guard is the
+    FIRST statement, before the store is looked at**, exactly as in `runDensePointwiseOf`. Then
     re-validates its source slot against the checked shape (`validateNonlinSourceOf`), builds the
-    mask's `included?` predicate (`axiswiseIncluded`), and hands both to `AxiswiseFn.applyCore` —
-    the SAME single softmax/normalize/L2 implementation the SOURCE `AxiswiseFn.apply` uses,
-    differing only in which predicate language it evaluates. `ctx` is the enclosing block's context
-    coordinate, read only by a mask with a nonzero `maskContextRank`. -/
-def runDenseAxiswiseAt (c : CheckedAxiswisePlan) (ctx : List Int) (store : Array DenseTensor) :
-    Except PositionalInputError DenseTensor := do
-  unless c.storageKind == .float64 do
-    throw (.storageKindMismatch .float64 c.storageKind)
+    mask's `included?` predicate (`axiswiseIncluded`), and hands both to the carrier's `axiswise`
+    (`AxiswiseFn.applyCore`/`applyCore32`) — the SAME single softmax/normalize/L2 implementation the
+    SOURCE `AxiswiseFn.apply` uses, differing only in which predicate language it evaluates. `ctx` is
+    the enclosing block's context coordinate, read only by a mask with a nonzero
+    `maskContextRank`. -/
+def runDenseAxiswiseAtOf {α : Type} [ops : Carrier α] (c : CheckedAxiswisePlan) (ctx : List Int)
+    (store : Array (DenseTensorOf α)) : Except PositionalInputError (DenseTensorOf α) := do
+  unless c.storageKind == ops.kind do
+    throw (.storageKindMismatch ops.kind c.storageKind)
   let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store
   let included? ← axiswiseIncluded c.raw ctx
-  return c.raw.fn.applyCore c.raw.axisPos included? src
+  return ops.axiswise c.raw.fn c.raw.axisPos included? src
 
-/-- `runDenseAxiswiseAt` with no block context: the top-level graph's binary64 axiswise worker. -/
+/-- `runDenseAxiswiseAtOf` with no block context: the top-level graph's axiswise worker. -/
+def runDenseAxiswiseOf {α : Type} [Carrier α] (c : CheckedAxiswisePlan)
+    (store : Array (DenseTensorOf α)) : Except PositionalInputError (DenseTensorOf α) :=
+  runDenseAxiswiseAtOf c [] store
+
+/-- The binary64 doors, `Float`; the guards are the ones in the `…Of` cores. -/
+def runDensePointwise (c : CheckedPointwisePlan) (store : Array DenseTensor) :
+    Except PositionalInputError DenseTensor :=
+  runDensePointwiseOf c store
+
+def runDenseAxiswiseAt (c : CheckedAxiswisePlan) (ctx : List Int) (store : Array DenseTensor) :
+    Except PositionalInputError DenseTensor :=
+  runDenseAxiswiseAtOf c ctx store
+
 def runDenseAxiswise (c : CheckedAxiswisePlan) (store : Array DenseTensor) :
     Except PositionalInputError DenseTensor :=
-  runDenseAxiswiseAt c [] store
+  runDenseAxiswiseOf c store
 
-/-- Run one checked axiswise operation over a native binary32 store: the sibling of
-    `runDenseAxiswiseAt`, guarded `.float32` as its FIRST statement, sharing its source validation
-    and mask handling, and applying the native binary32 row engine `AxiswiseFn.applyCore32`. -/
+/-- The binary32 doors, `Float32`, native throughout. -/
+def runDensePointwise32 (c : CheckedPointwisePlan) (store : Array DenseTensor32) :
+    Except PositionalInputError DenseTensor32 :=
+  runDensePointwiseOf c store
+
 def runDenseAxiswiseAt32 (c : CheckedAxiswisePlan) (ctx : List Int)
-    (store : Array DenseTensor32) : Except PositionalInputError DenseTensor32 := do
-  unless c.storageKind == .float32 do
-    throw (.storageKindMismatch .float32 c.storageKind)
-  let src ← validateNonlinSourceOf c.raw.sourceSlot c.raw.shape store
-  let included? ← axiswiseIncluded c.raw ctx
-  return c.raw.fn.applyCore32 c.raw.axisPos included? src
+    (store : Array DenseTensor32) : Except PositionalInputError DenseTensor32 :=
+  runDenseAxiswiseAtOf c ctx store
 
-/-- `runDenseAxiswiseAt32` with no block context: the top-level graph's binary32 axiswise worker. -/
 def runDenseAxiswise32 (c : CheckedAxiswisePlan) (store : Array DenseTensor32) :
     Except PositionalInputError DenseTensor32 :=
-  runDenseAxiswiseAt32 c [] store
+  runDenseAxiswiseOf c store
 
 end LeanNCD.Eval.Plan

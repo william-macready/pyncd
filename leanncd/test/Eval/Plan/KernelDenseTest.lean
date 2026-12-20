@@ -906,7 +906,7 @@ def storeNegAB3 : Array DenseTensor :=    -- negation of `storeAB3`
 
 `ScalarDType.bool` is a semantic algebra tag over the SAME `Array Float` storage: `admittedAlgebraBool`
 is `min`/identity `true` within a term and `max`/identity `false` across contracted coordinates and
-terms, and `floatOps.decodeConst` (`Dense.lean`) decodes `.bool true`/`.bool false` to
+terms, and `instCarrierFloat.decodeConst` (`Carrier.lean`) decodes `.bool true`/`.bool false` to
 `1.0`/`0.0`. Every expected value below was observed from an actual run of this interpreter on the
 fixture before being asserted (a scratch `#eval` driver, since these Boolean values exist nowhere in
 a donor); the accompanying real-algebra contrast values are the donor's own hand-computed semantics.

@@ -39,7 +39,7 @@ structure AffineMap where
     stored false as its `reduceId` (0_K). The checker admits it only on a bare read of a `.bool`
     source under a tropical algebra; the out-of-bounds pad is unaffected (already 0_K).
     `realToBool` is the real -> bool READ CAST (S3b-ii D1): when set, an IN-BOUNDS gathered value
-    reads as the bool algebra's `factorId` (1) if it is nonzero (`ScalarKernelOps.isTrue`; NaN reads
+    reads as the bool algebra's `factorId` (1) if it is nonzero (`Carrier.isTrue`; NaN reads
     true) and as its `reduceId` (0) otherwise. The checker admits it only on a bare read of a
     non-`.bool` source under the bool algebra; the out-of-bounds pad is never coerced. -/
 structure ReadPlan where

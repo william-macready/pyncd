@@ -7,7 +7,7 @@ open Std
 
 /-- One carrier's scalar runtime for the nonlinearity formulas: every scalar operation and
     constant the eight functions of this module use, and nothing else. Private data passed to a
-    formula, not a typeclass (the same shape as `Plan/Dense.lean`'s `ScalarKernelOps`): each formula
+    formula, not a typeclass (`Plan/Carrier.lean`'s `Carrier` is the class that selects it): each formula
     below is written ONCE over this record and instantiated for exactly two carriers, binary64
     (`floatNonlinOps`) and native binary32 (`float32NonlinOps`). -/
 private structure NonlinScalarOps (α : Type) where
