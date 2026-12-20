@@ -140,3 +140,61 @@ Candidate gates, in order of the damage they would have prevented. Add one only 
 | B5 | a producer count per error constructor | a heuristic scan (2026-12-20) finds 4 candidates over the error families: 3 documented placeholders and `CompileError.scatterInScan`; too few to justify a gate yet |
 | C1 | an import-direction check against a declared layer list | 6 inversions listed in T5 |
 | A2 | a duplicate-block detector over `Eval/Plan` | not measured; T1 lists the known copies |
+
+## H. Status of the current code (baseline: `main` at `90f2a8965`, 2026-12-20)
+
+A starting point for cleanup, not a verdict on every line. Verdicts: **met** (gate green or measured clean), **partly** (the owner exists but residue remains),
+**not met** (measured violations), **unmeasured**. Every row names how it was measured so the baseline can be re-taken. Library counts are over `leanncd/LeanNCD/**/*.lean`
+unless stated; the quarantined libraries (`CategoricalSpec`) are called out where they dominate.
+
+### H1. Rule by rule
+
+| Rule | Verdict | Evidence | Re-measure with |
+|---|---|---|---|
+| A1 one owner | partly | Semiring owner is `SortAlgebra`; `algebraForAgg`, `algebraForAggF32`, `algebraForDest`, `admittedAlgebras*` are thin derivations (`ofSort`, `forDtype`). Not re-verified for the other T1 rows (scan refusals, emission, phase list); Stage C and D landed fixes for them | `rg "def (algebraFor\|admittedAlgebras)" LeanNCD` |
+| A2 no second copy | unmeasured | T1 copies were addressed by Stages C-D (`emitChain`, `scatterPlanOf`, `sizeSchedule`, `analyzeScan`); no detector exists, so recurrence is unobserved | review only |
+| A3 classification consumed as a sum type | met | `check-hygiene.py` rule `sort-compare` clean; constant uses of sort values outside the owner: 4, all in `Eval/Contract.lean` | `python3 -I scripts/check-hygiene.py .`; `rg "SortAlgebra\.(real\|bool\|maxPlus\|minPlus)" LeanNCD` |
+| A4 share the function, keep the re-check | met by design | the register (assessment section 10) is the guard; no violation measured | review |
+| A5 desugar before core | met | D12 moved `desugarStateScatter` after `finalizeScans` and deleted `scanSeeds` | `Pipeline` docstrings |
+| A6 one phase list | unmeasured | `compile` is `compileToScheduled >>= route`; whether every test starts from a named prefix was not re-checked | `rg "toChecked\|toFinalized\|toScan" test` |
+| B1 type a boundary only when rebuilt twice | unmeasured | per-change judgement | review |
+| B2 evidence is parsed, not validated | met | about 15 evidence structures use `private mk` (`CheckedAssignPlan`, `CheckedScatterPlan`, `CheckedScanPlan`, `CheckedEvalPlan`, `CheckedPlanBlock`, `PreparedPlan`, `CheckedScheduledProgram`, the JAX evidence, ...) | `rg "where private mk" LeanNCD` |
+| B3 no placeholder values | **not met** | `uid := 0` means "unassigned" at 6 sites in `DSL/Elab.lean` (lines 55, 74, 76, 81, 111, 116) | `rg "uid := 0" LeanNCD/DSL` |
+| B4 no silent defaults | **not met** | `getD` uses: `Eval/Plan/Compile.lean` 67, `Eval/Plan/Scan.lean` 61, `DSL/Pipeline/Structural.lean` 12; quarantined `Bridge/AcsetCodec.lean` 174 (kept total by D11). A sample mixes justified bounds-checked lookups with inventing ones (`(ctxUids.findIdx? ...).getD 0`); few carry the one-line reason the rule asks for | `rg -c "getD" LeanNCD` |
+| B5 closed families have producers | partly | a heuristic scan of the error families (script not kept; it counted constructors with no non-pattern use) finds 4: `PlanError.unaryNotAdmittedForDtype`, `PositionalInputError.unaryNotAdmittedForStorage`, `CompileError.overlappingScatter` (documented placeholders) and `CompileError.scatterInScan` (self-declared "producerless compatibility constructor", `Exec/Uid.lean`) | `rg "scatterInScan" LeanNCD` |
+| B6 new constructor breaks every consumer | **not met** | 92 wildcard arms (`\| _ =>`) in 26 library files: `DSL/Elab` 21, `DSL/Ast` 12, `Eval/Scan` 10, `DSL/Pipeline/Structural` 8, `Eval/Plan/Compile` 5, `DSL/Pipeline/Collect` 5, `Semantics/Plan/Syntax` 4, `DSL/Pipeline/StateScatter` 4. Unclassified by family; in `Compile` 3 of 5 fall through with `pure ()` on `LHSSlot` (a closed family) | `rg -c "^\s*\| _ =>" LeanNCD` |
+| B7 error order is behaviour | met | 101 pinned assertions (assessment); no merge of validators since | the fixtures |
+| C1 imports point down | partly | fixed: `Semantics` no longer imports `Eval`, `Structural` no longer imports `Eval.Contract`, `SizeExpr` no longer imports Mathlib. Remaining: `Eval/Plan/Compile` imports `Eval.Contract`, `Eval.Scatter`, `Eval.Scan`, `Eval.CollectorShape` (deliberate sharing of one definition each); `Eval/Plan/RawStep` reaches `Eval.Nonlin` through `Plan/Nonlin`; `DSL/Ast` imports `Target` | `rg "^import" LeanNCD/Eval/Plan/RawStep.lean LeanNCD/Eval/Plan/Compile.lean LeanNCD/DSL/Ast.lean` |
+| C2 nothing unconsumed ships | partly | `check-build-coverage.py`: 552 files, 0 unexplained; categorical tower and indexed experiment are gated libraries. `Semantics` (about 15.8k lines) stays in the default library with no production consumer | `python3 -I scripts/check-build-coverage.py .` |
+| C3 relation to neighbours stated | **not met** | `route` and the plan compiler derive wiring and reindexing independently and agree on 7 of 8 einsum fixtures only by construction (plan-IR design, P3); `Semantics.Plan` and the plan IR have "no theorem connects them"; D2 parked | `docs/plan_ir_design.md` section 4 |
+| C4 subtract before adding | partly | E9, E11, E12 and Stage D deleted dead code; remaining items are parked (below) | the parked list in `refactor_program.md` |
+| D1 present contract, no history | partly | ratchet green (202 baselined hits in 48 files, none new) but not shrunk: `Eval/Plan/Compile` 41, `Eval/Plan/Error` 15, `Eval/Plan/Executable` 13, `DSL/Pipeline/Structural` 11, `Eval/Plan/Check` 9, `Eval/Plan/Dense` 9. At least 23% of `Compile.lean` lines start a comment (420 of 1816; block-comment continuation lines are not counted, so the real share is higher) | `python3 -I scripts/check-hygiene.py .`; `scripts/hygiene.baseline` |
+| D2 no tests in the library | met | `library-check` baseline: 4 hits (`Bridge/AcsetCodec` 3, `Eval/Plan/Compile` 1) | same |
+| D3 escape hatches justified | met | baseline empty | same |
+| D4 docs are code | partly | sorry ledger matches (14 files, 34 tokens). Node size: root `leanncd/AGENTS.md` is 327 lines against about 150 (`experiments/indexed_execution` 153); `Eval/Plan` 127 and `DSL` 121 are within it | `check-sorry-ledger.py`; `rg -c "" --glob AGENTS.md leanncd` |
+| E1 fixture, neighbour, mutation | met on recent work | D1-D12 each recorded its pins and mutants; per-change otherwise | commit bodies |
+| E2 golden is the refactor judge | met | `golden.sh check` EMPTY over 3907 hashes at every Stage D/E merge | `bash golden/golden.sh check` |
+| E3 a green build is not proof | met | `full-build.sh` ALL GREEN, 26 live manifests, 11/11 law mutants at the last code merge (D12) | `scripts/full-build.sh`, `check-live-manifests.py`, `laws-mutants.py` |
+| E4 measure the premise | met in practice | Stage D slices D1, D3, D4, D6 each recorded a corrected premise | slice records |
+| E5 a twice-violated convention becomes a mechanism | partly | gates exist for D1-D3, A3, C2, sorries, manifests; none for B3-B6, C1, C3 (section G) | section G |
+
+### H2. Cleanup candidates, in the order I would take them
+
+Sizes follow the program's S/M/L. Each is a separate change on the Direct path unless noted; none is started. Re-run H1's command first, since counts move.
+
+| # | Candidate | Rule | Size | Notes |
+|---|---|---|---|---|
+| 1 | Delete `CompileError.scatterInScan` (and any render arm) | B5 | S | one self-declared producerless constructor; grep the trailing wildcards first |
+| 2 | Classify the 92 wildcard arms by family (read-only), then convert the closed-family ones | B6 | S to classify, M to convert | converting changes no behaviour; golden is the gate; start with `Eval/Plan/Compile` (`LHSSlot`) |
+| 3 | Triage the `getD` uses in `Eval/Plan/Compile` and `Eval/Plan/Scan`: keep the bounds-checked lookups with a one-line reason, replace the inventing ones with `Except` | B4 | M | do not touch the quarantined codec (D11) |
+| 4 | Replace `uid := 0` with an `Option` or a distinct unassigned type | B3 | M | touches `AxisSpec` equality; needs golden; check `assignUIDs` proofs |
+| 5 | Shrink process markers in `Eval/Plan/Compile`, `Error`, `Executable`, `Structural`, then `--update` the baseline | D1 | S to M | comment edits shift mutation-manifest line anchors: run `check-live-manifests.py` and re-anchor |
+| 6 | Trim the root `leanncd/AGENTS.md` to contract | D4 | S | move narrative to the slice records |
+| 7 | Pin `route` against the plan (option R1 of `docs/plan_ir_design.md`) | C3 | S | decides nothing; turns the P3 agreement into a test |
+| 8 | Decide the role of `Semantics` in the default library (D2 translation validation) | C2, C3 | L | parked; a decision, not a cleanup |
+| 9 | Remove the upward imports of `RawStep` and `Ast` | C1 | M | `Compile`'s four reference imports are deliberate sharing; leave them unless the definitions move |
+
+### H3. What this baseline does not cover
+
+A2, A6, B1 and E1 on code older than the program; whether each T1 duplicate listed in the assessment is fully gone (Stage C and D claim so; not re-verified here); the test tree (`test/`), which these rules were
+not applied to; and the quarantined libraries beyond the counts shown.
