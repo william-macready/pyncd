@@ -145,25 +145,6 @@ inductive PositionalInputError
   -- already forces every leaf width == `iterationShape.size`); carried so the Dense predicate
   -- evaluator fails loud rather than silently, if ever handed an unchecked plan.
   | predicateWidthMismatch (expected : Nat) (actual : Nat)
-  /-- RETAINED PRODUCER-LESS since S3a: `runDenseScatterWith` now folds colliding writes with the
-      destination algebra's `reduceOp` instead of raising this (nothing produces or reads the
-      constructor any more; it is kept producer-less). Originally: two SOURCE coordinates of
-      a scatter placing a value at the same DESTINATION coordinate under
-      the retired reject-collisions policy, raised by `runDenseScatterWith` (`Dense.lean`, behind
-      both `runDenseScatter` and `runDenseScatter32`), and a runtime
-      concern rather than a `PlanError` by construction: whether a placement map is injective over a
-      given source domain is not decidable from the plan's rank/width/extent clauses, which is why
-      `checkScatter` admits a non-injective map (rank-0 destination, an all-zero placement row) and
-      names collision detection as the worker's own case-audit cell.
-
-      Payload mirrors the reference `EvalError.scatterCollision` (`Eval/Error.lean`) field for field
-      MINUS its leading tensor name: the checked layer is positional and retains no source names, and
-      the destination slot is recoverable from the plan the caller already holds. Both conflicting
-      source coordinates are carried, not just the second: naming only the write that failed leaves
-      the first writer — the other half of the conflict — undiscoverable, and the reference's own
-      `writtenBy` map exists solely to report it. `first` is whichever source coordinate row-major
-      enumeration reached first, matching the reference's `cartesian` order. -/
-  | scatterCollision (destCoord firstSource secondSource : List Nat)
   /-- UNREACHABLE for a checked plan (B6): `runDenseScatterWith` placed a source coordinate outside
       the destination. `checkScatter` rejects every such placement statically
       (`PlanError.scatterWriteOutOfRange`), so this is the internal-error backstop that replaced the
