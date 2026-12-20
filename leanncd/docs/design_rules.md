@@ -1,0 +1,142 @@
+# Rules against code deterioration (leanncd)
+
+Status: proposed 2026-12-20, for the owner's review. Each rule comes from a defect the
+[architecture assessment](lean_architecture_assessment.md) measured or from a Stage A-E refactor; none is generic advice.
+Section references (T1-T6, section 10) are to that assessment.
+
+**The diagnosis the rules answer:** the code was not badly designed, it was badly *owned*. Each feature added a copy of an existing decision instead of
+calling its owner, and left its history in the comments (assessment section 1). Roughly: one decision had many owners (T1), parallel worlds grew that
+nothing consumed (T2), process residue filled the tree (T3), boundaries were kept by convention (T4), imports pointed up the tower (T5), and the gates that
+should have caught all of it were conventions (T6).
+
+**How to read a rule.** *Rule* (what to do), *Why* (the measured cost), *Check* (the mechanism that enforces it today, or `convention` where none exists).
+A rule marked `convention` is a candidate gate, not yet a gate: per the cruft guard, a gate is added only when a measured gap justifies it.
+
+## A. Ownership: one decision, one owner
+
+**A1. Find the owner before adding a branch.** Before changing behaviour, `rg` for the decision's other sites (its constructor, its predicate, the string it
+renders). If it is decided in more than one place, you are about to add to the problem.
+*Why:* the semiring of a statement was chosen in 4 places with 2 priority orders and recognised from field shapes in 3 more; adding a semiring touched about 10 sites in 5 files; adding a
+nonlinearity touched 8 files while the checklist listed 2 (T1). *Check:* convention.
+
+**A2. Never write the second copy; extract at the second real call site.** Copying a block "because the other one is guarded by tests" is how statement emission came to exist 3 times and the compile phase
+list 6 times. One real second use is enough to extract; a single use is not (no abstraction for single-use code).
+*Why:* each copy then drifts: at least 6 of the last 40 scan commits only re-aligned the reference and the plan (T1). *Check:* convention; reviewers ask "which function did you call instead?".
+
+**A3. A classification is one total function into a sum type, consumed everywhere else.** The owner has a private constructor and one eliminator (a record of per-case data). Other code asks the owner
+for a predicate or a field; it does not `match` the cases again, re-derive them from field shapes, or compare against constants.
+*Why:* a type fences a constructor, not a decision: `== SortAlgebra.bool` slipped past the type checker four times (assessment Amend 2). *Check:* `check-hygiene.py` rule `sort-compare` and `check-sort-fence.py`
+for sorts; convention for new classifications (add the lint rule when you add the owner).
+
+**A4. Share the function, not the call.** An independent re-check of compiler output is deliberate (the evidence discipline of `CheckedScanPlan`, the reference oracle's own loops, `checkStepGraph`); do not
+"deduplicate" it. Share the pure function that two sites both need; keep each site's check. Before deleting anything that looks redundant, read the register in assessment section 10; if the deletion proves
+it load-bearing, add it there.
+*Why:* the register lists what past bugs, mutation guards and proofs depend on. *Check:* convention.
+
+**A5. New features land as a denotation-preserving rewrite that the unchanged checker re-verifies,** not as a new branch inside the checker or the evaluator (desugar-before-core). If the rewrite needs a marker
+that outlives its phase, the phase is in the wrong place (`scanSeeds` was deleted when `desugarStateScatter` moved after `finalizeScans`).
+*Why:* each new feature added a branch to one copy of the statement emitter (T1), and `compileScan` reached 590 lines with 26 mutable variables (assessment section 1). *Check:* review.
+
+**A6. One phase list, composed once.** Pipelines are built from named prefixes (`toChecked`, `toFinalized`, `toScan`, `compileToScheduled`); tests start from a named prefix, never from a hand-listed sequence.
+*Why:* 3 of 4 tests omitted a phase production ran (T1). *Check:* convention.
+
+## B. Boundaries and types
+
+**B1. Make a boundary a type only where two modules already reconstruct it.** Publication by instruction adjacency, scope by bare `Nat`, the `""` base-axis placeholder were each rebuilt in two places: those
+deserve types. A boundary that is reconstructed once is adequate; a wrapper there is ceremony.
+*Check:* convention.
+
+**B2. Parse, don't validate.** Evidence has a private constructor and records the context it was checked against (signatures, extents); a later stage consumes the evidence and does not re-run the checker to find
+out what it already proved.
+*Why:* the JAX gate re-ran the checker because evidence carried no table; `PreparedPlan` had a public constructor (T4). *Check:* the private constructors themselves.
+
+**B3. No placeholder values in data.** `uid := 0` for "unassigned", `""` for "base axis", a `-1` index: use `Option` or a sum constructor, so an unset value cannot be mistaken for a real one.
+*Check:* convention.
+
+**B4. No silent defaults on data that can be wrong.** A `getD` or `| _ =>` that invents a value (`.lit 0`, `.external 0`, `.contract`, `.tiled`) is a decoder or compiler hiding a failure. A default must be
+unreachable by construction (say why in one line) or a documented semantic, never a recovery. Prefer `Except` and fail loud.
+*Why:* the codec decoder had 15 silent defaults in 94 lines; `compileScan` had 79 `getD` defaults (assessment section 4, 06 F5). *Check:* convention. (D11 records why the codec decoder itself was left total.)
+
+**B5. Closed families have producers.** Every constructor of an error or step family has a producer, or a named future producer written next to it. A constructor justified by a consumer that does not exist
+(a serializer, a "future carrier") is deleted.
+*Why:* 9+ producer-less error constructors were kept for a serializer that never existed; Stage E9 deleted them. *Check:* convention (E9 was manual); a producer count per constructor is the candidate gate.
+
+**B6. A new constructor must be a compile error at every consumer.** Do not end a `match` on a closed family with `| _ =>` where a new case should force a decision; keep enumerations as `.all` lists with a
+law test, so the checklist for "add a nonlinearity" is the list of compile errors, not prose.
+*Why:* a hand-written checklist named 2 of 8 files. Before removing a constructor, `rg` the trailing `| _ =>` arms (a catch-all swallows the removal). *Check:* convention.
+
+**B7. Error order is behaviour.** First-failure order is pinned by fixtures (101 test assertions). When merging validators, keep an explicit ordered list and keep those fixtures.
+*Check:* the fixtures.
+
+## C. Layering and scope
+
+**C1. Imports point down the tower, and a module imports what it names.** IR data does not import workers; production does not import tests, harnesses or experiments; a type module does not import a policy module for one
+helper. An import that points up needs a reason in the module doc.
+*Why:* `RawStep` (pure IR) reached the dense workers; `Structural` imported `Eval.Contract` for unconsumed lemmas; `Semantics` imported the backend through its harness (T5). *Check:* convention; B6's narrow imports are measured
+(cold default build 110.7 s).
+
+**C2. Code with no execution path and no theorem does not enter the library.** It goes to a quarantined library with a stated role, or it is not written. Every default or full build target reaches what ships.
+*Why:* about 55% of the library (20k of 37k lines) had no theorem and no path from the compile pipeline (T2). *Check:* `check-build-coverage.py` (unbuilt files), `full-build.sh`.
+
+**C3. State the role of a new representation, and its relation to the existing ones, when you create it.** A new IR, view or tower says in its owning AGENTS node whether it is specification, production, oracle or
+history, and how it is tied to its neighbours: a theorem, a differential test, or an explicit "none". Two independent derivations of the same data are a drift risk until one of those exists.
+*Why:* `route` and the plan compiler derive the same wiring and reindexing matrices independently and agree only by luck of construction (the plan-IR design, probe P3); "agreement proved" was easily misread as a
+claim about the compiler (T2). *Check:* convention.
+
+**C4. Subtract before adding.** When you touch an area, delete what no path and no proof consumes if it is yours; if it is not yours, park it with a one-line cost note (Rule 14). Consolidating the decision you are about to
+add a branch to is in scope; consolidating unrelated code is not.
+*Check:* convention.
+
+## D. Process residue
+
+**D1. Code states the present contract; history lives in git and in slice records.** No slice, task, finding or wave IDs, dates, "was previously" or bug-hunt narrative in comments, docstrings or AGENTS nodes. A module
+doc states what it owns, its input language, its output language and its refusal class.
+*Why:* comment lines were 46-71% of the main backend files and mostly narrated slices (T3). *Check:* `check-hygiene.py` rule `process-marker` (ratcheted: it fails on new residue and on an improvement not yet locked in).
+
+**D2. Library files contain no tests; tests contain no production logic.** `#eval`, `#guard`, `#guard_msgs` and `run_cmd` belong under `test/`. Harness code that needs the library is in `test/`, not
+`LeanNCD/`. *Check:* `check-hygiene.py` rule `library-check`.
+
+**D3. An escape hatch needs a reason in review.** `unseal`, `semireducible`, `unsafe`, `implemented_by`, `extern` each defeat a fence or the kernel; the baseline is empty. *Check:* `check-hygiene.py` rule `escape-hatch`.
+
+**D4. Documentation is code: a stale claim is a bug.** A change that moves a capability boundary value-greps the whole repo for the numbers that moved (`9 accepted`, `== 9`), not just the vocabulary. AGENTS nodes hold
+contract, not narrative (about 150 lines). The sorry census is generated, not written.
+*Why:* about 120 wrong or historical statements were found in comments and AGENTS files (assessment section 11). *Check:* `check-sorry-ledger.py` for sorries; convention otherwise.
+
+## E. Verification
+
+**E1. Every behaviour change ships a pinning fixture, its nearest legal neighbour, and a mutation that fails the fixture.** The mutation bypasses ONE kind of case, not a shared guard (a shared guard makes every mutant look
+killed). *Check:* review; the Direct-path recipe in `slice-plan` section 0.
+
+**E2. A refactor is judged by golden; a behaviour change is a marked recapture in the same commit.** `golden.sh check` must be EMPTY over the 3907 hashes for a behaviour-preserving change. An intended change is
+captured deliberately, with the changed hashes named in the commit. *Check:* `golden/golden.sh`.
+
+**E3. A green `Tests` build is not proof.** The first green run has hidden a pinned-semantics regression. Run golden and the law mutants (`laws-mutants.py`, 11/11) before saying a refactor is behaviour-preserving, and run
+`check-live-manifests.py` when an anchor line moved. *Check:* `full-build.sh`, `golden.sh`, `check-live-manifests.py`, `laws-mutants.py`.
+
+**E4. Measure the premise before building on it.** State what the change assumes, then grep or run it. Several Stage D slices (D1, D3, D4, D6) recorded a corrected premise when it was measured; "looks orthogonal" is
+dangerous. *Check:* convention; the plan records "premise corrected" when it happens.
+
+**E5. A convention violated twice becomes a mechanism, or is accepted in writing.** The gates that exist (hygiene ratchet, golden, build coverage, live manifests, law mutants, sorry ledger, sort fence) each
+came from a measured gap. Do not add a gate without one, and do not leave a twice-violated convention unenforced without saying why. *Check:* this rule is the process.
+
+## F. Reviewer's checklist (ask of every diff)
+
+1. Which decision does this touch, and who owns it? Did it call the owner or add a copy? (A1, A2)
+2. Does it re-derive a classification or compare against a constant? (A3)
+3. Does it add a `| _ =>`, a `getD` default, or a placeholder value? (B3, B4, B6)
+4. Does every new constructor have a producer? Does every new enumeration fail to compile where it is incomplete? (B5, B6)
+5. Does it add an import that points up, or a file nothing reaches? (C1, C2)
+6. Do the comments narrate when or why it changed, rather than what it is? (D1)
+7. Is there a pinning fixture, a nearest legal neighbour and a mutation that fails it? Is golden EMPTY, or the recapture marked? (E1, E2)
+8. Were the AGENTS node and the numbers that moved updated? (D4)
+
+## G. Gaps: rules with no mechanism today
+
+Candidate gates, in order of the damage they would have prevented. Add one only when a measured gap says so (cruft guard).
+
+| Rule | Candidate gate | Measured gap |
+|---|---|---|
+| B6 | a ratcheted count of wildcard arms (`_ =>`) on closed families | not measured |
+| B5 | a producer count per error constructor | E9 deleted 7 + 1 + 1 + 2 by hand |
+| C1 | an import-direction check against a declared layer list | 6 inversions listed in T5 |
+| A2 | a duplicate-block detector over `Eval/Plan` | not measured; T1 lists the known copies |
