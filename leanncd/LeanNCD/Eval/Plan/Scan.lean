@@ -573,8 +573,7 @@ private def scanDtypeAdmitted (kind : LeanNCD.StorageKind) (dt : ScalarDType) : 
     read, or serving as the block's own output through the input-is-output shortcut) and so
     reaches no per-step assignment check. `ScanTest.lean`'s review fixture 9 pins that stronger
     verdict (for binary64), and names `captureDtypeNotAdmitted` directly so the payload shape stays
-    exercised; the constructor is retained on `ScanPlanError` per this repo's closed-family
-    discipline, like every other shipped producer-less constructor.
+    exercised; the constructor is kept on `ScanPlanError` as a placeholder for a future carrier.
 
     **Do not relax or relocate the block checker's storage gate on the belief that this clause
     still catches unread wrong-carrier captures — it does not.** If that gate ever moves, restore a

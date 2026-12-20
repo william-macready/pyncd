@@ -1087,7 +1087,7 @@ private def scanCorpusSplit : Except String (Nat × Nat × Nat) :=
 -- admitted. Two threads closed the former rejections: Thread 4 admitted nonlinear scans, moving
 -- template 2's four ReLU-scan cases from `unsupportedNonlin` to `accepted` (nonlin 4→0); the
 -- max/min-aggregation thread admitted `.max`/`.min`, moving template 5's four tropical-scan cases
--- from `unsupportedAgg` to `accepted` (agg 4→0). So `accepted` went 9→13→17. The sweep
+-- from the (since-deleted) `unsupportedAgg` rejection to `accepted`. So `accepted` went 9→13→17. The sweep
 -- short-circuits on the first parity disagreement, so `accepted=17` also asserts all seventeen match
 -- `evalScheduled` byte-for-byte — including the four tropical scans, whose reduction seeds at `−∞`/
 -- `+∞` while the zero-pad still feeds `0` as a factor value. Per the plan's stop condition, an

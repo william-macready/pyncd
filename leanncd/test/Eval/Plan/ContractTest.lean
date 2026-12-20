@@ -17,9 +17,10 @@ namespace LeanNCD.PlanContract
 open LeanNCD
 
 /-- Wave C's classification of one source construct: accepted into the initial fragment, or
-    rejected under one of §3.2's named categories (matching the `CapabilityError` constructor
-    names in the proposal doc, so a category string here and a `CapabilityError` constructor added
-    later name the same thing). -/
+    rejected under one of §3.2's named categories (the names in the proposal doc). HISTORICAL:
+    several of these strings (`scanNode`, `maskOrPredicate`, `unsupportedAgg`, `booleanOutput`, …)
+    name `CapabilityError` constructors that were later retired; this is the Wave C proposal's
+    matrix, not the current type. -/
 inductive Classification
   | accepted
   | rejected (category : String)

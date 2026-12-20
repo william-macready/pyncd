@@ -8,7 +8,9 @@ import Common.Except
 # Wave C C4 capability preflight tests
 
 One baseline accepted program (`Y[i] := X[i]`) plus rejected cases for every remaining
-`CapabilityError` category (8 top-level rejection categories now): 2 cases for `unsupportedLhsSlot`
+`CapabilityError` category (the constructors `scanNode`, `maskOrPredicate`, `unaryFactor`,
+`unsupportedAgg`, `booleanOutput`, `dynamicShape` and `recurrenceOrCallback` named below were
+deleted by E9; the fixtures that follow are the accepted-case survivors): 2 cases for `unsupportedLhsSlot`
 (`iterAt`/`iterNext` — `.freeNorm` at top level is now ADMITTED, Thread 4, so it is no longer one of
 these rejection cases; see the accepted fixture below instead), 2 for `unsupportedNonlin`
 (pointwise/axiswise, now specifically SCAN-BLOCK cases — Thread 4 admits both at top level too), and
