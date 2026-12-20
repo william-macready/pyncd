@@ -1,10 +1,10 @@
 import Eval.ExplicitF64
 import LeanNCD.Eval.Contract
 import LeanNCD.Eval.SizeInfer   -- `inferAxisSizes`, used directly below (was transitive via `Eval.Shape`)
+import Common.Axes
+import Common.Tensors
 namespace LeanNCD.Eval
-open Std
-private def ax (nm : String) (u : Nat) : AxisSpec := { name := nm, uid := u, kind := .real }
-private def tensorOf (shape : List Nat) (xs : List Float) : DenseTensor := ⟨shape, xs.toArray⟩
+open Std TestCommon
 
 -- W (2×3) · X (3×2) = known 2×2 product.
 -- W = [[1,2,3],[4,5,6]], X = [[1,0],[0,1],[1,1]]  ⇒  W·X = [[4,5],[10,11]]

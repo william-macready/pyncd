@@ -1,6 +1,7 @@
 import LeanNCD.Eval.Entry
 import LeanNCD.Eval.Plan.Adapter32
 import Eval.Plan.ScanCompileTest   -- `scratchSched`: the donor for block-local scan scratch
+import Common.Tensors
 
 /-!
 # Additive collection through the CHECKED plan (slice 1, P2a)
@@ -27,6 +28,7 @@ runs and never narrowed from binary64.
 
 namespace LeanNCD.Eval.Plan.CollectPlanTest
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan Std
+open TestCommon (pinf)
 
 /-! ## Helpers -/
 
@@ -475,7 +477,6 @@ non-neutral writer abstains and is evaluated in the group's sort, so its out-of-
 of a 3-element `A`) pads `-inf` (max) / `+inf` (min), not `0`. Every expected value was observed from
 a run, binary32 bits included. -/
 
-private def pinf : Float := 1.0 / 0.0
 private def pinf32 : Float32 := 1.0 / 0.0
 
 def tmax : TLProgram := tlprog!{

@@ -1,4 +1,5 @@
 import LeanNCD.Eval.Plan.Check
+import Common.Except
 
 /-!
 # S-A Task 3: `checkScatter` and the `checkAssign` destination-shape extraction
@@ -23,19 +24,7 @@ the signature table mutated to agree with it, and asserts `scatterDestExtentMism
 -/
 
 namespace LeanNCD.Eval.Plan.ScatterCheckTest
-open LeanNCD.Eval.Plan
-
-def isOk : Except PlanError CheckedScatterPlan → Bool
-  | .ok _ => true | .error _ => false
-
-def errOf : Except PlanError CheckedScatterPlan → Option PlanError
-  | .ok _ => none | .error e => some e
-
-def assignErrOf : Except PlanError CheckedAssignPlan → Option PlanError
-  | .ok _ => none | .error e => some e
-
-def assignIsOk : Except PlanError CheckedAssignPlan → Bool
-  | .ok _ => true | .error _ => false
+open LeanNCD.Eval.Plan TestCommon
 
 /-! ## `Out[2*i] := X[i]`, `X : [3]` — the reference strided upsample (extent 6) -/
 
@@ -60,8 +49,8 @@ def upScatter : ScatterPlan :=
    destination signature (`#[6]`) against the compute half's own `outputShape` (`#[3]`) and rejects —
    this is the trap that makes the parameter load-bearing rather than cosmetic. With `some #[6]` the
    same call succeeds, and every other clause is checked unchanged. -/
-#guard assignErrOf (checkAssign upSigs upCompute) == some (.destinationShapeMismatch #[3] #[6])
-#guard assignIsOk (checkAssign upSigs upCompute (some #[6]))
+#guard errOf (checkAssign upSigs upCompute) == some (.destinationShapeMismatch #[3] #[6])
+#guard isOk (checkAssign upSigs upCompute (some #[6]))
 
 /- Acceptance 1: the strided upsample. `outExtent` gives `6`, while max-coordinate + 1 and the
    forbidden memory-sufficient bound both give `5` for this placement map. This is the case the

@@ -1,6 +1,7 @@
 -- leanncd/test/Eval/Plan/EvalPlanTest.lean
 import LeanNCD.Eval.Plan.EvalPlan
 import Eval.Plan.ScanTest
+import Common.Except
 
 /-!
 # Wave F F3 Task 4: outer-graph `checkPlan`/`runDensePlan` scan integration tests
@@ -24,13 +25,7 @@ double-wrapped through `.assign`/`nodeError`).
 
 namespace LeanNCD.Eval.Plan.EvalPlanTest
 open LeanNCD.Eval.Plan
-open LeanNCD.Eval.Plan.ScanTest
-
-def isOk : Except PlanStepError CheckedEvalPlan → Bool
-  | .ok _ => true | .error _ => false
-
-def errOf : Except PlanStepError CheckedEvalPlan → Option PlanStepError
-  | .ok _ => none | .error e => some e
+open LeanNCD.Eval.Plan.ScanTest TestCommon
 
 /-! ## Outer graph: `linearScan` (Task 3) as one `.scan` node, plus a plain `.assign` node reading
 its output. -/

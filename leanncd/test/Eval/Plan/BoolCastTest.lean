@@ -3,6 +3,7 @@ import LeanNCD.Eval.Plan.Compile
 import LeanNCD.Eval.Plan.Adapter
 import LeanNCD.Eval.Plan.Adapter32
 import Eval.ExplicitF64
+import Common.Tensors
 
 /-!
 # S3b T5 — the bool -> tropical READ CAST, in both backends
@@ -21,8 +22,8 @@ parity), `Scatter32OracleTest` (the binary32 run), `ScatterDenseTest` fixture 8 
 
 namespace LeanNCD.Eval.Plan.BoolCastTest
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan LeanNCD.Eval.ExplicitF64 Std
+open TestCommon (negInf)
 
-def negInf : Float := -1.0 / 0.0
 def posInf : Float := 1.0 / 0.0
 
 /-- Named inputs: name, shape, row-major data. -/

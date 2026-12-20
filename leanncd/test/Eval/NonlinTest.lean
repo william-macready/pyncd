@@ -1,8 +1,8 @@
 import LeanNCD.Eval.Nonlin
+import Common.Axes
 namespace LeanNCD.Eval
-open Std
+open Std TestCommon
 private def t1 (xs : List Float) : DenseTensor := ⟨[xs.length], xs.toArray⟩
-private def ax (nm : String) (u : Nat) : AxisSpec := { name := nm, uid := u, kind := .real }
 -- relu:
 #guard DenseTensor.approxEq (reluT (t1 [-1, 2, -3, 4])) (t1 [0, 2, 0, 4])
 -- softmax of a single row sums to 1 (axisPos 0, all-included):

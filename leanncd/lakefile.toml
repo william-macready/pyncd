@@ -25,7 +25,8 @@ name = "LeanNCD"
 [[lean_lib]]
 name = "Tests"
 srcDir = "test"
-globs = ["Base.NumericTest",
+globs = ["Common.Axes", "Common.Tensors", "Common.Except",
+         "Base.NumericTest",
          "Exec.UidTest",
          "DSL.SizeExprTest", "DSL.AstTest", "DSL.TraverseAxesSpike", "DSL.TraverseAxesEquiv", "DSL.SyntaxTest", "DSL.ParseLayer1Test",
          "DSL.ParseLayer34Test", "DSL.ParseNaryTest", "DSL.ParseProgramTest",

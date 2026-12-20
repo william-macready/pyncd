@@ -1,6 +1,8 @@
 import LeanNCD.Eval.Gather
+import Common.Tensors
 namespace LeanNCD.Eval
 open Std
+open TestCommon (negInf)
 private def ax (u : Nat) : AxisSpec := { name := "x", uid := u, kind := .real }
 private def coordOf (ps : List (Nat × Int)) : HashMap UID Int := ps.foldl (fun m (u,v) => m.insert u v) {}
 -- evalIdx:
@@ -25,7 +27,6 @@ run_cmd do
 -- factor is 1_K / 0_K, and an out-of-range read UNDER a `.unaryFn` is 0_K too in a tropical sort (the
 -- function is not applied) but `f(0.0)` in a real/bool sort. Each max-plus row has a min-plus duality twin; the real/bool rows (0.0, 1.0) are the unchanged
 -- accept-neighbours (they are the existing rows above, which now pass the real/bool constants).
-private def negInf : Float := -1.0 / 0.0
 private def posInf : Float := 1.0 / 0.0
 private def okIs (r : Except EvalError Float) (x : Float) : Bool :=
   match r with | .ok v => v == x | .error _ => false

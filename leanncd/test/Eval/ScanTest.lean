@@ -3,10 +3,10 @@ import LeanNCD.Eval.Scan
 import LeanNCD.Eval.Eval   -- `evalPlain`, exercised directly by the f32 entry-guard fixtures below
 import LeanNCD.Eval.Plan.Compile   -- `prepareEvalPlan`, for the F3-a (g) reference-vs-checked bit fixture
 import LeanNCD.Eval.Plan.Adapter   -- `runPreparedDense`, same
+import Common.Axes
+import Common.Tensors
 namespace LeanNCD.Eval
-open Std
-private def ax (nm : String) (u : Nat) : AxisSpec := { name := nm, uid := u, kind := .real }
-private def tensorOf (shape : List Nat) (xs : List Float) : DenseTensor := ⟨shape, xs.toArray⟩
+open Std TestCommon
 
 -- helpers of the reference-alignment structural-rejection fixtures at the end of this file
 private def raRhs (nm : String) (idx : List IdxExpr) : RHSExpr :=

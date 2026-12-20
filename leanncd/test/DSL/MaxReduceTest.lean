@@ -3,6 +3,8 @@ import LeanNCD.DSL.Syntax
 import LeanNCD.DSL.Pipeline.Structural
 import LeanNCD.Eval.Contract
 import LeanNCD.Eval.SizeInfer   -- `inferAxisSizes`, used directly below (was transitive via `Eval.Shape`)
+import Common.Axes
+import Common.Tensors
 
 namespace LeanNCD
 open Lean Elab Std
@@ -53,12 +55,9 @@ end LeanNCD
 -- ---------------------------------------------------------------------------
 
 namespace LeanNCD.Eval
-open Std
+open Std TestCommon
 
-private def ax (nm : String) (u : Nat) : AxisSpec := { name := nm, uid := u, kind := .real }
-private def tensorOf (shape : List Nat) (xs : List Float) : DenseTensor := ⟨shape, xs.toArray⟩
 private def floatMax (a b : Float) : Float := Max.max a b
-private def negInf : Float := -1.0 / 0.0
 
 -- Basic max-pool: C[i] := maxreduce(A[i,k])
 -- A = [[3,1,4],[1,5,9]] (2×3). max over k: [4, 9]

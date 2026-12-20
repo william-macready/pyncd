@@ -1,5 +1,6 @@
 import Eval.ExplicitF64
 import LeanNCD.Eval.Entry
+import Common.Tensors
 /-!
 # End-to-end evaluation examples (Milestone I integration test)
 
@@ -16,9 +17,7 @@ examples (L=1 unrolled flat; the same layer as a multi-layer scan with per-step
 intermediates routed into the recurrence).
 -/
 namespace LeanNCD.Eval
-open Std
-
-private def tensorOf (shape : List Nat) (xs : List Float) : DenseTensor := ⟨shape, xs.toArray⟩
+open Std TestCommon
 
 /- 1. Matmul `Y[i,j] := W[i,k]·X[k,j]` — W (2×3), X (3×2) ⇒ known 2×2. -/
 run_cmd do
