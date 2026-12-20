@@ -32,9 +32,9 @@ input signature contradicting the source declaration (`inputSignature.dtypeMisma
 directions), an external input's validated dtype carried into the checked plan rather than
 hard-coded, and `PreparedPlan.materializedSignatures`'s repeated-name, per-slot dtype ordering.
 The whole-branch review adds that accessor's failure side: `materializedSignatures` is
-`Except PlanError`-valued, and two hand-built `PreparedPlan`s (a leading and a trailing slot
-outside `plan.raw.tensorSigs`) pin the exact `slotOutOfRange` it must raise instead of
-defaulting to a scalar `f64` signature.
+`Except PlanError`-valued, and two `PreparedPlan.ofParts` refusals (a leading and a trailing slot
+outside `plan.raw.tensorSigs`) pin the exact `slotOutOfRange` raised instead of defaulting to a
+scalar `f64` signature.
 -/
 
 namespace LeanNCD.Eval.Plan.CompileTest

@@ -81,7 +81,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: test/Eval/Plan/ExecutableTest.lean:1690:0: Expression"
+   "error: test/Eval/Plan/ExecutableTest.lean:1696:0: Expression"
   ]
  }
 ]

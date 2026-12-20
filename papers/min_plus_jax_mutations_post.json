@@ -9,8 +9,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2248:0: Expression",
-      "ExecutableTest.lean:2273:0: Expression"
+      "ExecutableTest.lean:2254:0: Expression",
+      "ExecutableTest.lean:2279:0: Expression"
     ]
   },
   {
@@ -23,8 +23,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2136:0: Expression",
-      "ExecutableTest.lean:2137:0: Expression"
+      "ExecutableTest.lean:2142:0: Expression",
+      "ExecutableTest.lean:2143:0: Expression"
     ]
   },
   {
@@ -114,11 +114,11 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2232:0: Expression",
-      "ExecutableTest.lean:2233:0: Expression",
-      "ExecutableTest.lean:2241:0: Expression",
-      "ExecutableTest.lean:2242:0: Expression",
-      "ExecutableTest.lean:2273:0: Expression"
+      "ExecutableTest.lean:2238:0: Expression",
+      "ExecutableTest.lean:2239:0: Expression",
+      "ExecutableTest.lean:2247:0: Expression",
+      "ExecutableTest.lean:2248:0: Expression",
+      "ExecutableTest.lean:2279:0: Expression"
     ]
   },
   {
@@ -137,11 +137,11 @@
       "ExecutableTest.lean:666:0: Expression",
       "ExecutableTest.lean:668:0: Expression",
       "ExecutableTest.lean:1273:0: Expression",
-      "ExecutableTest.lean:1690:0: Expression",
-      "ExecutableTest.lean:1741:0: Expression",
-      "ExecutableTest.lean:1743:0: Expression",
-      "ExecutableTest.lean:2027:0: Expression",
-      "ExecutableTest.lean:2089:0: Expression"
+      "ExecutableTest.lean:1696:0: Expression",
+      "ExecutableTest.lean:1747:0: Expression",
+      "ExecutableTest.lean:1749:0: Expression",
+      "ExecutableTest.lean:2033:0: Expression",
+      "ExecutableTest.lean:2095:0: Expression"
     ]
   },
   {
@@ -154,8 +154,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2136:0: Expression",
-      "ExecutableTest.lean:2137:0: Expression"
+      "ExecutableTest.lean:2142:0: Expression",
+      "ExecutableTest.lean:2143:0: Expression"
     ]
   },
   {
@@ -236,11 +236,11 @@
       "JaxEmit"
     ],
     "expect": [
-      "ExecutableTest.lean:1690:0: Expression",
-      "ExecutableTest.lean:1741:0: Expression",
-      "ExecutableTest.lean:1743:0: Expression",
-      "ExecutableTest.lean:1751:0: Expression",
-      "ExecutableTest.lean:1777:0: Expression",
+      "ExecutableTest.lean:1696:0: Expression",
+      "ExecutableTest.lean:1747:0: Expression",
+      "ExecutableTest.lean:1749:0: Expression",
+      "ExecutableTest.lean:1757:0: Expression",
+      "ExecutableTest.lean:1783:0: Expression",
       "EvalPlanCodegenTest.lean:1799:0: Expression"
     ]
   },

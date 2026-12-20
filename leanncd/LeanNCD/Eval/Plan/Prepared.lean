@@ -218,6 +218,10 @@ def checkPartsBindings (plan : CheckedEvalPlan) (bindings : PlanBindings) :
     throw (.publicationSlots expected actual)
   return { requiredInputs, materializedBindings := bindings.materializedNames }
 
+/-- `checkPartsBindings` on a built `PreparedPlan`: the consumers (`pack`, `unpack`, the JAX gate)
+    still call it for the `CheckedPreparedBindings` view, which `PreparedPlan.ofParts` discards.
+    It cannot fail for a `PreparedPlan` (construction already ran it); keeping the redundant check
+    is deliberate and its removal is parked. -/
 def checkPreparedBindings (source : PreparedPlan) :
     Except PreparedBindingsError CheckedPreparedBindings :=
   checkPartsBindings source.plan source.bindings

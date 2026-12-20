@@ -1572,9 +1572,15 @@ def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutable
       | _, _ => none
     | _, _, _ => none
 
--- The malformed bindings never reach a candidate: `ofParts` refuses them (the located cause is
--- pinned by `mixedVerdict` above).
-#guard (mixedCandidateWith #[{ name := "y", slot := 99 }]).isNone
+-- The malformed bindings never reach a candidate: `ofParts` refuses them with the located cause
+-- (asserted directly, so a builder failing for any OTHER reason cannot satisfy it).
+#guard match checkPlan mixedRaw, checkBindings #[0] #[{ name := "x", slot := 0 }] with
+  | .ok checkedPlan, .ok requiredInputs =>
+      match PreparedPlan.ofParts checkedPlan
+          { requiredInputs, materializedNames := #[{ name := "y", slot := 99 }] } [] with
+      | .error (.materializedSlot (.slotOutOfRange 99 3)) => true
+      | _ => false
+  | _, _ => false
 
 -- The same builder with the plan's own bindings satisfies the WHOLE proposition — so the guard
 -- above is about the bindings, not about some other part of the fixture.

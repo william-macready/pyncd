@@ -139,9 +139,10 @@ run_cmd do
 -- CHECKED PLAN must fail loud at EXECUTION, not publish a fabricated empty tensor — and the store
 -- `unpack` accepts is the checked plan's own, not whatever the caller supplies (round 4). ──
 --
--- `PreparedPlan`/`PlanBindings` have public constructors (Check 5 above already builds one by
--- struct update), so a `materializedNames` entry naming an out-of-range slot is constructible even
--- though `prepareEvalPlan` cannot emit one. `PreparedPlan.materializedSignatures` has reported that
+-- (Since D5, `PreparedPlan.ofParts` refuses a `materializedNames` entry naming an out-of-range slot
+-- at construction, so the execution-time hole this check once closed can no longer be reached
+-- through a `PreparedPlan`; the history below is why `unpack` still validates.)
+-- `PreparedPlan.materializedSignatures` has reported that
 -- as `PlanError.slotOutOfRange` since the previous review round (`CompileTest`'s own fixtures), but
 -- `unpack` — the EXECUTION half of the same binding list — silently substituted
 -- `{ shape := [], data := #[] }` and inserted it under the binding's name, so the metadata boundary

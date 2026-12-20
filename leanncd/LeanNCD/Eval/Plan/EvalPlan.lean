@@ -397,7 +397,7 @@ def PlanCompileCause.renameScratch (own : String → String) : PlanCompileCause 
   | .scan c           => .scan (c.renameScratch own)
   | .invalidPlan c    => .invalidPlan c
   | .bindings c       => .bindings (c.renameScratch own)
-  | .preparedBindings c => .preparedBindings c
+  | .preparedBindings c => .preparedBindings c -- identity: unreachable, `ofParts` validates the compiler's own sidecar
   | .nonlin c         => .nonlin (c.renameScratch own)
   | .sourceInvariant c => .sourceInvariant c
 

@@ -67,17 +67,14 @@ def firstDefinedInput? {α : Type} (bindings : PlanBindings) (env : NamedDenseEn
 /-- Resolve every input slot `runDensePlan` needs, in `raw.inputSlots` order, by NAME through
     `requiredInputs` — never by array position. `requiredInputs : RequiredBindings` is already
     checked (`checkBindings`, `Compile.lean`) to be a name-unique permutation onto
-    `RequiredBindings`' OWN stored `inputSlots` field — NOT, by anything the type enforces, onto
-    this particular `PreparedPlan`'s `raw.inputSlots`. The two agree for every plan
-    `prepareEvalPlan` produces because it is the sole real producer and builds both from the same
-    `inputSlotsAcc`; that is producer discipline, not a guarantee `PlanBindings`/`PreparedPlan`'s
-    public constructors close off. So `pack` builds the `slot → name` map directly from
-    `requiredInputs` and trusts the invariant instead of re-deriving it — the same way
-    `runDensePlan` (`EvalPlan.lean`) and `runDenseAssignAt` (`Dense.lean`) trust `checkPlan`'s
-    invariants rather than re-validating them. If that invariant were ever broken (a hand-built `PreparedPlan` pairing a
-    validly-checked `RequiredBindings` against a mismatched `raw.inputSlots`), `pack` fails loud
-    with a `.missingEnvBinding` diagnostic naming the unmatched slot, rather than resolving a bogus
-    empty-string name into `env`. What's left to check here is genuinely about the caller-supplied
+    `RequiredBindings`' OWN stored `inputSlots` field — not, by its type alone, onto this
+    particular `PreparedPlan`'s `raw.inputSlots`. `PreparedPlan.ofParts`, the only way to build a
+    `PreparedPlan`, closes that gap: it checks `requiredInputs` against the plan's own
+    `raw.inputSlots`. So `pack` builds the `slot → name` map directly from `requiredInputs` and
+    trusts the invariant instead of re-deriving it — the same way `runDensePlan` (`EvalPlan.lean`)
+    and `runDenseAssignAt` (`Dense.lean`) trust `checkPlan`'s invariants rather than re-validating
+    them. The `.missingEnvBinding` diagnostic naming the unmatched slot is defence in depth: it
+    keeps a mismatch from resolving a bogus empty-string name into `env`. What's left to check here is genuinely about the caller-supplied
     `env`, not about `requiredInputs`' own shape: resolving each name against `env` and validating
     shape/storage against `raw.tensorSigs[slot]` — the same value checks `runDensePlan`'s own
     per-input validation performs, reproduced here (not literally shared, since that helper is
@@ -103,16 +100,12 @@ def packBodyOf {α : Type} [StorageCarrier α] (plan : PreparedPlan)
     checked.requiredInputs.bindings.foldl (fun acc b => acc.insert b.slot b.name) {}
   let mut out : Array (DenseTensorOf α) := #[]
   for slot in raw.inputSlots do
-    -- `slotName` has an entry for every slot in `raw.inputSlots` FOR EVERY `PreparedPlan`
-    -- `prepareEvalPlan` PRODUCES: `checkBindings` established `requiredInputs.bindings` is a
-    -- name-unique permutation onto `requiredInputs`'s OWN stored `inputSlots` field, and
-    -- `prepareEvalPlan` (the sole real producer) builds that field from the very same
-    -- `inputSlotsAcc` it uses, unchanged, as this plan's `raw.inputSlots` — so for
-    -- `prepareEvalPlan`'s output the two agree and `slotName` always has an entry here. That
-    -- agreement is producer discipline, not something the type enforces: nothing here stops a
-    -- hand-built `PreparedPlan` from pairing a validly-checked `requiredInputs` against a
-    -- different `raw.inputSlots`, in which case the slot genuinely has no bound name — handled
-    -- below as a loud `missingEnvBinding` failure rather than a silent `""` lookup key.
+    -- `slotName` has an entry for every slot in `raw.inputSlots` FOR EVERY `PreparedPlan`:
+    -- `checkBindings` established `requiredInputs.bindings` is a name-unique permutation onto
+    -- `requiredInputs`'s OWN stored `inputSlots` field, and `PreparedPlan.ofParts` (the only
+    -- builder) checked that field against this plan's `raw.inputSlots`. A slot with no bound name
+    -- is therefore unreachable; it stays a loud `missingEnvBinding` failure rather than a silent
+    -- `""` lookup key (defence in depth).
     let name ← match slotName[slot]? with
       | some nm => pure nm
       | none => throw (.missingEnvBinding s!"<no binding for slot {slot}>")
