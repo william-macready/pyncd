@@ -17,9 +17,9 @@ surface syntax at all (`elabTLLHSSlot` parses no negative placement coefficient 
 tropical unwritten-cell pin asserts a value the reference evaluator provably CANNOT produce — see
 its own comment.
 
-Same discipline as `KernelDenseTest` for the value fixtures and as `ScatterCheckTest` for the error
-one: the collision fixture asserts the exact `PositionalInputError` constructor AND payload, so a
-worker that detects a collision but cannot name both conflicting source coordinates fails here.
+Same discipline as `KernelDenseTest` for the value fixtures: the collision fixture asserts the
+exact folded value (colliding writes combine with the algebra's `reduceOp`; there is no collision
+error), so a worker that rejects or overwrites on collision fails here.
 
 The pins after the six fixtures cover the cells that are not plain value fixtures: the out-of-range
 placement and the two `.toNat` extent degeneracies (all REJECTED at check time since B6, formerly
