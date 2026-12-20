@@ -299,28 +299,32 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
   let checkedNodes ← checkStepGraph n raw.inputSlots PlanStepError.assign nodes
   return CheckedEvalPlan.mk raw checkedNodes storageKind
 
-/-- Execute a checked graph over positional Dense inputs. Generalizes `runDensePlan` (previously in
-    `Dense.lean`): a `.assign` node uses `runDenseAssign` exactly as before; a `.scan` node uses
-    `runDenseScan` and writes every one of its state destinations into the store; a
-    `.pointwise`/`.axiswise` node (Thread 4) uses `runDensePointwise`/`runDenseAxiswise`
-    respectively, reading its one source slot and writing its one destination slot; a `.scatter`
-    node (S-A) uses `runDenseScatter` and writes its one destination slot — which is the nested
+/-- Execute a checked graph over positional Dense inputs of carrier `α` (`Float` is `runDensePlan`,
+    `Float32` is `runDensePlan32`). Generalizes `runDensePlan` (previously in `Dense.lean`): a
+    `.assign` node uses `runDenseAssignOf`; a `.scan` node uses `runDenseScanOf` and writes every
+    one of its state destinations into the store; a `.pointwise`/`.axiswise` node (Thread 4) uses
+    `runDensePointwiseOf`/`runDenseAxiswiseOf` respectively, reading its one source slot and writing
+    its one destination slot; a `.scatter` node (S-A) uses `runDenseScatterOf` and writes its one
+    destination slot — which is the nested
     compute plan's own `destinationSlot`, exactly as `PlanStep.destinationSlots` derives it, since
     A-nesting carries no second destination field. Only the SHAPE of what lands there differs from
     an assignment's (`ScatterPlan.destShape`, which `runDenseScatter` returns). -/
-def runDensePlan (c : CheckedEvalPlan) (inputs : Array DenseTensor) :
-    Except PositionalInputError (Array DenseTensor) := do
-  -- The graph-level sibling of `runDenseAssignAt`'s guard, and for the same reason: this worker's
-  -- store is `Array DenseTensor` (binary64), so a `.float32` checked plan must be refused here,
-  -- BEFORE arity, before any input's shape is looked at, and before any input is read.
-  unless c.storageKind == .float64 do
-    throw (.storageKindMismatch .float64 c.storageKind)
+def runDensePlanOf {α : Type} [ops : Carrier α] (c : CheckedEvalPlan)
+    (inputs : Array (DenseTensorOf α)) :
+    Except PositionalInputError (Array (DenseTensorOf α)) := do
+  -- The graph-level sibling of `runDenseAssignAtOf`'s guard, and for the same reason: this worker's
+  -- store is `Array (DenseTensorOf α)`, so a checked plan of the other precision must be refused
+  -- here, BEFORE arity, before any input's shape is looked at, and before any input is read. A
+  -- binary64 plan executed over `Float32` (or the reverse) would answer one precision's question
+  -- in the other.
+  unless c.storageKind == ops.kind do
+    throw (.storageKindMismatch ops.kind c.storageKind)
   let raw := c.raw
   unless inputs.size == raw.inputSlots.size do
     throw (.arityMismatch raw.inputSlots.size inputs.size)
   let n := raw.tensorSigs.size
-  let placeholder : DenseTensor := { shape := [], data := #[] }
-  let mut store : Array DenseTensor := Array.replicate n placeholder
+  let placeholder : DenseTensorOf α := { shape := [], data := #[] }
+  let mut store : Array (DenseTensorOf α) := Array.replicate n placeholder
   for h : i in [0 : raw.inputSlots.size] do
     let slot := raw.inputSlots[i]
     let t := inputs[i]!
@@ -329,14 +333,19 @@ def runDensePlan (c : CheckedEvalPlan) (inputs : Array DenseTensor) :
     store := store.set! slot t
   for node in c.checkedNodes do
     match node with
-    | .assign c => store := store.set! c.plan.destinationSlot (← runDenseAssign c store)
-    | .scatter c => store := store.set! c.plan.compute.destinationSlot (← runDenseScatter c store)
-    | .scan c => store ← runDenseScan raw.tensorSigs c store
+    | .assign c => store := store.set! c.plan.destinationSlot (← runDenseAssignOf c store)
+    | .scatter c => store := store.set! c.plan.compute.destinationSlot (← runDenseScatterOf c store)
+    | .scan c => store ← runDenseScanOf raw.tensorSigs c store
     | .pointwise c =>
-        store := store.set! c.raw.destinationSlot (← runDensePointwise c store)
+        store := store.set! c.raw.destinationSlot (← runDensePointwiseOf c store)
     | .axiswise c =>
-        store := store.set! c.raw.destinationSlot (← runDenseAxiswise c store)
+        store := store.set! c.raw.destinationSlot (← runDenseAxiswiseOf c store)
   return store
+
+/-- The binary64 graph door, `Float`; the storage-kind guard is the one in `runDensePlanOf`. -/
+def runDensePlan (c : CheckedEvalPlan) (inputs : Array DenseTensor) :
+    Except PositionalInputError (Array DenseTensor) :=
+  runDensePlanOf c inputs
 
 /-- §5.5's sketch, verified as-is. Relocated from `Error.lean` (see that file's note): `invalidPlan`'s
     payload is `PlanStepError`, defined just above, which needs `ScanPlanError` (`Scan.lean`) — one

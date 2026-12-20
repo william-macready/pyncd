@@ -281,7 +281,7 @@ inductive UnaryDomainOp
     (`log`/`sqrt`/`recip` fail loud; `exp`/`sin`/`cos` are total). Both evaluators call this and wrap
     the returned `UnaryDomainOp` into their own error channel — the reference `applyUnaryFn` below
     re-attaches its `EvalContext` (`EvalError.unaryDomain`), the checked-plan `gatherFactorWith`
-    (`Eval/Plan/Dense.lean`, through the binary64 `floatOps.applyUnary`) attaches a positional slot
+    (`Eval/Plan/Carrier.lean`, through the binary64 `instCarrierFloat.applyUnary`) attaches a positional slot
     (`PositionalInputError.unaryDomain`). Adding a future unary operator is one `UnaryOp`
     constructor and one arm in EACH of this function and its native binary32 sibling below
     (`UnaryOp.applyChecked32`, same domain predicates); both evaluators then inherit it and parity
@@ -320,7 +320,7 @@ silently DROP a NaN that is the second argument (`max 1 NaN = 1`) but keep it as
 (`max NaN 1 = NaN`). The tropical ⊕ and the `ScalarBinOp.max`/`.min` of both backends are instead
 NaN-propagating — any NaN operand gives NaN, in either argument order — so a NaN never vanishes
 from a reduction depending on where it sits in the fold. These four helpers are the single home of
-that rule: the reference `Combine` (`Eval/Contract.lean`) and the checked plan's `floatOps`/`float32Ops`
+that rule: the reference `Combine` (`Eval/Contract.lean`) and the checked plan's `instCarrierFloat`/`instCarrierFloat32`
 (`Eval/Plan/Dense.lean`) both import this file, so neither layer defines its own copy. -/
 
 /-- NaN-propagating binary64 `max`: a NaN in either argument is the result. -/

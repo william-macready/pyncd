@@ -77,7 +77,7 @@ inductive PlanError
       not shift it down), matching every other per-factor locator in this family. RETAINED
       PRODUCER-LESS as of the f32 slice's Task 2: `checkAssignF32` (`Check.lean`) admitted binary32
       unary math end to end (native `Float32.log`/`exp`/`sqrt`/`recip`/`sin`/`cos` through
-      `float32Ops.applyUnary`, `Dense.lean`), so no current carrier lacks an inline-unary
+      `instCarrierFloat32.applyUnary`, `Carrier.lean`), so no current carrier lacks an inline-unary
       implementation. Kept for a FUTURE carrier that genuinely has none — the same discipline every
       other producer-less constructor in this file follows (§9.2) — rather than deleted, which would
       be a semantic version change. Carries the DTYPE rather than the storage kind: it is the
@@ -152,9 +152,9 @@ inductive PositionalInputError
   /-- The BINARY32 sibling of `unaryDomain`: a checked binary32 read's inline unary factor rejected
       the value it gathered. `valueBits` is a `UInt32` `Float32.toBits` payload — a binary32 fact,
       never widened — and `slot` is the read's positional source slot, matching `unaryDomain`'s own
-      locator. The only producer is the `Float32` scalar kernel's unary callback (`Dense.lean`,
+      locator. The only producer is the `Float32` carrier's unary callback (`Carrier.lean`,
       f32 slice Task 2), which delegates to `UnaryOp.applyChecked32` (`Eval/Error.lean`) exactly as
-      `floatOps.applyUnary` delegates to `UnaryOp.applyChecked` for this constructor's binary64
+      `instCarrierFloat.applyUnary` delegates to `UnaryOp.applyChecked` for this constructor's binary64
       sibling. -/
   | unaryDomain32   (op : UnaryDomainOp) (valueBits : UInt32) (slot : TensorSlot)
   -- A positional Iverson predicate leaf's coefficient width disagrees with the term's iteration
@@ -205,10 +205,10 @@ inductive PositionalInputError
   /-- A carrier whose scalar runtime has NO implementation of inline unary math was asked to apply
       one. `kind` is that carrier, `op` the requested operation, `slot` the read's source slot.
 
-      RETAINED PRODUCER-LESS as of the f32 slice's Task 2: `float32Ops.applyUnary` (`Dense.lean`)
+      RETAINED PRODUCER-LESS as of the f32 slice's Task 2: `instCarrierFloat32.applyUnary` (`Carrier.lean`)
       now delegates to `UnaryOp.applyChecked32` and applies native binary32
       `log`/`exp`/`sqrt`/`recip`/`sin`/`cos` for real, so the `Float32` carrier — this constructor's
-      only prior producer — no longer refuses unconditionally. It exists because the kernel seam's
+      only prior producer — no longer refuses unconditionally. It exists because the carrier seam's
       unary member is FALLIBLE rather than total — a carrier without inline unary math at all must
       be able to say so, instead of being forced to invent an answer or to route the value through
       the binary64 helper, which would be false to that carrier's own precision — and is kept for a

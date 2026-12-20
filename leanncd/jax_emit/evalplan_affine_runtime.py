@@ -546,7 +546,7 @@ def _exec_node(
 
 # --- Scan (`lax.scan`) ------------------------------------------------------------------------------------
 #
-# One scan record = several state tensors. Mirrors `runDenseScanWith`: states start at zeros; the base
+# One scan record = several state tensors. Mirrors `runDenseScanOf`: states start at zeros; the base
 # block runs once and its writes place into the states; then for r = 0 .. T-1 the step block runs on the
 # PRE-step states (the scan carry) and its writes place into a copy of the carry, which is the next carry.
 

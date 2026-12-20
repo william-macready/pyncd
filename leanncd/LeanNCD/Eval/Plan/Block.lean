@@ -309,17 +309,11 @@ def checkPlanBlockF32 (block : RawPlanBlock) : Except BlockError CheckedPlanBloc
     `runDenseAssignAt`/`runDensePointwise`/`runDenseAxiswise` — exactly as `runDensePlan` does for
     the outer graph; this is the only place a local block step is evaluated. No Dense math is
     defined here, only the wiring to workers `Dense.lean` and `Nonlin.lean` already provide. -/
-private def runDenseBlockWith {α : Type}
-    (assignAt : CheckedAssignPlan → List Int → Array (DenseTensorOf α) →
-      Except PositionalInputError (DenseTensorOf α))
-    (pointwise : CheckedPointwisePlan → Array (DenseTensorOf α) →
-      Except PositionalInputError (DenseTensorOf α))
-    (axiswise : CheckedAxiswisePlan → List Int → Array (DenseTensorOf α) →
-      Except PositionalInputError (DenseTensorOf α))
-    (scatterAt : CheckedScatterPlan → List Int → Array (DenseTensorOf α) →
-      Except PositionalInputError (DenseTensorOf α))
+def runDenseBlockOf {α : Type} [ops : Carrier α]
     (c : CheckedPlanBlock) (ctx : List Int) (inputs : Array (DenseTensorOf α)) :
     Except PositionalInputError (Array (DenseTensorOf α)) := do
+  unless c.storageKind == ops.kind do
+    throw (.storageKindMismatch ops.kind c.storageKind)
   let raw := c.raw
   unless inputs.size == raw.inputs.size do
     throw (.arityMismatch raw.inputs.size inputs.size)
@@ -335,31 +329,25 @@ private def runDenseBlockWith {α : Type}
   for node in c.checkedNodes do
     match node with
     | .assign a =>
-        store := store.set! a.plan.destinationSlot (← assignAt a ctx store)
+        store := store.set! a.plan.destinationSlot (← runDenseAssignAtOf a ctx store)
     | .pointwise p =>
-        store := store.set! p.raw.destinationSlot (← pointwise p store)
+        store := store.set! p.raw.destinationSlot (← runDensePointwiseOf p store)
     | .axiswise a =>
-        store := store.set! a.raw.destinationSlot (← axiswise a ctx store)
+        store := store.set! a.raw.destinationSlot (← runDenseAxiswiseAtOf a ctx store)
     | .scatter s =>
         -- the top-level scatter worker at this step's context; it rebuilds the destination from
         -- the identity on every call, so nothing carries across steps.
-        store := store.set! s.plan.compute.destinationSlot (← scatterAt s ctx store)
+        store := store.set! s.plan.compute.destinationSlot (← runDenseScatterAtOf s ctx store)
   return store
 
+/-- The binary64 block door, `Float`; the storage-kind guard is the one in `runDenseBlockOf`. -/
 def runDenseBlock (c : CheckedPlanBlock) (ctx : List Int) (inputs : Array DenseTensor) :
-    Except PositionalInputError (Array DenseTensor) := do
-  unless c.storageKind == .float64 do
-    throw (.storageKindMismatch .float64 c.storageKind)
-  runDenseBlockWith runDenseAssignAt runDensePointwise runDenseAxiswiseAt runDenseScatterAt c ctx
-    inputs
+    Except PositionalInputError (Array DenseTensor) :=
+  runDenseBlockOf c ctx inputs
 
-/-- Execute one checked BINARY32 block: the same wiring as `runDenseBlock`, dispatching to the
-    native binary32 workers. Storage-kind guard first. -/
+/-- The binary32 block door, `Float32`, native throughout. -/
 def runDenseBlock32 (c : CheckedPlanBlock) (ctx : List Int) (inputs : Array DenseTensor32) :
-    Except PositionalInputError (Array DenseTensor32) := do
-  unless c.storageKind == .float32 do
-    throw (.storageKindMismatch .float32 c.storageKind)
-  runDenseBlockWith runDenseAssignAt32 runDensePointwise32 runDenseAxiswiseAt32 runDenseScatterAt32 c
-    ctx inputs
+    Except PositionalInputError (Array DenseTensor32) :=
+  runDenseBlockOf c ctx inputs
 
 end LeanNCD.Eval.Plan

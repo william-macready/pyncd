@@ -804,7 +804,7 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     starts every state at `0`, including when its block nodes are `max_plus` (the gate admits `.zero`
     states under every profile, so such a scan is legal and must run, not be refused).
 
-    Semantics the runtime mirrors (`runDenseScanWith`): states start at `0`, except a `"neg_inf"` state (max-plus's start, `TropicalDir.initValue`)
+    Semantics the runtime mirrors (`runDenseScanOf`): states start at `0`, except a `"neg_inf"` state (max-plus's start, `TropicalDir.initValue`)
     at `-inf` and a `"pos_inf"` state (min-plus's) at `+inf` (the identities of the ordered max/min, as `0` is of the real sum); the base block runs once
     (no context) and each base write places its output tensor at `index` (one entry per output
     coordinate, `allCoords` order); then for `r = 0 .. T-1` the step block runs on the PRE-step

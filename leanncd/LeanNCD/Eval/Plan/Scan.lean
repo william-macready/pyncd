@@ -1001,11 +1001,11 @@ private def commitWrite {α : Type} (zero : α) (target : DenseTensorOf α) (w :
     built at exactly `raw.tensorSigs.size` and handed here unchanged) and the signature tie above:
     a differently-sized store is evidence the caller built it against a different table, which is
     the same lie the tie rejects. -/
-private def runDenseScanWith {α : Type} (zero negInf posInf : α)
-    (runBlock : CheckedPlanBlock → List Int → Array (DenseTensorOf α) →
-      Except PositionalInputError (Array (DenseTensorOf α)))
+def runDenseScanOf {α : Type} [ops : Carrier α]
     (sigs : Array TensorSignature) (c : CheckedScanPlan) (outerStore : Array (DenseTensorOf α)) :
     Except PositionalInputError (Array (DenseTensorOf α)) := do
+  unless c.storageKind == ops.kind do
+    throw (.storageKindMismatch ops.kind c.storageKind)
   unless sigs == c.sigs do throw (.signatureContextMismatch c.sigs sigs)
   unless outerStore.size == c.sigs.size do
     throw (.storeArityMismatch c.sigs.size outerStore.size)
@@ -1013,9 +1013,9 @@ private def runDenseScanWith {α : Type} (zero negInf posInf : α)
   let mut states : Array (DenseTensorOf α) := raw.states.map (fun st =>
     let sig := c.sigs.getD st.destSlot { shape := #[], dtype := .f64 }
     let init := match st.initValue with
-      | .zero => zero
-      | .negInf => negInf
-      | .posInf => posInf
+      | .zero => ops.zero
+      | .negInf => ops.negInf
+      | .posInf => ops.posInf
     { shape := sig.shape.toList, data := Array.replicate (sig.shape.toList.foldl (· * ·) 1) init })
   let baseExternalInputs ← raw.baseBlock.inputs.mapM (fun inputSlot =>
     match raw.baseCaptures.find? (fun cap => cap.inputSlot == inputSlot) with
@@ -1023,10 +1023,10 @@ private def runDenseScanWith {α : Type} (zero negInf posInf : α)
     | some cap => match cap.source with
       | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
       | .state _ => throw (PositionalInputError.arityMismatch 0 0))  -- unreachable: checked
-  let baseStore ← runBlock c.checkedBase [] baseExternalInputs
+  let baseStore ← runDenseBlockOf c.checkedBase [] baseExternalInputs
   for w in c.baseWrites do
     let target := states.getD w.stateIndex { shape := [], data := #[] }
-    states := states.set! w.stateIndex (commitWrite zero target w baseStore [])
+    states := states.set! w.stateIndex (commitWrite ops.zero target w baseStore [])
   let domainSize := mixedRadixDomainSize c.stepExtents
   for r in [0 : domainSize] do
     let q := mixedRadixUnrank c.stepExtents r
@@ -1038,32 +1038,27 @@ private def runDenseScanWith {α : Type} (zero negInf posInf : α)
         | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
         | .state si => pure (oldStates.getD si { shape := [], data := #[] }))
     let ctx : List Int := q.toList.map Int.ofNat
-    let stepStore ← runBlock c.checkedStep ctx stepInputs
+    let stepStore ← runDenseBlockOf c.checkedStep ctx stepInputs
     let mut nextStates := states
     for w in c.stepWrites do
       let target := nextStates.getD w.stateIndex { shape := [], data := #[] }
-      nextStates := nextStates.set! w.stateIndex (commitWrite zero target w stepStore ctx)
+      nextStates := nextStates.set! w.stateIndex (commitWrite ops.zero target w stepStore ctx)
     states := nextStates
   let mut result := outerStore
   for h : si in [0 : raw.states.size] do
     result := result.set! raw.states[si].destSlot (states.getD si { shape := [], data := #[] })
   return result
 
-/-- Execute a checked BINARY64 scan. Storage-kind guard first, before the signature tie. -/
+/-- The binary64 scan door, `Float`; the storage-kind guard (first, before the signature tie) is the
+    one in `runDenseScanOf`. -/
 def runDenseScan (sigs : Array TensorSignature) (c : CheckedScanPlan) (outerStore : Array DenseTensor) :
-    Except PositionalInputError (Array DenseTensor) := do
-  unless c.storageKind == .float64 do
-    throw (.storageKindMismatch .float64 c.storageKind)
-  runDenseScanWith 0.0 (-1.0 / 0.0) (1.0 / 0.0) runDenseBlock sigs c outerStore
+    Except PositionalInputError (Array DenseTensor) :=
+  runDenseScanOf sigs c outerStore
 
-/-- Execute a checked BINARY32 scan: the same worker, native `Float32` state and per-state
-    `initValue` initialization (`+0`, or the binary32 `0xff800000`/`0x7f800000` `0_K`),
-    `runDenseBlock32` for both blocks. Storage-kind guard first. -/
+/-- The binary32 scan door: the same worker over `Float32`, native state and per-state `initValue`
+    initialization (`+0`, or the binary32 `0xff800000`/`0x7f800000` `0_K` its `Carrier` names). -/
 def runDenseScan32 (sigs : Array TensorSignature) (c : CheckedScanPlan)
-    (outerStore : Array DenseTensor32) : Except PositionalInputError (Array DenseTensor32) := do
-  unless c.storageKind == .float32 do
-    throw (.storageKindMismatch .float32 c.storageKind)
-  runDenseScanWith (0.0 : Float32) (Float32.ofBits 0xff800000) (Float32.ofBits 0x7f800000)
-    runDenseBlock32 sigs c outerStore
+    (outerStore : Array DenseTensor32) : Except PositionalInputError (Array DenseTensor32) :=
+  runDenseScanOf sigs c outerStore
 
 end LeanNCD.Eval.Plan

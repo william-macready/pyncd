@@ -74,8 +74,8 @@ def f32IdentityStore : Array DenseTensor32 :=
 #guard bitsOf (run32 identitySigs32 f32Identity f32IdentityStore) == some #[0, 0, 1]
 
 -- `Float32.ofBits`/`toBits` round-trips negative zero bit-exactly. That is a fact about the Lean
--- primitive `float32Ops.decodeConst` calls for a `ScalarConst.f32`, not a test of `decodeConst`
--- itself (which is private, and which the seeded assignment above cannot observe for `-0`). The
+-- primitive `instCarrierFloat32.decodeConst` calls for a `ScalarConst.f32`, not a test of `decodeConst`
+-- itself (a `Carrier` field, which the seeded assignment above cannot observe for `-0`). The
 -- decoder's own use is observed through the algebra identities in fixtures 5–8: fixtures 5 and 6
 -- output the decoded `factorId`/`reduceId` constants exactly, while fixtures 7 and 8 output
 -- `A[i]·(∓1)`, which is correct only when the decoded `∓∞` seed is.
@@ -549,8 +549,8 @@ def boolSourceStore32 : Array DenseTensor32 :=
 
 /-! ## Checked binary32 inline unary factors, end to end (f32 slice, Task 2)
 
-`checkAssignF32` now admits an inline unary read structurally, and `float32Ops.applyUnary`
-(`Dense.lean`) applies it for real through `UnaryOp.applyChecked32` — every fixture below runs the
+`checkAssignF32` now admits an inline unary read structurally, and `instCarrierFloat32.applyUnary`
+(`Carrier.lean`) applies it for real through `UnaryOp.applyChecked32` — every fixture below runs the
 FULL checked-plan pipeline (`run32`: `checkAssignF32` then `runDenseAssign32`), never
 `applyChecked32` directly, so a checker regression or a plan-wiring bug would show up here too. -/
 

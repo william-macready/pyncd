@@ -1,5 +1,6 @@
 import LeanNCD.Eval.Tensor
 import LeanNCD.Eval.Plan.Check
+import LeanNCD.Eval.Plan.Carrier
 import LeanNCD.Eval.Plan.Coordinates
 
 /-!
@@ -15,108 +16,15 @@ application, flattening, and the per-dimension bounds predicate live in `Coordin
 namespace LeanNCD.Eval.Plan
 open LeanNCD.Eval
 
-/-! ## The scalar kernel seam (f32 slice, Task 3)
+/-! ## The shared traversal (f32 slice, Task 3; D7)
 
 Everything ABOVE the scalar level is carrier-independent integer/Boolean work and is SHARED verbatim
 from `Coordinates.lean`: row-major coordinate enumeration (`allCoords`), affine application
 (`applyAffine`), flattening (`flatIndex`), the per-dimension bounds predicate (`inBoundsPerDim`), and
-the positional predicate evaluator (`evalPosBool`). Everything AT the scalar level is not, and
-deliberately so: a binary32 program must round independently at EVERY primitive operation, so its
-arithmetic, its constant decoders, and its exact zero/one are native `Float32` — never a binary64
-computation with a cast at the end, which gives a different answer (`[16777216, 1, -16777216]` folds
-to `+0` natively and to `1` if accumulated in binary64).
-
-`ScalarKernelOps α` is that seam. It is **private data passed to a worker**, not a global typeclass
-and not a public interface: every public door in this module takes CHECKED evidence, so no caller can
-pair an arbitrary `AssignPlan` with arbitrary scalar operations.
-
-It is also deliberately FALLIBLE rather than total. `binOp` SELECTS an implementation of one
-`ScalarBinOp` and may refuse — a total `ScalarBinOp → α → α → α` would force a future complex carrier
-to invent `min`/`max` semantics it does not have. `decodeConst` may refuse a constant tagged for the
-other real carrier instead of silently converting it. `applyUnary` may refuse inline unary math
-outright, which is exactly what the `Float32` instantiation does.
+the positional predicate evaluator (`evalPosBool`). Everything AT the scalar level is the `Carrier α`
+class (`Carrier.lean`); the doors below take CHECKED evidence and guard its storage kind against
+`Carrier.kind α` first, so there is no unchecked public door pairing an arbitrary plan with a carrier.
 -/
-
-/-- One carrier's scalar runtime: the complete set of scalar-level operations the assignment
-    traversal below needs, and nothing else. -/
-private structure ScalarKernelOps (α : Type) where
-  /-- Decode one checked plan constant (an algebra identity) into this
-      carrier's own exact value. A constant tagged for the OTHER real carrier is refused, never
-      converted — that conversion is precisely the silent precision substitution this slice exists
-      to prevent. -/
-  decodeConst : ScalarConst → Except PositionalInputError α
-  /-- This carrier's exact real zero: the out-of-bounds pad of a UNARY read in a real or Boolean
-      statement (there an out-of-bounds read contributes `f(0)`). In a tropical statement a unary
-      out-of-bounds read is the algebra's decoded 0_K instead, and a bare read and an Iverson factor
-      take their values from the algebra's decoded identities. -/
-  zero : α
-  /-- Whether a stored value reads as Boolean true (anything but this carrier's zero): the truth
-      test of the bool -> tropical read cast (`ReadPlan.boolToTropical`). -/
-  isTrue : α → Bool
-  /-- This carrier's implementation of one binary operation, or a refusal for one it has no
-      semantics for. -/
-  binOp : ScalarBinOp → Except PositionalInputError (α → α → α)
-  /-- Apply one inline unary read operation to a value gathered from `slot`, or refuse it. -/
-  applyUnary : LeanNCD.UnaryOp → α → TensorSlot → Except PositionalInputError α
-
-/-- The BINARY64 scalar runtime: Wave C's original semantics, unchanged, now behind the seam.
-
-    `.bool` is a semantic tag over the same Float storage, so `true`/`false` decode to the reference
-    evaluator's Boolean identities `1.0`/`0.0` (`Combine.bool`'s `unit0`/`unit1`) — no separate
-    Boolean carrier, no coercion of gathered values.
-
-    The `.f32` arm is the one behavioral change: it was a silent `0.0` catch-all and is now a
-    fail-loud `storageKindMismatch`. It stays unreachable through this worker for the reasons it
-    always was — `checkAssign` rejects an `f32` destination and every `f32` read (`dtypeAdmitted`),
-    and `runDenseAssignAt` below refuses non-`.float64` evidence before a constant is decoded — but
-    "unreachable" is now enforced by the decoder itself rather than by silently answering zero.
-
-    Inline unary math delegates to the shared `UnaryOp.applyChecked` (`Eval/Error.lean`), the same
-    oracle the reference `applyUnaryFn` wraps, and keeps its `UInt64` `unaryDomain` payload. -/
-private def floatOps : ScalarKernelOps Float :=
-  { decodeConst := fun c => match c with
-      | .f64 bits => .ok (Float.ofBits bits)
-      | .bool true => .ok 1.0
-      | .bool false => .ok 0.0
-      | .f32 _ => .error (.storageKindMismatch .float64 .float32)
-  , zero := 0.0
-  , isTrue := fun v => v != 0.0
-  , binOp := fun op => match op with
-      | .add => .ok (fun a b => a + b)
-      | .mul => .ok (fun a b => a * b)
-      | .min => .ok minNaN
-      | .max => .ok maxNaN
-  , applyUnary := fun op x slot =>
-      (op.applyChecked x).mapError (fun dop => .unaryDomain dop (Float.toBits x) slot) }
-
-/-- The BINARY32 scalar runtime: native `Float32` throughout, with every value written as an exact
-    bit pattern rather than a decimal literal so the identities are auditable against IEEE-754
-    directly (`0x3f800000` is `1`, `0x00000000` is `+0`).
-
-    `.bool` decodes to THIS carrier's exact zero/one, not to a `Float` that is then converted: a
-    Boolean destination or source inside a binary32 graph lives in the same `Array Float32` store as
-    the graph's real tensors, and Boolean-tagged runtime values keep literal `min`/`max` behavior
-    exactly as they do in binary64 (they are not coerced to exact zero/one).
-
-    `applyUnary` delegates to the shared `UnaryOp.applyChecked32` (`Eval/Error.lean`, f32 slice
-    Task 1), the native binary32 sibling of `floatOps`'s own `UnaryOp.applyChecked` — never the
-    binary64 helper with a widen/narrow at either end, which would be false f32 (f32 slice Task 2).
-    It keeps its own `UInt32` `unaryDomain32` payload, the binary32 sibling of `unaryDomain`. -/
-private def float32Ops : ScalarKernelOps Float32 :=
-  { decodeConst := fun c => match c with
-      | .f32 bits => .ok (Float32.ofBits bits)
-      | .bool true => .ok (Float32.ofBits 0x3f800000)
-      | .bool false => .ok (Float32.ofBits 0x00000000)
-      | .f64 _ => .error (.storageKindMismatch .float32 .float64)
-  , zero := Float32.ofBits 0x00000000
-  , isTrue := fun v => v != Float32.ofBits 0x00000000
-  , binOp := fun op => match op with
-      | .add => .ok (fun a b => a + b)
-      | .mul => .ok (fun a b => a * b)
-      | .min => .ok minNaN32
-      | .max => .ok maxNaN32
-  , applyUnary := fun op x slot =>
-      (op.applyChecked32 x).mapError (fun dop => .unaryDomain32 dop (Float32.toBits x) slot) }
 
 /-- Gather one factor. Every source dimension is range-tested BEFORE flattening (`inBoundsPerDim`,
     `Coordinates.lean`): testing the flat offset instead can alias distinct invalid coordinates onto
@@ -125,9 +33,9 @@ private def float32Ops : ScalarKernelOps Float32 :=
     matching the reference `gather`), but NOT in a tropical statement (`tropical`, the algebra's
     `factorOp = .add`): there the out-of-bounds factor is `pad` (0_K) itself, `f` is not applied, and
     `f(0)` can never win the reduction. A unary function can fail loud on a domain violation (`log`/`sqrt`/`recip`) in EITHER carrier —
-    binary64 via `unaryDomain`, binary32 via `unaryDomain32` — since both `ScalarKernelOps`
-    instantiations (`floatOps`, `float32Ops`) supply a real `applyUnary` today; there is no current
-    carrier that takes a "no unary implementation" branch.
+    binary64 via `unaryDomain`, binary32 via `unaryDomain32` — since both `Carrier`
+    instances supply a real `applyUnary` today; there is no current carrier that takes a "no unary
+    implementation" branch.
 
     A BARE read is padded with `pad`, the statement's 0_K (its algebra's decoded `reduceId`: real
     0, bool false, max-plus -inf, min-plus +inf), so a padded cell is the identity of the reduction
@@ -144,7 +52,7 @@ private def float32Ops : ScalarKernelOps Float32 :=
     A read with `realToBool` set (S3b-ii D1) casts the same way: an in-bounds value that
     `ops.isTrue` (nonzero, NaN included) reads as `one`, else `pad` (the bool algebra's 1 / 0). Both
     carriers share this path (f32 tests the stored bits through its own `isTrue`). -/
-private def gatherFactorWith {α : Type} (ops : ScalarKernelOps α) (tropical : Bool) (pad one : α)
+private def gatherFactorWith {α : Type} [ops : Carrier α] (tropical : Bool) (pad one : α)
     (store : Array (DenseTensorOf α)) (f : ReadPlan) (iter : List Int) :
     Except PositionalInputError α :=
   -- `none` is an out-of-bounds (or missing-slot) read, `some v` the stored value (after any cast).
@@ -170,7 +78,7 @@ private def gatherFactorWith {α : Type} (ops : ScalarKernelOps α) (tropical : 
     where each is named at its use) rather than three identical functions.
 
     `op` and `seed` are pre-selected and pre-decoded by the caller, which is why this is total while
-    the kernel seam is fallible: selection can fail, application cannot. Left-associated in the given
+    the carrier seam is fallible: selection can fail, application cannot. Left-associated in the given
     order is the whole semantic content — floating-point addition and multiplication are not
     associative, and the fixtures pin the declared order at every one of the three sites. -/
 private def foldScalars {α : Type} (op : α → α → α) (seed : α) (xs : List α) : α :=
@@ -217,12 +125,13 @@ private def validateContext (a : AssignPlan) (ctx : List Int) : Except Positiona
     `outputPos`/`reductionPos` do.
 
     The four scalar facts the algebra names — both operations and both identities — are selected and
-    decoded ONCE, at the top, before any coordinate is enumerated. That is where the kernel seam's
+    decoded ONCE, at the top, before any coordinate is enumerated. That is where the carrier seam's
     fallibility is discharged, which is what lets the three folds themselves be total.
 
     Carrier-generic but NOT public, and no public entry exposes it: every door below takes CHECKED
-    evidence, whose recorded storage kind is what selects the ops record. A raw-`AssignPlan`-plus-
-    arbitrary-scalar-ops entry would be exactly the unguarded door this slice exists to prevent.
+    evidence and guards its recorded storage kind against `Carrier.kind α` before reaching here. A
+    raw-`AssignPlan` entry over a chosen carrier would be exactly the unguarded door the guards
+    exist to prevent.
 
     Takes a raw `AssignPlan` and not a `CheckedAssignPlan` for the reason `validateStore` above does:
     the body reads plan fields only, so the checked wrapper's guarantee lives at the public API
@@ -233,7 +142,7 @@ private def validateContext (a : AssignPlan) (ctx : List Int) : Except Positiona
     deliberately stores no `CheckedAssignPlan` for it. Shared rather than duplicated so no two
     workers — and now no two CARRIERS — can drift in fold order, zero-pad behavior, or predicate
     handling. -/
-private def denseValueAtWith {α : Type} (ops : ScalarKernelOps α) (a : AssignPlan) (ctx : List Int)
+private def denseValueAtWith {α : Type} [ops : Carrier α] (a : AssignPlan) (ctx : List Int)
     (store : Array (DenseTensorOf α)) (oc : List Int) : Except PositionalInputError α := do
   let alg := a.algebra
   let factorOp ← ops.binOp alg.factorOp
@@ -250,7 +159,7 @@ private def denseValueAtWith {α : Type} (ops : ScalarKernelOps α) (a : AssignP
         for (p, v) in t.reductionPos.toList.zip rc do iter := iter.set! p v
         return iter
       let factorVals ← t.factors.toList.mapM (fun f => match f with
-        | .read r => gatherFactorWith ops (alg.factorOp == .add) reduceId factorId store r iter.toList
+        | .read r => gatherFactorWith (alg.factorOp == .add) reduceId factorId store r iter.toList
         | .iverson b =>
             (evalPosBool iter.toList b
               |>.mapError (fun e => match e with
@@ -267,75 +176,49 @@ private def denseValueAtWith {α : Type} (ops : ScalarKernelOps α) (a : AssignP
   -- evaluator's `Combine.combine`/`unit0`.
   return foldScalars reduceOp reduceId termAccs
 
-/-- The BINARY64 specialization of `denseValueAtWith`, used by `runDenseAssignAt`. -/
-private def denseValueAt (a : AssignPlan) (ctx : List Int) (store : Array DenseTensor)
-    (oc : List Int) : Except PositionalInputError Float :=
-  denseValueAtWith floatOps a ctx store oc
-
-/-- Execute one checked operation at a fixed context coordinate: `denseValueAt` at every output
-    coordinate, in row-major order, into a tensor of the plan's own `outputShape`.
+/-- Execute one checked operation at a fixed context coordinate over carrier `α`: `denseValueAtWith`
+    at every output coordinate, in row-major order, into a tensor of the plan's own `outputShape`.
 
     **The storage-kind guard is first, before the context and store checks.** This is the deepest
-    public binary64 assignment door, and it is where checked binary32 evidence must stop: this
-    worker's store is `Array Float` and its scalar runtime is `floatOps`, so executing `.float32`
-    evidence here would answer a binary32 question in binary64 with no diagnostic anywhere. Guarding
-    `runDenseAssign` alone would be insufficient — that is a wrapper, and `runDenseBlock`
-    (`Block.lean`) calls THIS entry directly. -/
-def runDenseAssignAt (c : CheckedAssignPlan) (ctx : List Int) (store : Array DenseTensor) :
-    Except PositionalInputError DenseTensor := do
-  unless c.storageKind == .float64 do
-    throw (.storageKindMismatch .float64 c.storageKind)
+    public assignment door, and it is where evidence checked for the OTHER precision must stop:
+    executing binary32 evidence over `Float` (or binary64 over `Float32`) would answer one
+    precision's question in the other with no diagnostic anywhere — silently losing 29 bits of
+    significand in the second direction. Guarding `runDenseAssignOf` alone would be insufficient —
+    that is a wrapper, and `runDenseBlockOf` (`Block.lean`) calls THIS entry directly. -/
+def runDenseAssignAtOf {α : Type} [ops : Carrier α] (c : CheckedAssignPlan) (ctx : List Int)
+    (store : Array (DenseTensorOf α)) : Except PositionalInputError (DenseTensorOf α) := do
+  unless c.storageKind == ops.kind do
+    throw (.storageKindMismatch ops.kind c.storageKind)
   validateContext c.plan ctx
   validateStore c.plan store
   let a := c.plan
-  let out ← (allCoords a.outputShape.toList).mapM (denseValueAt a ctx store)
+  let out ← (allCoords a.outputShape.toList).mapM (denseValueAtWith a ctx store)
   return { shape := a.outputShape.toList, data := out.toArray }
 
+/-- The empty-context wrapper every scan-free call site uses; inherits the guard above. -/
+def runDenseAssignOf {α : Type} [Carrier α] (c : CheckedAssignPlan)
+    (store : Array (DenseTensorOf α)) : Except PositionalInputError (DenseTensorOf α) :=
+  runDenseAssignAtOf c [] store
 
-/-- The empty-context wrapper every existing (scan-free) call site uses. -/
+/-- The binary64 door: `runDenseAssignAtOf` over `Float`. -/
+def runDenseAssignAt (c : CheckedAssignPlan) (ctx : List Int) (store : Array DenseTensor) :
+    Except PositionalInputError DenseTensor :=
+  runDenseAssignAtOf c ctx store
+
+/-- The binary64 empty-context door. -/
 def runDenseAssign (c : CheckedAssignPlan) (store : Array DenseTensor) :
     Except PositionalInputError DenseTensor :=
-  runDenseAssignAt c [] store
+  runDenseAssignOf c store
 
-/-! ## The native binary32 local worker (f32 slice, Task 3)
-
-The mirror image of the two entries above, over `float32Ops` and an `Array DenseTensor32` store.
-Structurally identical — same guard, same context/store validation, same row-major output
-enumeration, same shared traversal — because everything that is NOT scalar arithmetic is genuinely
-carrier-independent; the whole of the difference is which `ScalarKernelOps` record is handed to
-`denseValueAtWith`, and that record is where every binary32 fact lives.
-
-There is deliberately no third, generic public entry taking a raw `AssignPlan` plus an ops record:
-that would be an unchecked execution door, and the storage-kind guards below would have nothing to
-guard.
--/
-
-/-- Execute one checked BINARY32 operation at a fixed context coordinate. Native `Float32`
-    throughout: the store's buffers are `Array Float32`, a bare-read pad is the algebra's native
-    `reduceId` (a unary read pads with native `+0` in a real or Boolean statement, and with the same `reduceId` unapplied in a tropical one), an Iverson predicate becomes the native
-    `factorId`/`reduceId`, and every factor/reduction/term fold step is a native
-    binary32 operation that rounds on its own. Nothing widens to `Float` anywhere on this path.
-
-    **The storage-kind guard is first, before the context and store checks** — the exact mirror of
-    `runDenseAssignAt`'s, and load-bearing for the same reason in the other direction: binary64
-    evidence executed here would answer a binary64 question in binary32, silently losing 29 bits of
-    significand. Guarding `runDenseAssign32` alone would be insufficient, since a direct caller can
-    invoke this entry (and `Adapter32.lean` will, in Task 4). -/
+/-- The binary32 door: `runDenseAssignAtOf` over `Float32`, native throughout. -/
 def runDenseAssignAt32 (c : CheckedAssignPlan) (ctx : List Int) (store : Array DenseTensor32) :
-    Except PositionalInputError DenseTensor32 := do
-  unless c.storageKind == .float32 do
-    throw (.storageKindMismatch .float32 c.storageKind)
-  validateContext c.plan ctx
-  validateStore c.plan store
-  let a := c.plan
-  let out ← (allCoords a.outputShape.toList).mapM (denseValueAtWith float32Ops a ctx store)
-  return { shape := a.outputShape.toList, data := out.toArray }
+    Except PositionalInputError DenseTensor32 :=
+  runDenseAssignAtOf c ctx store
 
-/-- The empty-context wrapper, the binary32 sibling of `runDenseAssign`. Inherits the guard above
-    rather than repeating it. -/
+/-- The binary32 empty-context door. -/
 def runDenseAssign32 (c : CheckedAssignPlan) (store : Array DenseTensor32) :
     Except PositionalInputError DenseTensor32 :=
-  runDenseAssignAt32 c [] store
+  runDenseAssignOf c store
 
 /-! ## The dense scatter worker (S-A Task 4)
 
@@ -349,7 +232,7 @@ from source syntax; that is Task 5.
 /-- Execute one checked scatter over a positional store. SOURCE-driven, which is the whole structural
     difference from `runDenseAssignAt`: that worker enumerates its DESTINATION and pulls one value per
     destination cell, while this one enumerates `compute.outputShape` — the source iteration domain —
-    evaluates the compute half there through the shared `denseValueAtWith ops`, and PUSHES the value to
+    evaluates the compute half there through the shared `denseValueAtWith`, and PUSHES the value to
     `outCoeffs · sourceCoordinate + outBias`. Unwritten destination cells keep `compute.algebra.reduceId`.
 
     Reproduces `Eval/Scatter.lean`'s `evalScatter` equation for equation **for the real sum-product
@@ -380,18 +263,25 @@ from source syntax; that is Task 5.
 
     **Collisions are folded, not rejected (S3a).** Every in-range write is combined into its cell
     with the destination algebra's `reduceOp`, starting from `reduceId` (0_K): `+`/`0` for the real
-    algebras (binary32 rides this same worker over `float32Ops`), `max`/`false` for a Boolean one,
+    algebras (binary32 rides this same worker over its `Carrier`), `max`/`false` for a Boolean one,
     `max`/`min` from `∓∞` for a tropical one. The empty fibre is therefore `reduceId` and a
     collision is a sum; `ScatterPlan` carries no fill or collision-policy field, so `reduceId` and
     `reduceOp` come from `compute.algebra` alone.
 
     `ctx` is the enclosing context coordinate: `[]` for a top-level scatter (`runDenseScatter`), the
-    scan step coordinate for an in-block scratch scatter (`runDenseBlock`). The placement map's
+    scan step coordinate for an in-block scratch scatter (`runDenseBlockOf`). The placement map's
     domain is the SOURCE iteration coordinate only; `ctx` binds the compute half's context positions
-    and is never placed. The destination is rebuilt from `reduceId` on every call. -/
-private def runDenseScatterAtWith {α : Type} (ops : ScalarKernelOps α) (s : ScatterPlan)
+    and is never placed. The destination is rebuilt from `reduceId` on every call.
+
+    **The storage-kind guard is first**, before the context and store checks: evidence checked for
+    the other precision executed here would answer that precision's question in this one with no
+    diagnostic anywhere. -/
+def runDenseScatterAtOf {α : Type} [ops : Carrier α] (c : CheckedScatterPlan)
     (ctx : List Int) (store : Array (DenseTensorOf α)) :
     Except PositionalInputError (DenseTensorOf α) := do
+  unless c.storageKind == ops.kind do
+    throw (.storageKindMismatch ops.kind c.storageKind)
+  let s := c.plan
   let a := s.compute
   -- Validated rather than assumed: `checkScatter` deliberately does not check
   -- `compute.contextShape` (the caller's `contextCheck` owns that), so a mismatch must fail loud
@@ -406,7 +296,7 @@ private def runDenseScatterAtWith {α : Type} (ops : ScalarKernelOps α) (s : Sc
   let reduceOp ← ops.binOp a.algebra.reduceOp
   let mut data : Array α := Array.replicate (destShape.foldl (· * ·) 1) reduceId
   for sc in allCoords a.outputShape.toList do
-    let val ← denseValueAtWith ops a ctx store sc
+    let val ← denseValueAtWith a ctx store sc
     let dc := applyAffine placement sc
     unless inBoundsPerDim destShape dc do
       throw (.scatterPlacementOutOfRange dc sc)
@@ -414,35 +304,29 @@ private def runDenseScatterAtWith {α : Type} (ops : ScalarKernelOps α) (s : Sc
     data := data.set! fi (reduceOp (data.getD fi reduceId) val)
   return { shape := destShape, data := data }
 
-/-- Execute one checked BINARY64 scatter. **The storage-kind guard is first**, before the context
-    and store checks: binary32 evidence executed here would answer a binary32 question in binary64
-    with no diagnostic anywhere. `ctx` is the enclosing context coordinate (see
-    `runDenseScatterAtWith`). -/
-def runDenseScatterAt (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor) :
-    Except PositionalInputError DenseTensor := do
-  unless c.storageKind == .float64 do
-    throw (.storageKindMismatch .float64 c.storageKind)
-  runDenseScatterAtWith floatOps c.plan ctx store
+/-- A top-level scatter: `runDenseScatterAtOf` at the empty context, the coordinate
+    `runDenseAssignOf` supplies. -/
+def runDenseScatterOf {α : Type} [Carrier α] (c : CheckedScatterPlan)
+    (store : Array (DenseTensorOf α)) : Except PositionalInputError (DenseTensorOf α) :=
+  runDenseScatterAtOf c [] store
 
-/-- A top-level BINARY64 scatter: `runDenseScatterAt` at the empty context, the coordinate
-    `runDenseAssign` supplies. -/
+/-- The binary64 doors, `Float` — the guard is the one in `runDenseScatterAtOf`. -/
+def runDenseScatterAt (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor) :
+    Except PositionalInputError DenseTensor :=
+  runDenseScatterAtOf c ctx store
+
 def runDenseScatter (c : CheckedScatterPlan) (store : Array DenseTensor) :
     Except PositionalInputError DenseTensor :=
-  runDenseScatterAt c [] store
+  runDenseScatterOf c store
 
-/-- Execute one checked BINARY32 scatter, natively: `reduceId` decoded by `float32Ops`, every compute
-    value from the shared traversal over `float32Ops`, nothing widened. **The storage-kind guard is
-    first**, the mirror of `runDenseScatterAt`'s. -/
+/-- The binary32 doors, `Float32`, native throughout. -/
 def runDenseScatterAt32 (c : CheckedScatterPlan) (ctx : List Int) (store : Array DenseTensor32) :
-    Except PositionalInputError DenseTensor32 := do
-  unless c.storageKind == .float32 do
-    throw (.storageKindMismatch .float32 c.storageKind)
-  runDenseScatterAtWith float32Ops c.plan ctx store
+    Except PositionalInputError DenseTensor32 :=
+  runDenseScatterAtOf c ctx store
 
-/-- A top-level BINARY32 scatter: `runDenseScatterAt32` at the empty context. -/
 def runDenseScatter32 (c : CheckedScatterPlan) (store : Array DenseTensor32) :
     Except PositionalInputError DenseTensor32 :=
-  runDenseScatterAt32 c [] store
+  runDenseScatterOf c store
 
 -- `runDensePlan` used to live here (C3), but now that a checked outer graph can contain a `.scan`
 -- node (whose worker is `runDenseScan`, `Scan.lean`), it relocated to `EvalPlan.lean` — the only
