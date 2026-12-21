@@ -21,4 +21,4 @@ experiments/indexed_execution/IndexedAffineScanCompilerCertificateBoundary20.lea
 experiments/indexed_execution/IndexedAffineScanCompilerCertificateBoundary22.lean | 1 | boundary22_success
 experiments/indexed_execution/IndexedAffineScanCompilerCertificateShift.lean | 1 | shift_success (whole staged body)
 experiments/indexed_execution/IndexedAffineScanMixedCompilerCertificate.lean | 2 | mixed_success; inferAxisSizesCore_of_sized (original proof kept in a comment, its if_pos (by simp) step no longer elaborates)
-test/Semantics/SourceRawCorrespondenceTest.lean | 10 | cbv-computed bound proofs and `he` equalities in interleaved_tensor, equal_tensor, formAdmitted, form_tensor (4 declarations; this file is in the default Tests library)
+test/Semantics/SourceRawCorrespondenceTest.lean | 10 | cbv-computed bound proofs and `he` equalities in interleaved_tensor, equal_tensor, formAdmitted, form_tensor (4 declarations; this file is in the nondefault SemanticsSpecTests library)

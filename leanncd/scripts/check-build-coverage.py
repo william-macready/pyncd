@@ -7,6 +7,7 @@ runs (`run_driver NAME`), or (d) listed with a reason in scripts/build-coverage.
 Anything else is a file that no build would ever elaborate: it can rot silently. The check is exact in
 both directions: a stale allow-list entry (file gone, or now covered by a lib) and a lakefile glob that
 matches no file are errors too, so the table stays the single source of truth.
+Nondefault specification libraries, including SemanticsSpec and its tests, are derived from that table too.
 
 Usage: check-build-coverage.py [leanncd-dir]   (default: the directory above this script)
 Exit status: 0 = every file accounted for; 1 = unexplained or stale entries; 2 = cannot run.

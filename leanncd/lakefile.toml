@@ -80,7 +80,19 @@ globs = ["Common.Axes", "Common.Tensors", "Common.Except",
          "Eval.Portfolio.GenerativeTest", "Eval.Portfolio.ClassicalMLTest",
          "Eval.Portfolio.EdgeCaseTest", "Eval.Portfolio.RejectTest",
          "Eval.Portfolio.KnownGapTest", "Eval.Portfolio.ScatterNonlinRejectTest",
-         "Semantics.ExpressionTest", "Semantics.NativeTest", "Semantics.ContractTest",
+         "Laws.Syntax", "Laws.LawsTest", "Laws.ContractionOwnerTest"]
+
+# Specification and independent differential oracle, not the production compiler's plan language.
+# Nondefault on purpose; both full-build.sh modes build the specification and its tests.
+[[lean_lib]]
+name = "SemanticsSpec"
+globs = ["LeanNCD.Semantics.*"]
+
+# The harness imports both the specification and production evaluators, so it belongs in tests.
+[[lean_lib]]
+name = "SemanticsSpecTests"
+srcDir = "test"
+globs = ["Semantics.ExpressionTest", "Semantics.NativeTest", "Semantics.ContractTest",
          "Semantics.CollectionModelTest", "Semantics.ReferenceMachineTest",
          "Semantics.RankedMachineTest", "Semantics.ExecutableReferenceTest",
          "Semantics.PlanFixtures", "Semantics.PlanBatchTest", "Semantics.PlanMemoryTest",
@@ -130,8 +142,7 @@ globs = ["Common.Axes", "Common.Tensors", "Common.Except",
          "Semantics.SourceDifferentialIdentityTest", "Semantics.SourceDifferentialNumericalTest",
          "Semantics.SourceDifferentialPolicyTest", "Semantics.SourceDifferentialScatterTest",
          "Semantics.SourceDifferentialCorpusTest",
-         "Semantics.SourceDifferentialTest",
-         "Laws.Syntax", "Laws.LawsTest", "Laws.ContractionOwnerTest"]
+         "Semantics.SourceDifferentialTest"]
 
 # The categorical stack (refactor program D1/B6): the uninstantiated math tower (`Base` St/Br/ColoredPROP, `Seam`,
 # `Core`, `Mixins`, `Grothendieck`, `Algebra`, `Props`, `Instances`), the `Bridge` (`realize`, `compile_wellFormed`,
