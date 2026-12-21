@@ -5,6 +5,18 @@ import LeanNCD.DSL.TraverseAxes
 import LeanNCD.Exec.Uid
 import Std.Data.HashMap
 
+/-!
+# Structural source transformations and checks
+
+Owns axis collection and UID assignment, declaration/read/output checks, arithmetic-LHS
+lowering and scan grouping. The phases transform `TLProgram` through labeled, resolved and
+lowered programs into `ScanProgram`; shared checks also accept scheduled statements.
+Failures are typed `CompileError`s for invalid declarations, ranks, output semantics,
+iteration slots, nonlinear scatters, scan structure, causality and mask visibility.
+`ScanAnalysis.check` preserves first-failure order before assembly. Scheduling, routing,
+state-scatter desugaring and numerical execution belong to their consuming modules.
+-/
+
 namespace LeanNCD
 open Std
 
@@ -36,10 +48,8 @@ def TLProgram.axisSpecs (p : TLProgram) : List AxisSpec :=
 -- Design note — the name-collecting "fourth direction" of `traverseAxes`. It *could* be a first-class
 -- instantiation, `g := fun a => ⟨[a.name]⟩` at `f := ConstL (List String)`:
 --   ((TLProgram.traverseAxes (f := ConstL (List String)) (fun a => ⟨[a.name]⟩) p).run).eraseDups
--- We deliberately keep it as a projection of `axisSpecs` instead, for two reasons: (1) unlike the
--- `mapUID`/`specs*`/`*AxisUIDs` families E1 unified, name-collection was never a duplicated per-node
--- traversal — it's a one-liner over `axisSpecs` (itself the `ConstL (List AxisSpec)` instantiation), so
--- there is no duplication to remove and its correctness rides on `axisSpecs`'s certificate for free;
+-- We keep it as a projection of `axisSpecs` instead: (1) it is a one-liner over `axisSpecs`
+-- (itself the `ConstL (List AxisSpec)` instantiation), so its correctness rides on that certificate;
 -- (2) `.eraseDups` is post-processing, not part of the traversal, so a direct instantiation would still
 -- need it — it would add a fourth instantiation to maintain for no simplification.
 def TLProgram.axisNames (p : TLProgram) : List String :=
@@ -60,7 +70,7 @@ def Stmt.uids (s : Stmt) : List UID := (specsStmt s).map (·.uid)
 
 /-! ## The `assignUIDs` phase -/
 
-/-- Mint a fresh UID that is guaranteed non-zero. `0` is E1's "unassigned" sentinel
+/-- Mint a fresh UID that is guaranteed non-zero. `0` is the "unassigned" sentinel
     (every emitted `AxisSpec.uid` starts at `0`); the §12 post-condition requires assigned
     UIDs to be distinguishable from it. `freshUData` is strictly increasing, so at most the
     first mint can be `0` — mint once more in that case. -/
@@ -207,10 +217,7 @@ names like `W`, `X`, `Q`, `K` with no `tensor` declaration, so an undeclared rea
 input — not an error. Its one rejection is about the DECLARATIONS themselves: a tensor-bearing name
 declared twice (`duplicateTensorDecl`, via `buildDeclEnv`). -/
 
--- `buildDeclEnv` — the one tensor-declaration classification rule this phase applies — now lives
--- in `DSL/Ast.lean`, the lowest module every caller reaches (the move originally avoided a
--- `ScheduledValidation → Structural → Eval.Contract` cycle, since removed). Its name, signature, and
--- behaviour are unchanged; every caller here still spells it `buildDeclEnv`.
+-- `buildDeclEnv` owns tensor-declaration classification in `DSL/Ast.lean`, below all its callers.
 
 /-- The one PINNED-AXIS-SIZE rule, shared by `schedule` (source pipeline, which caches its result as
     `ScheduledProgram.explicitSizes`) and `Eval.Plan.prepareEvalPlan` (checked backend, which
@@ -266,8 +273,8 @@ shape and would otherwise either silently skip a slot that should become `.iterN
 misclassify it as a scatter (`checkScatterNonlin`/`lowerArith`'s
 `slotsBecomeScatter`, which matches ANY `.affine` slot).
 
-#5b: `l +1` and `l + 1` both elaborate to `LHSSlot.affine (IdxExpr.shift a 1)` now (Elab.lean) — the
-only remaining signal for "is this really a scan recurrence, or an ordinary shifted write?" is
+`l +1` and `l + 1` both elaborate to `LHSSlot.affine (IdxExpr.shift a 1)` (Elab.lean) — the
+signal for "is this really a scan recurrence, or an ordinary shifted write?" is
 whether `a`'s axis is declared `iter`. An offset of exactly 1 is ALWAYS presumed a recurrence
 attempt under this design (that's the whole point of accepting both spacings for THIS `IdxExpr`
 shape); an offset other than 1 is never touched here and stays an ordinary shifted write,
@@ -283,8 +290,8 @@ def iterDeclUids (decls : List Decl) : List UID :=
   decls.filterMap (fun d => match d with | .iter ax _ => some ax.uid | _ => none)
 
 /-- Reclassify one LHS slot: an `.affine (.shift a 1)` write becomes `.iterNext` iff `a` is
-    declared `iter` (forcing its kind to `.nat` — `iter` carries no kind of its own, unlike
-    `axis`; nothing reads the kind any more, D3). Otherwise: reject. Every other slot shape passes
+    declared `iter` (setting its kind to `.nat` — `iter` carries no kind of its own, unlike
+    `axis`; this field does not decide admission). Otherwise: reject. Every other slot shape passes
     through unchanged, including `.affine (.shift a n)` for any `n ≠ 1` (an ordinary shifted
     write — never ambiguous, never touched). -/
 def reclassifyLHSSlot (iterUids : List UID) : LHSSlot → FreshM LHSSlot
@@ -411,8 +418,7 @@ def checkScheduledReadRanks (env : DeclEnv) (stmts : List ScanStmt) : Except Com
 
 /-! ## The `checkDtypes` phase
 
-Dtype invariants enforced after `checkReadRanks`. (There used to be an axis-kind check on LHS slots
-as well; `AxisSpec.kind` never reached the slot it read for a surface program, so it was deleted, D3.)
+Dtype invariants enforced after `checkReadRanks`.
 
 **Predicate outputs must have `identity` nonlinearity.**
 A stmt writing to a `predicate`-declared tensor carries {0,1} values; applying relu/softmax/normalize
@@ -452,7 +458,7 @@ def checkPredicateOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :
       | _ => pure ()
 
 /-- A tropical-sort statement (non-predicate destination with `agg` max/min, `Stmt.algebra`) may
-    carry only the identity nonlinearity (S3b decision A8). Per-statement and map-free, so the two
+    carry only the identity nonlinearity. Per-statement and map-free, so the two
     pipelines enforce it from the same call sites as `checkPredicateOutput`: `checkScheduledDtypes`
     and `checkDtypes`. A predicate destination is `bool`, never tropical, so it is not this rule's
     business (`checkPredicateOutput` reports it, and runs first). -/
@@ -486,17 +492,17 @@ def checkDtypes (rp : ResolvedProgram) : FreshM ResolvedProgram := do
 
 /-! ## The `checkScatterNonlin` phase
 
-**Spike-3 Stage-0 policy (SHORT-TERM, not permanent):** a scatter write (an affine or diagonal
+**Nonlinear-scatter policy:** a scatter write (an affine or diagonal
 LHS — `slotsBecomeScatter`) may carry ONLY the `identity` nonlinearity; any other nonlinearity is
-REJECTED here. Why: `evalScatter` (`Eval/Scatter.lean`) evaluates a scatter's RHS body but never
-applied `rhs.nonlin` — so e.g. `Out[2*i] := relu(X[i])` used to compile and evaluate with the
-`relu` silently dropped. Supporting a real nonlinear scatter later needs a semantic decision
+REJECTED here. `evalScatter` (`Eval/Scatter.lean`) evaluates a scatter's RHS body but does not
+apply `rhs.nonlin`; admitting `Out[2*i] := relu(X[i])` would silently drop the `relu`.
+Supporting a nonlinear scatter needs a semantic decision
 (does the activation apply BEFORE collision-reduction, or AFTER the output is filled/reduced?)
-that is deliberately out of scope now.
+that this phase does not make.
 
 Runs here (pre-`lowerArith`), alongside `checkReadRanks`/`checkDtypes`, checking `r.nonlin ≠
-Nonlin.identity`, NOT a match on `Nonlin`'s constructors — written this way so it
-survived Spike 3a's restructuring of `Nonlin` unchanged. Checks BOTH shapes of the AST at
+Nonlin.identity`, NOT a match on `Nonlin`'s constructors, so every non-identity form is refused.
+Checks BOTH shapes of the AST at
 this point in the pipeline: an `.assign` whose LHS `slotsBecomeScatter` (the surface-compiled
 case — `lowerArith`, Phase 4, is what reclassifies such an `.assign` into `Stmt.scatter`, and
 that phase runs AFTER this one) and an already-`.scatter` stmt (a programmatic caller can build a
@@ -514,18 +520,19 @@ def checkScatterNonlin (rp : ResolvedProgram) : FreshM ResolvedProgram := do
 
 /-! ## The `lowerArith` phase (Phase 4 — affine index arithmetic)
 
-E2a SCOPING DECISION (a deliberate divergence from §12.4): affine *reads* (e.g.
+Affine *reads* (e.g.
 `X[i+p, 2*j+r]`) are LEFT IN PLACE here — the later `route` phase absorbs each read's affine
 `IdxExpr` into the consuming step's `reindexings` field (exactly where stride-maps live in
 `BrBase`, §2.3). So `lowerArith` emits NO separate Slice/Reindex intermediate steps. Its
 real job is the affine-LHS → `Stmt.scatter` reclassification. There is no injectivity guard: collisions
-sum (S3a), and a constant LHS coord (`Y[3]`) is lowered to a unit-axis placement (`lowerConstSlots`,
-slice A T3; the unconditional `overlappingScatter` guard on the `.assign` arm is gone). A scan statement
-(`iterAt`/`iterNext` slot) lowers its constant slot the same way (F3-b stage 1): the unit-axis row
+accumulate under the statement's aggregation, and a constant LHS coord (`Y[=3]`) is lowered to a
+unit-axis placement (`lowerConstSlots`). A scan statement
+(`iterAt`/`iterNext` slot) lowers its constant slot the same way: the unit-axis row
 `n + 1·u` is a single-axis strided scan write that the reference and the checked scan path both place.
 Base and step constants must agree (`inconsistentStateExtent` otherwise). A constant of `-1` is not
 surface-spellable; hand-built, the reference refuses it with `scatterWriteOutOfRange` and the checked
-plan with `scanWriteRowNotAdmitted`. The reference sums only colliding multi-axis scan rows (F3-a). -/
+plan with `scanWriteRowNotAdmitted`. Colliding multi-axis scan rows have reference semantics but
+are not directly admitted by the checked scan path. -/
 
 /-- A LHS slot that denotes an affine output coordinate (a Scatter write). Plain `free`
     axes and the scan slots (`iterAt`/`iterNext`) are NOT affine-scatter slots. -/
@@ -536,14 +543,14 @@ def LHSSlot.isAffine : LHSSlot → Bool
   | .iterAt _ _ => false
   | .iterNext _ => false
 
-/-- Scatter-geometry slice A (D2/D5): a constant LHS slot `Y[n]` is the single-axis placement
+/-- A constant LHS slot `Y[=n]` is the single-axis placement
     `n + 1·u` over a FRESH synthetic axis `u` pinned to size 1 (named `#const<uid>` for display only:
-    axis identity is the UID and nothing reads the name, slice B B-D2). The
+    axis identity is the UID and nothing reads the name). The
     stride-aligned extent arm of `LHSSlot.outExtent` then gives `1·1 + n = n + 1`, the image is
     exactly `{n}`, and the reference's extent and the checked plan's derived extent agree. Returns the
     rewritten slots and the pinned axis declarations to append.
 
-    A statement that carries a scan slot (`iterAt`/`iterNext`) is lowered the same way (F3-b stage 1):
+    A statement that carries a scan slot (`iterAt`/`iterNext`) is lowered the same way:
     the constant slot becomes a single-axis strided row over the size-1 synthetic axis, which the
     reference and the checked scan path both place (extent `n + 1`). -/
 def lowerConstSlots (slots : List LHSSlot) : FreshM (List LHSSlot × List Decl) := do
@@ -565,15 +572,14 @@ def lowerArith (rp : ResolvedProgram) : FreshM LoweredProgram := do
     | .assign nm slots rhs =>
         -- Reclassify affine (Out[2*i,2*j]) OR diagonal (Y[i,i], a repeated free axis) LHS to a
         -- scatter that publishes its full placement rank — so declared/full-rank reads of it are
-        -- sound (B1). A constant slot is a scatter like any other (D5: the `overlappingScatter`
-        -- guard was deleted); it is lowered to a unit-axis placement by `lowerConstSlots`, in a scan
-        -- statement too (F3-b stage 1).
+        -- sound. A constant slot is a scatter like any other; `lowerConstSlots` lowers it
+        -- to a unit-axis placement, including in scan statements.
         if slotsBecomeScatter slots then
           let (slots', ds) ← lowerConstSlots slots
           return (Stmt.scatter nm slots' rhs, ds)
         else return (s, [])
     | .scatter nm slots rhs =>
-        -- A hand-built `.scatter` gets the same constant-slot lowering; collisions ⊕-accumulate (S3a).
+        -- A hand-built `.scatter` gets the same constant-slot lowering; collisions ⊕-accumulate.
         let (slots', ds) ← lowerConstSlots slots
         return (Stmt.scatter nm slots' rhs, ds))
   return { decls := rp.decls ++ (pairs.map (·.2)).flatten, stmts := pairs.map (·.1), env := rp.env,
@@ -606,14 +612,14 @@ def scanStatesOver (stmts : List Stmt) (u : UID) : List (String × List Nat) :=
     | ps => some (s.lhsName, ps)
 
 /-- Causality check on the NET form of each RHS read of iteration axis `u` (`idxAffineForm` folded by
-    `normalizeCoeffs`, so `U[o, 2*t - t + 1]` is the read `U[o, t + 1]`; C8a / probe P-3). A read whose net form is
+    `normalizeCoeffs`, so `U[o, 2*t - t + 1]` is the read `U[o, t + 1]`). A read whose net form is
     `c*u + n` in some dimension is refused when
     * it is `u + n` with `n > 0` (a look-ahead), for any tensor: external data is refused too, conservatively; or
     * the tensor is one of `states` (`scanStatesOver`), the dimension is one that state ADVANCES on, and `c ≠ 1`: the
       checked plan admits a state read only with coefficient exactly 1 on its advancing dimensions
       (`causalAdvancingRowIn`; a non-advancing dimension carries no obligation there), so `S[j, 2*t + 1]`, `S[j, 2*t]`,
-      `S[j, 3 - t]` and `S[j, t + t + 1]` are refused as `stateReadNotCausal`, while the reference used to run them
-      (C9), and `S[2*t, l]` (`t` an ordinary index of a non-advancing dimension) is not. A read of an EXTERNAL tensor
+      `S[j, 3 - t]` and `S[j, t + t + 1]` cannot reach that plan check through this phase.
+      `S[2*t, l]` (`t` an ordinary index of a non-advancing dimension) is not refused. A read of an EXTERNAL tensor
       at a scaled index (`X[2*t]`, `X[2*t + 1]`) is a strided read of given data, which both backends admit and
       agree on, so it stays legal. A constant read (`A[=1]`, no axis) is not this shape and is never refused. -/
 def readsIterAhead (states : List (String × List Nat)) (s : Stmt) (u : UID) : Bool :=
@@ -630,10 +636,10 @@ def Stmt.stepAxisAt (step : Stmt) : Nat → Option AxisSpec := fun p =>
   step.iterInfo.findSome? (fun it => if it.isRecur && it.pos == p then some it.axis else none)
 
 /-- Rewrite a base stmt's `iterAt` slots so each adopts the step's iteration axis at the SAME
-    slot position (the E1 parser leaves base iter-axes as placeholders — `idxAxis ""` — so the
+    slot position (the parser leaves base iter-axes as placeholders — `idxAxis ""` — so the
     slot's uid is the placeholder's, NOT the recurrence's). A base `iterAt` whose position has no
-    matching step `iterNext` axis is left as-is. Positional recovery generalises the old single-axis
-    `adoptBaseIterAxis` to multi-axis scans (each advancing slot of the step names one base slot). -/
+    matching step `iterNext` axis is left as-is. Each advancing slot of the step names one base slot,
+    so positional recovery also handles multi-axis scans. -/
 def Stmt.adoptBaseIterAxes (base step : Stmt) : Stmt :=
   let remap : List LHSSlot → List LHSSlot := fun ls =>
     ls.zipIdx.map (fun (sl, p) =>
@@ -702,13 +708,12 @@ def Stmt.iterAxisUids (s : Stmt) : List UID := (s.iterInfo.map (·.axis.uid)).er
     role per statement.
 
     BASE-AXIS ADOPTION: each recurrence (`iterNext`) carries the real iteration axis (name + uid); each base case
-    (`iterAt`) carries only the E1 placeholder axis (`idxAxis ""`). Before grouping, every base case adopts, BY SLOT
+    (`iterAt`) carries only the placeholder axis (`idxAxis ""`). Before grouping, every base case adopts, BY SLOT
     POSITION, the axis of the same-name recurrence, so base and recurrence land in one component.
 
-    DEPENDENCE (the per-step-intermediate fix): `scanDependence` maps each produced name to the iteration axes it
-    transitively depends on. A non-iteration statement whose name acquires a nonempty set is a per-step *intermediate*
-    of that scan (the transformer's Q/K/V/S/…, recomputed from the layer state every step) and belongs in the
-    recurrence body; one with the empty set is loop-invariant and stays plain (evaluated once).
+    DEPENDENCE: `scanDependence` maps each produced name to the iteration axes it transitively depends on.
+    A non-iteration statement with an empty set is loop-invariant and stays plain (evaluated once);
+    a nonempty set makes it a candidate for the per-component roles below.
 
     POST-SCAN CONSUMERS (role-based, PER COMPONENT). A name FEEDS a component's recurrence when it is a state of the
     component, is read by an iteration statement of the component, or is read by a fed scan-dependent non-iteration
@@ -717,7 +722,7 @@ def Stmt.iterAxisUids (s : Stmt) : List UID := (s.iterInfo.map (·.axis.uid)).er
     earlier one) is a loop-invariant capture for it. A scan-dependent non-iteration statement fed by a component it
     depends on is a per-step intermediate of it; every other one is POST-SCAN, free to read states pinned or free, with
     the scan axis an ordinary axis, and may not read a per-step intermediate (`checkPostReads`). With ONE component
-    every scan-dependent statement touches it, so this is the former global closure. Fixpoints are bounded by `#stmts`. -/
+    every scan-dependent statement touches it. Fixpoints are bounded by `#stmts`. -/
 def analyzeScans (lp : LoweredProgram) : ScanAnalysis := Id.run do
   let stepFor (nm : String) : Option Stmt :=
     lp.stmts.find? (fun s => s.lhsName == nm && s.iterInfo.any (fun t => t.isRecur == true))

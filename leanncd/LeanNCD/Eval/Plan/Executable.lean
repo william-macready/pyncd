@@ -3,13 +3,10 @@ import LeanNCD.Eval.Plan.Prepared
 import LeanNCD.Eval.Plan.Tables
 
 /-!
-# JAX evidence-indexed executable kernels — Stage A candidate/validator/executable types (Thread 5)
+# JAX evidence-indexed executable kernels
 
-The JAX executable phase's private-constructor discipline, mirroring the pattern already
-established for the checked phase in `Check.lean` (`CheckedAssignPlan`) and `EvalPlan.lean`
-(`CheckedEvalPlan`, relocated there in Wave F F3 Task 4). This file owns the full pipeline from
-public, pre-validation `Candidate` types through the private,
-evidence-indexed `Executable` constructors that are the only way to build one:
+This module owns validation of public kernel and executable candidates into private,
+evidence-indexed executables over checked positional plans:
 `CheckedEvalPlan` → `PreparedPlan` → `JaxExecutableCandidate` → (`validateAndConstructExecutable`)
 → `JaxExecutable`. Real validators (`validateAffineTable`/`validateEinsum`, dispatched through
 `kernelWellFormedBool`, plus the plan-level `JaxExecutableWellFormed`) back both private
@@ -17,22 +14,19 @@ constructors (`JaxKernel`/`JaxExecutable`) — a candidate whose tables don't ma
 source, or whose einsum lowering silently dropped an axis or a nonzero affine bias, is rejected,
 not merely shape-checked.
 
-No lowering logic lives here — `EvalPlanCodegen.lean`'s `einsumOnly`/`affineReference` modes
-already exist, and so is the routing in that file's `loweringToAffineTableCandidate`
-/`loweringToEinsumCandidate`/`lowerCheckPlanToCandidate`. This file only imports
-`LeanNCD.Eval.Plan.Tables` for `validateAffineTable`'s own recomputation check (below): the
+Lowering lives in `EvalPlanCodegen.lean`'s `einsumOnly`/`affineReference` modes and its
+`loweringToAffineTableCandidate`/`loweringToEinsumCandidate`/`lowerCheckPlanToCandidate`.
+This module imports `LeanNCD.Eval.Plan.Tables` for `validateAffineTable`'s recomputation check: the
 SAME `buildFactorTable` the emitter builds a candidate's table with, so the validator's semantic
 source and the builder are one function — no JAX/source-name/codegen concept is introduced here.
 
-Task 4.5 (Boolean/predicate outputs) added the SUPPORT half of the gate and the signature-context
-ownership the completed spike selected (`papers/jax_signature_evidence_ownership_spike_results.md`,
-decision GO B):
+The support gate and signature-context ownership enforce these boundaries:
 
 * `JaxSupportError`/`checkJaxAssignSupport` reject, with a located typed error, every assignment the
   checked backend admits but this experimental backend cannot render at all — by default (the
   `.realOnly` profile) a Boolean destination, a Boolean source, tropical max/min algebra, an inline
-  unary read (only the `affineReference` assignment renderer opts in, via `allowUnary`), and (Task
-  4.5 closure) a CONTEXTFUL assignment. The `.maxPlus` render profile (`JaxRenderProfile`) admits
+  unary read (only the `affineReference` assignment renderer opts in, via `allowUnary`), and a
+  CONTEXTFUL assignment. The `.maxPlus` render profile (`JaxRenderProfile`) admits
   the tropical statements, one per `TropicalDir` (max-plus and min-plus), `.booleanReach` admits those
   plus the Boolean-reachability statements, and only the `affineReference` renderers pass them.
   Rejection happens BEFORE any candidate, evidence label,
@@ -57,8 +51,8 @@ from the checked factor maps and requires exact `outputAxes = term.outputPos` eq
 same-rank, in-range permutation or duplicate is not a valid candidate. It also mirrors the emitter's
 three TERM-level structural preconditions (`einsumTermRenderable`: non-empty factors, rank within
 `einsumLabelLimit`, complete iteration-position coverage), so acceptance here implies the einsum
-lowering actually renders — previously a factor-free, over-rank, or partially-covered candidate was
-certified by the validator and then rejected by `lowerTerm`. `einsumLabelLimit` (`Tables.lean`) is
+lowering actually renders. A factor-free, over-rank, or partially-covered candidate is refused.
+`einsumLabelLimit` (`Tables.lean`) is
 the size of the one subscript alphabet both sides use, so the limit cannot drift from the emitter.
 Renderability alone is not the standard — agreement is: `einsumTermLabelExtents` additionally
 requires every source extent to equal the iteration extent of the label it is emitted with, because
@@ -66,31 +60,11 @@ a zero-padded read shorter than its iteration basis renders perfectly well (`a->
 result of a different SHAPE than the checked plan means (`jnp.einsum` takes each label's extent from
 the operand, the checked plan takes it from `iterationShape` and zero-pads the rest). That check is
 PUBLIC and LOCATED, and the emitter's public `lowerAssign` calls it too rather than re-deriving it,
-so the extent rule now rejects on both sides of the same recomputation — the validator refuses the
+so the extent rule rejects on both sides of the same recomputation — the validator refuses the
 evidence and the lowering refuses to emit the program.
 
 Spec: `papers/jax_evalplan_architecture.md` §4.3, §7.1 rows 5–6, Appendix D.
 
-NOTE (Thread 5 Task 5, Step 6 grep gate — `grep -E '...' papers/jax_evalplan_architecture.md`,
-run from the repo root over every identifier this file and `EvalPlanCodegen.lean`'s Task 5 section
-introduce or touch): the doc names `ExecutionEvidence`, `JaxKernel`, `SomeJaxKernel`,
-`JaxExecutableCandidate`, `JaxExecutable`, and `JaxExecutableWellFormed` verbatim (Appendix D). It
-does NOT name `JaxKernelCandidate`, `AffineTableReadCandidate`, `OrderedAffineTableKernelCandidate`,
-`EinsumExperimentKernelCandidate`, `SomeJaxExecutable`, `JaxKernelWellFormed`,
-`candidateEvidenceLabel`, `validateAndConstructKernel`, `validateAndConstructExecutable`, or any of
-`kernelWellFormedBool`/`validateAffineTable`/`validateEinsum`/`affineFactorTableValid`/
-`affineTermTablesValid` (this file) or `lowerCheckPlanToCandidate`/
-`loweringToAffineTableCandidate`/`loweringToEinsumCandidate` (`EvalPlanCodegen.lean`) — this is
-expected, not a gap: Appendix D is
-explicitly this thread's Spec-line "non-copy-ready sketch needing translation to real types" (its
-own dependent-type sketch uses parameters not present in this file's flat non-dependent
-`JaxKernelCandidate`/table-array split), and the Plan Verification Checklist's own "No copy-paste from Appendix D: Translated
-concepts, not code" line already anticipates exactly this kind of naming divergence for
-Lean-real-type plumbing and internal validation helpers that Appendix D's sketch never spells out
-at that granularity. One genuine drift worth flagging rather than silently translating: this file's
-`aggregateEvidenceList` is the doc's `aggregateEvidence` (Appendix D, e.g. line ~1940) under a
-different name — same fold-over-an-array-of-evidences concept (`List`-style suffix reflecting that
-it takes an `Array`, not a single evidence), not a second, undocumented concept.
 -/
 
 namespace LeanNCD.Eval.Plan
@@ -99,7 +73,7 @@ namespace LeanNCD.Eval.Plan
     - `orderedReference64`: affine-table path over a `.float64` plan, bit-exact against the checked
       binary64 left fold (`runPreparedDense`)
     - `orderedReference32`: affine-table path over a `.float32` plan, bit-exact against the checked
-      binary32 left fold (`runPreparedDense32`) — slice F32-JAX. A separate label, never a
+      binary32 left fold (`runPreparedDense32`). A separate label, never a
       reinterpretation of `orderedReference64`: the two claims name different reference workers
     - `optimizationExperiment`: einsum or other optimization, no reference claim
 
@@ -158,9 +132,9 @@ private def candidateAssignment : JaxKernelCandidate → CheckedAssignPlan
 
 /-- Derive the evidence label from a candidate (pure inspection, no validation).
 
-    PRIVATE (Task 4.5, spike selection GO B): a public pre-validation label is the direct bypass of
+    PRIVATE: a public pre-validation label is the direct bypass of
     the whole gate — a Boolean-source, tropical, or unary-read affine candidate could be handed this
-    function and read `orderedReference64` off it before any validator ran. The label is now
+    function and read an ordered-reference claim off it before any validator ran. The label is
     reachable only through `validateAndConstructKernel`'s validated `SomeJaxKernel.evidence`;
     `ExecutableTest` asserts its behavior through that nearest public validator instead of calling
     it directly. -/
@@ -168,7 +142,7 @@ private def candidateEvidenceLabel : JaxKernelCandidate → ExecutionEvidence
   | .affineTable k => orderedReferenceFor k.semanticAssignment.storageKind
   | .einsum _ => ExecutionEvidence.optimizationExperiment
 
-/-! ## JAX support policy (Task 4.5)
+/-! ## JAX support policy
 
 The experimental JAX backend implements exactly ONE assignment semantics per storage kind: a real
 destination under real sum-product (`jaxRealCarrier kind`), gathering plain (non-unary) reads of
@@ -182,14 +156,14 @@ sibling-audit table in `papers/boolean_predicate_output_evalplan.md` §2.5: ever
 a located rejection here, not a silently-stamped `orderedReference64`.
 
 The supplied `Array TensorSignature` is the caller-facing SEMANTIC AUTHORITY for a standalone entry
-point (spike decision GO B): `checkJaxAssignSupport` first re-establishes the evidence's own
+point: `checkJaxAssignSupport` first re-establishes the evidence's own
 assignment checker (`checkAssign` for `.float64`, `checkAssignF32` for `.float32`) for the same raw
 assignment UNDER THAT TABLE — a structurally incompatible table is rejected as
 `invalidSignatureContext`, not silently used for dtype only — and only then applies the support
 policy. Plan-level entry points never accept a caller table; they derive
 `PreparedPlan.plan.raw.tensorSigs`.
 
-Binary32 is admitted here since slice F32-JAX (`jaxRealCarrier` keys the policy's real carrier off
+Binary32 is admitted here (`jaxRealCarrier` keys the policy's real carrier off
 the evidence's storage kind); a refusal it does earn (a Boolean destination, say) comes FROM THE
 SUPPORT POLICY as a located error, not from the re-run. Running the binary64 checker over binary32
 evidence would report the graph's own, correct carrier as a caller table defect — a true rejection for a false reason. -/
@@ -204,7 +178,7 @@ evidence would report the graph's own, correct carrier as a caller table defect 
 inductive JaxSupportError
   | destinationDType       (nodeIndex : Nat) (slot : TensorSlot) (dtype : ScalarDType)
   | unsupportedAlgebra     (nodeIndex : Nat) (algebra : ContractionAlgebra)
-  -- Task 4.5 closure: the assignment is evaluated at a runtime context coordinate
+  -- The assignment is evaluated at a runtime context coordinate
   -- (`AssignPlan.contextShape` non-empty, every term binding it at its own `contextPos`), which
   -- this backend's kernels have no parameter for at all. Assignment-level, like
   -- `unsupportedAlgebra`: the outer step index is the only locator available, and the rejected
@@ -228,7 +202,7 @@ inductive JaxSupportError
   deriving DecidableEq, BEq, Repr
 
 /-- The one real dtype and the one real sum-product algebra this backend renders for a plan of
-    storage kind `kind` (slice F32-JAX). Keyed off the evidence's own storage kind rather than
+    storage kind `kind`. Keyed off the evidence's own storage kind rather than
     accepting `f64 ∨ f32` symmetrically: an `f64` slot in a binary32 graph (or the reverse) is
     already refused by the mode-selected `checkAssign`/`checkAssignF32` re-run, and keying the
     policy to the kind keeps that refusal from depending on the re-run's order. `bool` is neither
@@ -416,7 +390,7 @@ private def checkJaxAssignSupportCtx (sigs : Array TensorSignature) (nodeIndex :
     `checkAssignF32` for `.float32` — selected from the evidence's own `storageKind` rather than
     fixed to the binary64 one, and the same `storageKind` then selects the policy's real carrier
     (`jaxRealCarrier`): a binary32 assignment is checked by the binary32 checker and admitted by the
-    binary32 policy (slice F32-JAX), and a refusal it does earn (a Boolean destination in a binary32
+    binary32 policy, and a refusal it does earn (a Boolean destination in a binary32
     graph, say) is reported as the LOCATED policy error — never collapsed into
     `invalidSignatureContext` carrying the binary64 checker's `dtypeNotAdmitted`, which would
     misreport a perfectly well-formed binary32 assignment as a caller signature-table defect.
@@ -533,8 +507,8 @@ private def affineTermTablesValid (term : TermPlan) (tables : Array AffineTableR
       | .iverson _ => false)
 
 /-- Validate an affine-table kernel candidate against its own semantic source AND against the
-    caller-supplied complete signature table, which is this standalone entry's semantic authority
-    (spike decision GO B): `checkJaxAssignSupport` re-runs `checkAssign` under `sigs` and applies the
+    caller-supplied complete signature table, which is this standalone entry's semantic authority:
+    `checkJaxAssignSupport` re-runs the kind-appropriate checker under `sigs` and applies the
     JAX support policy FIRST, so a Boolean-destination, Boolean-source, tropical, unary-read, or
     contextful assignment can never reach the structural table check and be stamped
     with a reference label (`orderedReference64`/`orderedReference32`).
@@ -580,7 +554,7 @@ private def expectedEinsumOperandRow (f : ReadPlan) : Option (Array Nat) :=
   (einsumFactorPositions f).map (fun ps => #[f.sourceSlot] ++ ps)
 
 /-- Whether the `einsumOnly` lowering may render an assignment checked under storage kind `kind`.
-    Binary64 only (slice F32-JAX): `jnp.einsum`'s XLA reduction/contraction lowering is not
+    Binary64 only: `jnp.einsum`'s XLA reduction/contraction lowering is not
     bit-exact against the checked binary32 left fold (`papers/f32_jax_spike_results.md`: up to 122
     ULP on a 64×64 contraction, identically eager and under `jax.jit`), and no tolerance-based label
     exists. Shared by `validateEinsum` here and `EvalPlanCodegen.lean`'s einsum emitter gate, so the
@@ -713,27 +687,24 @@ private def einsumTermLabelExtentsAgree (term : TermPlan) : Bool :=
     - `operands.size` matches that term's factor count, one operand row per factor
     - each operand row is EXACTLY the row that factor's own affine map means
       (`expectedEinsumOperandRow`): the factor's `sourceSlot` followed by the single projection
-      target of every coefficient row, in coefficient-row order. This subsumes the previous
+      target of every coefficient row, in coefficient-row order. This subsumes
       leading-slot, in-range, zero-bias, and row-count checks — a nonzero bias or a non-projection
       row has NO expected row at all, and a wrong axis order or a repeated axis is a different array
     - `outputAxes` is EXACTLY the checked term's own `outputPos`, not merely a same-rank in-range
       array
-    The previous bounds-and-length form of these two checks was strictly weaker than exact
+    Bounds and lengths alone are strictly weaker than exact
     recomputation: `#[slot, 1, 0]` (a transposed 2-D read), `outputAxes := #[1, 0]` (a transposed
     result), and `outputAxes := #[0, 0]` (a duplicated axis) are all same-rank and in-range, so all
-    three passed and were stamped with evidence even though `einsumOnly` would emit a different
+    three satisfy bounds and lengths even though `einsumOnly` would emit a different
     contraction. Recomputing from the checked factor maps is what distinguishes them.
 
-    Acceptance here implies `lowerAssign` renders, and every conjunct above is now mirrored by an
+    Acceptance here implies `lowerAssign` renders, and every conjunct above is mirrored by an
     emitter rejection: the support gate covers `requireJaxSupport`, `hasIverson` covers
     `.iversonFactor`, `einsumTermRenderable` covers `.emptyTerm`/`.rankTooLarge`/
     `.uncoveredPosition`, exact row recomputation covers the bias/projection pair, and the extent
     conjunct covers `.labelExtentMismatch` — which the emitter decides by calling this module's own
-    `einsumTermLabelExtents`, not a copy of it. The extent case used to be the one deliberate
-    DISAGREEMENT (the emitter rendered what this rejected, since the string it produces is
-    well-formed einsum); the whole-branch review ruled that a public lowering entry must not return
-    a semantically unsupported program at all, so the gate now sits on both sides of the same
-    recomputation. -/
+    `einsumTermLabelExtents`, not a copy of it. A public lowering entry must not return a
+    semantically unsupported program merely because it is well-formed einsum. -/
 def validateEinsum (sigs : Array TensorSignature)
     (kernel : EinsumExperimentKernelCandidate) : Bool :=
   let terms := kernel.semanticAssignment.plan.terms
@@ -754,9 +725,8 @@ def validateEinsum (sigs : Array TensorSignature)
         | .iverson _ => false  -- a predicate factor has no einsum operand; not an einsum candidate
         | .read f => expectedEinsumOperandRow f == some opRow) &&
       kernel.outputAxes == term.outputPos
-/-- Combined kernel-candidate validity check, real implementation (Task 5): dispatches to
-    `validateAffineTable`/`validateEinsum` per candidate kind. Bool-valued (not `Prop`-valued via
-    the `Bool → Prop` coercion the task brief's sketch used) so it can also be used directly inside
+/-- Combined kernel-candidate validity check: dispatches to
+    `validateAffineTable`/`validateEinsum` per candidate kind. Bool-valued so it can be used inside
     `JaxExecutableWellFormed`'s `Array.all` below, which needs a `Bool`-returning predicate. -/
 def kernelWellFormedBool (sigs : Array TensorSignature) : JaxKernelCandidate → Bool
   | .affineTable kernel => validateAffineTable sigs kernel
@@ -766,18 +736,15 @@ def kernelWellFormedBool (sigs : Array TensorSignature) : JaxKernelCandidate →
     `kernelWellFormedBool sigs candidate = true`. The table is part of the proposition, not an
     ambient assumption — that is what makes a validated kernel's evidence checkable later
     (`JaxExecutableWellFormed` compares each kernel's stored table against the prepared plan's own).
-    `Decidable` follows automatically from `DecidableEq Bool` — no manual instance needed (the
-    earlier stub instance that always answered `.isTrue trivial` regardless of the predicate's
-    actual truth has been removed; leaving it would have silently defeated
-    `validateAndConstructKernel`'s `decide` check now that this predicate can genuinely be false).
+    Decidability must compute this equality: an instance that ignores the predicate's truth would
+    defeat `validateAndConstructKernel`'s `decide` check.
 -/
 def JaxKernelWellFormed (sigs : Array TensorSignature) (candidate : JaxKernelCandidate) : Prop :=
   kernelWellFormedBool sigs candidate = true
 
 /-- `Decidable (b = true)` for `b : Bool` should in principle resolve automatically from
     `DecidableEq Bool`, but instance search does not unfold a plain (non-`@[reducible]`) `def` like
-    `JaxKernelWellFormed` to expose that shape — confirmed by trying without this instance first
-    (`synthInstanceFailed`). `inferInstanceAs` forces the unfold via definitional equality at
+    `JaxKernelWellFormed` to expose that shape. `inferInstanceAs` forces the unfold via definitional equality at
     elaboration time (rather than instance-head matching), then delegates to the ordinary
     `Bool` `DecidableEq` instance. -/
 instance (sigs : Array TensorSignature) (candidate : JaxKernelCandidate) :
@@ -789,7 +756,7 @@ instance (sigs : Array TensorSignature) (candidate : JaxKernelCandidate) :
     derived evidence label to the index `evidence`, so the private constructor cannot be
     used to mismatch the two even from within this file.
 
-    `signatureContext` is the ONE complete table the validator actually used (spike decision GO B):
+    `signatureContext` is the ONE complete table the validator actually used:
     the public raw candidate records deliberately store no signatures, so this validated witness is
     the single place a table becomes authority-bearing, and `valid` is indexed by it. Storing it
     here is what lets `JaxExecutableWellFormed` tie every step's validation context back to the
@@ -799,7 +766,7 @@ structure JaxKernel (evidence : ExecutionEvidence) where private mk ::
   candidate : JaxKernelCandidate
   signatureContext : Array TensorSignature
   aligned : candidateEvidenceLabel candidate = evidence
-  valid : JaxKernelWellFormed signatureContext candidate  -- real contextual validation (Task 4.5)
+  valid : JaxKernelWellFormed signatureContext candidate  -- contextual validation
 
 /-- Existential witness hiding the evidence index.
 -/
@@ -854,8 +821,7 @@ def validateAndConstructKernel (sigs : Array TensorSignature) (candidate : JaxKe
     Returns `orderedReferenceFor kind` only if ALL are; otherwise `optimizationExperiment`.
     The "all" fold is vacuously `true` for the empty array, so an empty step list aggregates to the
     PLAN'S OWN reference claim — `orderedReference32` for a zero-step `.float32` plan, never
-    `orderedReference64` (slice F32-JAX: this keying is what replaced the former plan-level storage
-    gate in `validateAndConstructExecutable`). A step carrying the OTHER kind's reference label
+    `orderedReference64`. A step carrying the OTHER kind's reference label
     aggregates to `optimizationExperiment`, not to either reference claim.
 -/
 def aggregateEvidenceList (kind : LeanNCD.StorageKind) (evidences : Array ExecutionEvidence) :
@@ -882,8 +848,8 @@ def preparedBindingsTied (source : PreparedPlan) : Bool :=
   | .ok _    => true
   | .error _ => false
 
-/-- Whether one validated kernel really is THIS prepared plan's step `stepIndex` (Task 4.5, spike
-    decision GO B). Three obligations, all of which a plan-level caller must satisfy and none of
+/-- Whether one validated kernel really is THIS prepared plan's step `stepIndex`.
+    Three obligations, all of which a plan-level caller must satisfy and none of
     which a kernel validated in isolation can supply on its own:
 
     * its stored validation context is exactly the prepared plan's own complete signature table — a
@@ -905,26 +871,22 @@ private def stepTiedToPreparedStep (prepared : PreparedPlan) (stepIndex : Nat)
    | _ => false) &&
   kernelWellFormedBool sk.kernel.signatureContext sk.kernel.candidate
 
-/-- Validate an executable plan against its own semantic source, real implementation (Task 5,
-    extended by Task 4.5):
-    - step count matches the raw semantic plan's own step count (`candidate.source : PreparedPlan`,
-      per the Task 5 ruling that corrected `JaxExecutableCandidate.source`'s type — see
-      `EvalPlanCodegen.lean`'s `lowerCheckPlanToCandidate` doc comment for the full ruling)
+/-- Validate an executable plan against its own semantic source:
+    - step count matches the raw semantic plan's own step count (`candidate.source : PreparedPlan`)
     - every step's validated kernel is tied to the corresponding prepared step
       (`stepTiedToPreparedStep`: stored context = prepared table, candidate assignment = that
-      step's checked assignment, and contextual well-formedness under the stored table). This
-      replaces the previous context-free `kernelWellFormedBool` conjunct, which could accept a
+      step's checked assignment, and contextual well-formedness under the stored table). A
+      context-free check alone could accept a
       kernel validated under an unrelated all-real table, or the same kernel repeated at every step
     - the candidate's own semantic source ties its source-name bindings to its own raw plan
       (`preparedBindingsTied` — required bindings a name-unique permutation of `raw.inputSlots`,
       materialized bindings in range through the shared resolution path and in `prepareEvalPlan`'s
-      own publication order). Without this conjunct the whole `PlanBindings` sidecar was
+      own publication order). Without this tie the whole `PlanBindings` sidecar would be
       unconstrained: a materialized slot 99 over a two-slot plan, or a `requiredInputs` checked
-      against some other plan's `inputSlots`, still received evidence
+      against some other plan's `inputSlots`, could receive evidence
     - the evidence-aggregation invariant, restated as the same proposition
       `JaxExecutableCandidate.aggregated` is itself a proof OF (`candidate.aggregated` names a
-      proof TERM, not the proposition — the brief's sketch conjoined the term directly, which does
-      not type-check as a `Prop`; restating the equality itself is the fix)
+      proof TERM, not the proposition, so the conjunct must state the equality, not name the term)
 -/
 def JaxExecutableWellFormed (candidate : JaxExecutableCandidate) : Prop :=
   candidate.steps.size = candidate.source.plan.raw.steps.size ∧
@@ -980,17 +942,17 @@ inductive JaxExecutableValidationError
     - the aggregation invariant (`candidate.aggregated` already proves this holds for any
       well-typed candidate, so `decide` on the same equality can never actually fail here — the
       check is kept anyway so a bad aggregation surfaces as a reported error rather than a proof
-      obligation silently discharged elsewhere, matching the brief's two-error-path shape);
+      obligation silently discharged elsewhere);
     - the binding tie (`checkPreparedBindings`), run BEFORE the whole predicate so its located
       cause reaches the caller — the predicate itself only conjoins the `Bool` view of the same
       function, which cannot say WHICH obligation failed;
     - the real `JaxExecutableWellFormed` predicate, via the same `if h : ... then ... else throw`
       (`dite`) shape `validateAndConstructKernel` uses — `JaxExecutable.valid` needs an actual
-      proof term now that the predicate does real work, not `trivial` (which only proves `True`).
+      proof term for the predicate, not `trivial` (which only proves `True`).
 -/
 def validateAndConstructExecutable (candidate : JaxExecutableCandidate) :
     Except JaxExecutableValidationError SomeJaxExecutable := do
-  -- No plan-level storage gate (slice F32-JAX removed it): the aggregation below is keyed off
+  -- No plan-level storage gate: the aggregation below is keyed off
   -- `candidate.source.plan.storageKind`, so a zero-step `.float32` candidate's empty fold is
   -- `orderedReference32` — the truthful claim — and a candidate claiming the other kind's label
   -- cannot satisfy `aggregated` at all.

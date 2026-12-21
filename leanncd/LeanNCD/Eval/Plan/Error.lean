@@ -2,12 +2,19 @@ import LeanNCD.Eval.Plan.Kernel
 import LeanNCD.Eval.Error
 
 /-!
-# Wave C plan-layer diagnostics (C2)
+# Plan-layer diagnostics
 
-Closed families, no `unsupported String` escape hatch — the same discipline Wave E applied to
-`EvalError`. `PlanError` is structural/semantic invalidity of a raw operation, raised by the
-checker before execution. `PositionalInputError` is a runtime value-boundary failure raised by a
-worker: the plan was valid, the tensors supplied to it were not.
+Owns closed diagnostic families for raw-plan checking, source specialization, signature/binding
+construction and prepared execution. Checkers consume raw positional plans and signature tables;
+the compiler consumes scheduled source; workers and adapters consume checked evidence and tensor
+stores. Failures are typed values with structural or source locators, not an `unsupported String`
+escape hatch. `PlanError` describes invalid raw operations; `CapabilityError`, `ScanCompileError`
+and `NonlinCompileError` describe source refusals; signature and binding errors describe boundary
+malformations; `PositionalInputError` and `PlanRunCause` describe runtime failures.
+
+Scratch-name renamers preserve each error's payload and replace generated names with user names.
+`PlanCompileCause` and `PlanCompileFailure` live in `EvalPlan.lean`, downstream of the step errors
+they aggregate.
 -/
 
 namespace LeanNCD.Eval.Plan
@@ -49,8 +56,7 @@ inductive PlanError
   | scatterPlacementRankMismatch  (expected coeffRows biasEntries : Nat)
   /-- One `outCoeffs` row does not span the source iteration basis (`compute.outputShape`). The read
       side's `affineWidthMismatch` locates by term/factor; a placement row has neither, so it locates
-      by DESTINATION dimension. This clause has no counterpart on the existing write path, where
-      placement-row widths go unchecked. -/
+      by DESTINATION dimension. -/
   | scatterPlacementWidthMismatch (dim : Nat) (expected actual : Nat)
   /-- The stored `destShape` disagrees, at this destination dimension, with the extent
       `LHSSlot.outExtent` derives from the placement row. `declared` is `destShape[dim]`, `derived`
@@ -64,7 +70,7 @@ inductive PlanError
   | scatterDestExtentUnknown      (dim : Nat)
   /-- At this destination dimension the placement slot's image over the (non-empty) source box
       leaves `[0, extent)`: some source coordinate would write outside the destination. An
-      out-of-range scatter write is an ERROR in both backends (decision note §B6); the reference
+      out-of-range scatter write is an ERROR in both backends; the reference
       raises `EvalError.scatterWriteOutOfRange` at run time, the checked plan rejects it here, so the
       dense worker never meets one. `minImage`/`maxImage` are the corner extremes
       `bias + Σ min 0 (c_k·(n_k-1))` / `bias + Σ max 0 (c_k·(n_k-1))`; `extent` is `destShape[dim]`
@@ -74,11 +80,10 @@ inductive PlanError
   | scatterWriteOutOfRange        (dim : Nat) (minImage maxImage : Int) (extent : Nat)
   /-- An inline unary read factor inside an assignment whose graph storage kind has no unary
       implementation. Located at the ORIGINAL all-factor index (an Iverson ahead of the read does
-      not shift it down), matching every other per-factor locator in this family. RETAINED
-      PRODUCER-LESS as of the f32 slice's Task 2: `checkAssignF32` (`Check.lean`) admitted binary32
-      unary math end to end (native `Float32.log`/`exp`/`sqrt`/`recip`/`sin`/`cos` through
-      `instCarrierFloat32.applyUnary`, `Carrier.lean`), so no current carrier lacks an inline-unary
-      implementation. Kept as a placeholder for a FUTURE carrier that genuinely has none. Carries the DTYPE rather than the storage kind: it is the
+      not shift it down), matching every other per-factor locator in this family. Producer-less:
+      both current carriers implement inline unary math. Reserved for a future carrier's checker
+      admission rule when that carrier has no unary implementation.
+      Carries the DTYPE rather than the storage kind: it is the
       destination's own declared dtype the rejection would be about, matching `dtypeNotAdmitted`. -/
   | unaryNotAdmittedForDtype      (termIndex factorIndex : Nat) (dtype : ScalarDType)
   /-- One signature table names two different REAL storage kinds. `slot` is the FIRST signature slot
@@ -107,25 +112,22 @@ inductive PositionalInputError
       validated against. Raised by `runDenseScan` (`Scan.lean`), whose `CheckedScanPlan` stores the
       table `checkScanPlan` used: the checked scan's state shapes, capture signatures, and write
       geometry are all facts about THAT table, so indexing a different one would allocate and commit
-      against extents nothing checked — the shape of failure this replaces was an `Array.set!` panic
-      inside `commitWrite` with an `.ok` result still returned. Carries both tables so the caller can
+      against extents nothing checked. Carries both tables so the caller can
       see which slot disagrees. -/
   | signatureContextMismatch (expected actual : Array TensorSignature)
   /-- A worker or a store-consuming boundary was handed a positional store whose LENGTH is not the
       one its checked signature context describes. Raised by `runDenseScan` (`Scan.lean`), where the
       store is both
       read (external captures) and WRITTEN (each state's destination slot), and the destination
-      slots are facts about `CheckedScanPlan.sigs` — so a store shorter than that table drove
-      `Array.set!` out of range in the final destination loop: a `lean_array_set_panic` message with
-      the ORIGINAL store still returned as `.ok`, i.e. a successful-looking run whose destination is
-      simply absent. `expected` is `c.sigs.size` (derived from the stored evidence, never from the
+      slots are facts about `CheckedScanPlan.sigs`, so a shorter store cannot hold every destination.
+      `expected` is `c.sigs.size` (derived from the stored evidence, never from the
       caller's arguments); equality is exact, matching `runDensePlan`'s own `arityMismatch` boundary
       and the `signatureContextMismatch` tie beside it — a store built to a different length was
       built against a different table, which is the very thing that tie exists to reject. Distinct
       from `arityMismatch` (a positional INPUT array against `inputSlots`) and from `missingSlot`
       (one slot absent, discovered during a read).
 
-      Also raised by `Adapter.unpack` (whole-branch review round 4), whose RESULT store is the same
+      Also raised by `Adapter.unpack`, whose RESULT store is the same
       kind of value against the same kind of stored evidence: a positional store that must be the
       one `unpack`'s own `PreparedPlan` was checked against, sized by `plan.raw.tensorSigs.size`.
       Carried there under `PlanRunCause.resultStore`, not `.execution`, so the boundary that
@@ -135,8 +137,8 @@ inductive PositionalInputError
   /-- The BINARY32 sibling of `unaryDomain`: a checked binary32 read's inline unary factor rejected
       the value it gathered. `valueBits` is a `UInt32` `Float32.toBits` payload — a binary32 fact,
       never widened — and `slot` is the read's positional source slot, matching `unaryDomain`'s own
-      locator. The only producer is the `Float32` carrier's unary callback (`Carrier.lean`,
-      f32 slice Task 2), which delegates to `UnaryOp.applyChecked32` (`Eval/Error.lean`) exactly as
+      locator. The only producer is the `Float32` carrier's unary callback (`Carrier.lean`),
+      which delegates to `UnaryOp.applyChecked32` (`Eval/Error.lean`) exactly as
       `instCarrierFloat.applyUnary` delegates to `UnaryOp.applyChecked` for this constructor's binary64
       sibling. -/
   | unaryDomain32   (op : UnaryDomainOp) (valueBits : UInt32) (slot : TensorSlot)
@@ -145,15 +147,15 @@ inductive PositionalInputError
   -- already forces every leaf width == `iterationShape.size`); carried so the Dense predicate
   -- evaluator fails loud rather than silently, if ever handed an unchecked plan.
   | predicateWidthMismatch (expected : Nat) (actual : Nat)
-  /-- UNREACHABLE for a checked plan (B6): `runDenseScatterWith` placed a source coordinate outside
+  /-- UNREACHABLE for a checked plan: the scatter worker placed a source coordinate outside
       the destination. `checkScatter` rejects every such placement statically
-      (`PlanError.scatterWriteOutOfRange`), so this is the internal-error backstop that replaced the
-      worker's former silent skip — the same fail-loud role as `predicateWidthMismatch`. Carries the
+      (`PlanError.scatterWriteOutOfRange`), so this is an internal-error backstop with the
+      same fail-loud role as `predicateWidthMismatch`. Carries the
       placed (possibly negative) destination coordinate and the source coordinate that produced it
       (`allCoords` enumerates `List Int`). -/
   | scatterPlacementOutOfRange (destCoord sourceCoord : List Int)
   /-- A carrier-specific worker was handed checked evidence for a DIFFERENT storage kind. `expected`
-      is the worker's own carrier (`.float64` for every `Array Float`-backed entry in this slice),
+      is the worker's own carrier (`.float64` for `Float`, `.float32` for `Float32`),
       `actual` is the kind the checked evidence records.
 
       Raised at the deepest public Float entries — `runDenseAssignAt` (`Dense.lean`) and
@@ -162,21 +164,18 @@ inductive PositionalInputError
       (`runDenseAssign`) inherit the guard rather than repeating it; guarding only the wrappers
       would be insufficient, since a direct caller can invoke `runDenseAssignAt`. The nonlinearity
       workers `runDensePointwise`/`runDenseAxiswise` (binary64) and their siblings
-      `runDensePointwise32`/`runDenseAxiswise32` (binary32, `Nonlin.lean`) are producers too (F32-B
-      Task 3): each raises the same guard, in the same carrier direction, as its FIRST statement,
+      `runDensePointwise32`/`runDenseAxiswise32` (binary32, `Nonlin.lean`) are producers too:
+      each carrier-parametric core raises the same guard as its FIRST statement,
       before their shared source-slot validation runs. -/
   | storageKindMismatch (expected actual : LeanNCD.StorageKind)
   /-- A carrier whose scalar runtime has NO implementation of inline unary math was asked to apply
       one. `kind` is that carrier, `op` the requested operation, `slot` the read's source slot.
 
-      RETAINED PRODUCER-LESS as of the f32 slice's Task 2: `instCarrierFloat32.applyUnary` (`Carrier.lean`)
-      now delegates to `UnaryOp.applyChecked32` and applies native binary32
-      `log`/`exp`/`sqrt`/`recip`/`sin`/`cos` for real, so the `Float32` carrier — this constructor's
-      only prior producer — no longer refuses unconditionally. It exists because the carrier seam's
-      unary member is FALLIBLE rather than total — a carrier without inline unary math at all must
+      Producer-less: both current carriers implement inline unary math. Reserved for a future
+      carrier's fallible unary callback when it has no implementation. A carrier without inline
+      unary math must
       be able to say so, instead of being forced to invent an answer or to route the value through
-      the binary64 helper, which would be false to that carrier's own precision — and is kept for a
-      FUTURE carrier that genuinely has none.
+      the binary64 helper, which would be false to that carrier's own precision.
 
       Deliberately NOT a reuse of `unaryDomain`/`unaryDomain32`: those constructors' `valueBits` are
       the OFFENDING VALUE's own bits, and this rejection is not a domain violation at all — it is
@@ -197,18 +196,16 @@ def checkTensorFits (slot : TensorSlot) (expected : Array Nat) (shape : List Nat
   unless dataSize == expected.toList.foldl (· * ·) 1 do
     throw (.storageMismatch slot shape dataSize)
 
-/-- Wave C capability rejection (proposal §3.1/§3.2): which construct in the initial scan-free `f64`
-    fragment boundary a source `ScheduledProgram` falls outside of, with the source-level context
-    (statement/decl name, or a short description) that failed. Ported from C0's test-only
-    `PlanContract.Classification` category names (`test/Eval/Plan/ContractTest.lean`) into a real,
-    closed error type a real function can throw — no `unsupported : String` escape hatch (§3.2). -/
+/-- A source `ScheduledProgram` exceeds the checked backend's syntactic capability or has mixed
+    real storage kinds. Carries the source-level context (statement/declaration name or a short
+    description) that failed, in a closed error family. -/
 inductive CapabilityError
-  | scatterOrAffineLhs   (context : String)  -- scatter statements, affine LHS slots
-  | unsupportedLhsSlot   (context : String)  -- freeNorm, iterAt, iterNext
-  | unsupportedNonlin    (context : String)  -- pointwise/axiswise nonlinearities
+  | scatterOrAffineLhs   (context : String)  -- affine assign slots or raw constant scatter slots
+  | unsupportedLhsSlot   (context : String)  -- iterAt/iterNext outside a scan
+  | unsupportedNonlin    (context : String)  -- non-identity scatter nonlinearities
   /-- A schedule the compiler will not compile FOR ITS DERIVED STORAGE KIND. Its schedule-wide
       producer is in `prepareEvalPlan` (`capabilityPreflight` is per-declaration and per-statement
-      and cannot see a schedule-wide derivation); since F32-C only Step 0b remains of those. The one
+      and cannot see a schedule-wide derivation). The one
       per-declaration producer is `checkDecl` (reached via `capabilityPreflight`): a complex element
       type, context `"{name}: {spelling} element type"` — unreachable inside `prepareEvalPlan`, whose
       Step 0 `buildDeclEnv` rejects it first as `sourceInvariant (.unsupportedElementType …)`.
@@ -217,29 +214,19 @@ inductive CapabilityError
         schedule"`, naming the first USED name that disagrees with the kind an earlier used name
         established. An undeclared external is a real f32 tensor, so an f64 graph reading one is
         mixed and lands here (every real external of an f64 graph must be declared `tensor f64`).
-      * Step 0c (`f32CapabilityCheck`, DELETED by F32-C) — formerly a homogeneous-f32 schedule
-        using a deferred construct, one context per construct. All FOUR contexts this bullet ever
-        produced — `"{name}: f32 scan"`, `"{name}: f32 scatter"`, `"{name}: f32 nonlinearity"`,
-        `"{name}: f32 unary factor {termIndex}:{factorIndex}"` — have NO PRODUCER LEFT as of F32-C,
-        F32-D, and F32-B Tasks 4 and 2 respectively: every top-level statement kind a `.float32`
-        schedule can name is structurally admitted at Step 0c's former position, with
-        `prepareEvalPlan`'s later steps emitting each kind's real dtype/algebra.
-
-      Task 1's temporary blanket `"f32 execution not yet admitted"` context is GONE: a homogeneous
-      f32 schedule inside this slice's fragment now compiles to checked binary32 evidence. -/
+      Homogeneous f32 schedules are admitted; later compiler phases emit each statement kind's
+      binary32 dtype and algebra. -/
   | unsupportedDtype     (context : String)
   | noAdvancingAxis     (context : String)  -- `.scan` declaring an empty advancing-axis list
-  /-- A SCAN-LOCAL scatter's affine LHS slot whose coefficient row names MORE THAN ONE source axis
+  /-- A scan-state scatter's affine LHS slot whose coefficient row names MORE THAN ONE source axis
       (`Out[i+j]`), where the single-axis strided forms (`Out[2*i]`, `Out[i+2]`) are admitted.
-      Since scatter-geometry slice A the TOP-LEVEL checked plan admits such a row (its extent is the
-      exact reach `LHSSlot.outExtent`, from the same corner formula `affineImageBounds` as the B6
-      range rule), so only a scan statement can raise this: the checked scan path does not support a
-      non-injective scan-local placement yet (F3-b; the reference already sums it, F3-a). Its own
+      Top-level and scan-scratch scatters admit such a row (its extent is the exact reach
+      `LHSSlot.outExtent`, from the same corner formula `affineImageBounds` as the range rule).
+      State writes cannot use a non-injective placement; the reference sums these collisions. Its own
       constructor rather than a reuse of `scatterOrAffineLhs`, because "a scatter is not supported at
-      all" and "this one placement form is not supported" are different facts. Reachable from
-      `tl!{…}` surface syntax since slice B added the multi-axis slot (`elabTLLHSSlot`): a scan
-      statement such as `G[j + k, l +1]` raises it at preflight (pinned in `ScatterSurfaceTest`);
-      a hand-built `ScheduledProgram` reaches it too. -/
+      all" and "this one placement form is not supported" are different facts.
+      `desugarStateScatter` rewrites a surface multi-axis state write into scratch plus a commit,
+      so the raw state form reaches this refusal through a hand-built schedule. -/
   | multiAxisScatterLhs  (context : String)
   /-- A scatter-shaped LHS (`slotsBecomeScatter` — an affine `Out[2*i]` or diagonal `Out[i, i]`
       write) reached capability preflight as a `Stmt.assign` node rather than a `Stmt.scatter`. The
@@ -263,29 +250,29 @@ inductive CapabilityError
     name whose one producing statement comes strictly LATER in source order (`forwardReference`);
     or it resolves to the very statement that is itself about to produce it (`selfRead`, the
     `producer == stmtIndex` edge of the same check). Base blocks have no block-local scratch
-    (§4.2/§8.4), so every base-side `blockReadNotAvailable` is `unknownName`. -/
+    by construction, so every base-side `blockReadNotAvailable` is `unknownName`. -/
 inductive ReadUnavailableCause
   | unknownName
   | forwardReference
   | selfRead
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/-- Wave F source-scan rejection (proposal §5.2/§7.5): what a `.scan` node's base/recurrence lists
+/-- Source-scan rejection: what a scan node's base/recurrence lists
     say that cannot be given a checked-scan meaning, discovered AFTER capability preflight and shape
     inference, once concrete axis sizes and lowered affine maps exist. Deliberately a second closed
     family beside `CapabilityError` rather than more constructors on it: a `CapabilityError` is
     decidable from the bare AST (`capabilityPreflight` runs before shape inference and cannot see a
     size), whereas every constructor below needs either an inferred extent, a derived state
     geometry, or a lowered read row. No `unsupportedScan : String` escape hatch, for the same reason
-    `CapabilityError` has none (§5.2's literal text).
+    `CapabilityError` has none.
 
     Every constructor carries source locators, never rendered strings: the enclosing scan's
     representative name (`scan` — a DIAGNOSTIC label only; state classification never reads it, see
-    `compileScan`'s doc comment), the offending state or destination name, the offending statement's
+    `analyzeScan`'s doc comment), the offending state or destination name, the offending statement's
     index within its own `base`/`recur` list, and the term/factor or write/dimension index where one
     applies. `isBase` distinguishes the two blocks wherever one constructor genuinely serves both. -/
 inductive ScanCompileError
-  -- §4.2 state/base/result pairing
+  -- State/base/result pairing.
   | noPersistentState        (scan : String)
   | orphanBaseState          (scan state : String)
   | orphanAdvancingResult    (scan name : String) (stmtIndex : Nat)
@@ -322,24 +309,24 @@ inductive ScanCompileError
   -- the second of the two, which is not more useful than the values themselves.
   | inconsistentAdvancingDim (scan state : String) (uid : UID) (expected actual : Nat)
   | inconsistentStateExtent  (scan state : String) (dim expected actual : Nat)
-  -- base write placement (§5.1: in range, boundary-touching, pairwise disjoint)
+  -- Base write placement: in range, boundary-touching, pairwise disjoint.
   | baseWriteNotAtBoundary   (scan state : String) (writeIndex : Nat)
   | baseWritePinOutOfRange   (scan state : String) (writeIndex dim : Nat) (lit : Int) (extent : Nat)
   | baseWritesOverlap        (scan state : String) (firstWriteIndex secondWriteIndex : Nat)
-  -- §7.4 causality, checked against the lowered step-block read rows
+  -- Causality, checked against the lowered step-block read rows.
   | stateReadNotCausal       (scan state : String) (stmtIndex termIndex factorIndex : Nat)
   -- a PLAIN (post-scan) statement's read of a scan state: the advancing dimension `dim` is pinned to
   -- a literal outside `[0, extent)`. Unlike the shifted/free reads, which zero-pad out of range, a
   -- pinned literal on an advancing dimension names a history slot that does not exist. Also raised
-  -- for a LATER scan's base/step block reading an earlier scan's state (the name predates the block
-  -- case): `stmtIndex` is then the `.scan`'s statement index and `termIndex`/`factorIndex` index
+  -- for a LATER scan's base/step block reading an earlier scan's state:
+  -- `stmtIndex` is then the scan's statement index and `termIndex`/`factorIndex` index
   -- within the offending block assignment (base assignments first, then step).
   | plainStatePinOutOfRange  (state : String) (stmtIndex termIndex factorIndex dim : Nat)
                              (lit : Int) (extent : Nat)
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/-- Wave "Thread 4" (nonlinearity) source-compile rejection: which sub-case of §3's LHS-slot vs
-    `Nonlin` agreement check a top-level statement fails. Discovered at the same compile tier as
+/-- Source-compile rejection: which LHS-slot vs `Nonlin` agreement check a statement fails.
+    Discovered at the same compile tier as
     `ScanCompileError` (after preflight admits `.freeNorm` structurally, agreement with the
     statement's own `Nonlin` is a compile-time, not a preflight, concern) — a closed family, no
     `unsupported : String` escape hatch, same discipline as its siblings above. -/
@@ -349,15 +336,14 @@ inductive NonlinCompileError
   | unmarkedReductionAxis       (stmtName : String) (pos : Nat)
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/-- A required signature is missing, malformed, or incompatible with the scheduled declarations
-    (§5.5). Checked for every name in `sched.extNames` — by construction (`resolveDecls`,
-    `Structural.lean`), every such name is read somewhere, so no separate "read before production"
-    filter is needed here. `dtypeNotAdmitted` fires when the supplied signature names a dtype no
-    worker implements at all (`f32`); `dtypeMismatch` (Task 4.3) fires when the supplied dtype IS
-    admitted but disagrees with the one the source DECLARATION commits this name to (a `.predicate`
-    declaration expects `bool`, everything else expects `f64`) — a genuinely different failure: the
-    signature is well-formed on its own, just contradicts what the program itself says about this
-    name. `definedName` (B3, prepare-time half) fires when the supplied signature has an entry
+/-- A required signature is missing or incompatible with the scheduled declarations.
+    Required names are re-derived by `validateScheduled` from authoritative statements, not trusted
+    from cached `sched.extNames`. Each names an external read.
+    `dtypeNotAdmitted` fires when a binary64 schedule receives an f32 signature; `dtypeMismatch`
+    fires when the supplied dtype disagrees with the source declaration (`predicate` expects
+    `bool`; real declarations specify their precision, defaulting to f32). Binary32 schedules use
+    the expectation check alone, preserving both expected and actual dtypes in the refusal.
+    `definedName` fires when the supplied signature has an entry
     naming a tensor the program DEFINES (any name written by the collected schedule: public
     outputs, private `T#k` clones, collectors, scan scratch) — the prepare-time counterpart of
     the run-time `inputIsDefined` refusals. It is checked FIRST, before the required-input
@@ -404,8 +390,8 @@ inductive InputSignatureBuildError
     separate malformation: two different slots bound to the same source name, which slot-`Perm`
     alone cannot catch (two distinct slots can each legitimately appear once in the permutation
     while still sharing a name). Defined here, not in `Prepared.lean`, because `PlanCompileCause`
-    (relocated to `EvalPlan.lean` — see the plain comment just below) needs it and `Error.lean` sits
-    upstream of `Prepared.lean` in the CURRENT import graph (`Prepared → EvalPlan → Scan → Block →
+    (`EvalPlan.lean`) needs it and `Error.lean` sits
+    upstream of `Prepared.lean` in the import graph (`Prepared → EvalPlan → Scan → Block →
     Dense → Check → Error`) — `TensorSlot`/`String` are both already available via `Kernel.lean`, so
     no `SlotBinding`-shaped payload is needed here to make that work. -/
 inductive BindingsError
@@ -413,7 +399,7 @@ inductive BindingsError
   | duplicateName   (name : String)
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/-! ### Showing the user's tensor, not a generated state-scatter scratch (C9)
+/-! ### Showing the user's tensor, not a generated state-scatter scratch
 
 `desugarStateScatter` introduces real tensors (`<state>__scatter`) that every layer reports under their own name. The program
 records them in `scratchOwners`, and `prepareEvalPlan` applies `scratchOwnerName` through these functions once, to whatever it
@@ -491,12 +477,11 @@ inductive PreparedBindingsError
   | privateSlotUnpublished (slot : TensorSlot)
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/- `PlanCompileCause`/`PlanCompileFailure` used to live here (§5.5's sketch), but `invalidPlan`'s
-   payload is now `PlanStepError` (`EvalPlan.lean`), which itself depends on `ScanPlanError`
+/- `PlanCompileCause`/`PlanCompileFailure` belong in `EvalPlan.lean`: `invalidPlan`'s
+   payload is `PlanStepError`, which itself depends on `ScanPlanError`
    (`Scan.lean`) — one layer downstream of where this file sits in the import graph (`Error` is
    imported by `Check`, which is upstream of `Dense → Block → Scan → EvalPlan`). So both types
-   relocated to `EvalPlan.lean`, the first module downstream of everything they need to reference.
-   See `EvalPlan.lean` for their current definitions. -/
+   are defined in the first module downstream of everything they need to reference. -/
 
 /-- Everything `pack` can detect wrong with the concrete tensor `env` supplies once prepared bindings
     itself is already known-good (`PlanBindings.requiredInputs : RequiredBindings`, checked by
@@ -504,11 +489,9 @@ inductive PreparedBindingsError
     `inputSlots` field; `PreparedPlan.ofParts` then checks that field against the enclosing plan's
     `plan.raw.inputSlots`, so no `PreparedPlan` can disagree with it). Were that coupling ever broken,
     `pack` still fails loud — a `.missingEnvBinding` naming the unmatched
-    slot, not a silent wrong-tensor pack. The three constructors this type used to carry for that
-    case, `missingRequiredBinding`/`duplicateRequiredBinding`/`extraRequiredBinding`, are gone:
-    unreachable for every `RequiredBindings` `prepareEvalPlan` actually produces, since
-    `checkBindings` already rejects those shapes at construction. What's left are genuine runtime
-    concerns about the caller-supplied `env`: `missingEnvBinding` (a required name absent from
+    slot, not a silent wrong-tensor pack. `checkBindings` rejects missing, duplicate and extra
+    required slots at construction. Runtime concerns about the caller-supplied `env` are:
+    `missingEnvBinding` (a required name absent from
     `env`), `shapeMismatch`/`storageMismatch` (a name resolved, but its tensor doesn't conform to
     the plan's declared signature). -/
 inductive InputBindingError
@@ -516,9 +499,9 @@ inductive InputBindingError
   | missingEnvBinding (name : String)
   | shapeMismatch     (name : String) (slot : TensorSlot) (expected : Array Nat) (actual : List Nat)
   | storageMismatch   (name : String) (slot : TensorSlot) (shape : List Nat) (dataSize : Nat)
-  /-- The supplied environment holds a value for a name the plan DEFINES (decision note B3):
+  /-- The supplied environment holds a value for a name the plan DEFINES:
       inputs and defined tensors are disjoint, and a supplied value for a written name — a private
-      per-writer `T#k` and block-local scan scratch included — used to be silently replaced by the
+      per-writer `T#k` and block-local scan scratch included — cannot shadow the
       plan's own write. `name` is the first such name in the schedule's write order
       (`PlanBindings.definedNames`), the same name the reference evaluator reports as
       `EvalError.inputIsDefined`. Raised by `packBodyOf` and, for a direct call, `unpackBodyOf`
@@ -537,8 +520,8 @@ inductive InputBindingError
     boundary on the way IN (`pack`), inside the positional worker (`runDensePlan`), or at the
     boundary on the way OUT (`unpack`) — either because the positional RESULT STORE itself is not
     the one the checked plan describes (`resultStore`) or because a materialized binding cannot be
-    resolved against it (`materialization`). All payload types derive `Repr` (verified, not assumed
-    by analogy — unlike `PlanCompileCause`'s `ShapeError` sibling) so `PlanRunCause` derives `Repr`
+    resolved against it (`materialization`). All payload types derive `Repr`
+    (unlike `PlanCompileCause`'s `ShapeError` sibling), so `PlanRunCause` derives `Repr`
     too.
 
     `materialization` carries a `PlanError` rather than a fourth bespoke type: `unpack` resolves
@@ -555,7 +538,7 @@ inductive InputBindingError
     callable directly on a store no worker produced (`AdapterTest`'s own fixtures do exactly that),
     so attributing a caller-supplied store's arity to `runDensePlan` would name a boundary that may
     never have run. Through `runPreparedDense` it is unreachable — `runDensePlan` returns a store
-    built at exactly `tensorSigs.size` — which is the point: the store `unpack` accepts is now
+    built at exactly `tensorSigs.size`: the store `unpack` accepts is
     pinned to the checked plan rather than to whatever the caller passes. -/
 inductive PlanRunCause
   | binding         (cause : InputBindingError)
