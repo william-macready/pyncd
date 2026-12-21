@@ -97,16 +97,19 @@ Does not own Python `../data_structure/`, `../acset/` or the emitted-data runtim
 
 Tower support under `LeanNCD/`: `Core/` (graded/weave), `Mixins/`, `Props/`, `Seam/` (Mathlib adapter),
 `Grothendieck/`, `Instances/`; executable UID/freshness/compile errors: `LeanNCD/Exec/Uid.lean`.
-Defaults are `LeanNCD` + `Tests`; nondefault libraries are `CategoricalSpec`, `CategoricalSpecTests`,
-`JaxEmit`, `IndexedExecutionExperiment` (`lakefile.toml`). `import LeanNCD` does not reach the
-categorical stack or `LeanNCD/Eval/Plan/Executable.lean`; a default test reaches the latter. No default build certifies all tracks.
+Defaults are `LeanNCD` + `Tests`; nondefault libraries are `SemanticsSpec`, `SemanticsSpecTests`,
+`CategoricalSpec`, `CategoricalSpecTests`, `JaxEmit`, `IndexedExecutionExperiment` (`lakefile.toml`).
+`import LeanNCD` reaches neither specification stack nor `LeanNCD/Eval/Plan/Executable.lean`; a default test reaches the latter.
+A plain default build does not exercise Semantics: build `SemanticsSpec SemanticsSpecTests` explicitly.
+Both `full-build.sh` and its `--fast` merge gate build the two Semantics libraries and run their audits/differential tests.
+No default build certifies all tracks.
 
 ### What is and is not proved
 `compile_wellFormed` certifies routed typing; checked evidence has private constructors.
 `Br`'s core instance is proved; its `brCancelPoint` mixin is deferred. `St`'s hexagon gaps are inside its instance.
 Bridge agreement is a codec round trip, not execution agreement; routing erases semantic payload.
 Semantics theorems concern its own Source/Plan languages; no theorem ties them to the checked compiler's plans/scans.
-Proof gaps belong to nondefault `CategoricalSpec`; use the generated sorry ledger, not narrative status claims.
+Proof gaps belong to nondefault libraries; use the generated sorry ledger, not narrative status claims.
 
 ### Entry Points
 | Task | Start here |
@@ -120,6 +123,7 @@ Proof gaps belong to nondefault `CategoricalSpec`; use the generated sorry ledge
 | Source compilation / checked execution / reference | `LeanNCD/DSL/Compile.lean`; `LeanNCD/Eval/Plan/Compile.lean` (`prepareEvalPlan`), `LeanNCD/Eval/Plan/Adapter.lean`; `LeanNCD/Eval/Entry.lean` |
 | Shared test fixtures | `test/Common/` (`Axes.ax`, `Tensors.tensorOf/negInf/pinf`, `Except.isOk/errOf`); `import Common.X`, `open TestCommon`; differently typed/single-use helpers stay local |
 | Full gate (all libraries, drivers, coverage, live anchors, hygiene, sorry ledger, sort fence) | `bash leanncd/scripts/full-build.sh <leanncd-dir>` |
+| Semantics specification and independent oracle (nondefault) | `bash leanncd/scripts/lake-build.sh <leanncd-dir> SemanticsSpec SemanticsSpecTests`; both full/fast gates run them |
 | Coverage / hygiene / sorry census | `python3 -I leanncd/scripts/check-build-coverage.py <leanncd-dir>`; `python3 -I leanncd/scripts/check-hygiene.py <leanncd-dir>`; `python3 -I leanncd/scripts/check-sorry-ledger.py <leanncd-dir>` |
 | Golden identity / deliberate behaviour change | `bash leanncd/golden/golden.sh check`; `capture` only for a marked intentional change |
 | Live anchors (run from repo root) / law mutants | `python3 leanncd/scripts/check-live-manifests.py`; `python3 -I leanncd/scripts/laws-mutants.py` |
