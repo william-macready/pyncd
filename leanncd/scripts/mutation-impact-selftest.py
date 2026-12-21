@@ -15,10 +15,17 @@ def main() -> int:
         files = {
             "leanncd/lakefile.toml": '[[lean_lib]]\nname = "Core"\n\n'
                                     '[[lean_lib]]\nname = "JaxEmit"\nsrcDir = "jax_emit"\n'
-                                    'globs = ["EvalPlanScatterSmoke"]\n',
+                                    'globs = ["EvalPlanScatterSmoke"]\n\n'
+                                    '[[lean_lib]]\nname = "GlobStar"\nsrcDir = "test"\n'
+                                    'globs = ["Glob.*"]\n\n'
+                                    '[[lean_lib]]\nname = "GlobPlus"\nsrcDir = "test"\n'
+                                    'globs = ["Glob.+"]\n',
             "leanncd/Core/Leaf.lean": "",
             "leanncd/Core/User.lean": "import Core.Leaf\n",
             "leanncd/Core/Other.lean": "",
+            "leanncd/test/Glob.lean": "",
+            "leanncd/test/Glob/Child.lean": "",
+            "leanncd/test/Glob/Nested/Child.lean": "",
             "leanncd/jax_emit/EvalPlanScatterSmoke.lean": "import Core.Leaf\n",
             "leanncd/jax_emit/evalplan_scatter_smoke.py": "import helper\n",
             "leanncd/jax_emit/helper.py": "",
@@ -81,6 +88,29 @@ def main() -> int:
         lines = run("leanncd/Core/Leaf.lean", "leanncd/scripts/runner.sh")
         assert lines[-1].endswith("unmatched 1") and "UNMATCHED leanncd/Core/Leaf.lean" not in lines, lines
         print("unmatched files: reported, docs/config/manifests/covered files are not")
+        manifest = repo / "papers/glob_mutations.json"
+        manifest.write_text(json.dumps([
+            {"label": "star", "file": "Core/Other.lean", "targets": ["GlobStar"]},
+            {"label": "plus", "file": "Core/Other.lean", "targets": ["GlobPlus"]},
+        ]))
+        subprocess.run(["/usr/bin/git", "-C", str(repo), "add", "papers/glob_mutations.json"], check=True)
+        for path, labels in (
+            ("leanncd/test/Glob.lean", "star"),
+            ("leanncd/test/Glob/Child.lean", "plus star"),
+            ("leanncd/test/Glob/Nested/Child.lean", "plus star"),
+        ):
+            lines = run(path)
+            assert f"IMPACTED lean papers/glob_mutations.json {labels}" in lines, (path, lines)
+            assert not any(x.startswith("UNKNOWN papers/glob_mutations.json ") for x in lines), lines
+        root = repo / "leanncd/test/Glob.lean"
+        root.unlink()
+        lines = run("leanncd/test/Glob/Child.lean")
+        assert "IMPACTED lean papers/glob_mutations.json plus" in lines, lines
+        assert "UNKNOWN papers/glob_mutations.json star unresolved_module:Glob" in lines, lines
+        assert not any(x.startswith("UNKNOWN papers/glob_mutations.json plus ") for x in lines), lines
+        root.write_text("")
+        print("Lake library globs: .* includes root, .+ excludes root; both include nested submodules")
+        print("rootless globs: .+ resolves submodules, .* reports the missing root as UNKNOWN")
         # D8: with a live-manifest registry, an unlisted manifest is history and is never selected.
         reg = repo / "leanncd/scripts/live-manifests.txt"
         reg.parent.mkdir(parents=True, exist_ok=True)

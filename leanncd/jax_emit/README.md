@@ -677,6 +677,8 @@ The Python runner takes `--control end`: no per-entry control re-run, one contro
 (default `each` is unchanged); `mutation_python_manifest_selftest.py` checks its control flow.
 `only` narrows mutants for the two `*_fast` verifiers; baselines and controls remain full.
 `leanncd/scripts/mutation-impact.py --repo <checkout> --since <git-rev>` is advisory only; UNKNOWN entries still need running, and UNMATCHED files are ones no entry depends on (the selector cannot say).
+Library targets follow Lake's globs: `Foo.*` includes `Foo` and its submodules; `Foo.+` includes only
+submodules and does not require `Foo.lean`. A missing `Foo` for `Foo.*` is reported as UNKNOWN.
 
 ### Iverson factors in real and max-plus scans (the Iverson lift)
 

@@ -67,7 +67,7 @@ class Dependencies:
             if module.endswith(".*") or module.endswith(".+"):
                 directory = self.lean / lib.get("srcDir", "") / module[:-2].replace(".", "/")
                 paths.update(self.require(p) for p in directory.rglob("*.lean"))
-                if module.endswith(".+"):
+                if module.endswith(".*"):
                     paths.add(self.module(module[:-2]))
             else:
                 paths.add(self.module(module))
