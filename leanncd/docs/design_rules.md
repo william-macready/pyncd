@@ -137,7 +137,7 @@ Candidate gates, in order of the damage they would have prevented. Add one only 
 | Rule | Candidate gate | Measured gap |
 |---|---|---|
 | B6 | a ratcheted count of wildcard arms (`_ =>`) on closed families | 92 wildcard arms in 26 library files (2026-12-20), not yet classified by family; e.g. 3 of 5 in `Eval/Plan/Compile.lean` fall through on `LHSSlot` |
-| B5 | a producer count per error constructor | a heuristic scan (2026-12-20) finds 4 candidates over the error families: 3 documented placeholders and `CompileError.scatterInScan`; too few to justify a gate yet |
+| B5 | a producer count per error constructor | 3 documented placeholders remain from the heuristic scan after deleting `CompileError.scatterInScan` (2026-12-20); too few to justify a gate yet |
 | C1 | an import-direction check against a declared layer list | 6 inversions listed in T5 |
 | A2 | a duplicate-block detector over `Eval/Plan` | not measured; T1 lists the known copies |
 
@@ -161,7 +161,7 @@ unless stated; the quarantined libraries (`CategoricalSpec`) are called out wher
 | B2 evidence is parsed, not validated | met | about 15 evidence structures use `private mk` (`CheckedAssignPlan`, `CheckedScatterPlan`, `CheckedScanPlan`, `CheckedEvalPlan`, `CheckedPlanBlock`, `PreparedPlan`, `CheckedScheduledProgram`, the JAX evidence, ...) | `rg "where private mk" LeanNCD` |
 | B3 no placeholder values | **not met** | `uid := 0` means "unassigned" at 6 sites in `DSL/Elab.lean` (lines 55, 74, 76, 81, 111, 116) | `rg "uid := 0" LeanNCD/DSL` |
 | B4 no silent defaults | **not met** | `getD` uses: `Eval/Plan/Compile.lean` 67, `Eval/Plan/Scan.lean` 61, `DSL/Pipeline/Structural.lean` 12; quarantined `Bridge/AcsetCodec.lean` 174 (kept total by D11). A sample mixes justified bounds-checked lookups with inventing ones (`(ctxUids.findIdx? ...).getD 0`); few carry the one-line reason the rule asks for | `rg -c "getD" LeanNCD` |
-| B5 closed families have producers | partly | a heuristic scan of the error families (script not kept; it counted constructors with no non-pattern use) finds 4: `PlanError.unaryNotAdmittedForDtype`, `PositionalInputError.unaryNotAdmittedForStorage`, `CompileError.overlappingScatter` (documented placeholders) and `CompileError.scatterInScan` (self-declared "producerless compatibility constructor", `Exec/Uid.lean`) | `rg "scatterInScan" LeanNCD` |
+| B5 closed families have producers | partly | 3 documented placeholders remain from the heuristic scan: `PlanError.unaryNotAdmittedForDtype`, `PositionalInputError.unaryNotAdmittedForStorage`, `CompileError.overlappingScatter`. `CompileError.scatterInScan` and its self-equality guard are deleted (2026-12-20); no library producer or render arm existed | `rg "scatterInScan" LeanNCD --glob "*.lean"`; `rg "unaryNotAdmittedForDtype\|unaryNotAdmittedForStorage\|overlappingScatter" LeanNCD` |
 | B6 new constructor breaks every consumer | **not met** | 92 wildcard arms (`\| _ =>`) in 26 library files: `DSL/Elab` 21, `DSL/Ast` 12, `Eval/Scan` 10, `DSL/Pipeline/Structural` 8, `Eval/Plan/Compile` 5, `DSL/Pipeline/Collect` 5, `Semantics/Plan/Syntax` 4, `DSL/Pipeline/StateScatter` 4. Unclassified by family; in `Compile` 3 of 5 fall through with `pure ()` on `LHSSlot` (a closed family) | `rg -c "^\s*\| _ =>" LeanNCD` |
 | B7 error order is behaviour | met | 101 pinned assertions (assessment); no merge of validators since | the fixtures |
 | C1 imports point down | partly | fixed: `Semantics` no longer imports `Eval`, `Structural` no longer imports `Eval.Contract`, `SizeExpr` no longer imports Mathlib. Remaining: `Eval/Plan/Compile` imports `Eval.Contract`, `Eval.Scatter`, `Eval.Scan`, `Eval.CollectorShape` (deliberate sharing of one definition each); `Eval/Plan/RawStep` reaches `Eval.Nonlin` through `Plan/Nonlin`; `DSL/Ast` imports `Target` | `rg "^import" LeanNCD/Eval/Plan/RawStep.lean LeanNCD/Eval/Plan/Compile.lean LeanNCD/DSL/Ast.lean` |
@@ -184,7 +184,7 @@ Sizes follow the program's S/M/L. Each is a separate change on the Direct path u
 
 | # | Candidate | Rule | Size | Notes |
 |---|---|---|---|---|
-| 1 | Delete `CompileError.scatterInScan` (and any render arm) | B5 | S | one self-declared producerless constructor; grep the trailing wildcards first |
+| 1 | Delete `CompileError.scatterInScan` (and any render arm) | B5 | S | DONE 2026-12-20: constructor and self-equality guard removed; no producer or render arm; remaining placeholders unchanged |
 | 2 | Classify the 92 wildcard arms by family (read-only), then convert the closed-family ones | B6 | S to classify, M to convert | converting changes no behaviour; golden is the gate; start with `Eval/Plan/Compile` (`LHSSlot`) |
 | 3 | Triage the `getD` uses in `Eval/Plan/Compile` and `Eval/Plan/Scan`: keep the bounds-checked lookups with a one-line reason, replace the inventing ones with `Except` | B4 | M | do not touch the quarantined codec (D11) |
 | 4 | Replace `uid := 0` with an `Option` or a distinct unassigned type | B3 | M | touches `AxisSpec` equality; needs golden; check `assignUIDs` proofs |
