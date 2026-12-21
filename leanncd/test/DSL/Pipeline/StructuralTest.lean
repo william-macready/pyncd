@@ -960,9 +960,6 @@ private def recurScatterScan : TLProgram := tlprog!{
   S[2 * i, l + 1] := S[i, l]
 }
 
--- Compatibility only: the former guard's diagnostic remains a constructible serialized value.
-#guard (CompileError.scatterInScan "retained") == .scatterInScan "retained"
-
 -- The source-shaped affine assignment reaches `lowerArith`, becomes `.scatter`, and survives
 -- `finalizeScans` in the base list.
 #guard match baseScatterScan.compileToScheduled.run 0 with
