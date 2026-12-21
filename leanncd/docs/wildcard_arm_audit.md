@@ -198,7 +198,7 @@ the lexical variant count honest.
 | `Base/BrWiring.lean:71` | `pickBy` | `(List α, α, membership proof)`, open α/length | `nomatch hmem` | A | Empty pool cannot contain any chosen wire; impossible proof, not a default wire. |
 | `Base/BrWiring.lean:84` | `wiringBy` | `(List α, ∀ w ∈ tgt, w ∈ pool proof)`, open α/length | discard whole pool | A | Empty target needs no selection; proof argument uniformly irrelevant. |
 | `Bridge/AcsetCodec.lean:191` | `encodeReindexing` | `List Nat`, open length/values | map nonzero coefficients to SampleRows | A | Nonempty row entries all encoded; bias-only row was separately encoded. |
-| `Bridge/AcsetCodec.lean:278` | `lookupName` | `Option SZ`, closed payload | `none` | C | Missing dedicated name entry legitimately means no name, but a PRESENT normAxis name entry with `.lit`, `.add`, `.sub`, `.mul`, or `.div` also becomes nameless, indistinguishable from absence. Malformed external instance can reach the total decoder; encoded instances use `.var` or no entry (lookupName_from). Listing `none` and these `some` constructors with the same RHS is behavior-preserving; rejecting malformed entries changes the total decoding contract and proof/API surface (D11), so repair is owner-gated, not part of B conversion. |
+| `Bridge/AcsetCodec.lean:278` | `lookupName` | `Option SZ`, closed payload | `none` | C | Missing dedicated name entry legitimately means no name, but a PRESENT normAxis name entry with `.lit`, `.add`, `.sub`, `.mul`, or `.div` also becomes nameless, indistinguishable from absence. Malformed external instance can reach the total decoder; encoded instances use `.var` or no entry (lookupName_from). Listing `none` and these `some` constructors with the same RHS is behavior-preserving; rejecting malformed entries changes the total decoding contract and proof/API surface (D11), so repair requires owner approval and is not part of B conversion. |
 | `Bridge/AcsetCodec.lean:291` | `decodeWeaveAt` axis tag match | AT, closed | `.fixed` with lookupName/lookupSize | B | `.rawAxis`, `.normAxis`; decoder's explicit rule is natAxis sentinel vs every other fixed tag. Same RHS; no behavior change. Do not silently replace this rule with a new refusal. |
 | `Bridge/Realize.lean:216` | `interpUpto` | `(Nat, i ≤ steps.length proof)`, open values | cast identity morphism | A | Zero-step fold ignores bound proof; successor arm remains explicit. |
 | `DSL/Ast.lean:381` | `Stmt.iterInfo` | L, closed | `none` | B | `.free`, `.freeNorm`, `.affine`; no iteration slot. Same RHS; no behavior change. |
@@ -429,7 +429,7 @@ not claimed measured.
    largest constructor list and reporting-order sensitivity. Enumerating current
    cases is behavior-preserving; changing relabeling is a separate decision.
 8. **Codec:** decodeWeaveAt's B expansion can be isolated, but the C lookupName
-   repair is **not** a behavior-preserving conversion and stays owner-gated.
+   repair is **not** a behavior-preserving conversion and requires owner approval.
 
 Each B group needs its own focused evidence and golden gate when code is
 eventually changed; this audit neither performs nor schedules those changes.
