@@ -161,7 +161,7 @@ globs = ["Base.StTest", "Base.BrTest", "Base.BrWiringTest",
          "Bridge.AcsetCodecTest", "Bridge.StMatSeamTest",
          "Acset.SBrInstanceTest", "Acset.CsvTest", "Acset.IoTest",
          "Acset.FixtureTest",
-         "DSL.Pipeline.RouteFragmentCorpusTest"]
+         "DSL.Pipeline.RouteFragmentCorpusTest", "DSL.Pipeline.RoutePlanDifferentialTest"]
 
 # Non-default JAX emission library (production code, gated: `full-build.sh` builds it; D6 in
 # docs/refactor_program.md). Deliberately absent from `defaultTargets`: it only builds when
