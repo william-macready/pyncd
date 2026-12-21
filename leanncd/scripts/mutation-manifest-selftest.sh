@@ -485,5 +485,63 @@ with tempfile.TemporaryDirectory(prefix="mutation-manifest-selftest-") as tmp:
             f"expect in end mode\nstdout: {result.stdout}")
     passed_("--control end: a missing expect string fails the entry")
 
+with tempfile.TemporaryDirectory(prefix="live-expects-selftest-") as tmp:
+    repo = pathlib.Path(tmp)
+    scripts = repo / "leanncd/scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy(script, scripts / script.name)
+    (repo / "papers").mkdir()
+    (scripts / "live-manifests.txt").write_text("papers/live_mutations.json | lean\n")
+    source = repo / "leanncd/Pin.lean"
+    original = "#guard true\n#guard false\nexample (n : Nat) : n ∈ [n] := by simp\n"
+    source.write_text(original)
+    located = repo / "papers/live_mutations.json"
+    column = original.splitlines()[2].index("by")
+    entry = dict(label="pin", file="Pin.lean", old="#guard true", new="#guard false",
+                 targets=["Pin"], expect=["Pin.lean:1:0: Expression",
+                                          f"Pin.lean:3:{column}: unsolved goals"])
+    located.write_text(json.dumps([entry]))
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "leanncd", "papers"], check=True)
+    gate = script.parent / "check-live-manifests.py"
+
+    def live_check(name, status, message, *args):
+        global checks
+        result = subprocess.run([sys.executable, str(gate), *args, str(repo)],
+                                capture_output=True, text=True)
+        require(result.returncode == status and message in result.stdout + result.stderr,
+                f"{name}: exit {result.returncode}\n{result.stdout}{result.stderr}")
+        checks += 1
+        print(f"PASS: {name}", flush=True)
+
+    live_check("capture explicit source-line pins", 0, "source pins updated", "--update-expects")
+    live_check("unchanged guard and nonzero Unicode column pass", 0, "1 green, 0 failing")
+    baseline = scripts / "live-expects.json"
+    pinned = baseline.read_bytes()
+    source.write_text(original.replace("#guard true\n#guard false\n", "#guard false\n#guard true\n"))
+    live_check("shift onto another valid guard fails", 1, "source line changed")
+    source.write_text(original.replace("n ∈ [n]", "n ∈ [0]"))
+    live_check("nonzero column on a changed valid command fails", 1, "source line changed")
+    source.write_text(original)
+    live_check("restored source passes without recapture", 0, "1 green, 0 failing")
+    stale = json.loads(pinned)
+    stale["papers/removed_mutations.json"] = {}
+    baseline.write_text(json.dumps(stale))
+    live_check("unregistered manifest pins fail explicitly", 1, "stale manifest pins")
+    baseline.write_bytes(pinned)
+    located.write_text(json.dumps([{**entry, "expect": ["Pin.lean:2:99: Type"]}]))
+    live_check("nonzero column beyond line fails even on update", 1, "column 99",
+               "--update-expects")
+    require(baseline.read_bytes() == pinned, "failed update overwrote source pins")
+    located.write_text(json.dumps([{**entry, "expect": ["Pin.lean:0:0: Expression"]}]))
+    live_check("line zero is rejected", 1, "line 0")
+    located.write_text(json.dumps([{**entry, "expect": ["Pin.lean:2:0: Expression"]}]))
+    live_check("new locator needs explicit pin refresh", 1, "missing source pin")
+    located.write_text(json.dumps([entry]))
+    source.write_text(original.replace("#guard true", "#guard changed"))
+    live_check("bad old anchor refuses pin refresh", 1, "old-string occurs 0",
+               "--update-expects")
+    require(baseline.read_bytes() == pinned, "invalid manifest update overwrote source pins")
+
 print(f"mutation-manifest selftest: {checks} checks passed")
 PY

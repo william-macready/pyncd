@@ -7,7 +7,7 @@
 #                       IndexedExecutionExperiment (explicit targets; a bare
 #                       `lake build` would build only the defaults and miss the gated libraries)
 #   3. lean drivers     jax_emit/check-lean-drivers.sh (runs the eight generators)
-#   4. live-manifests   every live mutation manifest (scripts/live-manifests.txt) still anchors on the source
+#   4. manifest-selftest / live-manifests   synthetic tooling checks, then every live manifest/source pin
 #   5. hygiene          ratcheted lint (check-hygiene.py): no new process markers, library #guard/#eval, or escape hatches
 #   6. sorry-ledger     every sorry/admit token is on scripts/sorry.ledger, exactly (check-sorry-ledger.py)
 #   7. sort-fence       negative probes: the `SortAlgebra` ownership fence still refuses a rogue match, constructor,
@@ -45,6 +45,7 @@ step() {
 }
 
 step build-coverage python3 "$HERE/check-build-coverage.py" "$ROOT"
+step manifest-selftest bash "$HERE/mutation-manifest-selftest.sh"
 step live-manifests python3 "$HERE/check-live-manifests.py" "$ROOT/.."
 step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
 step sorry-ledger-selftest python3 "$HERE/check-sorry-ledger.py" --selftest
