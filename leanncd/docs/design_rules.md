@@ -171,7 +171,7 @@ unless stated; the quarantined libraries (`CategoricalSpec`) are called out wher
 | D1 present contract, no history | partly | ratchet green (202 baselined hits in 48 files, none new) but not shrunk: `Eval/Plan/Compile` 41, `Eval/Plan/Error` 15, `Eval/Plan/Executable` 13, `DSL/Pipeline/Structural` 11, `Eval/Plan/Check` 9, `Eval/Plan/Dense` 9. At least 23% of `Compile.lean` lines start a comment (420 of 1816; block-comment continuation lines are not counted, so the real share is higher) | `python3 -I scripts/check-hygiene.py .`; `scripts/hygiene.baseline` |
 | D2 no tests in the library | met | `library-check` baseline: 4 hits (`Bridge/AcsetCodec` 3, `Eval/Plan/Compile` 1) | same |
 | D3 escape hatches justified | met | baseline empty | same |
-| D4 docs are code | partly | sorry ledger matches (14 files, 34 tokens). Node size: root `leanncd/AGENTS.md` is 327 lines against about 150 (`experiments/indexed_execution` 153); `Eval/Plan` 127 and `DSL` 122 are within it | `check-sorry-ledger.py`; `rg -c "" --glob AGENTS.md leanncd` |
+| D4 docs are code | partly | sorry ledger re-verified (14 files, 34 tokens). Root `leanncd/AGENTS.md` trimmed from 327 to 150 lines of contract (2026-12-20); paths, retained numbers and heading references checked; hygiene/coverage green. Other node sizes re-measured: `experiments/indexed_execution` 153, `Eval/Plan` 127, `DSL` 122. Other documentation remains unaudited | `check-sorry-ledger.py`; `rg -c "" --glob AGENTS.md leanncd` |
 | E1 fixture, neighbour, mutation | met on recent work | D1-D12 each recorded its pins and mutants; per-change otherwise | commit bodies |
 | E2 golden is the refactor judge | met | `golden.sh check` EMPTY over 3907 hashes at every Stage D/E merge | `bash golden/golden.sh check` |
 | E3 a green build is not proof | met | `full-build.sh` ALL GREEN, 26 live manifests, 11/11 law mutants at the last code merge (D12) | `scripts/full-build.sh`, `check-live-manifests.py`, `laws-mutants.py` |
@@ -180,7 +180,7 @@ unless stated; the quarantined libraries (`CategoricalSpec`) are called out wher
 
 ### H2. Cleanup candidates, in the order I would take them
 
-Sizes follow the program's S/M/L. Each is a separate change on the Direct path unless noted; none is started. Re-run H1's command first, since counts move.
+Sizes follow the program's S/M/L. Each is a separate change on the Direct path unless noted; completion is recorded per row. Re-run H1's command first, since counts move.
 
 | # | Candidate | Rule | Size | Notes |
 |---|---|---|---|---|
@@ -189,7 +189,7 @@ Sizes follow the program's S/M/L. Each is a separate change on the Direct path u
 | 3 | Triage the `getD` uses in `Eval/Plan/Compile` and `Eval/Plan/Scan`: keep the bounds-checked lookups with a one-line reason, replace the inventing ones with `Except` | B4 | M | do not touch the quarantined codec (D11) |
 | 4 | Replace `uid := 0` with an `Option` or a distinct unassigned type | B3 | M | touches `AxisSpec` equality; needs golden; check `assignUIDs` proofs |
 | 5 | Shrink process markers in `Eval/Plan/Compile`, `Error`, `Executable`, `Structural`, then `--update` the baseline | D1 | S to M | comment edits shift mutation-manifest line anchors: run `check-live-manifests.py` and re-anchor |
-| 6 | Trim the root `leanncd/AGENTS.md` to contract | D4 | S | move narrative to the slice records |
+| 6 | Trim the root `leanncd/AGENTS.md` to contract | D4 | S | **DONE 2026-12-20:** 327 → 150 lines; commands, cache/toolchain/worktree pitfalls, gates, boundaries, ownership/tower and adopted rules retained. History dropped (recoverable in git); subsystem contracts already in child nodes, so no moves or archive. Hygiene and coverage pass; docs-only, no build |
 | 7 | Pin `route` against the plan (option R1 of `docs/plan_ir_design.md`) | C3 | S | DONE 2026-12-20: `RoutePlanDifferentialTest` reuses all 11 probe fixtures, pins 7 equalities and the scatter/B5/scan exclusions; plan read-bias and route coefficient mutations fail the new guards, restored controls pass; no production changes or default imports |
 | 8 | Decide the role of `Semantics` in the default library (D2 translation validation) | C2, C3 | L | parked; a decision, not a cleanup |
 | 9 | Remove the upward imports of `RawStep` and `Ast` | C1 | M | `Compile`'s four reference imports are deliberate sharing; leave them unless the definitions move |
