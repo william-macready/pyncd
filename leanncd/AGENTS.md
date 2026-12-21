@@ -42,6 +42,9 @@ only selected files/anchors; empty selections and invalid task IDs fail. See the
 Only `scripts/live-manifests.txt` entries are live; other `papers/**/*mutations*.json` are history.
 Re-anchor live entries in the same commit, re-run each changed entry, and run the whole manifest
 after changing test imports. Anchor validation is not proof of a kill: upstream test failures can shadow pins.
+Located Lean `expect` source lines and columns are pinned in `scripts/live-expects.json`.
+After reviewing re-anchors and rerunning affected mutants, refresh with
+`python3 leanncd/scripts/check-live-manifests.py --update-expects`. Identical lines still need runtime checks.
 Keep test modules independent; run mutation shells in the main session (subagent permissions can be stale).
 Law mutants use `laws-mutants.py`, not `mutation-manifest.sh`; update a law when its contract changes.
 `python3 leanncd/scripts/buffer-fixture-probes.py <leanncd-dir> <evidence-dir>` checks isolated copied fixtures/consumers,

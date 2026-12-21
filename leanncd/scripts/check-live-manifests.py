@@ -4,13 +4,16 @@
 Lean manifests: `mutation-manifest.sh --check` (schema, files, every `old` occurs exactly once; no build).
 Python manifests (`*_python.json`, run by jax_emit/mutation_python_manifest.py, which has no
 check mode): the same file/`old`-exactly-once test, done here. Lean manifests' located `expect` strings
-(`File.lean:LINE:COL`, with or without `: Kind`) are also checked against the current tree (`check_expects`). History manifests (every other
+(`File.lean:LINE:COL`, with or without `: Kind`) are checked against source-line pins, including
+nonzero columns. History manifests (every other
 `papers/**/*mutations*.json`) are not examined. Exit 1 on any failure.
 
-Usage: check-live-manifests.py [repo-root]   (default: two levels above this script)
+Usage: check-live-manifests.py [--update-expects] [repo-root]
+Refresh pins only after reviewing changed locators and rerunning affected mutants.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -34,19 +37,17 @@ def check_python(repo: Path, manifest: Path) -> list[str]:
 
 
 LOCATED = re.compile(r"([A-Za-z0-9_./]+\.lean):(\d+):(\d+)(?:: (\S+))?")
+PINS = "leanncd/scripts/live-expects.json"
 
 
-def check_expects(repo: Path, manifest: Path) -> list[str]:
-    """Every located `expect` (`File.lean:LINE:COL`, optionally `: Kind`) must point at a real spot in the CURRENT tree.
+def check_expects(repo: Path, manifest: Path, pins: dict[str, str] | None,
+                  observed: dict[str, str]) -> list[str]:
+    """Validate locations and pin their original lines, not merely command-shaped neighbours.
 
-    `mutation-manifest.sh --check` ignores `expect`, so a line shift (an edit above a guard) used to leave a manifest
-    green here yet unable to see its mutant fail. Static test, no build: the file resolves uniquely by path suffix among
-    tracked leanncd sources, the line exists, a `COL = 0` failure sits on the first line of a command (not blank,
-    indented or a comment), and a `COL = 0` `Expression` failure (a failing `#guard`) on a `#guard` line. Necessary, not
-    sufficient: a line that shifted onto a NEIGHBOURING command passes (f32c Q11/Q12 did), prose `expect` strings are not
-    examined, and a mutant killed UPSTREAM of the expected test (its build never reaches that file) is invisible here;
-    only `mutation-manifest.sh` proves an entry. A mutation that itself moves lines inside the guard's own file is not
-    modelled."""
+    Columns count Unicode characters, with end-of-line positions permitted. Pins are scoped by
+    entry label and locator; a new locator requires explicit refresh. Identical source lines,
+    prose expectations and line movement caused by the mutation itself still require mutant runs.
+    """
     ls = subprocess.run(["git", "-C", str(repo), "ls-files", "leanncd/*.lean"], capture_output=True, text=True)
     if ls.returncode != 0:
         return [f"cannot list tracked sources: {ls.stderr.strip()}"]
@@ -62,7 +63,12 @@ def check_expects(repo: Path, manifest: Path) -> list[str]:
                 lines = (repo / hits[0]).read_text().splitlines()
                 n = int(line)
                 if not 1 <= n <= len(lines):
-                    errs.append(f"entry {i} ({e['label']}): expect {f}:{line} is past the end ({len(lines)} lines)")
+                    errs.append(f"entry {i} ({e['label']}): expect {f}: line {line} outside 1..{len(lines)}")
+                    continue
+                source = lines[n - 1]
+                if int(col) > len(source):
+                    errs.append(f"entry {i} ({e['label']}): expect {f}:{line}: column {col} "
+                                f"outside 0..{len(source)}")
                 elif int(col) == 0 and kind == "Expression" and not lines[n - 1].startswith("#guard"):
                     errs.append(f"entry {i} ({e['label']}): expect {f}:{line}:0 is not a `#guard` line "
                                 f"(found {lines[n - 1][:40]!r})")
@@ -70,16 +76,47 @@ def check_expects(repo: Path, manifest: Path) -> list[str]:
                                         or lines[n - 1].startswith(("--", "/-", "-/"))):
                     errs.append(f"entry {i} ({e['label']}): expect {f}:{line}:0 is not the first line of a command "
                                 f"(found {lines[n - 1][:40]!r})")
+                key = f"{e['label']} @ {f}:{line}:{col}"
+                observed[key] = source
+                if pins is not None:
+                    if key not in pins:
+                        errs.append(f"entry {i} ({e['label']}): missing source pin for {f}:{line}:{col}")
+                    elif pins[key] != source:
+                        errs.append(f"entry {i} ({e['label']}): source line changed at {f}:{line}:{col}; "
+                                    "review/re-anchor and rerun the mutant before --update-expects")
+    if pins is not None:
+        for key in sorted(pins.keys() - observed.keys()):
+            errs.append(f"stale source pin: {key}")
     return errs
 
 
 def main() -> int:
-    repo = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--update-expects", action="store_true")
+    parser.add_argument("repo", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
+    args = parser.parse_args()
+    repo = args.repo.resolve()
     live = live_manifests.load(repo)
     if live is None:
         print(f"no registry at {live_manifests.REGISTRY}", file=sys.stderr)
         return 2
     lean_dir = repo / "leanncd"
+    pins: dict[str, dict[str, str]] = {}
+    if not args.update_expects:
+        try:
+            pins = json.loads((repo / PINS).read_text())
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            print(f"{PINS}: {error}; review locators, rerun affected mutants, then --update-expects",
+                  file=sys.stderr)
+            return 2
+        if not isinstance(pins, dict) or any(
+            not isinstance(path, str) or not isinstance(entries, dict)
+            or any(not isinstance(k, str) or not isinstance(v, str) for k, v in entries.items())
+            for path, entries in pins.items()
+        ):
+            print(f"{PINS}: expected manifest paths mapped to string/string source pins", file=sys.stderr)
+            return 2
+    observed: dict[str, dict[str, str]] = {}
     failures = 0
     seen = set()
     for path, family in live:
@@ -98,12 +135,26 @@ def main() -> int:
             r = subprocess.run(["bash", str(lean_dir / "scripts/mutation-manifest.sh"), "--check", str(lean_dir), str(m)],
                                capture_output=True, text=True)
             errs = [] if r.returncode == 0 else (r.stdout + r.stderr).strip().splitlines()
-            errs += check_expects(repo, m)
+            observed[path] = {}
+            errs += check_expects(repo, m, None if args.update_expects else pins.get(path, {}),
+                                  observed[path])
         if m.is_file():
             for e in errs:
                 print(f"FAIL {path}: {e}")
             failures += bool(errs)
     history = [p for p in live_manifests.all_manifests(repo) if p not in seen]
+    stale = pins.keys() - observed.keys()
+    for path in sorted(stale):
+        print(f"FAIL {PINS}: stale manifest pins for {path}")
+    if stale:
+        return 1
+    if args.update_expects and not failures:
+        try:
+            (repo / PINS).write_text(json.dumps(observed, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+        except OSError as error:
+            print(f"{PINS}: cannot write source pins: {error}", file=sys.stderr)
+            return 2
+        print(f"source pins updated: {sum(map(len, observed.values()))} locations")
     print(f"live manifests: {len(live)} listed, {len(live) - failures} green, {failures} failing; "
           f"{len(history)} history manifests not examined")
     return 1 if failures else 0
