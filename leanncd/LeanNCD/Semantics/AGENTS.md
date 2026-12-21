@@ -2,11 +2,14 @@
 
 ## Purpose
 
-Formal semantics of tensor logic: a typed expression language, finite additive program models, a relational reference
+Formal specification and independent differential oracle for tensor logic: a typed expression language, finite additive program models, a relational reference
 machine with soundness/progress theorems, a computable validated reference executor, a Part V *plan language* with
 simulation proofs (`Plan/`), and a source layer that admits a bounded fragment of the production AST and relates it to
 that semantic core. The library imports no production evaluator (`Eval.*`): the four-leg differential **harness** that compares
-the semantic core against the production evaluators (tests, not theorems) lives in `test/Semantics/Harness/`, inside the `Tests` library.
+the semantic core against the production evaluators (tests, not theorems) lives in `test/Semantics/Harness/`, inside `SemanticsSpecTests`.
+The tower belongs to the nondefault `SemanticsSpec` library on purpose; a plain default build does not exercise it.
+Build `SemanticsSpec SemanticsSpecTests` with `scripts/lake-build.sh <leanncd-dir>`, or use either `scripts/full-build.sh`
+or its `--fast` merge gate: both build the specification and run its tests, strict audit pair and independent oracle.
 
 ## What is and is not proved (read first)
 
@@ -19,9 +22,9 @@ the semantic core against the production evaluators (tests, not theorems) lives 
 - **Scans have almost no formal coverage**: `Plan/ScanHistory` certifies one fixed three-tensor recurrence, not `CheckedScanPlan`.
 - **Production-facing guarantees** are only (a) the shared resolver seam (`Source.Adapter` calls the production
   `assignUIDs`/`resolveDecls`) and (b) the executed differential harness, which is evidence, not proof.
-- Nothing in the library outside `Semantics/` imports `LeanNCD.Semantics`; only `LeanNCD.lean` re-exports it.
-- The tower is a specification and differential oracle, frozen at the einsum fragment (refactor program decision D2). For the
-  assessment and roadmap (one generic adequacy theorem and the `admitAffineWrite` merge, both done in D9), see
+- Nothing in production outside this tower imports `LeanNCD.Semantics`; `LeanNCD.lean` does not re-export it.
+- The tower is a specification and differential oracle, frozen at the einsum fragment. For the
+  assessment and roadmap (one generic adequacy theorem and shared `admitAffineWrite` admission), see
   [`../../docs/lean_architecture_assessment.md`](../../docs/lean_architecture_assessment.md) section 07 evidence.
 
 ## Layers and entry modules
@@ -61,12 +64,14 @@ through the name-keyed resolver memo; certified raw-coordinate read/output witne
 
 ### Differential harness (evidence, not theorems)
 
-Location: the modules are in `test/Semantics/Harness/` (module names `Semantics.Harness.*`, listed in the `Tests` globs). They keep their
+Location: the modules are in `test/Semantics/Harness/` (module names `Semantics.Harness.*`, listed in the `SemanticsSpecTests` globs). They keep their
 original namespaces (`LeanNCD.Semantics.Source.Oracle`, `.NativeLegs`, `.Differential`, ...) because pinned `#guard`/`info` strings print constructor
 names; they are outside `#audit_axioms LeanNCD.Semantics` only because nothing the library imports reaches them, so do not import them from `LeanNCD/`.
-`Source/Carrier.lean` (`Oracle.Carrier`, `Oracle.SelectionError`, the carrier table) stays in the library: `SourceCause.sortSelection` (`Source.Adapter`) and
-`runSourceAt` (`Source.Schedule`) are production types that use it. So the namespace `LeanNCD.Semantics.Source.Oracle` is split across two libraries (`Carrier` in `LeanNCD`, `Harness/Oracle` in `Tests`):
-a new declaration added to it from the library can collide with a harness name and fail only the `Tests` build. The harness is also outside the hygiene ratchet (`check-hygiene.py` scans `LeanNCD/` only), so keep process markers and `#eval`/`run_cmd` out of it by hand.
+`Source/Carrier.lean` (`Oracle.Carrier`, `Oracle.SelectionError`, the carrier table) belongs to the specification:
+`SourceCause.sortSelection` (`Source.Adapter`), `sourceInputBindingAt` and `runSourceAt` (`Source.Schedule`) consume it inside this tower,
+not in the production compiler/evaluator. The namespace `LeanNCD.Semantics.Source.Oracle` is split across two libraries
+(`Carrier` in `SemanticsSpec`, `Harness/Oracle` in `SemanticsSpecTests`): a new library declaration can collide with a harness name
+and fail only the `SemanticsSpecTests` build. The harness is also outside the hygiene ratchet (`check-hygiene.py` scans `LeanNCD/` only), so keep process markers and `#eval`/`run_cmd` out of it by hand.
 
 The four legs: the independent exact oracle (`Source.Oracle`, generic in a scalar carrier: `Oracle.Carrier` = `admits`, `ofRat`, `observe`; `0/1/⊕/⊗` from `[Semiring K]`), the Core leg (reference executor via `runSourceAt`), the production
 legacy leg (`TLProgram.eval`) and the production checked leg (`compileToScheduled` → `prepareEvalPlan` → `runPreparedDense`, `Source.NativeLegs`). Entry points: `Source.compareSource`/`renderSourceComparison` (real programs);
@@ -84,11 +89,11 @@ mixed-sort/copy-form programs: `test/Semantics/Harness/OracleMixedDifferential.l
 
 ## Tests and audit
 
-Default `Tests` (the `Semantics.*` entries of `lakefile.toml` are the authoritative list) includes `Semantics.{Expression,Native,Contract,CollectionModel,ReferenceMachine,RankedMachine,ExecutableReference}Test`, the `Semantics.Plan*Test` modules and `Semantics.PlanFixtures`
+Nondefault `SemanticsSpecTests` (the `Semantics.*` entries of `lakefile.toml` are the authoritative list) includes `Semantics.{Expression,Native,Contract,CollectionModel,ReferenceMachine,RankedMachine,ExecutableReference}Test`, the `Semantics.Plan*Test` modules and `Semantics.PlanFixtures`
 (see `Plan/AGENTS.md`), the `Semantics.Source*` fixture/test modules, and `Semantics.AxiomAudit`, which fails the build if any declaration under `LeanNCD.Semantics` reaches an axiom outside `propext`, `Classical.choice`, `Quot.sound` (no `sorry`, `native_decide`, new `axiom`).
 New modules must be imported by `LeanNCD/Semantics.lean` **and** live in namespace `LeanNCD.Semantics` to be audited: the audit sees only what `LeanNCD.Semantics` imports, so a module under `test/` is unaudited whatever its namespace. `#print axioms` lines inside library modules are print-only noise: the audit is the mechanism.
 Semantics tests build a `ResolvedProgram` only through `resolvedOf decls stmts` (`test/Semantics/SourceSnapshotBuilder.lean`); a new `ResolvedProgram` field is added there (or has a default), not in each test. The old anonymous constructors forced 39 edits in 21 files for `scanSeeds`.
-The one link from the tower to the categorical base, `existing_stmat_seam` (the realized `StMat` for `-2 i + 3` against the raw affine value), lives in `test/Bridge/StMatSeamTest.lean` (the nondefault `CategoricalSpecTests` library, B6; the default `Tests` library no longer contains `Bridge`).
+The one link from the tower to the categorical base, `existing_stmat_seam` (the realized `StMat` for `-2 i + 3` against the raw affine value), lives in `test/Bridge/StMatSeamTest.lean` (the nondefault `CategoricalSpecTests` library; the default `Tests` library contains no `Bridge` modules).
 
 ## Scope
 

@@ -7,7 +7,7 @@ Does not own: the reference executor (`../ReferenceExecutor.lean`, `../Executabl
 Plan: `papers/semantics/plan_layer_plan.md`; slice 5 (the last, landed): `papers/semantics/plan_layer_slice5_plan.md` and `plan_layer_slice5_record.md`; spec Part V in `papers/semantics/tensor_logic_semantics.md` (29.3, 30.2-30.4, 31.1-31.4, 32.1, 33.1-33.4); path doc sections 4.9 and 5.2.
 
 ## Code Map
-Reachable from `import LeanNCD` (`Semantics.lean` imports `Plan.lean`, which imports the eleven base modules below, then the scan umbrella).
+Reachable from `import LeanNCD.Semantics` in the nondefault `SemanticsSpec` library, not from `import LeanNCD` (`Semantics.lean` imports `Plan.lean`, which imports the eleven base modules below, then the scan umbrella).
 
 | File | Owns |
 |---|---|
@@ -52,6 +52,6 @@ Reachable from `import LeanNCD` (`Semantics.lean` imports `Plan.lean`, which imp
 - Scan controls: `plan_layer_slice5_mutations_post.json`; measured classifications, exact anchors, duplicate-phase consolidation and actual final gates are in `plan_layer_slice5_record.md`. Historical prototype fixture kills are not current numeric kills behind generic-proof barriers.
 
 ## Fixtures
-`test/Semantics/Plan*Test.lean`: 516 fixtures (239 `#eval check`, 277 top-level `example`/`theorem`). All 367 inherited fixtures are preserved. `PlanScanHistoryTest` adds 138 (47 evaluated, 91 proof), independent `PlanScanHistoryOracleTest` adds 11 (6 evaluated, 5 proof). Default `Tests` has 18 Plan test modules plus the shared `PlanFixtures` module (19 total). The three reuse modules retain 31 core, 26 storage and 25 wrapper fixtures.
+`test/Semantics/Plan*Test.lean`: 516 fixtures (239 `#eval check`, 277 top-level `example`/`theorem`). All 367 inherited fixtures are preserved. `PlanScanHistoryTest` adds 138 (47 evaluated, 91 proof), independent `PlanScanHistoryOracleTest` adds 11 (6 evaluated, 5 proof). Nondefault `SemanticsSpecTests` has 18 Plan test modules plus the shared `PlanFixtures` module (19 total). The three reuse modules retain 31 core, 26 storage and 25 wrapper fixtures.
 
 `leanncd/scripts/buffer-fixture-probes.py` closes slice-3 O3 and the reuse probe gaps: all ten retirement substitutions and six reuse computational substitutions have independently observed component kills and clean controls. S4-M6 additionally kills an isolated copy of the unused-slot consumer. These 17 probes complement the three existing reuse fixture controls, covering all 20 buffer controls beyond library-proof barriers. Production proofs remain untouched; the source-copy probes are not claimed as whole mutated executor runs.

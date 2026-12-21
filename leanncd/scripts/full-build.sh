@@ -3,7 +3,7 @@
 # a summary and exits non-zero if any step failed.
 #
 #   1. build-coverage   every tracked .lean file is built, imported, a driver, or allow-listed
-#   2. lake build       LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxEmit
+#   2. lake build       LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests JaxEmit
 #                       IndexedExecutionExperiment (explicit targets; a bare
 #                       `lake build` would build only the defaults and miss the gated libraries)
 #   3. lean drivers     jax_emit/check-lean-drivers.sh (runs the eight generators)
@@ -15,7 +15,8 @@
 #
 # Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
 # --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4, 5, 6 and 7 plus `lake build` of the DEFAULT
-# targets (LeanNCD, Tests) plus the quarantined CategoricalSpec libraries (they import live DSL code). Without it this is the stage-boundary gate (all six libraries + drivers).
+# targets (LeanNCD, Tests) plus the quarantined SemanticsSpec and CategoricalSpec libraries (they import live DSL code).
+# Without it this is the stage-boundary gate (all eight libraries + drivers).
 
 set -uo pipefail
 
@@ -51,9 +52,9 @@ step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
 step sorry-ledger-selftest python3 "$HERE/check-sorry-ledger.py" --selftest
 step sorry-ledger python3 "$HERE/check-sorry-ledger.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
-  step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests
+  step lake-build "$LAKE" build LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests
 else
-  step lake-build "$LAKE" build LeanNCD Tests CategoricalSpec CategoricalSpecTests JaxEmit IndexedExecutionExperiment
+  step lake-build "$LAKE" build LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests JaxEmit IndexedExecutionExperiment
   step lean-drivers bash "$ROOT/jax_emit/check-lean-drivers.sh"
 fi
 # needs the built `LeanNCD.DSL.SortAlgebra` olean, so it runs after the build
