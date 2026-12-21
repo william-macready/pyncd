@@ -5,7 +5,7 @@ Choose the Direct/full process weight before implementation; Direct changes get 
 | When | Skill | Contract |
 |---|---|---|
 | Planning | `.claude/skills/slice-plan/` | sizing, measured premises, snippet checks, verification budget |
-| Preparing a worktree | `.claude/skills/new-slice/` | local-main base, cache sync, stale-index repair; optional plan/ledger |
+| Preparing a worktree | `.claude/skills/new-slice/SKILL.md` | local-main base, cache sync, stale-index repair; optional plan/ledger |
 
 ## Invoking Lake
 
@@ -109,6 +109,11 @@ Proof gaps belong to nondefault `CategoricalSpec`; use the generated sorry ledge
 | Task | Start here |
 |---|---|
 | Architecture / adopted design rules | `docs/lean_architecture_assessment.md`; `docs/design_rules.md` section F = root `CLAUDE.md` Rule 15 |
+| Architecture evidence | `docs/architecture_review/` |
+| Checked backend limitations (active inventory) | `../papers/backend_missing_functionality.md` |
+| Predicate-output contract record | `../papers/boolean_predicate_output_evalplan.md` |
+| Scatter boundary audit (historical snapshot) | `../papers/pre_scatter_backend_audit.md` |
+| Routed payload audit (historical snapshot) | `../papers/semantic_payload_audit.md` |
 | Source compilation / checked execution / reference | `LeanNCD/DSL/Compile.lean`; `LeanNCD/Eval/Plan/Compile.lean` (`prepareEvalPlan`), `LeanNCD/Eval/Plan/Adapter.lean`; `LeanNCD/Eval/Entry.lean` |
 | Shared test fixtures | `test/Common/` (`Axes.ax`, `Tensors.tensorOf/negInf/pinf`, `Except.isOk/errOf`); `import Common.X`, `open TestCommon`; differently typed/single-use helpers stay local |
 | Full gate (all libraries, drivers, coverage, live anchors, hygiene, sorry ledger, sort fence) | `bash leanncd/scripts/full-build.sh <leanncd-dir>` |
