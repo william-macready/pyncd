@@ -140,6 +140,8 @@ Do not build a second feature-rich categorical IR beside the executable plan: it
 
 ## 3. Decisions for the owner
 
+**Decided 2026-12-21 (owner):** 1. categorical link = L0-L3 now, R1 already done, L3b and the L4 wiring theorem when a formal result is wanted; 2. no shims, accept the mechanical test churn; 3. keep `BlockStep`. Order of work: L0 first (it is also design-rules H2 #9).
+
 1. **Is the categorical link a goal, and how far?** L0-L3 stand without it. The probe results and the options for reopening `route` and `Br` (declared historical by D1,
    quarantined in B6) are in sections 4 and 6. Recommendation: do L0, then L1-L2; take option R1 of section 6 next; do L3b and the wiring theorem of L4 when a formal result is wanted.
 2. **No shims, mechanical test churn.** Accept rewriting about 160 + 101 test lines rather than adding compatibility constructors. Recommendation: yes.
