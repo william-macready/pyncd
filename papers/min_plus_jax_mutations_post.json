@@ -101,7 +101,7 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "Executable.lean:273:71: unsolved goals"
+      "Executable.lean:247:71: unsolved goals"
     ]
   },
   {
