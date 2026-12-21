@@ -1,6 +1,6 @@
 # Plan IR retyping: design (draft for decision)
 
-Status: proposal, 2026-12-20, revised the same day against the post-refactor reassessment (section 8). Nothing here is implemented. It refines D4 of the
+Status: proposal, 2026-12-20, revised the same day against the post-refactor reassessment (section 8). Only the R1 differential test (section 6) is implemented; L0-L4 remain proposals. It refines D4 of the
 [assessment](lean_architecture_assessment.md) (`PlanStep := local | scan`, `Located` errors) and adds one
 question the assessment did not ask: can the same IR carry the categorical reading of a program?
 
@@ -194,7 +194,7 @@ Findings:
 1. **On the einsum fragment the two are the same structure, except the scatter's output.** Seven of eight non-scan, non-B5 fixtures agree on every compared field, including the nonlinear producer/consumer
    split, the multi-writer collector, affine reads and masked softmax. The eighth, the scatter, agrees on reads and wiring but `route` publishes a rank-0 output (its output weave is fixed only on retained
    LHS axes, and an affine LHS retains none) where the plan's destination has rank 1. That is a fidelity gap in `route`, not in the plan, and it is the one place a `shape` theorem would have to say "plan, not route".
-   The agreement elsewhere is by construction today and enforced nowhere: `Eval/` uses none of route's derivations (`inputReadFactors`, `stepDegAxesMulti`, `elaborateReindexings`; zero matches under `LeanNCD/Eval`), so
+   At probe time the agreement elsewhere was by construction and enforced nowhere; `DSL.Pipeline.RoutePlanDifferentialTest` now pins it with the named exclusions. `Eval/` uses none of route's derivations (`inputReadFactors`, `stepDegAxesMulti`, `elaborateReindexings`; zero matches under `LeanNCD/Eval`), so
    the reindexing matrices are computed twice, independently, from the same schedule.
 2. **Payload is invisible in `Br`.** The masked softmax's predicate is not a field of `BrBaseP`, so it cannot appear in the comparison (consistent with assessment P-7: `A + B` and `A · B` route equal). An
    algebra survives only as the op tag (`maxreduce`/`minreduce`/`contract`). So `Br` can express wiring and shape laws, never value-level facts; values stay with the `Semantics` tower.
@@ -244,7 +244,9 @@ be evaluated").
 4. *The scatter output rank.* `route`'s rank-0 output for an affine-LHS write is a defect for any theorem; fix it in `route` (small, but it changes `Br` for scatter programs and so the route-fragment corpus) or exclude scatter.
 5. *Codomain and unreferenced inputs.* `Br` needs a designated output and referenced inputs (P2); the plan has neither. A projection must choose (last step, or the caller's published bindings) and drop unread inputs.
 
-**Recommendation.** R1 now: it is one dispatch, it decides nothing, and it turns the strongest thing the probe found (seven of eight fixtures agreeing, by luck of construction) into a guard. Then choose between R2 and R3
+**R1 implemented.** `test/DSL/Pipeline/RoutePlanDifferentialTest.lean` in nondefault `CategoricalSpecTests` reuses all 11 fixtures: seven full structural equalities, the exact scatter output-rank divergence, two route-refused/plan-accepted groups, and scan non-projection. Both a plan read-bias mutation and a route coefficient mutation fail its guards; restored controls pass. It compares no extents and makes no theorem claim.
+
+**Recommendation after R1.** Choose between R2 and R3
 from what R1's corpus run shows: if the corpus exposes drift or only a handful of exclusions, R2 is the cheap route to a theorem; R3 is justified only by a concrete need for formal statements about wiring or
 composition of models, since values are never in `Br`. Not examined: how `Br` relates to the Python `BroadcastedCategory` morphisms, which is where "models as morphisms in a category" lives today and may be
 the real argument for or against R3.

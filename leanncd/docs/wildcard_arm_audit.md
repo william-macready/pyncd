@@ -390,9 +390,14 @@ The following two tables are measured from the inventory rows, not estimated.
 | Semantics/Types.lean | 1 | 0 | 0 | 1 |
 | **Total** | **79** | **15** | **1** | **95** |
 
-Post-predecessor gates: hygiene **OK**, 202 baselined hits in 48 (rule, file)
-pairs, none new; build coverage **552 tracked Lean files**, 415 named by a
+Post-integration gates (2026-12-20, local main `7502e5938` incorporated):
+hygiene **OK**, 202 baselined hits in 48 (rule, file)
+pairs, none new; build coverage **553 tracked Lean files**, 416 named by a
 library, 117 imported only, 8 drivers, 12 allow-listed, **0 unexplained**.
+The classification remains pinned to source snapshot `313b6d11a` above;
+the subsequent predecessor's test registration changes coverage, not the
+inventoried library arms or their anchors. Its R1 and H1/H2 status rows are
+preserved without re-auditing that predecessor.
 Programmatic stdlib verification checks all 187 row anchors, unique complete
 coverage of the two inventories, and every per-file/per-verdict table total.
 No new verification script is added. The Copilot session has no transcript

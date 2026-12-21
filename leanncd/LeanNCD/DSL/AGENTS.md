@@ -37,6 +37,7 @@ Does not own: evaluation semantics (`../Eval/`) or the acset bridge (`../Bridge/
 Cross-layer imports, each deliberate:
 - `Eval/*` normally imports only `DSL.Ast`/`DSL.Compile`/`DSL.TraverseAxes`/`Pipeline.Types`/`Pipeline.ScheduledValidation`. The one exception: `Eval/Plan/Signature.lean` imports `Pipeline.Structural`. `Eval/Plan/Compile.lean` does not reach `Pipeline.Lowering` (`idxToRow` lives in `Ast.lean`).
 - `Bridge/AcsetCodec.lean`/`Realize.lean` import only `DSL.Target`; `Bridge/Agreement.lean` imports `DSL.Compile` and `Pipeline.RouteSpec`.
+- `route` and the plan compiler derive wiring and read maps independently; `DSL.Pipeline.RoutePlanDifferentialTest` (nondefault `CategoricalSpecTests`) pins equality on the einsum fragment; exclusions: scatter output rank, B5 groups (including tropical/plain), and scans.
 
 ## Public API
 
