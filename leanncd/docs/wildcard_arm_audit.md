@@ -1,7 +1,8 @@
 # Wildcard-arm audit
 
-Read-only classification against local `main` at `8a0d76ff9`, measured 2026-12-20.
-The authorized predecessor merge removed `CompileError.scatterInScan`; no
+Read-only classification against local `main` at `313b6d11a`, measured 2026-12-20.
+The authorized predecessor merges incorporate the `CompileError.scatterInScan`
+deletion and root AGENTS trim; no
 inventoried arm or its anchor changed from the initial `4445565fd` census.
 No Lean source, default, UID, or plan representation is changed.
 
