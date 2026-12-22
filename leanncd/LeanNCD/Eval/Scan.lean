@@ -48,7 +48,7 @@ def scratchImageLimit (decl : Option Decl) (sizes : HashMap UID Nat) (derived : 
       if axes.length == derived.length then
         (axes.zip derived).map (fun (a, n) => (sizes[a.uid]?).getD n)
       else derived
-  | _ => derived
+  | none | some (.linear ..) | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) => derived
 
 /-- Evaluate ONE stmt with a SET of iteration axes pinned (`seed : uid ↦ value`), over its
     remaining dense source axes, returning `(name, slice)`. Reads gather from `env`, which holds the

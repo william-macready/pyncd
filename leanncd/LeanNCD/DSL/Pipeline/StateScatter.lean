@@ -103,14 +103,14 @@ def Stmt.needsStateScratch : Stmt → Bool
 runs in); `none` for a `linear` declaration. -/
 private def scatterableAxes? : Decl → Option (List AxisSpec)
   | .tensor _ ax | .typedTensor _ _ ax | .predicate _ ax => some ax
-  | _ => none
+  | .linear .. | .typedLinear .. | .axis .. | .iter .. => none
 
 /-- The state's declaration renamed to `tmp` over `axes`. -/
 private def renameDecl (tmp : String) (axes : List AxisSpec) : Decl → Option Decl
   | .tensor _ _ => some (.tensor tmp axes)
   | .typedTensor ty _ _ => some (.typedTensor ty tmp axes)
   | .predicate _ _ => some (.predicate tmp axes)
-  | _ => none
+  | .linear .. | .typedLinear .. | .axis .. | .iter .. => none
 
 /-- `cand`, then `cand_`, `cand__`, … until a name outside `used` (fuel = `used.length + 1` suffices). -/
 private def freshName (used : List String) (cand : String) : Nat → String

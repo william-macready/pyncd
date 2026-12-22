@@ -238,7 +238,8 @@ def declaredAxisSizes (decls : List Decl) : Std.HashMap UID Nat :=
   decls.foldl (fun (m : Std.HashMap UID Nat) d => match d with
     | .axis ax (some n) => m.insert ax.uid n
     | .iter ax n        => m.insert ax.uid n
-    | _                 => m) {}
+    | .tensor .. | .typedTensor .. | .predicate .. | .linear .. | .typedLinear ..
+    | .axis _ none => m) {}
 
 /-- The one EXTERNAL-NAME rule at `Stmt` granularity: a name READ by some statement and PRODUCED
     (written) by none. Shared by `resolveDecls` (source pipeline, which caches the result as
@@ -455,7 +456,8 @@ def checkPredicateOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :
                       | .cos => s!"cos({src})" | .sqrt => s!"sqrt({src})" | .recip => s!"/ {src}"
                     throw (CompileError.predicateNonBoolean nm shown)
                 | _ => pure ()
-      | _ => pure ()
+      | none | some (.tensor ..) | some (.typedTensor ..) | some (.linear ..)
+      | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) => pure ()
 
 /-- A tropical-sort statement (non-predicate destination with `agg` max/min, `Stmt.algebra`) may
     carry only the identity nonlinearity. Per-statement and map-free, so the two

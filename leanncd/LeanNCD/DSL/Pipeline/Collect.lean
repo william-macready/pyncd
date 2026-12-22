@@ -118,7 +118,7 @@ def writerGroups (stmts : List ScanStmt) (idx : List (String × List Nat)) : Lis
 def Decl.tensorAxes? : Decl → Option (List AxisSpec)
   | .tensor _ ax | .typedTensor _ _ ax | .predicate _ ax
   | .linear _ ax _ | .typedLinear _ _ ax _ => some ax
-  | _ => none
+  | .axis .. | .iter .. => none
 
 /-- Select a full-domain basis. An explicit bare scatter is not a fallback assignment. -/
 def writerGroupBasis (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :

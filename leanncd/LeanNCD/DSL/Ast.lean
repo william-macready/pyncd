@@ -291,7 +291,7 @@ def buildDeclEnv (decls : List Decl) : Except CompileError DeclEnv := do
   decls.foldlM (fun (m : DeclEnv) d => match d with
     | .axis _ _ => pure m
     | .iter _ _ => pure m
-    | _ =>
+    | .tensor .. | .typedTensor .. | .predicate .. | .linear .. | .typedLinear .. =>
         if m.contains d.name then throw (CompileError.duplicateTensorDecl d.name)
         else pure (m.insert d.name d))
     ({} : DeclEnv)
@@ -649,7 +649,8 @@ def Stmt.readNames (s : Stmt) : List String := s.readFactors.map (·.1)
 def DeclEnv.declAlgebra (env : DeclEnv) (nm : String) : SortAlgebra :=
   match env[nm]? with
   | some (.predicate _ _) => .bool
-  | _ => .real
+  | none | some (.tensor ..) | some (.typedTensor ..) | some (.linear ..)
+  | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) => .real
 
 /-- Statement sort `S(stmt)`: `bool` if the destination is declared `predicate`; else the sort
     of the statement's own `agg` annotation. -/
@@ -693,7 +694,9 @@ def Stmt.isSortNeutral : Stmt → Bool
 def Stmt.ownAlgebra? (env : DeclEnv) (s : Stmt) : Option SortAlgebra :=
   match env[s.lhsName]? with
   | some (.predicate _ _) => some .bool
-  | _ => if s.isSortNeutral then none else some (s.algebra env)
+  | none | some (.tensor ..) | some (.typedTensor ..) | some (.linear ..)
+  | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) =>
+      if s.isSortNeutral then none else some (s.algebra env)
 
 /-- The writer-vote rule (S3b-ii design section 4), the one list both the scan-state consumer
     (`scanStateSorts`) and the top-level writer group consume. Every NON-neutral writer votes its own

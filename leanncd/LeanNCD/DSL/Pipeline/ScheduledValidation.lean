@@ -141,7 +141,7 @@ def scheduleAlgebras (env : DeclEnv) (stmts : List ScanStmt) :
   for (nm, d) in env.toList do
     match d with
     | .predicate _ _ => m := m.insert nm .bool
-    | _ => pure ()
+    | .tensor .. | .typedTensor .. | .linear .. | .typedLinear .. | .axis .. | .iter .. => pure ()
   for sc in stmts do
     match sc with
     | .plain s =>
