@@ -866,16 +866,9 @@ def checkScanPlanF32 (sigs : Array TensorSignature) (raw : RawScanPlan) :
     Except ScanPlanError CheckedScanPlan :=
   checkScanCore .float32 sigs raw
 
-/-- `rank_D(q) = sum_i q[i] * product_{j<i} D[j]` (proposal §6.6): axis `0` varies fastest. -/
-def mixedRadixRank (D : Array Nat) (q : Array Nat) : Nat :=
-  (Array.range D.size).foldl (fun acc i =>
-    acc + q.getD i 0 * (Array.range i).foldl (fun p j => p * D.getD j 1) 1) 0
-
-/-- Inverse of `mixedRadixRank`: axis `0` decoded first (fastest-varying), matching
-    `ScanIterationOrder.axisZeroFastest`. Deliberately independent from `Coordinates.lean`'s
-    `allCoords` (last-index-fastest, the local-kernel's own row-major convention) — proposal §9.3:
-    "Rank/unrank belongs to the scan worker and is intentionally independent from the local
-    assignment kernel's coordinate enumerator." -/
+/-- Decode a scan coordinate with axis `0` fastest-varying, matching
+    `ScanIterationOrder.axisZeroFastest`, independently of the local kernel's
+    last-index-fastest `allCoords`. -/
 def mixedRadixUnrank (D : Array Nat) (r : Nat) : Array Nat := Id.run do
   let mut rem := r
   let mut q : Array Nat := #[]

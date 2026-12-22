@@ -95,7 +95,7 @@ def constLoneSurf : TLProgram := tlprog!{
   tensor f32 A(a), S(k)
   S[3] := A[a]
 }
-#guard compErr constLoneSurf == some "preflight LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis \"S\""
+#guard compErr constLoneSurf == some "compile LeanNCD.CompileError.emptyScanOutputs \"S\""
 
 -- U5 (observed, documented behaviour; no new validation).
 -- A repeated axis `a + a` is ACCEPTED and behaves as `2*a`: extent 8 (stride-2 rule, as `Out[2*i]`),

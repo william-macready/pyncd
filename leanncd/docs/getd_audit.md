@@ -511,3 +511,40 @@ Eight comment mentions bring the literal-occurrence census to 170, not to
 The codec/D11, UID sentinel, Semantics quarantine, upward imports and arbitrary
 unchecked-helper hardening are parked, not prerequisites of this audit.
 No new lint/mutant/script or implementation slice is started.
+
+## Conversion status
+
+The unused `mixedRadixRank` is deleted: the complete source/test/driver/live-manifest
+search found only its definition and the unrank docstring, besides historical
+documentation. `mixedRadixUnrank` states its own axis-zero-fastest contract.
+`ScanAnalysis.assemble` returns `Except CompileError (List ScanStmt)`; a component
+without a state recurrence raises `emptyScanOutputs`, naming the first base or,
+if there is no base, the first body statement in source order. A forged component
+with no statements raises the existing `shapeMismatch` rather than inventing a
+name. `finalizeScans` runs all of `ScanAnalysis.check` before assembly.
+
+Executed source probes demonstrate base-only and base-plus-intermediate components
+with successful structural checks and source scheduling but empty scan axes.
+With binary64 storage preconditions satisfied, their later refusals are plan
+`CapabilityError.noAdvancingAxis` and reference `invalidScanNode .noIterationAxis`.
+An intermediate-only component cannot be generated: every component is seeded by
+an iteration statement, classified as base or state. The recurrence-bearing
+neighbour compiles and both evaluators accept it. Structural fixtures pin the new
+refusal's exact base name, the complete legal node, and missing-base/mask errors
+winning over a recurrence-free component. Restoring the inventing default fails
+both refusal pins; moving assembly before the checks fails both priority pins.
+All restored controls pass.
+
+The intentional golden recapture changes only `pin/P4/oneOrphan`,
+`pin/P4/twoOrphans`, `pin/P4/twoOrphansSized` and `pin/P4/orphansBesideScan`:
+each contains a base-only component and now reports `emptyScanOutputs "Z"`
+at source rather than a later no-axis refusal. The subsequent check is
+EMPTY over all 3907 hashes, including unchanged driver outputs.
+
+The current matching-line census is Compile 67 / Scan 60 / Structural 11,
+**138 total**; literal occurrences are 78 / 78 / 11, **167 total**, including
+the same 8 comment mentions. Executable uses are 71 / 77 / 11, **159 total**:
+**A150/B9/C0**. Removing the dead helper removes one A and one C lookup;
+assembly removes the other C. All remaining A caller invariants and B semantics
+stay as audited; `ScanNode.ofParts` and codec/D11 are unchanged. The tables and
+anchors above remain the immutable audited snapshot, not current source anchors.

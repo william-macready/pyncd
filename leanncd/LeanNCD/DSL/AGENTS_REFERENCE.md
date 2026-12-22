@@ -73,6 +73,7 @@ Adding a later norm reader invalidates that safety argument. End-to-end normaliz
 `ScanNode` carries name, axes, base, recur and isAffine; `stateNames` owns state discovery.
 `ScanStmt` owns writes/outputs/reads/sourceStmts/inputReadFactors; `Stmt.readNames` and `idxToRow` live in Ast.
 `finalizeScans` calls `analyzeScans`, `ScanAnalysis.check`, then `ScanAnalysis.assemble`.
+Assembly returns `Except`: a recurrence-free component is `emptyScanOutputs`, named by its first base.
 Roles plain/base/state/inter/straddle/post derive from statement shape, not stored annotations on each step.
 
 A non-iter statement is per-step only if fed by a scan component whose axes it depends on.

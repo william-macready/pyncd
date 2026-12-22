@@ -76,6 +76,7 @@ Read [contract details](AGENTS_REFERENCE.md) before changing any owner or its bo
 - Topology advances by publications, not all writes; scratch is block-local. A reader waits for every writer;
   a plain writer reading its own destination is cyclic, while a scan's internal state reads are legal.
 - `finalizeScans` is analysis → ordered checks → assembly; `ScanNode.stateNames` owns state discovery.
+- Assembly refuses recurrence-free components as `emptyScanOutputs` only after all ordered checks succeed.
 - A non-iter statement is per-step only when fed by a scan component it depends on; otherwise it is post-scan.
   Preserve cross-component/earlier-scan distinctions and the `prec*` two-defect priority fixtures.
 - Masks see own output axes and, in step bodies only, the enclosing live iteration axes.

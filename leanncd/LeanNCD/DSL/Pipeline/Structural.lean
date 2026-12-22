@@ -908,17 +908,23 @@ def check (a : ScanAnalysis) : Except CompileError Unit := do
 
 /-- The scan program's statements: the plain (loop-invariant) ones, then one `ScanStmt.scan` per component (its base
     cases, and the recurrence body of per-step intermediates and state recurrences in source order, which is what
-    `evalScan`'s step loop relies on: producers before consumers), then the post statements. -/
-def assemble (a : ScanAnalysis) : List ScanStmt :=
-  let nodes := (List.range a.comps.length).map fun i =>
+    `evalScan`'s step loop relies on: producers before consumers), then the post statements.
+    A component without a state recurrence is refused rather than assigned empty axes. -/
+def assemble (a : ScanAnalysis) : Except CompileError (List ScanStmt) := do
+  let nodes ← (List.range a.comps.length).mapM fun i => do
     let bases  := a.stmtsWhere (fun | .base j => j == i | _ => false)
     let states := a.stmtsWhere (fun | .state j => j == i | _ => false)
     let body   := a.stmtsWhere (fun | .state j | .inter j => j == i | _ => false)
     -- axis list in step slot order, from a representative step (each advancing slot is one axis)
-    let axes : List AxisSpec := (states.head?.map (fun st =>
-      ((st.iterInfo.filter (·.isRecur)).mergeSort (fun x y => x.pos ≤ y.pos)).map (·.axis))).getD []
-    .node (ScanNode.ofParts axes bases body)
-  (a.stmtsWhere (fun | .plain => true | _ => false)).map ScanStmt.plain ++ nodes ++
+    let axes ← match states.head? with
+      | some st => pure (((st.iterInfo.filter (·.isRecur)).mergeSort (fun x y => x.pos ≤ y.pos)).map (·.axis))
+      | none =>
+        match bases.head?.orElse (fun _ => body.head?) with
+        | some s => throw (CompileError.emptyScanOutputs s.lhsName)
+        | none => throw (CompileError.shapeMismatch
+            s!"scan component {i} has no statements" "a representative scan statement")
+    return ScanStmt.node (ScanNode.ofParts axes bases body)
+  return (a.stmtsWhere (fun | .plain => true | _ => false)).map ScanStmt.plain ++ nodes ++
     (a.stmtsWhere (fun | .post => true | _ => false)).map ScanStmt.plain
 
 end ScanAnalysis
@@ -929,6 +935,7 @@ end ScanAnalysis
 def finalizeScans (lp : LoweredProgram) : FreshM ScanProgram := do
   let a := analyzeScans lp
   liftExcept a.check
-  return { decls := lp.decls, stmts := a.assemble, env := lp.env, extNames := lp.extNames }
+  let stmts ← liftExcept a.assemble
+  return { decls := lp.decls, stmts, env := lp.env, extNames := lp.extNames }
 
 end LeanNCD

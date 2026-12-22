@@ -3515,29 +3515,17 @@ plan32-default: COMPILE ERROR LeanNCD.CompileError.causalityViolation "Z"
 compile: ERROR LeanNCD.CompileError.causalityViolation "Z"
 plan32-default: COMPILE ERROR LeanNCD.CompileError.causalityViolation "Z"
 ### pin/P4/oneOrphan
-compile: OK
-plan64: REFUSED capability: LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis "Z" | 0 warnings []
-plan32-default: REFUSED capability: LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis "Z" | 0 warnings []
-ref: ERROR evalScan: scan node has no iteration axis
-run64: (plan refused)
+compile: ERROR LeanNCD.CompileError.emptyScanOutputs "Z"
+plan32-default: COMPILE ERROR LeanNCD.CompileError.emptyScanOutputs "Z"
 ### pin/P4/orphansBesideScan
-compile: OK
-plan64: REFUSED capability: LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis "Z" | 0 warnings []
-plan32-default: REFUSED capability: LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis "Z" | 0 warnings []
-ref: ERROR evalScan: scan node has no iteration axis
-run64: (plan refused)
+compile: ERROR LeanNCD.CompileError.emptyScanOutputs "Z"
+plan32-default: COMPILE ERROR LeanNCD.CompileError.emptyScanOutputs "Z"
 ### pin/P4/twoOrphans
-compile: OK
-plan64: REFUSED capability: LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis "Z" | 0 warnings []
-plan32-default: REFUSED capability: LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis "Z" | 0 warnings []
-ref: ERROR evalScan: scan node has no iteration axis
-run64: (plan refused)
+compile: ERROR LeanNCD.CompileError.emptyScanOutputs "Z"
+plan32-default: COMPILE ERROR LeanNCD.CompileError.emptyScanOutputs "Z"
 ### pin/P4/twoOrphansSized
-compile: OK
-plan64: REFUSED capability: LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis "Z" | 0 warnings []
-plan32-default: REFUSED capability: LeanNCD.Eval.Plan.CapabilityError.noAdvancingAxis "Z" | 0 warnings []
-ref: ERROR evalScan: scan node has no iteration axis
-run64: (plan refused)
+compile: ERROR LeanNCD.CompileError.emptyScanOutputs "Z"
+plan32-default: COMPILE ERROR LeanNCD.CompileError.emptyScanOutputs "Z"
 ### pin/P6/crossScan
 compile: OK
 plan64: RAW { tensorSigs := #[{ shape := #[2], dtype := LeanNCD.Eval.Plan.ScalarDType.f64 },
