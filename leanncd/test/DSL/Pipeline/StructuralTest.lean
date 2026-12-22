@@ -1201,4 +1201,47 @@ private def precCompTwo : TLProgram := tlprog!{ iter l = 3
 #guard layoutOf precCompOne == .error (.causalityViolation "S")
 #guard layoutOf precCompTwo == .error (.missingBaseCase "H")
 
+private def orphanScanBase : TLProgram := tlprog!{ iter l = 3
+  tensor f64 X(j)
+  tensor f64 S(j, l)
+  S[j, 0] := X[j] }
+
+private def orphanScanInter : TLProgram := tlprog!{
+  tensor f64 S(j, l)
+  tensor f64 T(j)
+  S[j, 0] := T[j]
+  T[j] := S[j, 0] }
+
+private def orphanScanNeighbour : TLProgram :=
+  { orphanScanBase with stmts := orphanScanBase.stmts ++
+      (tlprog!{ S[j, l + 1] := S[j, l] }).stmts }
+
+private def orphanBeforeMissingBase : TLProgram := tlprog!{ iter m = 2
+  S[j, 0] := X[j]
+  H[j, m + 1] := H[j, m] }
+
+private def orphanBeforeMask : TLProgram := tlprog!{
+  S[j, 0] := X[j]
+  Y[s.] := softmax(where z ≥ 1)(W[s]) }
+
+-- A recurrence-free component must not fabricate empty axes; scratch does not supply a state.
+#guard compileErrOf orphanScanBase == some (.emptyScanOutputs "S")
+#guard compileErrOf orphanScanInter == some (.emptyScanOutputs "S")
+#guard layoutOf orphanBeforeMissingBase == .error (.missingBaseCase "H")
+#guard layoutOf orphanBeforeMask == .error (.maskAxisNotOutput "Y" "z")
+
+-- Adding only the recurrence preserves the complete node, including adopted base axes and affinity.
+run_cmd do
+  match (orphanScanNeighbour.toChecked >>= lowerArith).run 0,
+      orphanScanNeighbour.compileToScheduled.run 0 with
+  | .ok lp _, .ok sched _ =>
+    match lp.stmts, sched.stmts with
+    | [base, step], [.node node] =>
+      let axes := step.iterInfo.map (·.axis)
+      unless node.name == "S" && node.axes == axes &&
+          node.base == [base.adoptBaseIterAxes step] && node.recur == [step] && node.isAffine do
+        throwError "recurrence-bearing scan node changed"
+    | _, _ => throwError "expected one complete recurrence-bearing scan node"
+  | _, _ => throwError "nearest recurrence-bearing neighbour must compile"
+
 end LeanNCD
