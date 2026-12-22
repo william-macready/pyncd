@@ -294,7 +294,7 @@ private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes 
           let oc := slots.map (fun sl => evalIdx coord sl.outIdx)
           unless (oc.zip limit).all (fun (z, n) => 0 ≤ z && z < (n : Int)) do
             throw (.scatterWriteOutOfRange nm oc sc)
-    | _ => pure ()
+    | .assign .. => pure ()
 
 /-- Static structural validation of a scan, run by `evalScan` BEFORE any state is allocated, so
     every rejection precedes evaluation. A scan with several faults reports the FIRST of these, in
@@ -486,7 +486,7 @@ def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Has
                 let shape := scratchImageLimit denv[nm]? sizes shape
                 let fresh : DenseTensor := ⟨shape, Array.replicate (DenseTensor.sizeOf shape) c.unit0⟩
                 stepEnv := stepEnv.insert nm (← writeScanStmtSlice c nm fresh seed s slice)
-            | _ => stepEnv := stepEnv.insert nm slice
+            | .assign .. => stepEnv := stepEnv.insert nm slice
       -- 4. return the scanned state tensors
       return stateNames.filterMap (fun nm => (work[nm]?).map (fun t => (nm, t)))
 

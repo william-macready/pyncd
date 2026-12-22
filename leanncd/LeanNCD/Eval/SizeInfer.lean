@@ -67,7 +67,7 @@ def scatterOutputShapes (sizes : HashMap UID Nat) (stmts : List Stmt) : HashMap 
         match slots.mapM (fun sl => sl.outExtent (fun u => sizes[u]?)) with
         | some dims => m.insert nm dims
         | none      => m
-    | _ => m) {}
+    | .assign .. => m) {}
 
 /-- Sorted-unique `EvalWarning` list insertion, keyed by each warning's rendered text — mirrors
     `SizeSolve.insertStringSortedUnique`'s ordering/dedup logic exactly, so `inferAxisSizes`'s

@@ -26,7 +26,7 @@ private def eligible (sc : ScanStmt) (all : List ScanStmt) (emitted : List Strin
   sc.reads.all (fun r =>
     (match sc with
      | .scan .. => sc.writes.contains r
-     | _ => false) ||
+     | .plain _ => false) ||
     emitted.count r == (all.filter (fun s => s.writes.contains r)).length)
 
 /-- Fuel-bounded stable Kahn's sort. -/
