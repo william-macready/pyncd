@@ -436,6 +436,11 @@ eventually changed; this audit neither performs nor schedules those changes.
 
 ## Conversion status
 
+The [current groups 4/5/7 status](#groups-4-5-and-7) completes all authorized
+production B rows: 44 exact arms/18 files and 82 variants/27 files remain.
+
+### Groups 1–3
+
 Groups 1–3 convert **42 B arms: 35 exact and 7 variants**, preserving every
 current RHS, guard and earlier pattern. `checkMasks` calls the existing
 `LHSSlot.freeUID?` owner instead of repeating its free/freeNorm projection.
@@ -466,9 +471,9 @@ existing targeted edge/accept tests pass. No probe, script, lint or mutation
 manifest entry is added. Reintroducing a wildcard remains ungated by the
 behavioral suites; section G of the design rules records that mechanism gap.
 
-Current census, using the exact and disjoint variant definitions above:
+Census at the groups 1–3 checkpoint, using the disjoint definitions above:
 **57 exact arms in 23 files (A34/B23/C0)** and **88 variants in 29 files
-(A79/B8/C1)**. Per-file counts that moved:
+(A79/B8/C1)**. Per-file counts at that checkpoint:
 
 | File | Exact | Variants |
 |---|---:|---:|
@@ -483,7 +488,57 @@ Current census, using the exact and disjoint variant definitions above:
 | `Eval/Scan.lean` | 0 | 3 |
 | `Eval/SizeInfer.lean` | 1 | 1 |
 
-Every untouched file retains its audited count. The remaining production
-conversion groups contain 19 B arms: group 4 has four, group 5 fourteen,
-group 7 one. Quarantined Semantics and codec B rows account for the other
-12; codec `lookupName` remains the single C variant requiring owner approval.
+At that checkpoint, the subsequent groups contain 19 production B arms:
+group 4 has four, group 5 fourteen, group 7 one. They are converted below.
+Quarantined Semantics and codec B rows account for the other 12; codec
+`lookupName` remains the single C variant requiring owner approval.
+
+### Groups 4, 5 and 7
+
+These groups convert the final **19 authorized B arms: 13 exact and 6
+variants**. The cumulative conversion is **61 arms: 48 exact and 13
+variants**. Every earlier pattern, guard and RHS stays unchanged;
+`retainedAxisPos` calls the existing `LHSSlot.freeUID?` projection.
+
+| Group | Converted consumers |
+|---|---|
+| 4 | `analyzeScan` base-slot, recurrence-slot and scratch retained-slot loops; `retainedAxisPos` |
+| 5 | `soleConsumerMask`; `maskedProducer?` inner tuple; `propagateTerm`; `propagateRecur`; both B arms of `checkNormMarkers`; `guardLeafRows`; `constMatchesDtype`; `rawPublicationSlots` lookahead; `stepTiedToPreparedStep`; `checkPlan` bool-only search; `checkPredicateOutput` factor dispatch; `ScanAnalysis.isStepIntermediate`; `stepScanAxes` |
+| 7 | `prepareEvalPlanCore` sizing-error backstop: all 21 non-shape constructors of the 22-case `EvalError` family |
+
+The required `LHSSlot` constructor probe runs on `Ast.lean` alone and fails
+at its owners, including `freeUID?`; it does not demonstrate downstream
+`Compile` errors. Supplemental single-file omitted-case probes fail at each
+of the three converted `analyzeScan` loops. A new `ScanRole` fails both
+converted role consumers. A new `EvalError`, after rebuilding its owner
+handlers, is accepted by the old sizing wildcard but rejected by the
+converted backstop with a missing-case error. All temporary source changes
+are restored; owner files are byte-identical and rebuilt controls pass.
+No new script, lint, test file, import or manifest entry is added.
+
+Live mutant Q20's old/new fragments use the explicit `PlanStep` cases; its
+bad outer-storage override and diagnostic pin are unchanged. Rerunning it
+fails `ScanDense32Test` at the intended assertion, restores byte-identically
+and passes the control. Live manifests are 26/26. Existing edge/accept and
+parity controls pass, including 3832 ordinary and 17 scan cases; no proof
+repair is needed. The persistent-gate gap in design-rules section G remains.
+
+Current census: **44 exact arms in 18 files (A34/B10/C0)** and **82 variants
+in 27 files (A79/B2/C1)**. Per-file counts that move after groups 1–3:
+
+| File | Exact | Variants |
+|---|---:|---:|
+| `DSL/Pipeline/MaskPropagation.lean` | 0 | 0 |
+| `DSL/Pipeline/Structural.lean` | 1 | 1 |
+| `Eval/Nonlin.lean` | 0 | 1 |
+| `Eval/Plan/Check.lean` | 0 | 0 |
+| `Eval/Plan/Compile.lean` | 0 | 0 |
+| `Eval/Plan/EvalPlan.lean` | 0 | 0 |
+| `Eval/Plan/Executable.lean` | 0 | 2 |
+| `Eval/Plan/Prepared.lean` | 0 | 0 |
+| `Eval/Plan/Scan.lean` | 1 | 1 |
+
+No authorized production B row remains. The remaining 10 exact B rows are
+Semantics; the two variant B rows are Semantics and codec respectively.
+The single C variant is codec `lookupName`. These excluded consumers, all
+legitimate A rows, the UID sentinel and the plan-IR design stay unchanged.

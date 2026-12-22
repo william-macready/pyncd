@@ -200,7 +200,9 @@ This is where the original concern ("the scan code is ugly") is resolved, and it
 
 **Silent-default cleanup complete.** The unused scan rank helper is deleted; structural assembly refuses recurrence-free components with `emptyScanOutputs` after all existing checks. Source reachability, the complete legal neighbour and two-defect priority are pinned and mutation-tested; bounded/semantic defaults remain (A150/B9/C0). See [conversion status](getd_audit.md#conversion-status).
 
-**Closed-family wildcard groups 1–3 complete.** Same-RHS expansions remove 35 exact arms and 7 variants; `checkMasks` reuses `freeUID?`. Constructor probes fail at the converted consumers and restored controls pass, including frozen unfolding certificates. Current census: 57 exact/23 files, 88 variants/29 files. Groups 4/5/7 remain; Semantics and codec stay excluded. See [conversion status](wildcard_arm_audit.md#conversion-status).
+**Closed-family wildcard groups 1–3 complete.** Same-RHS expansions remove 35 exact arms and 7 variants; `checkMasks` reuses `freeUID?`. Constructor probes fail at the converted consumers and restored controls pass, including frozen unfolding certificates. See [conversion status](wildcard_arm_audit.md#conversion-status).
+
+**Closed-family wildcard groups 4/5/7 complete.** The final 19 authorized production B arms are converted; `retainedAxisPos` reuses `freeUID?`. Constructor/missing-case probes fail, restored controls pass, and the adapted live Q20 mutant is killed. Current census: 44 exact/18 files, 82 variants/27 files. All 61 authorized B arms are converted; Semantics and codec remain excluded. See [current status](wildcard_arm_audit.md#groups-4-5-and-7).
 
 ### Stage E: decision-gated (Wave 4). Scoped only after its decision.
 
