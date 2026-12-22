@@ -26,7 +26,7 @@ private def eligible (sc : ScanStmt) (all : List ScanStmt) (emitted : List Strin
   sc.reads.all (fun r =>
     (match sc with
      | .scan .. => sc.writes.contains r
-     | _ => false) ||
+     | .plain _ => false) ||
     emitted.count r == (all.filter (fun s => s.writes.contains r)).length)
 
 /-- Fuel-bounded stable Kahn's sort. -/
@@ -141,7 +141,7 @@ def scheduleAlgebras (env : DeclEnv) (stmts : List ScanStmt) :
   for (nm, d) in env.toList do
     match d with
     | .predicate _ _ => m := m.insert nm .bool
-    | _ => pure ()
+    | .tensor .. | .typedTensor .. | .linear .. | .typedLinear .. | .axis .. | .iter .. => pure ()
   for sc in stmts do
     match sc with
     | .plain s =>

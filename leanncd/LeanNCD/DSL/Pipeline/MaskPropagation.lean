@@ -32,7 +32,7 @@ namespace LeanNCD
 private def freeSlotIdx? : LHSSlot → Option IdxExpr
   | .free a => some (.axis a)
   | .freeNorm a => some (.axis a)
-  | _ => none
+  | .iterAt .. | .iterNext _ | .affine _ => none
 
 /-- A masked axiswise producer: name, its output index tuple, its mask. Requires a single writer of the name
 and only plain free slots. -/
@@ -41,7 +41,7 @@ private def maskedProducer? (writerCount : String → Nat) : Stmt → Option (St
     match rhs.nonlin, slots.mapM freeSlotIdx? with
     | .axiswise _ (some m), some idxs => if writerCount p == 1 then some (p, idxs, m) else none
     | _, _ => none
-  | _ => none
+  | .scatter .. => none
 
 /-- Append the producer mask to one product term when the rule's conditions hold; otherwise the term itself. -/
 private def propagateTerm (stateNames : List String) (table : List (String × List IdxExpr × BoolExpr))

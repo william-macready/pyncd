@@ -433,3 +433,57 @@ not claimed measured.
 
 Each B group needs its own focused evidence and golden gate when code is
 eventually changed; this audit neither performs nor schedules those changes.
+
+## Conversion status
+
+Groups 1–3 convert **42 B arms: 35 exact and 7 variants**, preserving every
+current RHS, guard and earlier pattern. `checkMasks` calls the existing
+`LHSSlot.freeUID?` owner instead of repeating its free/freeNorm projection.
+No rejection, declaration-absence semantic, diagnostic order, import or
+representation changes. Callers and unfolding proofs were searched; the
+`scatterOutputShapes` and `scheduleAlgebras` indexed certificates build
+without repair. The inventory and anchors above remain the pinned snapshot.
+
+| Group | Converted consumers |
+|---|---|
+| 1 | `writerGroupBasis`; `maskedProducer?` outer dispatch; `eligible`; `ScanStmt.isAffineScan`; `scatterOutputShapes`; `evalScan` scratch assignment; `plainAt?`; `checkScratchScatters` statement dispatch |
+| 2 | AST `Stmt.iterInfo`, `LHSSlot.freeUID?`, `normUID?`, `isIterNext`, `isScanSlot`, `collectable`, and `LHSSlotView.placedUids`, `sourceFree`, `isConst`; `freeSlotIdx?`; `iterKey`; `isTermWriter`; `lowerConstSlots`; `Stmt.adoptBaseIterAxes`; `checkMasks` output filter; `scanStateShapeOrFail`; `pinnedLit?`; `strided?`; `baseTouchesBoundary`; `checkScratchScatters` slot dispatch; both `checkScanStructure` slot loops |
+| 3 | `buildDeclEnv`; `DeclEnv.declAlgebra`; `Stmt.ownAlgebra?`; `Decl.tensorAxes?`; `scatterableAxes?`; `renameDecl`; `checkPredicateOutput` declaration dispatch; `declaredAxisSizes`; `scheduleAlgebras` declaration loop; both `isPredicateDest` matches; `scratchImageLimit` |
+
+`plainAt?` and the scratch statement dispatch join group 1; the scratch/base/
+recurrence slot loops join group 2. Otherwise unnamed B rows `propagateTerm`,
+`checkPredicateOutput`'s factor loop, `ScanAnalysis.isStepIntermediate` and
+`stepScanAxes` join group 5. All remaining production B rows are assigned to
+groups 4/5/7; every Semantics row and both codec rows stay excluded.
+
+Constructor probes use the real converted source, not a copied model.
+Adding a `ScanStmt` constructor and rebuilding its owner produces a missing
+`some` case at `plainAt?`. Adding `LHSSlot` and `LHSSlotView` constructors in
+`Ast.lean` alone produces missing-case errors at all nine converted AST slot/
+view consumers; a `Decl` constructor does so at all three converted AST
+declaration tables. Each mutation is restored; single-file controls and the
+existing targeted edge/accept tests pass. No probe, script, lint or mutation
+manifest entry is added. Reintroducing a wildcard remains ungated by the
+behavioral suites; section G of the design rules records that mechanism gap.
+
+Current census, using the exact and disjoint variant definitions above:
+**57 exact arms in 23 files (A34/B23/C0)** and **88 variants in 29 files
+(A79/B8/C1)**. Per-file counts that moved:
+
+| File | Exact | Variants |
+|---|---:|---:|
+| `DSL/Ast.lean` | 3 | 0 |
+| `DSL/Pipeline/Collect.lean` | 2 | 2 |
+| `DSL/Pipeline/Lowering.lean` | 0 | 0 |
+| `DSL/Pipeline/MaskPropagation.lean` | 1 | 2 |
+| `DSL/Pipeline/ScheduledValidation.lean` | 0 | 2 |
+| `DSL/Pipeline/StateScatter.lean` | 0 | 1 |
+| `DSL/Pipeline/Structural.lean` | 4 | 1 |
+| `Eval/Contract.lean` | 0 | 0 |
+| `Eval/Scan.lean` | 0 | 3 |
+| `Eval/SizeInfer.lean` | 1 | 1 |
+
+Every untouched file retains its audited count. The remaining production
+conversion groups contain 19 B arms: group 4 has four, group 5 fourteen,
+group 7 one. Quarantined Semantics and codec B rows account for the other
+12; codec `lookupName` remains the single C variant requiring owner approval.

@@ -157,7 +157,7 @@ def ScanStmt.isScan : ScanStmt → Bool
     nonlinearity split at the `route` boundary. -/
 def ScanStmt.isAffineScan : ScanStmt → Bool
   | .scan _ _ _ _ isAff => isAff
-  | _                   => false
+  | .plain _ => false
 
 /-- PASS-1 helper: assign external-name indices `0,1,…` in first-seen order over reads.
     Iterates `stmts` in order, then each stmt's `ScanStmt.reads` in order; assigns the next

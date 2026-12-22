@@ -238,7 +238,8 @@ def declaredAxisSizes (decls : List Decl) : Std.HashMap UID Nat :=
   decls.foldl (fun (m : Std.HashMap UID Nat) d => match d with
     | .axis ax (some n) => m.insert ax.uid n
     | .iter ax n        => m.insert ax.uid n
-    | _                 => m) {}
+    | .tensor .. | .typedTensor .. | .predicate .. | .linear .. | .typedLinear ..
+    | .axis _ none => m) {}
 
 /-- The one EXTERNAL-NAME rule at `Stmt` granularity: a name READ by some statement and PRODUCED
     (written) by none. Shared by `resolveDecls` (source pipeline, which caches the result as
@@ -455,7 +456,8 @@ def checkPredicateOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :
                       | .cos => s!"cos({src})" | .sqrt => s!"sqrt({src})" | .recip => s!"/ {src}"
                     throw (CompileError.predicateNonBoolean nm shown)
                 | _ => pure ()
-      | _ => pure ()
+      | none | some (.tensor ..) | some (.typedTensor ..) | some (.linear ..)
+      | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) => pure ()
 
 /-- A tropical-sort statement (non-predicate destination with `agg` max/min, `Stmt.algebra`) may
     carry only the identity nonlinearity. Per-statement and map-free, so the two
@@ -563,7 +565,9 @@ def lowerConstSlots (slots : List LHSSlot) : FreshM (List LHSSlot × List Decl) 
         let ax : AxisSpec := ⟨"#const" ++ toString u, u, .nat⟩
         out := out ++ [.affine (.affine n [(1, ax)])]
         ds := ds ++ [.axis ax (some 1)]
-    | _ => out := out ++ [sl]
+    | .free _ | .freeNorm _ | .iterAt .. | .iterNext _
+    | .affine (.axis _) | .affine (.scale ..) | .affine (.shift ..) | .affine (.affine ..) =>
+        out := out ++ [sl]
   return (out, ds)
 
 def lowerArith (rp : ResolvedProgram) : FreshM LoweredProgram := do
@@ -648,7 +652,7 @@ def Stmt.adoptBaseIterAxes (base step : Stmt) : Stmt :=
           match step.stepAxisAt p with
           | some a => .iterAt a n
           | none   => sl
-      | _ => sl)
+      | .free _ | .freeNorm _ | .iterNext _ | .affine _ => sl)
   match base with
   | .assign nm ls r    => .assign  nm (remap ls) r
   | .scatter nm ls r => .scatter nm (remap ls) r
@@ -887,9 +891,7 @@ def checkCrossReads (a : ScanAnalysis) : Except CompileError Unit := do
     axis of a later scan's state is fine for the same reason. -/
 def checkMasks (a : ScanAnalysis) : Except CompileError Unit := do
   for (r, s) in a.tagged do
-    let outs : List UID := s.slots.filterMap (fun sl => match sl with
-      | .free x | .freeNorm x => some x.uid
-      | _ => none)
+    let outs : List UID := s.slots.filterMap LHSSlot.freeUID?
     let visible := outs ++ a.stepScanAxes r
     match (specsNonlin s.nonlinOf).find? (fun x => !visible.contains x.uid) with
     | some x => throw (CompileError.maskAxisNotOutput s.lhsName x.name)

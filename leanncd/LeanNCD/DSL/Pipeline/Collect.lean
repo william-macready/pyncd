@@ -65,7 +65,7 @@ def Decl.cloneAs (fresh : String) : Decl → Option Decl
 def plainAt? (stmts : List ScanStmt) (i : Nat) : Option Stmt :=
   match stmts[i]? with
   | some (.plain s) => some s
-  | _ => none
+  | none | some (.node _) => none
 
 /-- The schedule positions of the nodes that write each name, per name in first-writer order: ONE pass over the
     schedule, the single answer to "which nodes write `nm`" for `scanWriterConflict?`, `writerGroups`,
@@ -118,7 +118,7 @@ def writerGroups (stmts : List ScanStmt) (idx : List (String × List Nat)) : Lis
 def Decl.tensorAxes? : Decl → Option (List AxisSpec)
   | .tensor _ ax | .typedTensor _ _ ax | .predicate _ ax
   | .linear _ ax _ | .typedLinear _ _ ax _ => some ax
-  | _ => none
+  | .axis .. | .iter .. => none
 
 /-- Select a full-domain basis. An explicit bare scatter is not a fallback assignment. -/
 def writerGroupBasis (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
@@ -130,7 +130,7 @@ def writerGroupBasis (env : DeclEnv) (stmts : List ScanStmt) (g : WriterGroup) :
   let ws := g.writers.filterMap (plainAt? stmts)
   match ws.find? (fun
     | .assign _ ls _ => !slotsBecomeScatter ls && ls.all (fun s => s.freeUID?.isSome)
-    | _ => false) with
+    | .scatter .. => false) with
   | some s => return producerSlots s.slots
   | none => throw (.multiWriterNeedsDeclaredShape g.name)
 

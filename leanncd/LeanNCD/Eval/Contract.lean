@@ -198,9 +198,10 @@ def Combine.min : Combine := Combine.ofContraction SortAlgebra.minPlus.ops.contr
 def isPredicateDest (decls : List Decl) (nm : String) : Bool :=
   match decls.find? (fun d => match d with
       | .axis _ _ | .iter _ _ => false
-      | _                     => d.name == nm) with
+      | .tensor .. | .typedTensor .. | .predicate .. | .linear .. | .typedLinear .. => d.name == nm) with
   | some (.predicate _ _) => true
-  | _                     => false
+  | none | some (.tensor ..) | some (.typedTensor ..) | some (.linear ..)
+  | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) => false
 
 /-- Pick the `Combine` for an output given its decl and the RHS aggregation op.
     Priority: `agg = .max` ⇒ tropical max; `agg = .min` ⇒ tropical min; `predicate` ⇒ bool; else real. That

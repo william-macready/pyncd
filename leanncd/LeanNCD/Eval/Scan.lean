@@ -48,7 +48,7 @@ def scratchImageLimit (decl : Option Decl) (sizes : HashMap UID Nat) (derived : 
       if axes.length == derived.length then
         (axes.zip derived).map (fun (a, n) => (sizes[a.uid]?).getD n)
       else derived
-  | _ => derived
+  | none | some (.linear ..) | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) => derived
 
 /-- Evaluate ONE stmt with a SET of iteration axes pinned (`seed : uid ↦ value`), over its
     remaining dense source axes, returning `(name, slice)`. Reads gather from `env`, which holds the
@@ -99,7 +99,7 @@ def scanStateShapeOrFail (sizes : HashMap UID Nat) (slots : List LHSSlot) :
         match sizes[a.uid]? with
         | some n => pure n
         | none   => throw (.unsizedAxis a.uid (.scanIteration a.name))
-    | _ =>
+    | .free _ | .freeNorm _ | .affine _ =>
         match sl.outExtent (fun u => sizes[u]?) with
         | some n => pure n
         | none   => throw (.unsizedScatterOutput sl))
@@ -170,12 +170,12 @@ def writeScanStmtSlice (c : Combine) (nm : String) (out : DenseTensor) (seed : H
     `.affine` row that names no source axis (`S[0*j + 2]`). -/
 private def pinnedLit? : LHSSlotView → Option Int
   | .iterAt _ n | .const n | .row n [] => some n
-  | _ => none
+  | .free .. | .iterNext _ | .row _ (_ :: _) => none
 
 /-- A positive-scale single-axis placement `c * j + c0` with `c0 ≥ 0`: `(scale, offset)`. -/
 private def strided? : LHSSlotView → Option (Int × Int)
   | .row c0 [(c, _)] => if c > 0 && c0 ≥ 0 then some (c, c0) else none
-  | _ => none
+  | .free .. | .iterAt .. | .iterNext _ | .const _ | .row _ [] | .row _ (_ :: _ :: _) => none
 
 /-- Whether one dimension forces two base writes apart, read off the slots' `LHSSlot.view`s (the
     reference's OWN rule; it deliberately does not call the checked backend's `classifyWriteRow`):
@@ -198,7 +198,7 @@ private def baseTouchesBoundary (axUids : List UID) (slots : List LHSSlot) : Boo
   dims.any Option.isNone ||
     dims.any (fun d? => match d?.bind (fun d => slots[d]?) with
       | some (.iterAt _ n) => n == 0
-      | _ => false)
+      | none | some (.free _) | some (.freeNorm _) | some (.iterNext _) | some (.affine _) => false)
 
 /-- Shapes 6 and 7: producers of one scan's recurrence block, counted over the WHOLE `recur` list
     in order (reads in between do not reset the count), the first repeat winning. A statement whose
@@ -284,7 +284,8 @@ private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes 
         for (sl, d) in slots.zipIdx do
           match sl with
           | .iterAt a _ | .iterNext a => throw (.scanSeededAxisAsOutput scanName nm false ri a.uid)
-          | _ => if sl.affineWithoutSource then throw (.scanWriteRowNotAdmitted scanName nm false ri d)
+          | .free _ | .freeNorm _ | .affine _ =>
+              if sl.affineWithoutSource then throw (.scanWriteRowNotAdmitted scanName nm false ri d)
         let shape ← scanStateShape sizes slots
         let limit := scratchImageLimit denv[nm]? sizes shape
         let srcAxes := (scanScatterSourceAxes slots).filter (fun a => !axUids.contains a.uid)
@@ -294,7 +295,7 @@ private def checkScratchScatters (scanName : String) (axUids : List UID) (sizes 
           let oc := slots.map (fun sl => evalIdx coord sl.outIdx)
           unless (oc.zip limit).all (fun (z, n) => 0 ≤ z && z < (n : Int)) do
             throw (.scatterWriteOutOfRange nm oc sc)
-    | _ => pure ()
+    | .assign .. => pure ()
 
 /-- Static structural validation of a scan, run by `evalScan` BEFORE any state is allocated, so
     every rejection precedes evaluation. A scan with several faults reports the FIRST of these, in
@@ -331,14 +332,14 @@ def checkScanStructure (scanName : String) (axes : List AxisSpec) (sizes : HashM
       | .free a | .freeNorm a =>
           if pins.contains a.uid then
             throw (.scanSeededAxisAsOutput scanName s.lhsName true bi a.uid)
-      | _ => pure ()
+      | .iterAt .. | .iterNext _ | .affine _ => pure ()
   for (s, ri) in recur.zipIdx do
     for sl in s.slots do
       match sl with
       | .free a | .freeNorm a =>
           if axUids.contains a.uid then
             throw (.scanSeededAxisAsOutput scanName s.lhsName false ri a.uid)
-      | _ => pure ()
+      | .iterAt .. | .iterNext _ | .affine _ => pure ()
   checkScratchScatters scanName axUids sizes denv stateNames recur
   checkStatePlacements scanName sizes stateNames base recur
   checkBaseReads scanName stateNames base
@@ -486,7 +487,7 @@ def evalScan (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Has
                 let shape := scratchImageLimit denv[nm]? sizes shape
                 let fresh : DenseTensor := ⟨shape, Array.replicate (DenseTensor.sizeOf shape) c.unit0⟩
                 stepEnv := stepEnv.insert nm (← writeScanStmtSlice c nm fresh seed s slice)
-            | _ => stepEnv := stepEnv.insert nm slice
+            | .assign .. => stepEnv := stepEnv.insert nm slice
       -- 4. return the scanned state tensors
       return stateNames.filterMap (fun nm => (work[nm]?).map (fun t => (nm, t)))
 
