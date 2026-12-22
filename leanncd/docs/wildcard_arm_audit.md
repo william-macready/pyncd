@@ -492,7 +492,7 @@ Census at the groups 1–3 checkpoint, using the disjoint definitions above:
 At that checkpoint, the subsequent groups contain 19 production B arms:
 group 4 has four, group 5 fourteen, group 7 one. They are converted below.
 Quarantined Semantics and codec B rows account for the other 12; codec
-`lookupName` remains the single C variant requiring owner approval.
+`lookupName` is the single C variant; its accepted status under B4 is noted below.
 
 ### Groups 4, 5 and 7
 
@@ -542,6 +542,11 @@ in 27 files (A79/B2/C1)**. Per-file counts that move after groups 1–3:
 | `Eval/Plan/Scan.lean` | 1 | 1 |
 
 No authorized production B row remains. The remaining 10 exact B rows are
-Semantics; the two variant B rows are Semantics and codec respectively.
-The single C variant is codec `lookupName`. These excluded consumers, all
-legitimate A rows, the UID sentinel and the plan-IR design stay unchanged.
+Semantics and are retained under the B6 exception; the two variant B rows
+are Semantics and codec respectively and stay unchanged. The single C
+variant is codec `lookupName`, accepted under B4. Legitimate A rows, the
+UID sentinel representation and the plan-IR design stay unchanged.
+
+**Accepted exceptions**
+- B6: the 12 exact Semantics arms (10 B, 2 A) stay quarantined and per-file ratcheted; revisit for production use or proof restructuring.
+- The `lookupName` C row is an accepted exception, see B4 in [design_rules.md](design_rules.md); revisit for a real Lean-written acset CSV consumer.

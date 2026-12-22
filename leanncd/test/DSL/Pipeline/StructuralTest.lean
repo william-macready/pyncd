@@ -1244,4 +1244,89 @@ run_cmd do
     | _, _ => throwError "expected one complete recurrence-bearing scan node"
   | _, _ => throwError "nearest recurrence-bearing neighbour must compile"
 
+private def uidGuardScan : TLProgram :=
+  let j : AxisSpec := { name := "j", uid := 0, kind := .real }
+  let l : AxisSpec := { name := "l", uid := 0, kind := .nat }
+  let declaredOnly : AxisSpec := { name := "declOnly", uid := 0, kind := .real }
+  let iterOnly : AxisSpec := { name := "iterOnly", uid := 0, kind := .nat }
+  let read (nm : String) (indices : List IdxExpr) : RHSExpr :=
+    { body := { terms := [{ factors := [.read nm indices] }] }, nonlin := .identity }
+  { decls := [.axis j (some 2), .iter l 3, .axis declaredOnly (some 4), .iter iterOnly 2,
+      .tensor "X" [j], .tensor "S" [j, l]]
+  , stmts := [
+      .assign "S" [.free j, .iterAt l 0] (read "X" [.axis j]),
+      .assign "S" [.free j, .iterNext l] (read "S" [.axis j, .axis l]),
+      .assign "K" [.affine (.const 3)] (read "X" [.axis j])] }
+
+private def uidGuardDeclAxes (decls : List Decl) : List AxisSpec :=
+  decls.flatMap fun d =>
+    (Decl.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) d).run
+
+run_cmd do
+  for start in [0, 7] do
+    match (assignUIDs uidGuardScan).run start with
+    | .error e _ => throwError s!"scan UID assignment failed: {repr e}"
+    | .ok lp _ =>
+      let declared := uidGuardDeclAxes lp.decls
+      let uids := lp.stmts.flatMap Stmt.uids ++ declared.map (·.uid)
+      unless uids.all (· != 0) do
+        throwError s!"assigned scan or declaration contains zero UID: {uids}"
+      unless (declared.map (·.name)).eraseDups.length == 4 && uids.eraseDups.length == 4 do
+        throwError "expected four distinct assigned axes, including declaration-only axes"
+      let axes := declared ++ lp.stmts.flatMap (fun s =>
+        (Stmt.traverseAxes (f := ConstL (List AxisSpec)) (fun a => ⟨[a]⟩) s).run)
+      for a in axes do
+        for b in axes do
+          unless (a.name == b.name) == (a.uid == b.uid) do
+            throwError s!"assigned axis identity mismatch: {repr a} / {repr b}"
+
+run_cmd do
+  for start in [0, 7] do
+    match (lowerConstSlots [.affine (.const 3)]).run start with
+    | .error e _ => throwError s!"constant lowering failed: {repr e}"
+    | .ok ([.affine (.affine 3 [(1, synthetic)])], [.axis declared (some 1)]) _ =>
+      unless synthetic.uid != 0 do throwError "constant lowering minted UID 0"
+      unless synthetic == declared && synthetic.kind == .nat do
+        throwError "synthetic slot and sized declaration must share the same natural axis"
+    | .ok result _ => throwError s!"unexpected constant lowering result: {repr result}"
+  let lowerAssigned : FreshM (List UID × List Decl) := do
+    let rp ← uidGuardScan.toChecked
+    let assigned := rp.stmts.flatMap Stmt.uids ++ (uidGuardDeclAxes rp.decls).map (·.uid)
+    let lp ← lowerArith rp
+    return (assigned, lp.decls.drop rp.decls.length)
+  match lowerAssigned.run 0 with
+  | .error e _ => throwError s!"assigned constant lowering failed: {repr e}"
+  | .ok (assigned, extraDecls) _ =>
+    match uidGuardDeclAxes extraDecls with
+    | [synthetic] =>
+      unless synthetic.uid != 0 && !assigned.contains synthetic.uid do
+        throwError "synthetic axis must be non-zero and fresh relative to every assigned axis"
+    | _ => throwError "expected one synthetic constant axis"
+
+run_cmd do
+  match uidGuardScan.toFinalized.run 0 with
+  | .error e _ => throwError s!"finalized UID fixture must be admitted: {repr e}"
+  | .ok sp _ =>
+    let scanAxes := sp.stmts.flatMap (fun | .node n => n.axes | .plain _ => [])
+    let declared := uidGuardDeclAxes sp.decls
+    let statementUIDs := (sp.stmts.flatMap ScanStmt.sourceStmts).flatMap Stmt.uids
+    let uids := scanAxes.map (·.uid) ++ declared.map (·.uid) ++ statementUIDs
+    unless scanAxes.length == 1 && (declared.map (·.uid)).eraseDups.length == 5 do
+      throwError "expected one scan axis and all four source axes plus the synthetic axis"
+    unless uids.all (· != 0) do
+      throwError s!"finalized scan axes, statements or declarations contain zero UID: {uids}"
+
+-- Concrete UID 0 is valid downstream; only front-end assignment and minting outputs are guarded.
+run_cmd do
+  let concreteAxis : AxisSpec := { name := "j", uid := 0, kind := .real }
+  let stmt : Stmt := .assign "Y" [.free concreteAxis]
+    { body := { terms := [{ factors := [.read "X" [.axis concreteAxis]] }] }, nonlin := .identity }
+  let sched : ScheduledProgram :=
+    { decls := [], stmts := [.plain stmt], env := {}, extNames := insert "X" ∅, explicitSizes := {} }
+  match validateScheduled sched with
+  | .error e => throwError s!"concrete downstream UID 0 must remain legal: {repr e}"
+  | .ok checked =>
+    unless ((checked.program.stmts.flatMap ScanStmt.sourceStmts).flatMap Stmt.uids).contains 0 do
+      throwError "downstream control must retain its concrete UID 0"
+
 end LeanNCD
