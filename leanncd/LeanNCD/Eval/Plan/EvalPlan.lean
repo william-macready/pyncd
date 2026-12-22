@@ -187,7 +187,7 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
       (raw.steps.findSome? fun
         | .scan s => (s.baseBlock.tensorSigs ++ s.stepBlock.tensorSigs).findSome?
             (fun sig => storageConstraintOfDtype sig.dtype)
-        | _ => none).getD storageKind
+        | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => none).getD storageKind
     else storageKind
   let mut nodes : Array (WiringNode PlanStepError CheckedPlanStepEvidence) := #[]
   for h : ni in [0 : raw.steps.size] do

@@ -251,8 +251,8 @@ def checkNormMarkers (stmtName : String) (nl : Nonlin) (slots : List LHSSlot) :
   match nl, marked with
   | .axiswise _ _, p1 :: p2 :: _ => throw (.multipleMarkedReductionAxes stmtName p1 p2)
   | .axiswise _ _, _ => pure ()
-  | _, p :: _ => throw (.unmarkedReductionAxis stmtName p)
-  | _, [] => pure ()
+  | .identity, p :: _ | .pointwise _, p :: _ => throw (.unmarkedReductionAxis stmtName p)
+  | .identity, [] | .pointwise _, [] => pure ()
 
 /-- Dispatch: apply a resolved Nonlin. `axisUids` is only consumed by `AxiswiseFn.apply` to build
     the `included?` coordinate map from the source mask; `softmaxT`/`normalizeT`/`l2normalizeT`
