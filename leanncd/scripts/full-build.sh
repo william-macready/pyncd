@@ -9,7 +9,8 @@
 #                       `lake build` would build only the defaults and miss the gated libraries)
 #   3. lean drivers     jax_emit/check-lean-drivers.sh (runs the eight generators)
 #   4. manifest-selftest / live-manifests   synthetic tooling checks, then every live manifest/source pin
-#   5. hygiene          ratcheted lint (check-hygiene.py): no new process markers, library #guard/#eval, or escape hatches
+#   5. hygiene          ratcheted lint (check-hygiene.py): process markers, library checks, sort comparisons,
+#                       escape hatches and exact wildcard arms
 #   6. sorry-ledger     every sorry/admit token is on scripts/sorry.ledger, exactly (check-sorry-ledger.py)
 #   7. sort-fence       negative probes: the `SortAlgebra` ownership fence still refuses a rogue match, constructor,
 #                       update, tag access and a `decide` about a sort, and an `Ops` missing a field (check-sort-fence.py)

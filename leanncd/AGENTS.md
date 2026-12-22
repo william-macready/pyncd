@@ -130,8 +130,10 @@ Proof gaps belong to nondefault libraries; use the generated sorry ledger, not n
 | Driver runtime rejections (not caught by Lake) | `bash leanncd/jax_emit/check-lean-drivers.sh` |
 | Contracts / history | child nodes; `docs/superpowers/plans/`, `docs/superpowers/specs/`, `../papers/` records |
 
-Stage new `.lean` files before coverage/full gate. Hygiene is a ratchet: no new process markers,
-library tests or escape hatches; `--update` locks reductions. Update `scripts/sorry.ledger` for additions **and** removals.
+Stage new `.lean` files before coverage/full gate. Hygiene ratchets process markers, library tests,
+escape hatches, sort comparisons and exact wildcard arms; `--update` locks reductions.
+A legitimate new open-shape wildcard needs a reviewed baseline bump; closed families name constructors.
+Update `scripts/sorry.ledger` for additions **and** removals.
 
 ### Global Invariants (Contracts)
 - Fail loud; never silently drop semantics. Permissive categorical decoders are not numerical validation.
