@@ -14,10 +14,16 @@ into the tree. Each rule counts hits per file under LeanNCD/ and compares with s
                    a decision re-made by `==` is caught here (ask the owner for a predicate instead). A
                    leading-dot comparison (`== .bool`) cannot be told from another enum's by a regex; the four
                    that existed were replaced by owner predicates (`isPredicate`, `AggOp.sum.algebra`)
+  wildcard-arm     line-start `| _ =>` arms (B6), using the audit's exact lexical census. The baseline
+                   retains legitimate open-shape/class-A arms and quarantined Semantics arms. A new
+                   open-shape arm needs a deliberate reviewed baseline bump; closed families must name
+                   explicit constructors. This counts raw text, including matching block-comment lines,
+                   not closed-family semantics. Tuple, inline, named and differently spaced catch-alls
+                   are outside this population; equal per-file counts do not track arm identity.
 
 The baseline is a RATCHET: a count above its baseline fails (new residue), and a count BELOW it also fails
 (an improvement must be locked in by `--update`, which only ever lowers counts and refuses to raise one;
-`--update --init` writes the first baseline).
+`--update --init` initializes a reviewed baseline, including deliberate new rule keys).
 
 Usage: check-hygiene.py [leanncd-dir] [--update [--init]] [--selftest]
 """
@@ -34,6 +40,7 @@ MARKER = re.compile(
     r"|\b(?:S[0-9][a-c]{0,2}|B[0-9][a-c]?)\b|docs/superpowers|\b(?:TODO|FIXME|XXX|HACK)\b"
 )
 CHECK = re.compile(r"^\s*(?:#eval|#guard_msgs|#guard|run_cmd)\b", re.M)
+WILDCARD_ARM = re.compile(r"^\s*\| _ =>", re.M)
 ESCAPE = re.compile(r"\b(?:unseal|semireducible|implemented_by)\b|^\s*(?:@\[[^\]]*\]\s*)?unsafe\b|@\[extern\b", re.M)
 SORT_OWNER = "LeanNCD/DSL/SortAlgebra.lean"
 SORT_COMPARE = re.compile(
@@ -85,6 +92,7 @@ def scan(root):
             "library-check": len(CHECK.findall(text)),
             "escape-hatch": len(ESCAPE.findall(text)),
             "sort-compare": 0 if rel == SORT_OWNER else len(SORT_COMPARE.findall(text)),
+            "wildcard-arm": len(WILDCARD_ARM.findall(text)),
         }
         for rule, k in hits.items():
             if k:
@@ -121,7 +129,7 @@ def check(root):
 
 
 def selftest():
-    """Plant each violation in a scratch tree: the lint must pass clean, then fail on every plant."""
+    """Check clean neighbours and planted violations in a scratch tree."""
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         (root / "LeanNCD").mkdir()
@@ -142,15 +150,28 @@ def selftest():
             "sort constant comparison": "def g (s : SortAlgebra) := s == SortAlgebra.real\n",
             "sort constant on the left": "def g (s : SortAlgebra) := SortAlgebra.bool == s\n",
             "branch on ops.display": 'def g (s : SortAlgebra) := s.ops.display == "bool"\n',
+            "wildcard arm": "def f (x : Bool) : Nat :=\n  match x with\n  | _ => 0\n",
+            "wildcard in block comment": "/-\n  | _ => 0\n-/\n",
         }
         base = lib.read_text()
         for name, text in plants.items():
             lib.write_text(base + text)
             assert check(root)[1], f"plant not caught: {name}"
+        neighbors = {
+            "explicit constructors": "def f (x : Bool) : Nat :=\n  match x with\n  | .true => 1\n  | .false => 0\n",
+            "line-commented wildcard": "def f := 1\n-- | _ => 0\n",
+            "tuple wildcard": "def f (x y : Bool) : Nat :=\n  match x, y with\n  | _, _ => 0\n",
+            "inline wildcard": "def f (x : Bool) : Nat := match x with | _ => 0\n",
+            "named catch-all": "def f (x : Bool) : Nat :=\n  match x with\n  | other => 0\n",
+        }
+        for name, text in neighbors.items():
+            lib.write_text(base + text)
+            assert not check(root)[1], f"clean neighbour rejected: {name}"
         lib.write_text(base)
         (root / "scripts" / BASELINE_NAME).write_text("process-marker LeanNCD/A.lean 1\n")
         assert check(root)[1], "a baseline above reality must demand a ratchet"
-    print("selftest: clean tree passes, all 11 plants and a stale baseline fail")
+    print(f"selftest: clean tree and all {len(neighbors)} neighbours pass, "
+          f"all {len(plants)} plants and a stale baseline fail")
 
 
 def main(argv):

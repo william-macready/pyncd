@@ -20,8 +20,8 @@ structure AxisSpec where
 /-- The element type written in an EXPLICIT `tensor <ty> A(…)` or `linear <ty> W(…)` declaration
     (`Decl.typedTensor` / `Decl.typedLinear`).
 
-    `Decl.tensor` — the spelling with no element type at all — remains the binary64 declaration and
-    is unchanged byte-for-byte; this family carries every element type a declaration can name
+    `Decl.tensor` — the spelling with no element type at all — selects the default binary32 storage.
+    This family carries every element type a typed declaration can name
     explicitly, including the complex spellings `complex64`/`complex128`, which parse but are
     rejected (`rejectComplexDecls`). Future precisions are added HERE, as one more constructor,
     rather than as one more `Decl` constructor per dtype: every exhaustive `Decl` match then keeps a

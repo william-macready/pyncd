@@ -468,8 +468,9 @@ Adding a `ScanStmt` constructor and rebuilding its owner produces a missing
 view consumers; a `Decl` constructor does so at all three converted AST
 declaration tables. Each mutation is restored; single-file controls and the
 existing targeted edge/accept tests pass. No probe, script, lint or mutation
-manifest entry is added. Reintroducing a wildcard remains ungated by the
-behavioral suites; section G of the design rules records that mechanism gap.
+manifest entry is added. Behavioral suites do not detect wildcard reintroduction;
+the exact population is protected by the `wildcard-arm` hygiene ratchet.
+Section G of the design rules records its broader limits.
 
 Census at the groups 1–3 checkpoint, using the disjoint definitions above:
 **57 exact arms in 23 files (A34/B23/C0)** and **88 variants in 29 files
@@ -521,7 +522,9 @@ bad outer-storage override and diagnostic pin are unchanged. Rerunning it
 fails `ScanDense32Test` at the intended assertion, restores byte-identically
 and passes the control. Live manifests are 26/26. Existing edge/accept and
 parity controls pass, including 3832 ordinary and 17 scan cases; no proof
-repair is needed. The persistent-gate gap in design-rules section G remains.
+repair is needed. The exact population is protected by the `wildcard-arm`
+hygiene ratchet; design-rules section G records the uncovered forms and
+new-constructor exhaustiveness obligations.
 
 Current census: **44 exact arms in 18 files (A34/B10/C0)** and **82 variants
 in 27 files (A79/B2/C1)**. Per-file counts that move after groups 1–3:
