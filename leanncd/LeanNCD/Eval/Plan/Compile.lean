@@ -1747,7 +1747,13 @@ private def prepareEvalPlanCore (sched : ScheduledProgram) (sig : InputSignature
     | .error f =>
         match f.error with
         | .shape cause => throw { cause := .shape cause, warnings := f.warnings }
-        | _ =>
+        | .compile _ | .unknownTensor .. | .invalidSeed .. | .unaryDomain ..
+        | .invalidNormAxis _ | .scatterWriteOutOfRange .. | .unsupportedScatterNonlin _
+        | .invalidScanNode _ | .unsupportedDtype _ | .baseWriteNotAtBoundary ..
+        | .baseWritesOverlap .. | .duplicateStateResult .. | .duplicateScratchProducer ..
+        | .inconsistentStateExtent .. | .scanWriteRowNotAdmitted .. | .scanSeededAxisAsOutput ..
+        | .stateReadInBaseBlock .. | .plainStatePinOutOfRange ..
+        | .unmarkedReductionAxis .. | .multipleMarkedReductionAxes .. | .inputIsDefined _ =>
             -- Unreachable given the current implementation (every throw site in `SizeInfer.lean`/
             -- `SizeSolve.lean`/`sizeSchedule` is `.shape`-tagged; a non-shape error added to
             -- `sizeSchedule` must get its own arm here, not this relabelling) — narrow fallback rather than widening
