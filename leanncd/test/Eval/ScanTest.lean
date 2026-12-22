@@ -76,6 +76,24 @@ run_cmd do
   | .error e => throwError s!"expected invalidScanNode plainNotHandledHere, got {e}"
   | .ok _ => throwError "expected plain to error"
 
+-- Source validation does not replace the reference evaluator's independent empty-axes check.
+run_cmd do
+  let l := ax "l" 9
+  let one := tensorOf [] [1]
+  let env : HashMap String DenseTensor := (({} : HashMap String DenseTensor).insert "C" one)
+  let sizes := (({} : HashMap UID Nat).insert 9 4)
+  let baseG : Stmt := .assign "G" [.iterAt l 0] { body := { terms := [{ factors := [.read "C" []] }] }, nonlin := .identity }
+  let baseH : Stmt := .assign "H" [.iterAt l 0] { body := { terms := [{ factors := [.read "C" []] }] }, nonlin := .identity }
+  let recurG : Stmt := .assign "G" [.iterNext l] { body := { terms := [{ factors := [.read "G" [.axis l]] }, { factors := [.read "H" [.axis l]] }] }, nonlin := .identity }
+  let recurH : Stmt := .assign "H" [.iterNext l] { body := { terms := [{ factors := [.read "G" [.axis l]] }] }, nonlin := .identity }
+  match evalScanF64 [] env sizes (.scan "G" [] [baseG, baseH] [recurG, recurH] false) with
+  | .error (.invalidScanNode .noIterationAxis) => pure ()
+  | .error e => throwError s!"empty-axis scan: expected invalidScanNode noIterationAxis, got {e}"
+  | .ok _ => throwError "expected empty-axis scan to be refused"
+  match evalScanF64 [] env sizes (.scan "G" [l] [baseG, baseH] [recurG, recurH] false) with
+  | .error e => throwError s!"one-axis coupled scan must remain legal, got {e}"
+  | .ok _ => pure ()
+
 -- 4c: a predicate contraction inside a one-step "scan" (empty seed) must agree with the plain
 -- path — both now route through combineFor via evalAssignDtypedSeeded.
 run_cmd do
