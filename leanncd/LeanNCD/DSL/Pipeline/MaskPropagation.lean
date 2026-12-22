@@ -32,7 +32,7 @@ namespace LeanNCD
 private def freeSlotIdx? : LHSSlot → Option IdxExpr
   | .free a => some (.axis a)
   | .freeNorm a => some (.axis a)
-  | _ => none
+  | .iterAt .. | .iterNext _ | .affine _ => none
 
 /-- A masked axiswise producer: name, its output index tuple, its mask. Requires a single writer of the name
 and only plain free slots. -/

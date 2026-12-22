@@ -131,7 +131,7 @@ private def isStateRecurOf (nm : String) (s : Stmt) : Bool :=
 /-- The iteration axis an `.iterNext` slot carries, for comparing the writers' iteration slots. -/
 private def iterKey : LHSSlot → Option UID
   | .iterNext a => some a.uid
-  | _ => none
+  | .free _ | .freeNorm _ | .iterAt .. | .affine _ => none
 
 /-- An identity-row linear writer, mergeable as TERMS of the commit: its nonlinearity is the identity and every
 slot is the state's own declared axis in place (or the iteration slot). A nonlinear writer is never one. -/
@@ -140,7 +140,7 @@ private def isTermWriter (axes : List AxisSpec) (ls : List LHSSlot) (rhs : RHSEx
   (ls.zip axes).all (fun (sl, ax) => match sl with
     | .iterNext _ => true
     | .free a => a.uid == ax.uid
-    | _ => false)
+    | .freeNorm _ | .iterAt .. | .affine _ => false)
 
 /-- What the rewrite of one group has produced so far: the names in use, the scratch declarations, the
 statements each writer is replaced by (a scratch scatter, or nothing for a commit term) and the commit's terms. -/

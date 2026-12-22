@@ -378,7 +378,7 @@ def Stmt.iterInfo (s : Stmt) : List IterSlot :=
   s.slots.zipIdx.filterMap (fun (sl, i) => match sl with
     | .iterAt a _ => some { axis := a, isRecur := false, pos := i }
     | .iterNext a => some { axis := a, isRecur := true,  pos := i }
-    | _           => none)
+    | .free _ | .freeNorm _ | .affine _ => none)
 
 /-- The retained placement axis of an LHS slot, if any: the named axis of a
     `free`/`freeNorm`/`iterAt`/`iterNext` slot; `none` for an `affine` (scatter) slot.
@@ -411,14 +411,14 @@ def LHSSlot.axisUID? (sl : LHSSlot) : Option UID := (sl.axisSpec?).map (·.uid)
 def LHSSlot.freeUID? : LHSSlot → Option UID
   | .free a     => some a.uid
   | .freeNorm a => some a.uid
-  | _           => none
+  | .iterAt .. | .iterNext _ | .affine _ => none
 
 /-- The UID of the slot marked (`m.`) as the softmax/normalize reduction axis
     (`freeNorm`), if any. Intentionally selective: this is how the reduction axis
     is identified for a stmt. NOT `axisUID?`. -/
 def LHSSlot.normUID? : LHSSlot → Option UID
   | .freeNorm a => some a.uid
-  | _           => none
+  | .free _ | .iterAt .. | .iterNext _ | .affine _ => none
 
 /-- The index expression an LHS slot maps to (for `evalIdx`): the affine output coordinate. -/
 def LHSSlot.outIdx : LHSSlot → IdxExpr
@@ -456,7 +456,7 @@ def LHSSlot.view : LHSSlot → LHSSlotView
 def LHSSlotView.placedUids : LHSSlotView → List UID
   | .free u _ => [u]
   | .row _ cf => cf.map (·.2)
-  | _ => []
+  | .iterAt .. | .iterNext _ | .const _ => []
 
 /-- The axes one slot places in the output, as `LHSSlotView.placedUids`. -/
 def LHSSlot.placedUids (sl : LHSSlot) : List UID := sl.view.placedUids
@@ -466,26 +466,26 @@ def LHSSlot.placedUids (sl : LHSSlot) : List UID := sl.view.placedUids
     (`scanWriteRowNotAdmitted`). -/
 def LHSSlotView.sourceFree : LHSSlotView → Bool
   | .row _ [] | .const _ => true
-  | _ => false
+  | .free .. | .iterAt .. | .iterNext _ | .row _ (_ :: _) => false
 
 def LHSSlot.affineWithoutSource (sl : LHSSlot) : Bool := sl.view.sourceFree
 
 /-- The literal constant slot `[=n]` (`.affine (.const n)`). -/
 def LHSSlotView.isConst : LHSSlotView → Bool
   | .const _ => true
-  | _ => false
+  | .free .. | .iterAt .. | .iterNext _ | .row .. => false
 
 /-- A slot advancing an iteration axis (`iterNext`). -/
 def LHSSlot.isIterNext (sl : LHSSlot) : Bool :=
   match sl.view with
   | .iterNext _ => true
-  | _ => false
+  | .free .. | .iterAt .. | .row .. | .const _ => false
 
 /-- A scan slot (`iterAt`/`iterNext`): it names an iteration axis, not an output axis. -/
 def LHSSlot.isScanSlot (sl : LHSSlot) : Bool :=
   match sl.view with
   | .iterAt .. | .iterNext _ => true
-  | _ => false
+  | .free .. | .row .. | .const _ => false
 
 /-- Does this LHS carry a scan iteration slot? -/
 def slotsCarryIterSlot (slots : List LHSSlot) : Bool := slots.any LHSSlot.isScanSlot
@@ -567,7 +567,7 @@ def LHSSlot.collectable : LHSSlot → Bool
   | .free _ | .freeNorm _ => true
   | .affine (.const _) => false
   | .affine _ => true
-  | _ => false
+  | .iterAt .. | .iterNext _ => false
 
 /-- The corner extremes `(min, max)` of the affine image `c0 + Σ c_k·x_k` over the box
     `x_k ∈ [0, n_k)`, given as `(c_k, n_k)` pairs: an affine image attains both at box corners, so
