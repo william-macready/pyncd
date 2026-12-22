@@ -710,9 +710,7 @@ def resolveNonlinAxis (stmtName : String) (nonlin : Nonlin) (slots : List LHSSlo
     (which only carries the retained axes), for a scan statement whose LHS interleaves iteration and
     retained slots. -/
 def retainedAxisPos (slots : List LHSSlot) (p : Nat) : Nat :=
-  (slots.take p).countP (fun sl => match sl with
-    | .free _ | .freeNorm _ => true
-    | _ => false)
+  (slots.take p).countP (fun sl => sl.freeUID?.isSome)
 
 /-- One compiled source scan: the raw scan node, plus the persistent states' source names and
     complete-history SIGNATURES (shape AND dtype) in
@@ -855,7 +853,7 @@ def analyzeScan (sizes : HashMap UID Nat) (declEnv : DeclEnv) (n : ScanNode) :
           for (_, u) in cs do
             if (ctxIndexOf u).isSome then
               throw (PlanCompileCause.scan (.contextAxisAsAffineOutput scanName nm true bi u))
-      | _ => pure ()
+      | .free _ | .freeNorm _ => pure ()
     match firstDuplicateUID (scanPlacementUids slots) with
     | some u => throw (PlanCompileCause.scan (.duplicateAxisInLhs scanName nm true bi u))
     | none => pure ()
@@ -873,7 +871,7 @@ def analyzeScan (sizes : HashMap UID Nat) (declEnv : DeclEnv) (n : ScanNode) :
           for (_, u) in cs do
             if (ctxIndexOf u).isSome then
               throw (PlanCompileCause.scan (.contextAxisAsAffineOutput scanName nm false ri u))
-      | _ => pure ()
+      | .free _ | .freeNorm _ | .iterNext _ => pure ()
     -- A repeated axis (`Up[2*j, j]`) is a diagonal placement, admitted for a SCRATCH scatter only:
     -- the top-level `ScatterPlan` placement handles it (`scatterPlacementOrFail`) and a scatter's
     -- ⊕ fold defines its collisions. A state row or a non-scatter statement still refuses it.
@@ -909,7 +907,7 @@ def analyzeScan (sizes : HashMap UID Nat) (declEnv : DeclEnv) (n : ScanNode) :
             -- write anchored nowhere at the boundary is rejected, in Phase 5).
             if (ctxIndexOf a.uid).isSome then
               throw (PlanCompileCause.scan (.contextAxisAsFreeOutput scanName nm ri a.uid))
-        | _ => pure ()
+        | .iterAt .. | .iterNext _ | .affine _ => pure ()
       match scratchOf[nm]? with
       | some firstRi => throw (PlanCompileCause.scan (.duplicateScratchProducer scanName nm firstRi ri))
       | none => scratchOf := scratchOf.insert nm ri
