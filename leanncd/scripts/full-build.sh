@@ -2,7 +2,8 @@
 # The full gate: one command, one pass/fail. Runs every step even if an earlier one fails, then prints
 # a summary and exits non-zero if any step failed.
 #
-#   1. build-coverage   every tracked .lean file is built, imported, a driver, or allow-listed
+#   1. build-coverage   every tracked .lean file is built, imported, a driver, or allow-listed;
+#                       defaults cannot import gated libraries; selftests plant both quarantine regressions
 #   2. lake build       LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests JaxEmit
 #                       IndexedExecutionExperiment (explicit targets; a bare
 #                       `lake build` would build only the defaults and miss the gated libraries)
@@ -32,6 +33,13 @@ LOG=$(mktemp -d "${TMPDIR:-/tmp}/full-build.XXXXXX")
 cd "$ROOT" || exit 2
 
 names=(); results=(); secs=()
+build_targets() {
+  local mode=full
+  [[ $FAST -eq 1 ]] && mode=fast
+  python3 "$HERE/check-build-coverage.py" "$ROOT" --gate "$mode" --targets "$@" || return $?
+  "$LAKE" build "$@"
+}
+
 step() {
   local name=$1; shift
   local t0=$SECONDS
@@ -46,15 +54,16 @@ step() {
 }
 
 step build-coverage python3 "$HERE/check-build-coverage.py" "$ROOT"
+step coverage-selftest python3 "$HERE/check-build-coverage.py" --selftest
 step manifest-selftest bash "$HERE/mutation-manifest-selftest.sh"
 step live-manifests python3 "$HERE/check-live-manifests.py" "$ROOT/.."
 step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
 step sorry-ledger-selftest python3 "$HERE/check-sorry-ledger.py" --selftest
 step sorry-ledger python3 "$HERE/check-sorry-ledger.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
-  step lake-build "$LAKE" build LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests
+  step lake-build build_targets LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests
 else
-  step lake-build "$LAKE" build LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests JaxEmit IndexedExecutionExperiment
+  step lake-build build_targets LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests JaxEmit IndexedExecutionExperiment
   step lean-drivers bash "$ROOT/jax_emit/check-lean-drivers.sh"
 fi
 # needs the built `LeanNCD.DSL.SortAlgebra` olean, so it runs after the build

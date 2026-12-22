@@ -185,4 +185,5 @@ def main() -> int:
     return 1 if errs else 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())
