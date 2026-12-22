@@ -40,7 +40,8 @@ private def maskedProducer? (writerCount : String → Nat) : Stmt → Option (St
   | .assign p slots rhs =>
     match rhs.nonlin, slots.mapM freeSlotIdx? with
     | .axiswise _ (some m), some idxs => if writerCount p == 1 then some (p, idxs, m) else none
-    | _, _ => none
+    | .identity, _ | .pointwise _, _ | .axiswise _ none, _
+    | .axiswise _ (some _), none => none
   | .scatter .. => none
 
 /-- Append the producer mask to one product term when the rule's conditions hold; otherwise the term itself. -/
@@ -53,7 +54,7 @@ private def propagateTerm (stateNames : List String) (table : List (String × Li
   else
     match t.factors.findSome? fun
         | .read n idxs => (table.find? fun e => e.1 == n && e.2.1 == idxs).map (·.2.2)
-        | _ => none with
+        | .iverson _ | .unaryFn .. => none with
     | some m => { factors := t.factors ++ [Factor.iverson m] }
     | none => t
 
@@ -66,7 +67,7 @@ private def propagateRecur (writerCount : String → Nat) (body recur : List Stm
       match rhs.nonlin, rhs.agg with
       | .identity, .sum =>
         .assign c slots { rhs with body := { terms := rhs.body.terms.map (propagateTerm stateNames table) } }
-      | _, _ => .assign c slots rhs
+      | .pointwise _, _ | .axiswise .., _ | .identity, .max | .identity, .min => .assign c slots rhs
     | s => s
 
 /-- The step-mask propagation phase: see the module docstring. Run between `finalizeScans` and `schedule`. -/

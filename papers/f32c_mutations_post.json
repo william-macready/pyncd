@@ -238,8 +238,8 @@
     "label": "Q20 (scan-scratch fallback overrides a real outer table)",
     "task": "final",
     "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
-    "old": "        | _ => none).getD storageKind\n    else storageKind\n",
-    "new": "        | _ => none).getD storageKind\n    else (raw.steps.findSome? fun\n        | .scan s => (s.baseBlock.tensorSigs ++ s.stepBlock.tensorSigs).findSome?\n            (fun sig => storageConstraintOfDtype sig.dtype)\n        | _ => none).getD storageKind\n",
+    "old": "        | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => none).getD storageKind\n    else storageKind\n",
+    "new": "        | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => none).getD storageKind\n    else (raw.steps.findSome? fun\n        | .scan s => (s.baseBlock.tensorSigs ++ s.stepBlock.tensorSigs).findSome?\n            (fun sig => storageConstraintOfDtype sig.dtype)\n        | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => none).getD storageKind\n",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],

@@ -136,7 +136,9 @@ def constMatchesDtype : ScalarDType → ScalarConst → Bool
   | .f64,  .f64 _  => true
   | .f32,  .f32 _  => true
   | .bool, .bool _ => true
-  | _, _ => false
+  | .f64, .f32 _ | .f64, .bool _
+  | .f32, .f64 _ | .f32, .bool _
+  | .bool, .f64 _ | .bool, .f32 _ => false
 
 /-- The storage dtypes a FLOAT64 checked assignment may name, at a destination or at a read: `f64`
     and the Float-backed Boolean tag. `f32` stays rejected HERE, permanently: this predicate is the

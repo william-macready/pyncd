@@ -270,7 +270,8 @@ def guardLeafRows (op : RelOp) (a b : PosPredArith) : List PosAffine :=
       | .gt => [diff x y 1]
       | .eq => [diff y x 0, diff x y 0]
       | .ne => []
-  | _, _ => []
+  | .mul .., _ | .iabs _, _
+  | .affine _, .mul .. | .affine _, .iabs _ => []
 
 /-- Whether a guard implies some row `ok` accepts, at every point where the guard holds: ANY conjunct
     of an `and` may certify, BOTH sides of an `or` must, a comparison leaf certifies through one of its
@@ -379,7 +380,7 @@ def soleConsumerMask (blk : RawPlanBlock) (writes : Array StateWriteMap) (slot :
   if blk.outputs.contains slot || writes.any (·.outputSlot == slot) then none else
   match (blk.steps.filter (fun s => s.sourceSlots.contains slot)).toList with
   | [.axiswise ax] => ax.mask.map (fun m => (m, ax.maskContextRank))
-  | _ => none
+  | [] | _ :: _ :: _ | [.assign _] | [.pointwise _] | [.scatter _] => none
 
 /-- The first step-block read of a captured state that guarded causality does not certify, as
     `(state index, block step index, term index, factor index)`; `none` when every such read is

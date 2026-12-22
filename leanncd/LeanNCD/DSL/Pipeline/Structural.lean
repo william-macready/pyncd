@@ -455,7 +455,7 @@ def checkPredicateOutput (env : DeclEnv) (s : Stmt) : Except CompileError Unit :
                       | .log => s!"log({src})" | .exp => s!"exp({src})" | .sin => s!"sin({src})"
                       | .cos => s!"cos({src})" | .sqrt => s!"sqrt({src})" | .recip => s!"/ {src}"
                     throw (CompileError.predicateNonBoolean nm shown)
-                | _ => pure ()
+                | .read .. | .iverson _ => pure ()
       | none | some (.tensor ..) | some (.typedTensor ..) | some (.linear ..)
       | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) => pure ()
 
@@ -800,14 +800,14 @@ def stateNames (a : ScanAnalysis) : List String :=
 /-- Is this role a per-step intermediate (of one component, or spanning several)? -/
 def isStepIntermediate : ScanRole → Bool
   | .inter _ | .straddle => true
-  | _ => false
+  | .plain | .base _ | .state _ | .post => false
 
 /-- The iteration axes a statement's mask may mention besides its own output axes: those of its OWN enclosing scan, for
     a step statement (a state recurrence or a per-step intermediate), both evaluators binding them to the live step
     coordinate. A base statement's pinned scan axis, and every other role, has none. -/
 def stepScanAxes (a : ScanAnalysis) : ScanRole → List UID
   | .state i | .inter i => a.comps.getD i []
-  | _ => []
+  | .plain | .base _ | .straddle | .post => []
 
 /-- (1) A per-step intermediate whose scan-axis dependence spans more than ONE component is an unsupported cross-scan
     coupling (no §12.1 example needs it); fail loud. Within one (possibly multi-axis) component it is normal. -/

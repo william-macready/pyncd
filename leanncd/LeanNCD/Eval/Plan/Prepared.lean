@@ -183,7 +183,8 @@ private def rawPublicationSlots (raw : RawEvalPlan) : Array TensorSlot :=
             if p.sourceSlot == a.destinationSlot then acc else acc.push a.destinationSlot
         | some (PlanStep.axiswise p) =>
             if p.sourceSlot == a.destinationSlot then acc else acc.push a.destinationSlot
-        | _ => acc.push a.destinationSlot
+        | none | some (PlanStep.assign _) | some (PlanStep.scatter _)
+        | some (PlanStep.scan _) => acc.push a.destinationSlot
     | some (PlanStep.scatter s) => acc.push s.compute.destinationSlot
     | some (PlanStep.pointwise p) => acc.push p.destinationSlot
     | some (PlanStep.axiswise p) => acc.push p.destinationSlot
