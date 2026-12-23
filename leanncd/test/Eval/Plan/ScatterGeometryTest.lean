@@ -15,9 +15,9 @@ sums of `A[a]*B[b]` are the polynomial product `[1, 12, 123, 234, 340, 400]`, wh
 namespace LeanNCD.Eval.Plan.ScatterGeometryTest
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan LeanNCD.Eval.Plan.B5NativeTest Std
 
-private def a : AxisSpec := ⟨"a", 90, .nat⟩
-private def b : AxisSpec := ⟨"b", 91, .nat⟩
-private def k : AxisSpec := ⟨"k", 92, .nat⟩
+private def a : AxisSpec := ⟨"a", 90⟩
+private def b : AxisSpec := ⟨"b", 91⟩
+private def k : AxisSpec := ⟨"k", 92⟩
 
 /-- Donor: `B5BoundaryTest.twoAxes` reduced to ONE scatter writer. `S` is declared over the
     unpinned axis `k`, so its shape is derived from the write form (no box). -/
@@ -193,7 +193,7 @@ def narrowedBits : Option (Array UInt32) :=
 destination extent is `n + 1` in the reference and the checked plan alike, and `u` is never a published
 dimension. Inputs: `A = [1,2,3,4]`, `B = [1,10,100]`. -/
 
-private def m : AxisSpec := ⟨"m", 94, .nat⟩
+private def m : AxisSpec := ⟨"m", 94⟩
 
 def rhsOf (fs : List Factor) (agg : AggOp := .sum) : RHSExpr :=
   { body := { terms := [{ factors := fs }] }, nonlin := .identity, agg := agg }
@@ -340,8 +340,8 @@ tested over the nonzero-coefficient terms only, so the two cannot disagree: `S[a
 with `|c| = 0` has extent 6 on every leg (before the repair the checked legs gave 7). The domain is
 empty, so every cell is the identity `0`; the SHAPE is what these rows pin. -/
 
-private def c : AxisSpec := ⟨"c", 93, .nat⟩
-private def d : AxisSpec := ⟨"d", 94, .nat⟩
+private def c : AxisSpec := ⟨"c", 93⟩
+private def d : AxisSpec := ⟨"d", 94⟩
 
 /-- Donor: `convOf sumSlot`, plus an unrelated source axis `c` of size 0 read by the right-hand side. -/
 def convEmptyC : TLProgram :=
@@ -399,18 +399,18 @@ def ordIn32 : NamedDenseEnv32 := ({} : NamedDenseEnv32).insert "A" ⟨[2], #[1, 
 
 -- Accept-neighbour: the same program over an ordinarily spelled axis IS collected into the declared
 -- box (`k` pinned to 8): every leg publishes eight cells.
-#guard agree (ordAxisBox ⟨"constUser", 95, .nat⟩) ordIn64 ordIn32
+#guard agree (ordAxisBox ⟨"constUser", 95⟩) ordIn64 ordIn32
   #[1, 2, 0, 0, 0, 0, 0, 0] #[1, 2, 0, 0, 0, 0, 0, 0]
 -- A near-miss spelling (shorter than the prefix) is not reserved.
-#guard (scheduled (ordAxisBox ⟨"#cons", 95, .nat⟩)).isSome
+#guard (scheduled (ordAxisBox ⟨"#cons", 95⟩)).isSome
 -- Slice B (B-D2), reversal of A2: nothing reads an axis NAME, so the former reserved spelling is an
 -- ordinary source axis. It compiles through BOTH chains and behaves as `ordAxisBox ⟨"constUser", ..⟩`
 -- does: collected into the declared box, eight cells in every leg (it used to be `reservedAxisName`).
-#guard (match (ordAxisBox ⟨"#constUser", 95, .nat⟩).compileToScheduled.run 0 with
+#guard (match (ordAxisBox ⟨"#constUser", 95⟩).compileToScheduled.run 0 with
   | .ok _ _ => true | .error _ _ => false)
-#guard (match (ordAxisBox ⟨"#constUser", 95, .nat⟩).compile.run 0 with
+#guard (match (ordAxisBox ⟨"#constUser", 95⟩).compile.run 0 with
   | .ok _ _ => true | .error _ _ => false)
-#guard agree (ordAxisBox ⟨"#constUser", 95, .nat⟩) ordIn64 ordIn32
+#guard agree (ordAxisBox ⟨"#constUser", 95⟩) ordIn64 ordIn32
   #[1, 2, 0, 0, 0, 0, 0, 0] #[1, 2, 0, 0, 0, 0, 0, 0]
 
 /-! ## Slice B: multi-axis and constant writers in groups and boxed single writers

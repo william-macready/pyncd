@@ -15,8 +15,8 @@ namespace LeanNCD.Eval.AxisBProbe4
 open LeanNCD.Eval
 open Std
 
-def axI : AxisSpec := { name := "i", uid := 1, kind := .nat }
-def axK : AxisSpec := { name := "k", uid := 2, kind := .nat }
+def axI : AxisSpec := { name := "i", uid := 1 }
+def axK : AxisSpec := { name := "k", uid := 2 }
 
 def envX : HashMap String DenseTensor :=
   ({} : HashMap String DenseTensor).insert "X" { shape := [4], data := #[1.0, 2.0, 3.0, 4.0] }

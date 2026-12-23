@@ -28,7 +28,7 @@ private def f32prog : TLProgram := tlprog!{
   A[q, s.] := softmax(where s ≤ q)(Q[q, d] · K[s, d])
 }
 
-private def ax0 (nm : String) : AxisSpec := { name := nm, uid := 0, kind := .real }
+private def ax0 (nm : String) : AxisSpec := { name := nm, uid := 0 }
 
 #guard f32prog.decls ==
   [ Decl.typedTensor .f32 "A" [ax0 "q", ax0 "s"]
@@ -200,14 +200,14 @@ private def axX : AxisSpec := ax0 "x"
 
 -- U2: every pre-existing slot form elaborates to its pre-change constructor.
 #guard slotsOf tlprog!{ S[x, x ., 3, x +1, x + 2, 2*x, 2*x + 3] := A[a] } ==
-  [.free axX, .freeNorm axX, .iterAt { name := "", uid := 0, kind := .nat } 3,
+  [.free axX, .freeNorm axX, .iterAt { name := "", uid := 0 } 3,
    .affine (.shift axX 1), .affine (.shift axX 2), .affine (.scale 2 axX),
    .affine (.affine 3 [(2, axX)])]
 
 -- U3: `=n` is a constant placement; the lone numeral stays the scan base case, with or without a space.
 #guard slotsOf tlprog!{ S[=3] := A[a] } == [.affine (.const 3)]
 #guard slotsOf tlprog!{ S[= 3] := A[a] } == [.affine (.const 3)]
-#guard slotsOf tlprog!{ S[3] := A[a] } == [.iterAt { name := "", uid := 0, kind := .nat } 3]
+#guard slotsOf tlprog!{ S[3] := A[a] } == [.iterAt { name := "", uid := 0 } 3]
 #guard slotsOf tlprog!{ S[i, =3, a + b] := A[a] } ==
   [.free (ax0 "i"), .affine (.const 3), .affine (.affine 0 [(1, axA), (1, axB)])]
 

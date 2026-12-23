@@ -3,8 +3,8 @@ import Eval.Plan.B5NativeTest
 namespace LeanNCD.Eval.Plan.B5BoundaryTest
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan.B5NativeTest Std
 
-private def i : AxisSpec := ⟨"i", 90, .nat⟩
-private def j : AxisSpec := ⟨"j", 91, .nat⟩
+private def i : AxisSpec := ⟨"i", 90⟩
+private def j : AxisSpec := ⟨"j", 91⟩
 
 private def withPlacement (p : TLProgram) (slot : LHSSlot) : TLProgram :=
   { p with stmts := p.stmts.map fun
@@ -81,8 +81,8 @@ def late32 : NamedDenseEnv32 :=
 #guard sourceError predicateDest == some (.multiWriterScatter "S")
 #guard sourceError bareScatterFallback == some (.multiWriterNeedsDeclaredShape "S")
 
-private def k : AxisSpec := ⟨"k", 92, .nat⟩
-private def a : AxisSpec := ⟨"a", 93, .nat⟩
+private def k : AxisSpec := ⟨"k", 92⟩
+private def a : AxisSpec := ⟨"a", 93⟩
 
 -- Direct schedules keep iteration slots plain instead of compiling them into scans.
 def directMixed (source : AxisSpec) (extent : Nat) (slot : LHSSlot)
@@ -140,7 +140,7 @@ def directBits (s : ScheduledProgram) (inputs : NamedDenseEnv) :=
 #guard directBits (directMixed a 2 (.free a)) (directInputs #[1, 2]) ==
   (some (#[11, 22].map Float.toBits), some (#[11, 22].map Float.toBits))
 
-private def normA : AxisSpec := { a with kind := .real }
+private def normA : AxisSpec := a
 #guard directBits (directMixed normA 2 (.freeNorm normA) (.axiswise .normalize none))
     (directInputs #[1, 3]) ==
   (some (#[10.25, 20.75].map Float.toBits), some (#[10.25, 20.75].map Float.toBits))

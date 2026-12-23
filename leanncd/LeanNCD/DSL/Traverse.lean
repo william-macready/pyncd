@@ -9,8 +9,8 @@ def AxisSpec.mapUID (f : UData → UData) (a : AxisSpec) : AxisSpec :=
   { a with uid := (f ⟨a.uid, some a.name⟩).uid }
 
 theorem AxisSpec.mapUID_metadata (f : UData → UData) (a : AxisSpec) :
-    (AxisSpec.mapUID f a).name = a.name ∧ (AxisSpec.mapUID f a).kind = a.kind :=
-  ⟨rfl, rfl⟩
+    (AxisSpec.mapUID f a).name = a.name :=
+  rfl
 
 /-- The `Id` instantiation of `IdxExpr.traverseAxes`. -/
 def IdxExpr.mapUID (f : UData → UData) (e : IdxExpr) : IdxExpr :=

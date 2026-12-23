@@ -38,7 +38,7 @@ run_cmd do
 -- ---------------------------------------------------------------------------
 
 run_cmd do
-  let ax : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let ax : AxisSpec := { name := "i", uid := 1 }
   let s : Stmt := .assign "P" [.free ax]
     { body := { terms := [] }, nonlin := .identity, agg := .max }
   let env : DeclEnv := ({} : HashMap String Decl).insert "P" (.predicate "P" [ax])

@@ -291,19 +291,19 @@ theorem Decl.mapUID_eq_ref (f : UData → UData) (d : Decl) :
 -- would still satisfy a reference function mutated the same way, but not this.
 private def bumpUID : UData → UData := fun u => { u with uid := u.uid + 100 }
 
-#guard Decl.mapUID bumpUID (.typedTensor .f32 "A" [⟨"i", 1, .real⟩, ⟨"j", 2, .real⟩])
-  == Decl.typedTensor .f32 "A" [⟨"i", 101, .real⟩, ⟨"j", 102, .real⟩]
+#guard Decl.mapUID bumpUID (.typedTensor .f32 "A" [⟨"i", 1⟩, ⟨"j", 2⟩])
+  == Decl.typedTensor .f32 "A" [⟨"i", 101⟩, ⟨"j", 102⟩]
 -- the collecting direction over the same declaration: every axis, in traversal order.
 #guard (Decl.traverseAxes (f := ConstL (List UID)) (fun a => ⟨[a.uid]⟩)
-    (.typedTensor .f32 "A" [⟨"i", 1, .real⟩, ⟨"j", 2, .real⟩])).run == [1, 2]
+    (.typedTensor .f32 "A" [⟨"i", 1⟩, ⟨"j", 2⟩])).run == [1, 2]
 
 -- The same pair of guards for the typed LINEAR constructor, with the bias flag set so a traversal
 -- arm that rebuilt the declaration with `bias := false` (or as the untyped `.linear`, losing the
 -- element type) is caught: every axis UID rewritten, element type, name and bias carried through.
-#guard Decl.mapUID bumpUID (.typedLinear .f64 "W" [⟨"i", 1, .real⟩, ⟨"j", 2, .real⟩] true)
-  == Decl.typedLinear .f64 "W" [⟨"i", 101, .real⟩, ⟨"j", 102, .real⟩] true
+#guard Decl.mapUID bumpUID (.typedLinear .f64 "W" [⟨"i", 1⟩, ⟨"j", 2⟩] true)
+  == Decl.typedLinear .f64 "W" [⟨"i", 101⟩, ⟨"j", 102⟩] true
 #guard (Decl.traverseAxes (f := ConstL (List UID)) (fun a => ⟨[a.uid]⟩)
-    (.typedLinear .f64 "W" [⟨"i", 1, .real⟩, ⟨"j", 2, .real⟩] true)).run == [1, 2]
+    (.typedLinear .f64 "W" [⟨"i", 1⟩, ⟨"j", 2⟩] true)).run == [1, 2]
 
 private def Stmt.mapUID_ref (f : UData → UData) : Stmt → Stmt
   | .assign nm ls r      => .assign nm (ls.map (LHSSlot.mapUID_ref f)) (RHSExpr.mapUID_ref f r)

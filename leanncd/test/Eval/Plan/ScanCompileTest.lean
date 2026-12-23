@@ -92,7 +92,7 @@ def checkerAgrees (name : String) (p : PreparedPlan) (i : Nat) : Except String U
 raw fixture that F3 already verified independently — including the outer signature table
 (`[S0 : scalar, X : [3], S : [3]]`) and `stateS.destSlot = 2`. -/
 
-def axL : AxisSpec := ⟨"l", 1, .nat⟩
+def axL : AxisSpec := ⟨"l", 1⟩
 
 def selfRecurSched : ScheduledProgram :=
   { decls := [.iter axL 3]
@@ -188,9 +188,9 @@ tensor dimensions disagree with the context order in DIFFERENT ways:
 This is plan §4.3's illustrative case made real: the same context axis lands at different tensor
 dimensions in different states, so context order can never be reused as state-dimension order. -/
 
-def axR : AxisSpec := ⟨"r", 11, .nat⟩
-def axC : AxisSpec := ⟨"c", 12, .nat⟩
-def axJ : AxisSpec := ⟨"j", 13, .nat⟩
+def axR : AxisSpec := ⟨"r", 11⟩
+def axC : AxisSpec := ⟨"c", 12⟩
+def axJ : AxisSpec := ⟨"j", 13⟩
 
 def coupledSched : ScheduledProgram :=
   { decls := [.iter axR 3, .iter axC 3, .axis axJ (some 2)]
@@ -272,7 +272,7 @@ run_cmd match coupledCheck with | .ok _ => pure () | .error m => throwError m
 gets an ordinary block slot, is readable only by LATER statements, and never becomes an outer slot
 or a materialized name. The state result `S` reads it. -/
 
-def axM : AxisSpec := ⟨"m", 21, .nat⟩
+def axM : AxisSpec := ⟨"m", 21⟩
 
 def scratchSched : ScheduledProgram :=
   { decls := [.iter axM 3]
@@ -389,7 +389,7 @@ run_cmd
 is read at the CURRENT iteration coordinate. The term basis is `context ++ output ++ reduction`, so
 `k` lands at position 1 and `M[k, l]`'s two rows are `k` then `l`. -/
 
-def axK : AxisSpec := ⟨"k", 31, .nat⟩
+def axK : AxisSpec := ⟨"k", 31⟩
 
 def contractSched : ScheduledProgram :=
   { decls := [.iter axL 4, .axis axK (some 2)]
@@ -616,7 +616,7 @@ Two independent scans followed by a plain assignment that reads BOTH complete hi
 outer-graph interleaving (`PlanStep.assign` after two `PlanStep.scan`s), per-scan slot allocation,
 and the fact that a state history becomes an ordinary readable outer slot once published. -/
 
-def axP : AxisSpec := ⟨"p", 41, .nat⟩
+def axP : AxisSpec := ⟨"p", 41⟩
 
 def twoScanSched : ScheduledProgram :=
   { decls := [.iter axL 3, .iter axP 3]
@@ -679,7 +679,7 @@ Two shared playgrounds — a one-axis scan (`sc`, `iter l = 3`) and a two-axis o
 pins the EXACT error value (phase tag, constructor, and every locator), so a fixture cannot pass by
 failing for an unrelated reason or in an unrelated phase. -/
 
-def axK2 : AxisSpec := ⟨"k2", 51, .nat⟩
+def axK2 : AxisSpec := ⟨"k2", 51⟩
 
 def rejSchedRaw (base recur : List Stmt) : ScheduledProgram :=
   { decls := [.iter axL 3, .axis axJ (some 2), .axis axK2 (some 5)]
@@ -1537,8 +1537,8 @@ def t4diff (name : String) (sched : ScheduledProgram) (inputs : HashMap String D
 
 /-! ### Fixture 4 — leading-axis pointwise scratch (value; = OracleFixtureSeed.fixture1)
 `S[i,0]:=X[i]`; scratch `T[i]:=relu(S[i,l]·K[i])`; `S[i,l+1]:=T[i]`, `X=[-1,2]`, `K=[-2,3]`. -/
-def p4i : AxisSpec := ⟨"i", 4141, .real⟩
-def p4l : AxisSpec := ⟨"l", 4142, .nat⟩
+def p4i : AxisSpec := ⟨"i", 4141⟩
+def p4l : AxisSpec := ⟨"l", 4142⟩
 def leadingPointwiseScratch : ScheduledProgram :=
   { decls := [.iter p4l 3]
   , stmts := [.scan "S" [p4l]
@@ -1560,9 +1560,9 @@ run_cmd match leadingPointwiseScratchCheck with | .ok _ => pure () | .error m =>
 `S[l+1, i., m+1] := normalize(S[l,i,m])` over two iteration axes; marker `.freeNorm i` at LHS index 1,
 strictly between iteration slots 0 and 2. `X=[1,3]`, both extents 3. The marker's non-leading LHS
 position makes this the retained-axis-mapping locator (Task 1 mutation 2). -/
-def p2l : AxisSpec := ⟨"l", 4121, .nat⟩
-def p2i : AxisSpec := ⟨"i", 4122, .real⟩
-def p2m : AxisSpec := ⟨"m", 4123, .nat⟩
+def p2l : AxisSpec := ⟨"l", 4121⟩
+def p2i : AxisSpec := ⟨"i", 4122⟩
+def p2m : AxisSpec := ⟨"m", 4123⟩
 def interleavedAxiswise : ScheduledProgram :=
   { decls := [.iter p2l 3, .iter p2m 3]
   , stmts := [.scan "S" [p2l, p2m]
@@ -1583,8 +1583,8 @@ run_cmd match interleavedAxiswiseCheck with | .ok _ => pure () | .error m => thr
 base `S[i,0] := relu(X[i])`, recurrence `S[i,l+1] := S[i,l]·A[i]`, `X=[-2,3]`, `A=[2,-1]`. The base's
 preactivation (`relu(X)`) and result differ on the negative input: this is the
 preactivation-vs-result locator (Task 1 mutation 1). -/
-def p11i : AxisSpec := ⟨"i", 4111, .real⟩
-def p11l : AxisSpec := ⟨"l", 4112, .nat⟩
+def p11i : AxisSpec := ⟨"i", 4111⟩
+def p11l : AxisSpec := ⟨"l", 4112⟩
 def nonlinearBase : ScheduledProgram :=
   { decls := [.iter p11l 3]
   , stmts := [.scan "S" [p11l]
@@ -1601,8 +1601,8 @@ def nonlinearBaseCheck : Except String Unit :=
 run_cmd match nonlinearBaseCheck with | .ok _ => pure () | .error m => throwError m
 
 /-! ### Fixture 1 — softmax recurrence, marker FIRST (local axis position 0; structural) -/
-def p1l : AxisSpec := ⟨"l", 4101, .nat⟩
-def p1j : AxisSpec := ⟨"j", 4102, .real⟩
+def p1l : AxisSpec := ⟨"l", 4101⟩
+def p1j : AxisSpec := ⟨"j", 4102⟩
 def softmaxMarkerFirst : ScheduledProgram :=
   { decls := [.iter p1l 3]
   , stmts := [.scan "S" [p1l]
@@ -1619,9 +1619,9 @@ def softmaxMarkerFirstCheck : Except String Unit :=
 run_cmd match softmaxMarkerFirstCheck with | .ok _ => pure () | .error m => throwError m
 
 /-! ### Fixture 3 — normalize recurrence, marker LAST among several local axes (structural) -/
-def p3l : AxisSpec := ⟨"l", 4131, .nat⟩
-def p3a : AxisSpec := ⟨"a", 4132, .real⟩
-def p3j : AxisSpec := ⟨"j", 4133, .real⟩
+def p3l : AxisSpec := ⟨"l", 4131⟩
+def p3a : AxisSpec := ⟨"a", 4132⟩
+def p3j : AxisSpec := ⟨"j", 4133⟩
 def normalizeMarkerLast : ScheduledProgram :=
   { decls := [.iter p3l 3]
   , stmts := [.scan "S" [p3l]
@@ -1638,9 +1638,9 @@ def normalizeMarkerLastCheck : Except String Unit :=
 run_cmd match normalizeMarkerLastCheck with | .ok _ => pure () | .error m => throwError m
 
 /-! ### Fixture 12 — nonlinear base over a 2-D free face plus point override (structural) -/
-def p12i : AxisSpec := ⟨"i", 4151, .real⟩
-def p12j : AxisSpec := ⟨"j", 4152, .real⟩
-def p12l : AxisSpec := ⟨"l", 4153, .nat⟩
+def p12i : AxisSpec := ⟨"i", 4151⟩
+def p12j : AxisSpec := ⟨"j", 4152⟩
+def p12l : AxisSpec := ⟨"l", 4153⟩
 def nonlinearBaseFace : ScheduledProgram :=
   { decls := [.iter p12l 3]
   , stmts := [.scan "S" [p12l]
@@ -1658,8 +1658,8 @@ def nonlinearBaseFaceCheck : Except String Unit :=
 run_cmd match nonlinearBaseFaceCheck with | .ok _ => pure () | .error m => throwError m
 
 /-! ### Fixture 13 — axiswise nonlinear base, linear recurrence (structural) -/
-def p13i : AxisSpec := ⟨"i", 4161, .real⟩
-def p13l : AxisSpec := ⟨"l", 4162, .nat⟩
+def p13i : AxisSpec := ⟨"i", 4161⟩
+def p13l : AxisSpec := ⟨"l", 4162⟩
 def axiswiseBase : ScheduledProgram :=
   { decls := [.iter p13l 3]
   , stmts := [.scan "S" [p13l]
@@ -1691,7 +1691,7 @@ def t4cause (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) : O
 `T := relu(S[l]·A[l])`; `U := T·B[l]`; `S[l+1] := U`, `X=1`, `A=[2,-3,4]`, `B=[3,2,1]` ⇒ `S=[1,6,0]`.
 Value plus the publication structural fact: only the state result is a block output; `T`/`U` are
 internal (never materialized, never block outputs). -/
-def p6l : AxisSpec := ⟨"l", 4601, .nat⟩
+def p6l : AxisSpec := ⟨"l", 4601⟩
 def scratchToScratchToState : ScheduledProgram :=
   { decls := [.iter p6l 3]
   , stmts := [.scan "S" [p6l]
@@ -1721,7 +1721,7 @@ run_cmd match fixture6Publication with | .ok _ => pure () | .error m => throwErr
 
 /-! ### Fixture 7 — nonlinear scratch consumed by a state (clone fixture 6, drop the second scratch)
 `T := relu(S[l]·A[l])`; `S[l+1] := T`, same inputs ⇒ `S=[1,2,0]`. -/
-def p7l : AxisSpec := ⟨"l", 4701, .nat⟩
+def p7l : AxisSpec := ⟨"l", 4701⟩
 def scratchToState : ScheduledProgram :=
   { decls := [.iter p7l 3]
   , stmts := [.scan "S" [p7l]
@@ -1739,8 +1739,8 @@ run_cmd match fixture7Check with | .ok _ => pure () | .error m => throwError m
 
 /-! ### Fixture 8 — persistent state's own nonlinear recurrence (base + recurrence writes)
 `S[j,0]:=X[j]`; `S[j,l+1] := relu(S[j,l]·A[j])`, `X=[1]`, `A=[-1]`, extent 2 ⇒ `S=[1,0]`. -/
-def p8j : AxisSpec := ⟨"j", 4811, .real⟩
-def p8l : AxisSpec := ⟨"l", 4812, .nat⟩
+def p8j : AxisSpec := ⟨"j", 4811⟩
+def p8l : AxisSpec := ⟨"l", 4812⟩
 def persistentNonlinRecur : ScheduledProgram :=
   { decls := [.iter p8l 2]
   , stmts := [.scan "S" [p8l]
@@ -1760,9 +1760,9 @@ run_cmd match fixture8Check with | .ok _ => pure () | .error m => throwError m
 /-! ### Fixture 9 — coupled linear/nonlinear states (= EvalExamplesTest example 5)
 `G[j,0]:=X`; `G[j,l+1]:=relu(G·W_G + H·U)`; `H[j,0]:=Y`; `H[j,l+1]:=relu(H·W_H + G·V)`, all weights
 `[[1]]`, `X=[1]`, `Y=[2]` ⇒ `G=[1,3,6]`, `H=[2,3,6]`. -/
-def cj : AxisSpec := ⟨"j", 4911, .real⟩
-def ck : AxisSpec := ⟨"k", 4912, .real⟩
-def cl : AxisSpec := ⟨"l", 4913, .nat⟩
+def cj : AxisSpec := ⟨"j", 4911⟩
+def ck : AxisSpec := ⟨"k", 4912⟩
+def cl : AxisSpec := ⟨"l", 4913⟩
 def coupledScan : ScheduledProgram :=
   { decls := [.iter cl 3]
   , stmts := [.scan "G" [cl]
@@ -1798,7 +1798,7 @@ run_cmd match fixture9CheckH with | .ok _ => pure () | .error m => throwError m
 `T := relu(S[l]·A[l])`; `S[l+1] := T·C[l]` — the external `C` is read in the statement AFTER the
 nonlinear `T`. The step-block captures must be `S` (state), then `A`, then `C` in source order; a
 capture set derived out of order (mutation 6) reorders them. -/
-def p10l : AxisSpec := ⟨"l", 41001, .nat⟩
+def p10l : AxisSpec := ⟨"l", 41001⟩
 def captureOrderScan : ScheduledProgram :=
   { decls := [.iter p10l 3]
   , stmts := [.scan "S" [p10l]
@@ -1834,8 +1834,8 @@ def t4mask : BoolExpr := .rel .eq (.embed (.const 0)) (.embed (.const 0))
 /-- Fixture 14 — masked axiswise BASE, now accepted. `normalize(where 0=0)(X)` over `i`, then
     `S[i,l+1] := S[i,l]·A[i]`. `X=[1,3]`→base `normalize([1,3])=[0.25,0.75]`; `A=[2,-1]` ⇒ history
     (row-major `S[i][l]`) `[0.25,0.5,1.0, 0.75,-0.75,0.75]`. -/
-def p14i : AxisSpec := ⟨"i", 41401, .real⟩
-def p14l : AxisSpec := ⟨"l", 41402, .nat⟩
+def p14i : AxisSpec := ⟨"i", 41401⟩
+def p14l : AxisSpec := ⟨"l", 41402⟩
 def maskedAxiswiseBase : ScheduledProgram :=
   { decls := [.iter p14l 3]
   , stmts := [.scan "S" [p14l]
@@ -1855,8 +1855,8 @@ run_cmd match maskedAxiswiseBaseCheck with | .ok _ => pure () | .error m => thro
 
 /-- Fixture 15 — masked axiswise RECURRENCE, now accepted. `S[l+1,i] := normalize(where 0=0)(S[l,i])`
     over `i`; `S[0]=X=[1,3]` ⇒ history (row-major `S[l][i]`) `[1,3, 0.25,0.75, 0.25,0.75]`. -/
-def p15i : AxisSpec := ⟨"i", 41501, .real⟩
-def p15l : AxisSpec := ⟨"l", 41502, .nat⟩
+def p15i : AxisSpec := ⟨"i", 41501⟩
+def p15l : AxisSpec := ⟨"l", 41502⟩
 def maskedAxiswiseRecur : ScheduledProgram :=
   { decls := [.iter p15l 3]
   , stmts := [.scan "S" [p15l]
@@ -1882,8 +1882,8 @@ reference passes the step seed as `maskContext`). Hence `l = 0` is TRUE at step 
 `normalize([1,3]) = [0.25,0.75]`) and FALSE at step `l = 1`, all-masking that step's row → zeros:
 `[1,3,0.25,0.75,0,0]`. The former coordinate-0 reading kept `l = 0` true at EVERY step and gave
 `[1,3,0.25,0.75,0.25,0.75]` (fixture 15's unmasked value) instead. -/
-def p9i : AxisSpec := ⟨"i", 41901, .real⟩
-def p9l : AxisSpec := ⟨"l", 41902, .nat⟩
+def p9i : AxisSpec := ⟨"i", 41901⟩
+def p9l : AxisSpec := ⟨"l", 41902⟩
 def seededAxisZeroMask : BoolExpr := .rel .eq (.embed (.axis p9l)) (.embed (.const 0))
 def seededAxisZero : ScheduledProgram :=
   { decls := [.iter p9l 3]
@@ -1991,8 +1991,8 @@ run_cmd do
 schedule can only pin a base at the BOUNDARY literal 0 (a base at literal 1 is refused by the plan
 compiler, `baseWriteNotAtBoundary`, pinned here), and at 0 "reads 0" and "reads the literal" coincide.
 So the only distinguishing base case is unreachable on the plan. -/
-def pbi : AxisSpec := ⟨"i", 41951, .real⟩
-def pbl : AxisSpec := ⟨"l", 41952, .nat⟩
+def pbi : AxisSpec := ⟨"i", 41951⟩
+def pbl : AxisSpec := ⟨"l", 41952⟩
 def baseParityMask : BoolExpr := .rel .eq (.embed (.axis pbl)) (.embed (.const 0))
 def baseParity : ScheduledProgram :=
   { decls := [.iter pbl 3]
@@ -2023,9 +2023,9 @@ it keeps its own column in the mask basis `[r, i]` and the mask sees its ACTUAL 
 `Z=[[1,3],[2,6]]`: the `r=0` face is all-masked (`0≠0` false) → zeros; the `r=1` face includes and
 `normalize([2,6])=[0.25,0.75]`. The recurrence copies each `c=0` face forward to `c=1`. Substituting
 0 for `r`'s coordinate during lowering (mutation 5) would all-mask the `r=1` face too → all zeros. -/
-def p10r : AxisSpec := ⟨"r", 42010, .nat⟩
-def p10i : AxisSpec := ⟨"i", 42011, .real⟩
-def p10c : AxisSpec := ⟨"c", 42012, .nat⟩
+def p10r : AxisSpec := ⟨"r", 42010⟩
+def p10i : AxisSpec := ⟨"i", 42011⟩
+def p10c : AxisSpec := ⟨"c", 42012⟩
 def elimFreeMask : BoolExpr := .rel .ne (.embed (.axis p10r)) (.embed (.const 0))
 def eliminatedFree : ScheduledProgram :=
   { decls := [.iter p10c 2]
@@ -2052,9 +2052,9 @@ axis: `normalize(where r≠0)` over `r` excludes `r=0` and keeps `r=1` (`Z=3`) �
 `G[:,0]=[0,1]`; the diagonal recurrence copies `G[0,0]→G[1,1]`. Source == checked == hand-expected
 `[0,0,1,0]` (shape `[2,2]`). Zeroing `r`'s coordinate during lowering (mutation 6) makes `r≠0` false
 everywhere → all-masked → `G[:,0]=[0,0]` → all zeros. Pinned HERE, NOT by the Task 5.4 oracle. -/
-def p11r : AxisSpec := ⟨"r", 42110, .nat⟩
-def p11rNorm : AxisSpec := { p11r with kind := .real }
-def p11c : AxisSpec := ⟨"c", 42111, .nat⟩
+def p11r : AxisSpec := ⟨"r", 42110⟩
+def p11rNorm : AxisSpec := p11r
+def p11c : AxisSpec := ⟨"c", 42111⟩
 def elimFreeNormMask : BoolExpr := .rel .ne (.embed (.axis p11r)) (.embed (.const 0))
 def eliminatedFreeNorm : ScheduledProgram :=
   { decls := [.iter p11r 2, .iter p11c 2]
@@ -2077,8 +2077,8 @@ run_cmd match eliminatedFreeNormCheck with | .ok _ => pure () | .error m => thro
 
 /-- Fixture 16 — `.freeNorm` marker on a `.pointwise` statement (inconsistent): rejected as
     `unmarkedReductionAxis` at `resolveNonlinAxis`. -/
-def p16l : AxisSpec := ⟨"l", 41601, .nat⟩
-def p16j : AxisSpec := ⟨"j", 41602, .real⟩
+def p16l : AxisSpec := ⟨"l", 41601⟩
+def p16j : AxisSpec := ⟨"j", 41602⟩
 def freeNormPointwise : ScheduledProgram :=
   { decls := [.iter p16l 3]
   , stmts := [.scan "S" [p16l]
@@ -2097,8 +2097,8 @@ def freeNormPointwiseInputs : HashMap String DenseTensor :=
     `contextAxisAsFreeOutput`. A scratch `T` normalizes over the scan's own iteration axis `l`, which
     is never a legal retained output axis. This is the locator for the scratch context-axis
     `.freeNorm` guard (mutation 5). -/
-def p17l : AxisSpec := ⟨"l", 41701, .nat⟩
-def p17lNorm : AxisSpec := { p17l with kind := .real }
+def p17l : AxisSpec := ⟨"l", 41701⟩
+def p17lNorm : AxisSpec := p17l
 def freeNormContextAxis : ScheduledProgram :=
   { decls := [.iter p17l 3]
   , stmts := [.scan "S" [p17l]
@@ -2141,8 +2141,8 @@ run_cmd match fixture18Check with | .ok _ => pure () | .error m => throwError m
     slot and no preactivation. `G` advances by an identity recurrence, `H` by a pointwise nonlinear
     one; the step block publishes exactly the two result slots. This is the sharper witness for the
     `Array.range`-outputs regression (Task 1 mutation 3, re-confirmed here). -/
-def m19j : AxisSpec := ⟨"j", 41901, .real⟩
-def m19l : AxisSpec := ⟨"l", 41902, .nat⟩
+def m19j : AxisSpec := ⟨"j", 41901⟩
+def m19l : AxisSpec := ⟨"l", 41902⟩
 def mixedIdentityNonlinear : ScheduledProgram :=
   { decls := [.iter m19l 3]
   , stmts := [.scan "G" [m19l]
@@ -2205,11 +2205,11 @@ so a fixture that ran and returned the right number while exercising the wrong s
 
 /-! ## Part 6: S-B affine scan-write lowering -/
 
-def s6l : AxisSpec := ⟨"s6l", 6001, .nat⟩
-def s6j : AxisSpec := ⟨"s6j", 6002, .real⟩
-def s6k : AxisSpec := ⟨"s6k", 6003, .real⟩
-def s6q : AxisSpec := ⟨"s6q", 6004, .real⟩
-def s6m : AxisSpec := ⟨"s6m", 6005, .real⟩
+def s6l : AxisSpec := ⟨"s6l", 6001⟩
+def s6j : AxisSpec := ⟨"s6j", 6002⟩
+def s6k : AxisSpec := ⟨"s6k", 6003⟩
+def s6q : AxisSpec := ⟨"s6q", 6004⟩
+def s6m : AxisSpec := ⟨"s6m", 6005⟩
 
 def s6rhs (name : String) (idxs : List IdxExpr) : RHSExpr :=
  { body := { terms := [{ factors := [.read name idxs] }] }, nonlin := .identity }
@@ -2499,7 +2499,7 @@ def s6LocatorSchedule : ScheduledProgram := s6Schedule "loc"
 #guard causeOf (prepareEvalPlan (explicitF64Sched s6LocatorSchedule) (InputSignature.ofDenseInputs s6Inputs)) ==
   some (.scan (.baseWritesOverlap "loc" "S" 0 2))
 
-def s6z : AxisSpec := ⟨"s6z", 6006, .real⟩
+def s6z : AxisSpec := ⟨"s6z", 6006⟩
 def s6GeometryBeforeCausal : ScheduledProgram :=
   { s6Schedule "order"
       [s6Scatter "S" (.affine (.scale 2 s6z)) (.iterAt s6l 0) "X3" [.const 0]]
@@ -2663,7 +2663,7 @@ Donor `scratchMaxSched` (`S[m+1]` recurrence, `S0` scalar, `K = [2, 3, 4]`).
     and `+inf` tails for `min`. Both the checked plan and
     the reference evaluator (`t4diff`). (A scalar `T[] := K[m+2]` is NOT neutral: the iteration axis
     `m` is contracted, so it keeps its own tropical sort; the first draft of this fixture used it.) -/
-def axC2a : AxisSpec := ⟨"c", 2201, .nat⟩
+def axC2a : AxisSpec := ⟨"c", 2201⟩
 
 def contractBaseSched (contracted : Bool) (baseAg : AggOp) : ScheduledProgram :=
   { decls := [.iter axM 3] ++ (if contracted then [.axis axC2a (some 2)] else [])
@@ -2713,7 +2713,7 @@ run_cmd okOrThrow (t4diff "S3bF/contracted max base" (contractBaseSched true .ma
 run_cmd okOrThrow (t4diff "S3bF/neutral sum base" (contractBaseSched false .sum) s3bfInputs
     "S" (mkVec [1.0, 3.0, 6.0]))
 
-def axJ2b : AxisSpec := ⟨"j", 2202, .real⟩
+def axJ2b : AxisSpec := ⟨"j", 2202⟩
 
 def neutralScratchSched (ag : AggOp) : ScheduledProgram :=
   { decls := [.iter axM 3, .axis axJ2b (some 2)]
@@ -3254,7 +3254,7 @@ def ssFreeNormSlot := ssScratchSched
 /-- A scratch scatter's compute reads an EARLIER scan's published state `G` at an out-of-range literal
     pin (`G[j, 7]`, history extent 3): the checked plan's block pin check covers the scatter's compute
     half (`checkScanBlockStatePins`), as the reference's `checkPlainStateReads` does. -/
-def ssPinR : AxisSpec := ⟨"ssPinR", 6090, .nat⟩
+def ssPinR : AxisSpec := ⟨"ssPinR", 6090⟩
 def ssPinSched (pin : Int) : ScheduledProgram :=
   retargetT s6k <| ssSchedOf (.iter ssPinR 3 :: s6Decls)
     [.scan "A" [s6l] [.assign "G" [.free s6j, .iterAt s6l 0] (s6rhs "X3" [.axis s6j])]

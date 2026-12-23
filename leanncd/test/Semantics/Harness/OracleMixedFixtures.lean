@@ -12,9 +12,9 @@ open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 
 namespace OracleMixed
 
-def axA : AxisSpec := ⟨"a", 7, .real⟩
-def axB : AxisSpec := ⟨"b", 8, .real⟩
-def axK : AxisSpec := ⟨"k", 9, .real⟩
+def axA : AxisSpec := ⟨"a", 7⟩
+def axB : AxisSpec := ⟨"b", 8⟩
+def axK : AxisSpec := ⟨"k", 9⟩
 
 /-- A tensor of a fixture: its name, axes, role and (for an input) its values. -/
 structure T where

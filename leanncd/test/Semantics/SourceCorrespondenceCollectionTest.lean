@@ -32,7 +32,7 @@ private def termRows {K : Type} [Semiring K] (r : Registry (fun _ : Unit => K))
         (List.finRange layout.count).map fun n =>
           term.globalFiber output ρ (layout.enumerate n)⟩
 
-def j : AxisSpec := ⟨"j", 19, .nat⟩
+def j : AxisSpec := ⟨"j", 19⟩
 
 def B4_snapshot : SourceSnapshot :=
   ⟨resolvedOf (decls ++ [.axis j (some 4), .tensor "C" [i, j]])

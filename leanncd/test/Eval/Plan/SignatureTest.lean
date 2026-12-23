@@ -84,7 +84,7 @@ private def conversionInputs : HashMap String DenseTensor :=
 -- `.axis`/`.iter` entirely), so this still succeeds and still resolves `X` as the predicate —
 -- the boundary between "malformed" and "merely repeated name" is where `buildDeclEnv` puts it.
 #guard match InputSignature.ofDenseInputsForDecls
-    [.axis ⟨"X", 0, .nat⟩ (some 2), .predicate "X" []] conversionInputs with
+    [.axis ⟨"X", 0⟩ (some 2), .predicate "X" []] conversionInputs with
   | .ok sig => sig.tensors["X"]? == some ({ shape := #[2, 3], dtype := .bool } : TensorSignature)
   | .error _ => false
 

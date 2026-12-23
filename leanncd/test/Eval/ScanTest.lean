@@ -1376,7 +1376,7 @@ run_cmd do
 --   comparison is on `Float.toBits` (`==` and `approxEq` equate the two zeros). Bits are observed.
 open LeanNCD.Eval.Plan in
 run_cmd do
-  let j := ax "j" 1; let l : AxisSpec := ⟨"l", 9, .nat⟩
+  let j := ax "j" 1; let l : AxisSpec := ⟨"l", 9⟩
   let base : Stmt := .assign "S" [.free j, .iterAt l 0]
     { body := { terms := [{ factors := [.read "X" [.axis j]] }] }, nonlin := .pointwise .leakyrelu }
   let recur : Stmt := .assign "S" [.free j, .iterNext l]

@@ -70,10 +70,10 @@ private def f32Dest : TLProgram := tlprog!{
 
 -- Axis, iter, predicate, plain-`tensor`, and `f32` declarations are preserved verbatim, in order,
 -- and not re-declared; only the undeclared names are appended after them.
-private def axI : AxisSpec := ⟨"i", 1, .real⟩
-private def axJ : AxisSpec := ⟨"j", 2, .real⟩
-private def axK : AxisSpec := ⟨"k", 3, .real⟩
-private def axL : AxisSpec := ⟨"l", 4, .nat⟩
+private def axI : AxisSpec := ⟨"i", 1⟩
+private def axJ : AxisSpec := ⟨"j", 2⟩
+private def axK : AxisSpec := ⟨"k", 3⟩
+private def axL : AxisSpec := ⟨"l", 4⟩
 private def mixedDecls : List Decl :=
   [.axis axI (some 2), .iter axL 3, .predicate "P" [], .tensor "T" [], .typedTensor .f32 "F" []]
 private def mixedStmts : List Stmt :=

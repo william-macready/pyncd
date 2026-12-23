@@ -16,9 +16,9 @@ open LeanNCD.Semantics.Source.NumericalProfile
 
 namespace SourceDifferentialScatterTest
 
-private def a : AxisSpec := ⟨"a", 7, .real⟩
-private def b : AxisSpec := ⟨"b", 8, .real⟩
-private def k : AxisSpec := ⟨"k", 9, .real⟩
+private def a : AxisSpec := ⟨"a", 7⟩
+private def b : AxisSpec := ⟨"b", 8⟩
+private def k : AxisSpec := ⟨"k", 9⟩
 
 private def rhs (terms : List (List Factor)) : RHSExpr :=
   ⟨⟨terms.map ProdTerm.mk⟩, .identity, .sum⟩

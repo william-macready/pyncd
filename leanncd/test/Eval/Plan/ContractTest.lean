@@ -142,15 +142,15 @@ section
 #guard classifyDecl (.typedTensor .complex64 "Z" []) == .rejected "unsupportedDtype"
 #guard classifyDecl (.typedLinear .complex128 "Z" [] false) == .rejected "unsupportedDtype"
 #guard classifyDecl (.predicate "P" []) == .rejected "booleanOutput"
-#guard classifyDecl (.axis ⟨"i", 0, .nat⟩ (some 3)) == .accepted
-#guard classifyDecl (.iter ⟨"l", 0, .nat⟩ 3) == .accepted
+#guard classifyDecl (.axis ⟨"i", 0⟩ (some 3)) == .accepted
+#guard classifyDecl (.iter ⟨"l", 0⟩ 3) == .accepted
 
 -- LHSSlot
-#guard classifyLHSSlot (.free ⟨"i", 0, .nat⟩) == .accepted
-#guard classifyLHSSlot (.freeNorm ⟨"i", 0, .nat⟩) == .rejected "unsupportedLhsSlot"
-#guard classifyLHSSlot (.iterAt ⟨"i", 0, .nat⟩ 0) == .rejected "unsupportedLhsSlot"
-#guard classifyLHSSlot (.iterNext ⟨"i", 0, .nat⟩) == .rejected "unsupportedLhsSlot"
-#guard classifyLHSSlot (.affine (.axis ⟨"i", 0, .nat⟩)) == .rejected "scatterOrAffineLhs"
+#guard classifyLHSSlot (.free ⟨"i", 0⟩) == .accepted
+#guard classifyLHSSlot (.freeNorm ⟨"i", 0⟩) == .rejected "unsupportedLhsSlot"
+#guard classifyLHSSlot (.iterAt ⟨"i", 0⟩ 0) == .rejected "unsupportedLhsSlot"
+#guard classifyLHSSlot (.iterNext ⟨"i", 0⟩) == .rejected "unsupportedLhsSlot"
+#guard classifyLHSSlot (.affine (.axis ⟨"i", 0⟩)) == .rejected "scatterOrAffineLhs"
 
 -- Factor
 #guard classifyFactor (.read "X" []) == .accepted
@@ -171,25 +171,25 @@ section
 -- Stmt / ScanStmt composition
 #guard classifyStmt (.scatter "Out" [] { body := { terms := [] }, nonlin := .identity }) ==
   .rejected "scatterOrAffineLhs"
-#guard classifyStmt (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+#guard classifyStmt (.assign "Y" [.free ⟨"i", 0⟩]
   { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity }) == .accepted
-#guard classifyStmt (.assign "Y" [.freeNorm ⟨"i", 0, .nat⟩]
+#guard classifyStmt (.assign "Y" [.freeNorm ⟨"i", 0⟩]
   { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity }) ==
   .rejected "unsupportedLhsSlot"
 -- LHS ok, agg rejected.
-#guard classifyStmt (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+#guard classifyStmt (.assign "Y" [.free ⟨"i", 0⟩]
   { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity, agg := .max }) ==
   .rejected "unsupportedAgg"
 -- LHS+agg ok, nonlin rejected.
-#guard classifyStmt (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+#guard classifyStmt (.assign "Y" [.free ⟨"i", 0⟩]
   { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .pointwise .relu }) ==
   .rejected "unsupportedNonlin"
 -- LHS+agg+nonlin ok, factor rejected.
-#guard classifyStmt (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+#guard classifyStmt (.assign "Y" [.free ⟨"i", 0⟩]
   { body := { terms := [{ factors := [.unaryFn .log "X" []] }] }, nonlin := .identity }) ==
   .rejected "unaryFactor"
 #guard classifyScanStmt (.scan "s" [] [] [] false) == .rejected "scanNode"
-#guard classifyScanStmt (.plain (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+#guard classifyScanStmt (.plain (.assign "Y" [.free ⟨"i", 0⟩]
   { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })) == .accepted
 end
 

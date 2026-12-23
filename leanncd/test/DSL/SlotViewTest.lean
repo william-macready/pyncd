@@ -14,7 +14,7 @@ differ, the list ORDER (ascending UID for `normalizeCoeffs`, first seen for a de
 namespace LeanNCD.SlotViewTest
 open LeanNCD
 
-def ax (n : String) (u : UID) : AxisSpec := { name := n, uid := u, kind := .nat }
+def ax (n : String) (u : UID) : AxisSpec := { name := n, uid := u }
 def A := ax "a" 1
 def B := ax "b" 2
 def C := ax "c" 3

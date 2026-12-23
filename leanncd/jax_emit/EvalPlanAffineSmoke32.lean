@@ -190,7 +190,7 @@ but blocked at 64 (probe: `31`), so this — and not `termSum4` — is what dist
 ordered term fold from a `jnp.sum` (mutant P2). Built from the AST because 64 source terms is not
 something to type. -/
 
-def ax4 : AxisSpec := ⟨"i", 1, .real⟩
+def ax4 : AxisSpec := ⟨"i", 1⟩
 
 def termSum64Prog : TLProgram :=
   let rd (n : String) : ProdTerm := ⟨[Factor.read n [.axis ax4]]⟩

@@ -96,8 +96,8 @@ def oorMap : AffineMap := { coeffs := #[#[], #[]], bias := #[0, 3] }
 
 /-! ## S15 — `LHSSlot.outExtent` / `outIdx` / `toReadIdx` / `slotsBecomeScatter` -/
 
-def axI : AxisSpec := { name := "i", uid := 1, kind := .nat }
-def axJ : AxisSpec := { name := "j", uid := 2, kind := .nat }
+def axI : AxisSpec := { name := "i", uid := 1 }
+def axJ : AxisSpec := { name := "j", uid := 2 }
 
 def sz : UID → Option Nat := fun u => if u == 1 then some 4 else if u == 2 then some 3 else none
 
@@ -115,8 +115,8 @@ def sz : UID → Option Nat := fun u => if u == 1 then some 4 else if u == 2 the
       , LHSSlot.outExtent (.affine (.affine (-100) [(1, axI)])) sz )
 
 -- an unsized axis is `none` (fail-loud) — contrast with the negative cases above
-#eval ( LHSSlot.outExtent (.free { name := "k", uid := 9, kind := .nat }) sz
-      , LHSSlot.outExtent (.affine (.affine 0 [(1, axI), (1, { name := "k", uid := 9, kind := .nat })])) sz )
+#eval ( LHSSlot.outExtent (.free { name := "k", uid := 9 }) sz
+      , LHSSlot.outExtent (.affine (.affine 0 [(1, axI), (1, { name := "k", uid := 9 })])) sz )
 
 -- toReadIdx: the `.affine => none` arm (defect instance 5's home)
 #eval ( (LHSSlot.toReadIdx (.free axI)).isSome

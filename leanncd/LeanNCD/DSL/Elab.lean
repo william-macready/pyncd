@@ -9,7 +9,7 @@ Value-returning `Syntax → MetaM <value>` elaborators that construct AST values
 directly (NOT `Expr`-building). This is possible because `SizeExpr` and the AST
 inductives are all computable + `DecidableEq` + `Repr`.
 
-Layers covered: `tl_size`, `tl_axis_kind`, `tl_axis_spec`, `tl_decl`,
+Layers covered: `tl_size`, `tl_axis_spec`, `tl_decl`,
 `tl_idx_expr` (general integer-affine), `tl_pred_term`.
 -/
 
@@ -33,11 +33,6 @@ partial def elabTLSize : Syntax → MetaM SizeExpr
   | `(tl_size| ($a:tl_size))    => elabTLSize a
   | _                           => throwUnsupportedSyntax
 
-def elabTLAxisKind : Syntax → MetaM AxisKind
-  | `(tl_axis_kind| ℝ)          => return .real
-  | `(tl_axis_kind| ℕ)          => return .nat
-  | _                           => throwUnsupportedSyntax
-
 /-- The one element-type-word→`TensorElementType` map (the words are non-reserved symbols, not
     keywords). No wildcard default: an unmapped `tl_elem_type` production is an error, not a silent
     element type. Adding a precision is one `tl_elem_type` grammar line, one `TensorElementType`
@@ -52,7 +47,7 @@ def elabTLElemType : Syntax → MetaM TensorElementType
 
 partial def elabTLAxisSpec : Syntax → MetaM AxisSpec
   | `(tl_axis_spec| $x:ident) =>
-      return { name := identStr x, uid := 0, kind := .real }
+      return { name := identStr x, uid := 0 }
   | _ => throwUnsupportedSyntax
 
 private def elabTLNamedShape : Syntax → MetaM (String × List AxisSpec)
@@ -70,15 +65,15 @@ private def elabTLLinearItem : Syntax → MetaM (String × List AxisSpec × Bool
   | _ => throwUnsupportedSyntax
 
 private def elabTLAxisDeclItem : Syntax → MetaM Decl
-  | `(tl_axis_decl_item| $x:ident : $k:tl_axis_kind) => do
-      return .axis { name := identStr x, uid := 0, kind := (← elabTLAxisKind k) } none
-  | `(tl_axis_decl_item| $x:ident : $k:tl_axis_kind = $n:num) => do
-      return .axis { name := identStr x, uid := 0, kind := (← elabTLAxisKind k) } (some n.getNat)
+  | `(tl_axis_decl_item| $x:ident : $_:tl_axis_kind) =>
+      return .axis { name := identStr x, uid := 0 } none
+  | `(tl_axis_decl_item| $x:ident : $_:tl_axis_kind = $n:num) =>
+      return .axis { name := identStr x, uid := 0 } (some n.getNat)
   | _ => throwUnsupportedSyntax
 
 private def elabTLIterDeclItem : Syntax → MetaM Decl
   | `(tl_iter_decl_item| $x:ident = $n:num) =>
-      return .iter { name := identStr x, uid := 0, kind := .nat } n.getNat
+      return .iter { name := identStr x, uid := 0 } n.getNat
   | _ => throwUnsupportedSyntax
 
 partial def elabTLDecl : Syntax → MetaM (List Decl)
@@ -105,15 +100,13 @@ partial def elabTLDecl : Syntax → MetaM (List Decl)
       items.getElems.toList.mapM elabTLIterDeclItem
   | _ => throwUnsupportedSyntax
 
-/-- A placeholder `AxisSpec` for an index-expression axis reference.
-    `uid` is assigned in Stage 2 (E2's `resolveDecls`); `kind` is resolved there too. -/
+/-- An index-expression axis reference, with UID supplied by `assignUIDs`. -/
 private def idxAxis (name : String) : AxisSpec :=
-  { name := name, uid := 0, kind := .real }
+  { name := name, uid := 0 }
 
-/-- A placeholder `AxisSpec` for a scan-axis reference (`iterAt`/`iterNext`).
-    Scan axes iterate over discrete integer indices, so their kind is `.nat`. -/
+/-- A scan-base axis placeholder, resolved from the recurrence slot. -/
 private def scanAxis (name : String) : AxisSpec :=
-  { name := name, uid := 0, kind := .nat }
+  { name := name, uid := 0 }
 
 /-- An accumulated integer-affine read: a constant plus a list of `(coeff, axis)` terms. -/
 private structure AffineAcc where

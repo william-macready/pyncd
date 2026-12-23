@@ -6,14 +6,14 @@ open SourceAdmissionFixtures
 
 namespace SourceAdmissionAcceptanceTest
 
-private def a (kind : AxisKind) : AxisSpec := ⟨"a", 7, kind⟩
+private def a : AxisSpec := ⟨"a", 7⟩
 
-private def copySnapshot (kind : AxisKind) (ty : TensorElementType)
+private def copySnapshot (ty : TensorElementType)
     (values : List ℚ) : SourceSnapshot :=
   { resolved := {
-      decls := [.axis (a kind) (some 2), .typedTensor ty "X" [a kind],
-        .typedTensor ty "Y" [a kind]]
-      stmts := [.assign "Y" [.free (a kind)] (rhs [[.read "X" [.axis (a kind)]]])]
+      decls := [.axis a (some 2), .typedTensor ty "X" [a],
+        .typedTensor ty "Y" [a]]
+      stmts := [.assign "Y" [.free a] (rhs [[.read "X" [.axis a]]])]
       env := {}, extNames := ∅ }
     specs := [⟨1, .input, [2]⟩, ⟨2, .output, [2]⟩]
     inputs := [⟨1, [2], values⟩] }
@@ -55,9 +55,8 @@ private def copyAccepted (s : SourceSnapshot) (uid : UID)
     origins s == some [readOrigin]
 
 def FinitePinnedRealCopy : Bool :=
-  copyAccepted (copySnapshot .real .f64 [3, 5]) 7 .f64 [3, 5] &&
-    copyAccepted (copySnapshot .nat .f64 [3, 5]) 7 .f64 [3, 5] &&
-    copyAccepted (copySnapshot .real .f32 [1 / 3, 5 / 7]) 7 .f32 [1 / 3, 5 / 7]
+    copyAccepted (copySnapshot .f64 [3, 5]) 7 .f64 [3, 5] &&
+    copyAccepted (copySnapshot .f32 [1 / 3, 5 / 7]) 7 .f32 [1 / 3, 5 / 7]
 
 #guard FinitePinnedRealCopy
 #eval FinitePinnedRealCopy
@@ -71,17 +70,17 @@ private def parsedRaw : TLProgram := tlprog!{
 private def parsedSpecs : List TensorSpec := [⟨1, .input, [2]⟩, ⟨2, .output, [2]⟩]
 private def parsedInputs : List InputBinding := [⟨1, [2], [3, 5]⟩]
 
--- The actual parser and public resolver retain real-kind use-site placeholders.
+-- The parser leaves UIDs unassigned; the resolver gives the declaration and its uses one UID.
 private def parsedMetadata : Bool :=
-  let use : AxisSpec := ⟨"a", 0, .real⟩
-  parsedRaw.decls == [.axis ⟨"a", 0, .nat⟩ (some 2),
+  let use : AxisSpec := ⟨"a", 0⟩
+  parsedRaw.decls == [.axis ⟨"a", 0⟩ (some 2),
     .typedTensor .f64 "X" [use], .typedTensor .f64 "Y" [use]] &&
     parsedRaw.stmts == [.assign "Y" [.free use] (rhs [[.read "X" [.axis use]]])] &&
     match resolveSource parsedRaw parsedSpecs parsedInputs with
     | .error _ => false
     | .ok s =>
-      let resolvedUse : AxisSpec := ⟨"a", 1, .real⟩
-      s.resolved.decls == [.axis ⟨"a", 1, .nat⟩ (some 2),
+      let resolvedUse : AxisSpec := ⟨"a", 1⟩
+      s.resolved.decls == [.axis ⟨"a", 1⟩ (some 2),
         .typedTensor .f64 "X" [resolvedUse], .typedTensor .f64 "Y" [resolvedUse]] &&
         s.resolved.stmts == [
           .assign "Y" [.free resolvedUse] (rhs [[.read "X" [.axis resolvedUse]]])] &&
@@ -101,12 +100,12 @@ def ParsedRawNatCopy : Bool :=
 #eval ParsedRawNatCopy
 
 private def sumProductSnapshot (input : Decl) (ty : TensorElementType) : SourceSnapshot :=
-  let s := copySnapshot .nat ty [1 / 3, 5 / 7]
+  let s := copySnapshot ty [1 / 3, 5 / 7]
   { s with resolved := { s.resolved with
-      decls := [.axis (a .nat) (some 2), input, .typedTensor ty "Y" [a .nat]]
-      stmts := [.assign "Y" [.free (a .nat)] (rhs [
-        [.read "X" [.axis (a .nat)], .read "X" [.axis (a .nat)]],
-        [.read "X" [.axis (a .nat)]]])] } }
+      decls := [.axis a (some 2), input, .typedTensor ty "Y" [a]]
+      stmts := [.assign "Y" [.free a] (rhs [
+        [.read "X" [.axis a], .read "X" [.axis a]],
+        [.read "X" [.axis a]]])] } }
 
 private def sumProductAccepted (input : Decl) (ty : TensorElementType) : Bool :=
   let s := sumProductSnapshot input ty
@@ -122,12 +121,12 @@ private def sumProductAccepted (input : Decl) (ty : TensorElementType) : Bool :=
 
 def RealLinearSumProduct : Bool :=
   [false, true].all (fun hasBias =>
-    sumProductAccepted (.linear "X" [a .nat] hasBias) .f32 &&
-      sumProductAccepted (.typedLinear .f32 "X" [a .nat] hasBias) .f32 &&
-      sumProductAccepted (.typedLinear .f64 "X" [a .nat] hasBias) .f64) &&
-    sumProductAccepted (.tensor "X" [a .nat]) .f32 &&
-    sumProductAccepted (.typedTensor .f32 "X" [a .nat]) .f32 &&
-    sumProductAccepted (.typedTensor .f64 "X" [a .nat]) .f64
+    sumProductAccepted (.linear "X" [a] hasBias) .f32 &&
+      sumProductAccepted (.typedLinear .f32 "X" [a] hasBias) .f32 &&
+      sumProductAccepted (.typedLinear .f64 "X" [a] hasBias) .f64) &&
+    sumProductAccepted (.tensor "X" [a]) .f32 &&
+    sumProductAccepted (.typedTensor .f32 "X" [a]) .f32 &&
+    sumProductAccepted (.typedTensor .f64 "X" [a]) .f64
 
 #guard RealLinearSumProduct
 #eval RealLinearSumProduct
@@ -137,10 +136,10 @@ private def diagnosticSummary (result : Except SourceDiagnostic AdmittedSource) 
   | .error diagnostic => reprStr diagnostic
   | .ok _ => "accepted"
 
-#eval diagnosticSummary (admitSource (copySnapshot .real .f64 [3, 5]))
+#eval diagnosticSummary (admitSource (copySnapshot .f64 [3, 5]))
 #eval diagnosticSummary (admitRawSource parsedRaw parsedSpecs parsedInputs)
 #eval diagnosticSummary (admitSource
-  (sumProductSnapshot (.typedLinear .f64 "X" [a .nat] false) .f64))
+  (sumProductSnapshot (.typedLinear .f64 "X" [a] false) .f64))
 
 private def refuses (s : SourceSnapshot) (stage : SourceStage) (origin : SourceOrigin)
     (cause : SourceCause → Bool) : Bool :=
@@ -149,44 +148,44 @@ private def refuses (s : SourceSnapshot) (stage : SourceStage) (origin : SourceO
     diagnostic.stage == stage && diagnostic.origin == origin && cause diagnostic.cause
   | .ok _ => false
 
-private def realCopy : SourceSnapshot := copySnapshot .real .f64 [3, 5]
+private def realCopy : SourceSnapshot := copySnapshot .f64 [3, 5]
 
 #guard refuses { realCopy with resolved := { realCopy.resolved with
-    decls := [.axis (a .real) none, .typedTensor .f64 "X" [a .real],
-      .typedTensor .f64 "Y" [a .real]] } }
+    decls := [.axis a none, .typedTensor .f64 "X" [a],
+      .typedTensor .f64 "Y" [a]] } }
   .declarations { side := .declaration, declaration := some 0 }
   (fun | .missingDomain 7 => true | _ => false)
 
 #guard refuses { realCopy with resolved := { realCopy.resolved with
-    decls := [.iter (a .real) 2, .typedTensor .f64 "X" [a .real],
-      .typedTensor .f64 "Y" [a .real]] } }
+    decls := [.iter a 2, .typedTensor .f64 "X" [a],
+      .typedTensor .f64 "Y" [a]] } }
   .declarations { side := .declaration, declaration := some 0 }
   (fun | .unsupported .iteration => true | _ => false)
 
 private def realSlots (slot : LHSSlot) : SourceSnapshot :=
   { realCopy with resolved := { realCopy.resolved with
-      stmts := [.assign "Y" [slot] (rhs [[.read "X" [.axis (a .real)]]])] } }
+      stmts := [.assign "Y" [slot] (rhs [[.read "X" [.axis a]]])] } }
 
-#guard refuses (realSlots (.freeNorm (a .real)))
+#guard refuses (realSlots (.freeNorm a))
   .output { side := .output, declaration := some 2, statement := some 0, slot := some 0 }
   (fun | .unsupported .marked => true | _ => false)
 
-#guard refuses (realSlots (.iterNext (a .real)))
+#guard refuses (realSlots (.iterNext a))
   .output { side := .output, declaration := some 2, statement := some 0, slot := some 0 }
   (fun | .unsupported .scanSlot => true | _ => false)
 
-#guard refuses (realSlots (.affine (.shift (a .real) 1)))
+#guard refuses (realSlots (.affine (.shift a 1)))
   .output { side := .output, declaration := some 2, statement := some 0, slot := some 0 }
   (fun | .unsupported .affine => true | _ => false)
 
 #guard refuses { realCopy with resolved := { realCopy.resolved with
-    stmts := [.assign "Y" [.free (a .real)] (rhs [[.read "X" [.shift (a .real) 1]]])] } }
+    stmts := [.assign "Y" [.free a] (rhs [[.read "X" [.shift a 1]]])] } }
   .read { readOrigin with slot := some 0 }
   (fun | .unsupported .affine => true | _ => false)
 
 #guard refuses { realCopy with resolved := { realCopy.resolved with
-    stmts := [.assign "Y" [.free (a .real)] (rhs [
-      [.read "X" [.axis ⟨"a", 99, .real⟩]]])] } }
+    stmts := [.assign "Y" [.free a] (rhs [
+      [.read "X" [.axis ⟨"a", 99⟩]]])] } }
   .read { readOrigin with slot := some 0 }
   (fun | .unbound 99 => true | _ => false)
 
@@ -213,29 +212,29 @@ private def rawRefuses (raw : TLProgram) (form : UnsupportedSource) : Bool :=
 #guard rawRefuses parsedNonIdentity .nonIdentity
 
 private def linearCopy : SourceSnapshot :=
-  sumProductSnapshot (.typedLinear .f32 "X" [a .nat] false) .f32
+  sumProductSnapshot (.typedLinear .f32 "X" [a] false) .f32
 
 #guard [.complex64, .complex128].all (fun ty =>
-  [Decl.typedLinear ty "X" [a .nat] false, .typedLinear ty "X" [a .nat] true,
-    .typedTensor ty "X" [a .nat]].all (fun decl =>
+  [Decl.typedLinear ty "X" [a] false, .typedLinear ty "X" [a] true,
+    .typedTensor ty "X" [a]].all (fun decl =>
     refuses (sumProductSnapshot decl .f32)
       .declarations { side := .declaration, declaration := some 1 }
       (fun | .unsupported .complex => true | _ => false)))
 
-#guard refuses (sumProductSnapshot (.predicate "X" [a .nat]) .f32)
+#guard refuses (sumProductSnapshot (.predicate "X" [a]) .f32)
   .declarations { side := .declaration, declaration := some 1 }
   (fun | .unsupported .predicate => true | _ => false)
 
 private def linearFactor (factor : Factor) : SourceSnapshot :=
   { linearCopy with resolved := { linearCopy.resolved with
-      stmts := [.assign "Y" [.free (a .nat)] (rhs [[factor]])] } }
+      stmts := [.assign "Y" [.free a] (rhs [[factor]])] } }
 
 #guard refuses (linearFactor
-    (.iverson (.rel .lt (.embed (.axis (a .nat))) (.embed (.const 1)))))
+    (.iverson (.rel .lt (.embed (.axis a)) (.embed (.const 1)))))
   .read { side := .read, statement := some 0, term := some 0, factor := some 0 }
   (fun | .unsupported .iverson => true | _ => false)
 
-#guard refuses (linearFactor (.unaryFn .log "X" [.axis (a .nat)]))
+#guard refuses (linearFactor (.unaryFn .log "X" [.axis a]))
   .read { side := .read, statement := some 0, term := some 0, factor := some 0 }
   (fun | .unsupported .unary => true | _ => false)
 

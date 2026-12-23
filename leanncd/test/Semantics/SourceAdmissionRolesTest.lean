@@ -96,7 +96,7 @@ def a11 : Bool :=
 #eval originals (scalarSnapshot .output)
 #eval originals (scalarSnapshot .defined)
 
-private def j : AxisSpec := ⟨"j", 13, .nat⟩
+private def j : AxisSpec := ⟨"j", 13⟩
 
 private def matrixSnapshot (domain : Option Nat) : SourceSnapshot :=
   { snapshot with

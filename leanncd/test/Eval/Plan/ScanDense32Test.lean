@@ -105,10 +105,10 @@ def g32 : Option CheckedEvalPlan := (checkPlan f32LinearPlan).toOption
 Donors: C1/C2 `CompileTest.f32ScanProg`; C3 `ScanUnroll.contractionCase` (S-B) with f32 decls;
 C4 new (predicate-only scan in an f32 program). -/
 
-def lA : AxisSpec := ⟨"l", 1, .nat⟩
-def jA : AxisSpec := ⟨"j", 2, .real⟩
-def kA : AxisSpec := ⟨"k", 3, .real⟩
-def oA : AxisSpec := ⟨"o", 4, .real⟩
+def lA : AxisSpec := ⟨"l", 1⟩
+def jA : AxisSpec := ⟨"j", 2⟩
+def kA : AxisSpec := ⟨"k", 3⟩
+def oA : AxisSpec := ⟨"o", 4⟩
 
 /-- clone of `CompileTest.f32ScanProg`, with an optional recurrence nonlinearity. -/
 def linProg (nl : Nonlin) : ScheduledProgram :=

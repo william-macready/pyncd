@@ -72,7 +72,7 @@ run_cmd do
     -- this still selects the Boolean algebra (1.0); a scan over ALL declarations would find the
     -- axis first and silently fall back to real sum-product (2.0).
     match evalAssignDtypedF64
-        [.axis { name := "Result", uid := 99, kind := .real } none, .predicate "Result" []]
+        [.axis { name := "Result", uid := 99 } none, .predicate "Result" []]
         env sizes "Result" [] rhs with
     | .error e => throwError (toString e)
     | .ok (_, R) => unless DenseTensor.approxEq R (tensorOf [] [1.0]) do

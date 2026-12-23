@@ -57,12 +57,12 @@ def ParsedMetadata : Bool :=
   match resolveSource parsed parsedSpecs parsedInputs with
   | .error _ => false
   | .ok s =>
-    parsed.decls == [.axis ⟨"a", 0, .nat⟩ (some 2),
-      .typedTensor .f64 "X" [⟨"a", 0, .real⟩],
-      .typedTensor .f64 "Y" [⟨"a", 0, .real⟩]] &&
-    s.resolved.decls == [.axis ⟨"a", 1, .nat⟩ (some 2),
-      .typedTensor .f64 "X" [⟨"a", 1, .real⟩],
-      .typedTensor .f64 "Y" [⟨"a", 1, .real⟩]]
+    parsed.decls == [.axis ⟨"a", 0⟩ (some 2),
+      .typedTensor .f64 "X" [⟨"a", 0⟩],
+      .typedTensor .f64 "Y" [⟨"a", 0⟩]] &&
+    s.resolved.decls == [.axis ⟨"a", 1⟩ (some 2),
+      .typedTensor .f64 "X" [⟨"a", 1⟩],
+      .typedTensor .f64 "Y" [⟨"a", 1⟩]]
 #guard ParsedMetadata
 #eval ParsedMetadata
 
@@ -154,11 +154,11 @@ example (source : AdaptedSource) (h : adaptSource snapshot = .ok source)
 
 -- Clone parsed with disagreeing initial UIDs and kinds at declaration, output and read sites.
 def inconsistentUIDs : TLProgram := ⟨[
-  .axis ⟨"a", 17, .nat⟩ (some 2),
-  .typedTensor .f64 "X" [⟨"a", 29, .real⟩],
-  .typedTensor .f64 "Y" [⟨"a", 43, .nat⟩]], [
-  .assign "Y" [.free ⟨"a", 81, .real⟩]
-    (rhs [[.read "X" [.axis ⟨"a", 19, .nat⟩]]])]⟩
+  .axis ⟨"a", 17⟩ (some 2),
+  .typedTensor .f64 "X" [⟨"a", 29⟩],
+  .typedTensor .f64 "Y" [⟨"a", 43⟩]], [
+  .assign "Y" [.free ⟨"a", 81⟩]
+    (rhs [[.read "X" [.axis ⟨"a", 19⟩]]])]⟩
 
 theorem inconsistentUIDs_start_zero : (assignUIDs inconsistentUIDs).run 0 = .ok
     { decls := (inconsistentUIDs.mapUID (fun u => { u with uid := 1 })).decls,
@@ -241,7 +241,7 @@ def pins (raw : TLProgram) (ss : List TensorSpec) (ins : List InputBinding) :
   (admitRawSource raw ss ins).toOption.map fun a =>
     a.source.context.axes.map fun b => (b.uid, b.extent)
 
-def spacer : AxisSpec := ⟨"spacer", 19, .nat⟩
+def spacer : AxisSpec := ⟨"spacer", 19⟩
 
 def interleavedSnapshot : SourceSnapshot :=
   { snapshot with
@@ -400,8 +400,8 @@ theorem equal_tensor (reversed : Bool) :
   rw [he'] at ht
   exact ht
 
-def formAxis : AxisSpec := ⟨"a", 0, .nat⟩
-def formUse : AxisSpec := ⟨"a", 0, .real⟩
+def formAxis : AxisSpec := ⟨"a", 0⟩
+def formUse : AxisSpec := ⟨"a", 0⟩
 
 def declarationForms : List (String × Decl × TensorElementType) := [
   ("tensor", .tensor "X" [formAxis], .f32),
@@ -537,11 +537,11 @@ theorem indexed_read_slots :
 
 def sentinel : TLProgram :=
   { parsed with
-    decls := [.axis ⟨"a", 0, .nat⟩ (some 2), .axis ⟨"b", 0, .nat⟩ (some 2),
-      .typedTensor .f64 "X" [⟨"a", 0, .real⟩, ⟨"b", 0, .real⟩],
-      .typedTensor .f64 "Y" [⟨"a", 0, .real⟩]]
-    stmts := [.assign "Y" [.free ⟨"a", 0, .real⟩]
-      (rhs [[.read "X" [.axis ⟨"b", 0, .real⟩, .axis ⟨"a", 0, .real⟩]]])] }
+    decls := [.axis ⟨"a", 0⟩ (some 2), .axis ⟨"b", 0⟩ (some 2),
+      .typedTensor .f64 "X" [⟨"a", 0⟩, ⟨"b", 0⟩],
+      .typedTensor .f64 "Y" [⟨"a", 0⟩]]
+    stmts := [.assign "Y" [.free ⟨"a", 0⟩]
+      (rhs [[.read "X" [.axis ⟨"b", 0⟩, .axis ⟨"a", 0⟩]]])] }
 
 def sentinelSpecs : List TensorSpec := [⟨2, .input, [2, 2]⟩, ⟨3, .output, [2]⟩]
 def sentinelInputs : List InputBinding := [⟨2, [2, 2], [3, 5, 7, 11]⟩]
@@ -577,13 +577,13 @@ def ResolverMetadataFidelity : Bool :=
       resolveSource parsed parsedSpecs parsedInputs,
       resolveSource distinctZero equalSpecs equalInputs with
   | .ok mismatch, .ok baseline, .ok distinct =>
-    mismatch.resolved.decls == [.axis ⟨"a", 1, .nat⟩ (some 2),
-      .typedTensor .f64 "X" [⟨"a", 1, .real⟩], .typedTensor .f64 "Y" [⟨"a", 1, .nat⟩]] &&
-    mismatch.resolved.stmts == [.assign "Y" [.free ⟨"a", 1, .real⟩]
-      (rhs [[.read "X" [.axis ⟨"a", 1, .nat⟩]]])] &&
-    baseline.resolved.decls == [.axis ⟨"a", 1, .nat⟩ (some 2),
-      .typedTensor .f64 "X" [⟨"a", 1, .real⟩], .typedTensor .f64 "Y" [⟨"a", 1, .real⟩]] &&
-    distinct.resolved.decls[3]? == some (.tensor "A" [⟨"i", 1, .nat⟩, ⟨"k", 2, .nat⟩]) &&
+    mismatch.resolved.decls == [.axis ⟨"a", 1⟩ (some 2),
+      .typedTensor .f64 "X" [⟨"a", 1⟩], .typedTensor .f64 "Y" [⟨"a", 1⟩]] &&
+    mismatch.resolved.stmts == [.assign "Y" [.free ⟨"a", 1⟩]
+      (rhs [[.read "X" [.axis ⟨"a", 1⟩]]])] &&
+    baseline.resolved.decls == [.axis ⟨"a", 1⟩ (some 2),
+      .typedTensor .f64 "X" [⟨"a", 1⟩], .typedTensor .f64 "Y" [⟨"a", 1⟩]] &&
+    distinct.resolved.decls[3]? == some (.tensor "A" [⟨"i", 1⟩, ⟨"k", 2⟩]) &&
     view inconsistentUIDs parsedSpecs parsedInputs == view parsed parsedSpecs parsedInputs &&
     entries distinctZero equalSpecs equalInputs == entries (equalExtent false) equalSpecs equalInputs &&
     view distinctZero equalSpecs equalInputs == view (equalExtent false) equalSpecs equalInputs

@@ -132,8 +132,8 @@ These fourteen guards port the complete §3.1 design-probe table. They pin the n
 UID normalization, resolution-before-normalization, and every legacy fallback independently of
 `scatterDestExtent`'s positional reconstruction. -/
 
-def extentI : AxisSpec := { name := "i", uid := 40, kind := .nat }
-def extentJ : AxisSpec := { name := "j", uid := 41, kind := .nat }
+def extentI : AxisSpec := { name := "i", uid := 40 }
+def extentJ : AxisSpec := { name := "j", uid := 41 }
 def extentSizes : UID → Option Nat
   | 40 => some 3
   | 41 => some 4
@@ -167,7 +167,7 @@ single-axis stride-aligned arm and the zero-coefficient arm are deliberately unc
 rows at the end pin that. Sizes: `i : 3`, `j : 4`, `k : 2`. Every value below was observed from a real
 `lean-file.sh` run of this file, then checked by hand against the corner formula. -/
 
-def extentK : AxisSpec := { name := "k", uid := 42, kind := .nat }
+def extentK : AxisSpec := { name := "k", uid := 42 }
 def tripleSizes : UID → Option Nat
   | 40 => some 3
   | 41 => some 4

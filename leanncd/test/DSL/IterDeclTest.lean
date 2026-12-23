@@ -3,12 +3,12 @@ namespace LeanNCD
 
 -- `iter l = 3` parses as a `Decl.iter`, distinct from `axis`.
 private def singleIter : TLProgram := tlprog!{ iter l = 3 }
-#guard singleIter.decls == [.iter { name := "l", uid := 0, kind := .nat } 3]
+#guard singleIter.decls == [.iter { name := "l", uid := 0 } 3]
 
 -- `iter r = 2, c = 2` parses as two `Decl.iter` entries (comma-list, like `axis`).
 private def multiIter : TLProgram := tlprog!{ iter r = 2, c = 2 }
-#guard multiIter.decls == [.iter { name := "r", uid := 0, kind := .nat } 2,
-                           .iter { name := "c", uid := 0, kind := .nat } 2]
+#guard multiIter.decls == [.iter { name := "r", uid := 0 } 2,
+                           .iter { name := "c", uid := 0 } 2]
 
 -- `iter` doesn't pollute the tensor-keyed DeclEnv (Step 6) — the `.iter _ _ => m` arm at
 -- Structural.lean:154 ensures iter-declared axes don't leak into the env. This guard directly
@@ -57,5 +57,13 @@ run_cmd
   = (tlprog!{ iter l = 3
               S[j, 0]     := X[j]
               S[j, l + 1] := S[j, l] })
+
+-- Both axis spellings describe the same declaration; only `iter` introduces an iteration axis.
+#guard
+  let real := (tlprog!{ axis m : ℝ = 3 }).decls
+  let nat := (tlprog!{ axis m : ℕ = 3 }).decls
+  real == nat && real == [.axis ⟨"m", 0⟩ (some 3)]
+
+#guard (tlprog!{ iter t = 4 }).decls == [.iter ⟨"t", 0⟩ 4]
 
 end LeanNCD

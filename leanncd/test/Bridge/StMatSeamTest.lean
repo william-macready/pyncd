@@ -13,7 +13,7 @@ namespace LeanNCD.Semantics.Fixtures
 
 namespace SignedStride
 
-def signedAxis : AxisSpec := ⟨"i", 7, .nat⟩
+def signedAxis : AxisSpec := ⟨"i", 7⟩
 def signedIdx : IdxExpr := .affine 3 [(-2, signedAxis)]
 def signedPresentation : StMatP :=
   { domLen := 1, codLen := 1, coeffs := [(idxToRow [7] signedIdx).1]

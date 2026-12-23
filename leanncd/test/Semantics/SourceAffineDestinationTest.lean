@@ -16,8 +16,8 @@ open SourceAdmissionFixtures SourceProgramFixtures SourceCorrespondenceFixtures
 
 namespace SourceAffineDestinationTest
 
-def x : AxisSpec := ⟨"x", 21, .nat⟩
-def w : AxisSpec := ⟨"w", 22, .nat⟩
+def x : AxisSpec := ⟨"x", 21⟩
+def w : AxisSpec := ⟨"w", 22⟩
 
 def affineSnapshot : SourceSnapshot :=
   ⟨resolvedOf [.axis x (some 4), .axis w (some 8), .tensor "X" [x], .tensor "T" [x], .tensor "S" [w]]

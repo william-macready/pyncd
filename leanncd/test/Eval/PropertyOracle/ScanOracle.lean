@@ -237,9 +237,9 @@ private def corpusStmts : List Stmt :=
 -- LHS is neutral; a contracted axis, a nonlinearity, a second factor, a second term, an Iverson
 -- factor, or a term with no factor is not (but NO term at all, the `∅` marker, is neutral). A scatter and a unary factor follow the
 -- same rule.
-private def nbJ : AxisSpec := ⟨"j", 9101, .real⟩
-private def nbK : AxisSpec := ⟨"k", 9102, .real⟩
-private def nbT : AxisSpec := ⟨"t", 9103, .nat⟩
+private def nbJ : AxisSpec := ⟨"j", 9101⟩
+private def nbK : AxisSpec := ⟨"k", 9102⟩
+private def nbT : AxisSpec := ⟨"t", 9103⟩
 private def nbStmt (ls : List LHSSlot) (terms : List (List Factor))
     (nl : Nonlin := .identity) (ag : AggOp := .sum) : Stmt :=
   .assign "S" ls { body := { terms := terms.map (fun fs => { factors := fs }) }, nonlin := nl, agg := ag }

@@ -36,8 +36,8 @@ structure ScanCase where
   recur  : List Stmt
 
 -- ===== Template 1: linear self-scan  S[j,l+1] := S[j,l]·A[j] =====
-private def j1 : AxisSpec := ⟨"j", 201, .real⟩
-private def l1 : AxisSpec := ⟨"l", 202, .nat⟩
+private def j1 : AxisSpec := ⟨"j", 201⟩
+private def l1 : AxisSpec := ⟨"l", 202⟩
 
 /-- Public (unlike templates 2/4/5) because `ScanUnroll`/`ScanOracle` need a concrete, named
     single-state case: it is the point check for `independentRun`'s hand-derived history and the
@@ -57,8 +57,8 @@ def template1 (L : Nat) (Aneg : Bool) : ScanCase :=
     inputs := inputs, axes := [l], Ls := [L], base := [base], recur := [recur] }
 
 -- ===== Template 2: nonlin self-scan  S[j,l+1] := relu(S[j,l]·A[j]) =====
-private def j2 : AxisSpec := ⟨"j", 211, .real⟩
-private def l2 : AxisSpec := ⟨"l", 212, .nat⟩
+private def j2 : AxisSpec := ⟨"j", 211⟩
+private def l2 : AxisSpec := ⟨"l", 212⟩
 
 private def template2 (L : Nat) (Aneg : Bool) : ScanCase :=
   let l := l2
@@ -75,7 +75,7 @@ private def template2 (L : Nat) (Aneg : Bool) : ScanCase :=
     inputs := inputs, axes := [l], Ls := [L], base := [base], recur := [recur] }
 
 -- ===== Template 3: coupled 2-state  G[l+1]:=G[l]+H[l]; H[l+1]:=G[l] =====
-private def l3 : AxisSpec := ⟨"l", 222, .nat⟩
+private def l3 : AxisSpec := ⟨"l", 222⟩
 
 /-- Public (unlike templates 2/4/5) because `ScanUnroll`'s Task 5 point-check needs a concrete,
     named COUPLED case: it is the only template whose two states must both be reconstructed from
@@ -103,7 +103,7 @@ def partialScanCases : List ScanCase :=
   ([2, 3].map template3)
 
 -- ===== Template 4: state + external read  S[l+1] := S[l] + X[l] =====
-private def l4 : AxisSpec := ⟨"l", 232, .nat⟩
+private def l4 : AxisSpec := ⟨"l", 232⟩
 
 private def template4 (L : Nat) : ScanCase :=
   let l := l4
@@ -155,9 +155,9 @@ run_cmd do
     | none => throwError "template4Bool: no S in output"
 
 -- ===== Template 5: tropical aggregator  M[j,l+1] := maxreduce/minreduce(M[j,l]·W[j,k]) =====
-private def j5 : AxisSpec := ⟨"j", 241, .real⟩
-private def k5 : AxisSpec := ⟨"k", 242, .real⟩
-private def l5 : AxisSpec := ⟨"l", 243, .nat⟩
+private def j5 : AxisSpec := ⟨"j", 241⟩
+private def k5 : AxisSpec := ⟨"k", 242⟩
+private def l5 : AxisSpec := ⟨"l", 243⟩
 
 private def template5 (L : Nat) (useMax : Bool) : ScanCase :=
   let l := l5
@@ -174,8 +174,8 @@ private def template5 (L : Nat) (useMax : Bool) : ScanCase :=
     inputs := inputs, axes := [l], Ls := [L], base := [base], recur := [recur] }
 
 -- ===== Template 6: 2-D grid-DP  G[r,0]:=Z[r]; G[r+1,c+1]:=G[r,c]+A[r,c] =====
-private def r6 : AxisSpec := ⟨"r", 251, .nat⟩
-private def c6 : AxisSpec := ⟨"c", 252, .nat⟩
+private def r6 : AxisSpec := ⟨"r", 251⟩
+private def c6 : AxisSpec := ⟨"c", 252⟩
 
 /-- Public (unlike templates 2/4/5) because `ScanUnroll`'s point check needs a concrete, named
     TWO-AXIS case: it is the only template whose grid has coordinates that neither the base face nor
@@ -213,9 +213,9 @@ run_cmd do
 -- which is exactly where a real-zero leaf / `.sum` merge in the independent unrolling would be wrong.
 -- Kept OUT of `enumScanCases` (whose length 17 several guards pin); `ScanOracle` and `DualityTest`
 -- consume `tropicalUnwrittenScanCases` directly.
-private def r7 : AxisSpec := ⟨"r", 261, .nat⟩
-private def c7 : AxisSpec := ⟨"c", 262, .nat⟩
-private def k7 : AxisSpec := ⟨"k", 263, .real⟩
+private def r7 : AxisSpec := ⟨"r", 261⟩
+private def c7 : AxisSpec := ⟨"c", 262⟩
+private def k7 : AxisSpec := ⟨"k", 263⟩
 
 def templateTropGrid (useMax : Bool) : ScanCase :=
   let base : Stmt := .assign "G" [.free r7, .iterAt c7 0]

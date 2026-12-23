@@ -43,7 +43,7 @@ def renameEnv (f : String → String) (env : HashMap String DenseTensor) : HashM
 /-! ## Batch lift -/
 
 /-- The batch axis added by `batchLift` (a name no corpus program uses). -/
-def batchAxis : AxisSpec := ⟨"bB", 9001, .real⟩
+def batchAxis : AxisSpec := ⟨"bB", 9001⟩
 
 private def liftDecl : Decl → Option Decl
   | .tensor nm a => some (.tensor nm (batchAxis :: a))

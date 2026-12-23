@@ -233,8 +233,8 @@ private def gridG (run : TLProgram → HashMap String DenseTensor → Option (Ha
 -- axis); with no non-neutral writer the non-sum annotations vote, so the state is max-plus and the
 -- out-of-range read `X0[2]` pads `-inf`: M = [[4,4],[-inf,-inf]]. Before D2 the state was `real` (the
 -- annotations were rewritten to `.sum`, the pad was the REAL zero) and M was [[4,4],[0,0]].
-private def allNeutralJ : AxisSpec := ⟨"j", 271, .real⟩
-private def allNeutralL : AxisSpec := ⟨"l", 272, .nat⟩
+private def allNeutralJ : AxisSpec := ⟨"j", 271⟩
+private def allNeutralL : AxisSpec := ⟨"l", 272⟩
 private def allNeutralScanState (base recur : AggOp) : TLProgram :=
   { decls := [.axis allNeutralJ (some 2), .axis allNeutralL (some 2),
               .typedTensor .f64 "X0" [allNeutralJ]]

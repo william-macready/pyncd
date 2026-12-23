@@ -385,7 +385,7 @@ def CheckedScatterPlan.plan (c : CheckedScatterPlan) : ScatterPlan := c.raw
     `0`), rather than being re-read as a constant coordinate with extent `bias + 1`. -/
 def scatterPlacementSlot (row : Array Int) (bias : Int) : LHSSlot :=
   .affine (.affine bias
-    (row.toList.zipIdx.map (fun (c, k) => (c, { name := "", uid := k, kind := .nat }))))
+    (row.toList.zipIdx.map (fun (c, k) => (c, { name := "", uid := k }))))
 
 /-- The destination extent one placement row implies, BY CALLING `LHSSlot.outExtent` — the one home
     of the normalized stride-aligned convention and its legacy fallbacks (`DSL/Ast.lean`). This
