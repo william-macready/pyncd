@@ -4,7 +4,8 @@
 refines D4 of the [architecture assessment](lean_architecture_assessment.md) and was revised against
 the [post-refactor reassessment](lean_architecture_reassessment.md) on 2026-12-20. Option
 [R1](#routing-and-br-options) and [L0](#l0-separate-raw-vocabulary-from-interpretation) are
-implemented; L1–L4 remain proposals. The
+implemented; [L1](#l1-share-local-step-validation) is decided (2026-12-23) and not yet
+implemented; L2–L4 remain proposals. The
 [constraints from future uses](#constraints-from-future-uses) and the
 [research sequence](#research-sequence) are design direction, not commitments to an implementation
 or schedule.
@@ -300,61 +301,107 @@ carrier needs ([what the examples do not change](#what-the-examples-do-not-chang
 
 ### L1. Share local-step validation
 
-Use a local-or-scan coproduct to share the checker, not merely to nest constructors. The
-[comparison of plan shapes](#p1-compare-the-plan-shapes) identifies which policies must stay
-distinct.
+**Decided 2026-12-23; not yet implemented.** Use a local-or-scan coproduct to share the checker, not
+merely to nest constructors. The [comparison of plan shapes](#p1-compare-the-plan-shapes) identifies
+which differences must stay with their own checker.
 
-**(revised 2026-12-23)** The policy is a *placement*, and each step kind owns its rule for each
-placement. The 2026-12-20 sketch carried a `nonlinSource : Bool` field: a rule of two particular
-kinds stored in the generic policy. Every new step kind would then add another field
-([X2](#x2)).
+The shared checker's environment is a plain record, and no field of it names a step kind. The
+2026-12-20 sketch carried a `nonlinSource : Bool` field, a rule of two particular kinds stored in the
+generic policy, so every new kind would add another field ([X2](#x2)). A first revision replaced it
+with a `Placement` sum. Measured against the two checkers, `Placement` would have carried only a
+context rank: the context rule and the block-only provenance rule stay with the checker that owns
+them (below), so no new type is warranted (B1 of [design_rules.md](design_rules.md)).
 
 ```lean
 inductive PlanStep | local (s : BlockStep) | scan (s : RawScanPlan)   -- non-nesting stays a type fact: a scan's blocks hold `BlockStep`s
 
-inductive Placement                      -- where a local step sits; the only thing that differs between outer graph and block
-  | outer                                -- context must be empty
-  | block (contextShape : Array Nat)     -- context must equal the block's; kinds may add block-only rules
+structure ReadSite where (term factor : Nat) (slot : TensorSlot)       -- the locators `invalidForwardRead` reports
+def BlockStep.reads : BlockStep → Array ReadSite   -- the ONE detailed enumeration; the nonlinear kinds yield `0 0`
+def PlanStep.reads  : PlanStep → Array ReadSite    -- `.local`: `BlockStep.reads`; `.scan`: its external captures, at `0 0`
 
-structure LocalPolicy (E : Type) where
-  placement  : Placement
-  liftWiring : PlanError → E            -- `PlanStepError.assign` outside, `BlockError.wiring` inside
+structure LocalCheckEnv (E : Type) where
+  kind        : StorageKind
+  sigs        : Array TensorSignature
+  contextRank : Nat                         -- `0` outside, the block's context size inside (axiswise needs it)
+  liftWiring  : PlanError → E               -- `PlanStepError.assign` outside, `BlockError.wiring` inside
+  liftNonlin  : Nat → NonlinPlanError → E   -- `PlanStepError.nonlin` outside, `BlockError.nonlin` inside
 
-def checkLocalStep (p : LocalPolicy E) (kind) (sigs) (step : BlockStep) : ...   -- ONE read-availability traversal, ONE local dispatch
+-- ONE read-availability traversal over `reads`, ONE local dispatch (`checkAssign/Scatter/Pointwise/AxiswiseCore`);
+-- the caller supplies the context check. The exact signature is the plan author's.
+def localNode (env : LocalCheckEnv E) (ni : Nat) (step : BlockStep) (contextCheck : Except E Unit) :
+    WiringNode E CheckedLocalEvidence
 ```
 
-What it deletes: the read-availability traversal written twice (`readCheck` in `checkPlan`; the
-inline loops in `checkPlanBlockCore` for `.assign` and `.scatter`), the four-arm local-check
-dispatch written twice, the four per-kind accessors on each sum (about 30 lines), and one evidence
-sum. Both `sourceSlots` accessors have a caller today (`checkPlan`, `soleConsumerMask`), so they are
-not deleted outright. They become the derived port summary below, and those two callers move onto
-it. Replacing four flat constructors by four nested ones with no shared check would gain nothing.
+`CheckedLocalEvidence` replaces `CheckedBlockStepEvidence`, and `CheckedPlanStepEvidence` becomes
+`local | scan`.
+
+**What stays with each checker.** These differ between the outer graph and a block, and the two
+checkers keep them:
+
+- the context check: the outer graph requires an empty context (`topLevelContextNotEmpty`), a block
+  requires equality with its own (`blockContextMismatch`); both use the shared `contextShape?`
+  accessor;
+- the block's nonlinear-source provenance rule, as a wrapper around the shared source check, in an
+  exhaustive match on `BlockStep`, so a new kind must decide whether it needs one;
+- storage-kind derivation (the outer graph's scan-scratch rule, a block's all-`bool` exemption);
+- the `.scan` arm.
+
+**What it deletes:** the read-availability traversals (two bodies in `checkPlan`, four arms in
+`checkPlanBlockCore`); the four-arm local-check dispatch written twice; `CheckedBlockStepEvidence`;
+the step-type parameter and the three constructor arguments of `emitChain` (`Compile.lean`), which
+exist only so it can emit either step type (it emits `BlockStep` and the outer graph wraps it);
+`TermPlan.readSourceSlots`, which `sourceSlots` no longer needs; and `PlanStep.sourceSlots`, if no
+caller remains after `checkPlan` reads `reads` (confirm with `rg`). `BlockStep.sourceSlots` stays as
+`reads.map (·.slot)` for `soleConsumerMask`. Replacing four flat constructors by four nested ones
+with no shared check would gain nothing. The gain is in the checker and in `emitChain`: other
+consumers (`Prepared`'s adjacency rule, the runners, the JAX emitter) still name each kind, now
+through `.local`, and those matches stay exhaustive.
 
 Constraints on the shared check:
 
 - **Keep the detailed read enumeration.** A flat `reads : Array TensorSlot` cannot replace read
   validation: `invalidForwardRead` needs the original term and factor indices, and the nonlinear
-  steps rely on the documented `0 0` convention. Use one detailed read enumeration (each step yields
-  `(term, factor, slot)` triples) and *derive* a port summary `{reads, writes, context}` from it for
-  interface analysis. Do not flatten and then reconstruct locators for diagnostics.
+  steps rely on the documented `0 0` convention. Do not flatten and then reconstruct locators for
+  diagnostics. No port-summary structure is built now: its only consumers would be the two
+  accessors above, and a summary type needs a second consumer before it earns a place (B1, C2).
+  L3b defines one when it has one.
 - **Keep the stronger nonlinear provenance rule inside blocks.** In a block, a nonlinear step's
   source must be a preceding `.assign` destination. This is one of four guards that together keep
   scan causality complete (`checkPlanBlockCore`'s docstring), and the outer graph has no such rule.
-  Under the revised policy it is the pointwise and axiswise kinds' rule for `.block` placement. It
-  must not be weakened or lost when the dispatch is shared.
-- **(revised 2026-12-23) Make destination distinctness part of the generic contract.** The port
-  summary's `writes` is an array from the start, and `checkStepGraph` refuses a node that lists a
-  destination twice. Production steps already satisfy this, so behavior is unchanged. It closes the
-  `#[0, 0]` gap ([problem 2](#problems-to-solve)) before any multi-output step exists ([X1](#x1)),
-  and it turns an L4 premise into a checked fact.
-- **(revised 2026-12-23) Read signatures through one accessor.** The port summary refers to slots
-  and looks signatures up from the table. It does not copy shapes. The shared check is also the
-  natural point to route the checker's direct shape comparisons through one owner ([X3](#x3)).
+  It must not be weakened or lost when the dispatch is shared, and it keeps its mutant.
+- **Keep first-failure order** (B7, register in the [assessment](lean_architecture_assessment.md#10-register-of-things-that-look-redundant-and-must-not-be-changed)).
+  Per node: context, destination availability, source availability, block provenance, local check.
+  `checkStepGraph` and `WiringNode` stay as they are.
+- **Mutants bypass one kind.** A mutant on the shared traversal makes every fixture look killed
+  (E1). Each mutant disables one kind's arm of `BlockStep.reads` (and one for the scan arm of
+  `PlanStep.reads`).
+- **Destination distinctness, as the last commit of L1 and independently droppable.**
+  `checkStepGraph` refuses a node that lists a destination twice. The check runs after the node's
+  own `localCheck`, so `.scan ni duplicateStateDestSlot` still wins for a scan, and it reuses
+  `duplicateDestination dest ni ni`, so no constructor is added. Production steps already satisfy
+  it, so behavior is unchanged. It closes the `#[0, 0]` gap ([problem 2](#problems-to-solve))
+  before any multi-output step exists ([X1](#x1)) and turns an L4 premise into a checked fact.
+  Pin it with a hand-built node listing `#[0, 0]`, its legal neighbour `#[0, 1]`, and a mutant that
+  removes the guard. L1's goal does not need it, so it stays a separate commit (Rule 14).
+
+**Not in L1.** Converging the direct shape comparisons onto one signature accessor ([X3](#x3)); the
+shared runner dispatch that the unified evidence makes possible (`runDenseBlockOf` and
+`runDensePlanOf`; the register fixes guard-first order at the doors); and
+[L3](#l3-consider-a-shared-diagram-type).
+
+**Commit order, each commit under the full gates:** (1) the coproduct, mechanical, with the
+evidence sums unchanged; (2) unified evidence and the shared local checker, with `emitChain`
+simplified; (3) the read enumeration and the deleted accessors; (4) destination distinctness.
 
 No compatibility constructors (`PlanStep.assign` as a `def` would be a shim): construction sites in
-tests become `.local (.assign a)`. Churn: about 160 lines in 29 files match
-`PlanStep|BlockStep|.assign (` (an upper bound, since `.assign (` also hits `Stmt.assign`), and 15
-uses in `EvalPlanCodegen`. [V count, R codegen]
+tests become `.local (.assign a)`. Churn, re-measured 2026-12-23: 86 qualified constructor uses
+(`PlanStep.` or `BlockStep.`) in 12 files, 33 of them in `jax_emit/EvalPlanCodegenTest` and 18 in
+`spikes/`; the unqualified `.assign (` forms add more (the earlier count was about 160 lines in 29
+files, an upper bound since `.assign (` also hits `Stmt.assign`); the two evidence sums are named in
+18 files. The wildcard arms that could hide a step kind are in the JAX tests
+(`EvalPlanCodegenTest`: `:1025`, `:1239-1254`, `:1275`), which the constructor change visits; the
+only production `| _ =>` arms under `Eval/Plan` are two unrelated matches (`Scan.lean`, on a `Nat`;
+`Tables.lean`, on a coefficient list). [V]
 
 ### L2. Separate error causes from locations
 
@@ -388,14 +435,16 @@ structure RawPlanBlock extends Diagram BlockStep where   -- a block adds what th
   contextShape : Array Nat
   outputs      : Array TensorSlot
 -- RawEvalPlan := Diagram PlanStep (its `inputSlots` is the core's `inputs`); published names live in PlanBindings, not the IR
-def checkDiagram (p : LocalPolicy E) : Diagram G → Except _ _   -- checkStepGraph plus the policy of L1
+def checkDiagram (env : LocalCheckEnv E) : Diagram G → Except _ _   -- checkStepGraph plus the shared local checker of L1
 ```
 
-The records share three fields, but the two graphs do not share a *policy*. A block has a context
+The records share three fields, but the two graphs do not share their checks. A block has a context
 and explicit outputs, a different context rule, the stronger nonlinear provenance rule, and a
 different error lifting; `PreparedPlan` defines materialization by adjacency and hidden slots. So
-`Diagram` is only worth having if it carries the [local policy](#l1-share-local-step-validation).
-Without it, the "common core" hides differences the checkers depend on.
+`Diagram` is only worth having if its checker takes the
+[shared local checker's environment](#l1-share-local-step-validation) and still leaves the context
+rule and the block-only guards with the caller. Otherwise the "common core" hides differences the
+checkers depend on.
 
 Gain, if taken: a new step kind is one constructor plus its detailed read enumeration, and a nested
 scan is a change to the body's generator parameter (`Diagram PlanStep`, a nested inductive, or a
@@ -536,13 +585,14 @@ justify it, the L-steps it applies to, and what it does and does not ask for now
   state histories. But `AssignPlan` and `ScatterPlan` have one destination, and the generic helper
   accepts a node that lists a destination twice ([problem 2](#problems-to-solve)).
 - **Applies to.** [L1](#l1-share-local-step-validation), [L4](#l4-semantics-and-categorical-foundation) claim 1.
-- **Asks now.** The derived port summary has `writes : Array`; `checkStepGraph` refuses repeated
-  destinations within a node. Both preserve behavior.
+- **Asks now.** `checkStepGraph` refuses a node that lists a destination twice, checked after the
+  node's own `localCheck` so existing first-failure order is unchanged. `destinationSlots` is already
+  an array. This preserves behavior; it is the last commit of L1 and can be dropped independently.
 - **Does not ask.** Any multi-output step kind.
 
 <a id="x2"></a>
 
-### X2. Step kinds own their placement rules
+### X2. The shared checker names no step kind
 
 - **Evidence.** Every new operation in the examples (`adj`, `splitSVD`, `routeTop2`, `prune`,
   `alignUnion`, `readOrZero`) would be a new step kind, and some will need block-only rules, as the
@@ -550,11 +600,16 @@ justify it, the L-steps it applies to, and what it does and does not ask for now
 - **Today.** The 2026-12-20 `LocalPolicy` sketch carries `nonlinSource : Bool`, a rule of two kinds
   in the generic policy.
 - **Applies to.** [L1](#l1-share-local-step-validation), [L3](#l3-consider-a-shared-diagram-type).
-- **Asks now.** The policy is a `Placement` (outer, or block with its context) plus error lifting.
-  Each kind interprets the placement. This keeps the stated gain of L1 and L3, "a new step kind is
-  one constructor plus one read enumeration", true.
-- **Does not ask.** An extensible or open set of step kinds. The coproduct stays closed, so an
-  incomplete dispatch fails to compile.
+- **Asks now.** The shared checker's environment (`LocalCheckEnv`) has no field that names a kind.
+  A rule that applies to some kinds in one setting only stays with that setting's checker, in an
+  exhaustive match on the closed step family (today: the block's nonlinear-source provenance
+  rule), so a new kind fails to compile until it decides. A rule that applies in both settings
+  goes into the kind's arm of the shared dispatch. This also satisfies rule A3 of
+  [design_rules.md](design_rules.md): no classification is re-matched outside its owner.
+- **Does not ask.** An extensible or open set of step kinds, or a `Placement` type. The coproduct
+  stays closed, so an incomplete dispatch fails to compile. A new kind costs one constructor, its
+  read enumeration and its local-check arm in the shared checker; consumers that name each kind
+  (`Prepared`, the runners, the JAX emitter) are compile errors to be handled, not skipped.
 
 <a id="x3"></a>
 
@@ -569,9 +624,10 @@ justify it, the L-steps it applies to, and what it does and does not ask for now
   `Check.lean:250` and `:302`, and `Nonlin.lean:114` and `:116`. Scan state checks also index
   `stateSig.shape` directly (`Scan.lean:816-823`). [V, 2026-12-23]
 - **Applies to.** [L1](#l1-share-local-step-validation), [L3b](#l3b-derive-an-ordered-checked-interface).
-- **Asks now.** L1's port summary and L3b's ports refer to slots and look signatures up; neither
-  copies a shape. New code compares signatures through one function. Converging the existing direct
-  comparisons onto it is a candidate L1 cleanup, sized when L1 is planned.
+- **Asks now.** L1's `ReadSite` carries a slot, never a shape, and L3b's ports look signatures up
+  the same way. New code compares signatures through one function. Converging the five existing
+  direct comparisons onto it is parked (decided 2026-12-23): L1 does not need it, and it is about
+  one to two dispatches.
 - **Does not ask.** Removing `ReadPlan.sourceShape`, which the Dense worker uses, or designing the
   richer signature.
 
@@ -586,7 +642,8 @@ justify it, the L-steps it applies to, and what it does and does not ask for now
   earlier step's output.
 - **Today.** All signatures are fixed in `tensorSigs` before the steps. Every extent is an
   `Array Nat`.
-- **Applies to.** [L3](#l3-consider-a-shared-diagram-type), [L1](#l1-share-local-step-validation).
+- **Applies to.** [L3](#l3-consider-a-shared-diagram-type). L1 only keeps the signature table in
+  one field of `LocalCheckEnv`.
 - **Asks now.** Treat the up-front table as the static-extent case: read signatures through one
   accessor and the context shape through one accessor, so a per-fiber domain or a signature bound
   by an earlier step can replace them later.
@@ -666,8 +723,23 @@ constructors.
 
 On 2026-12-23 the owner asked for the design to be restructured around the
 [constraints from future uses](#constraints-from-future-uses), with Naperian index domains ranked
-above tensor-network extensions. The paragraphs marked *revised 2026-12-23* are proposals that
-follow from those constraints. They are not separately decided; confirm them when L1 is planned.
+above tensor-network extensions. The paragraphs marked *revised 2026-12-23* in L3, L3b and L4 are
+proposals that follow from those constraints. They are not separately decided; confirm them when
+each step is planned.
+
+Later on 2026-12-23 the owner approved the shape of [L1](#l1-share-local-step-validation) after it
+was checked against [design_rules.md](design_rules.md) and the code:
+
+- The coproduct `PlanStep := local | scan` is kept. Its gain is the shared checker and the
+  simpler `emitChain`, not fewer consumer matches.
+- The shared checker's environment is a plain record (`LocalCheckEnv`: kind, signatures, context
+  rank, two error lifts). A `Placement` type and a `LocalPolicy` with a `nonlinSource` flag are
+  rejected. The context check and the block's nonlinear-source rule stay with their checker.
+- One detailed read enumeration (`ReadSite`) replaces the duplicated read traversals. No port-summary
+  structure is built until L3b has a consumer.
+- Destination distinctness in `checkStepGraph` is included as the last, independently droppable
+  commit, checked after `localCheck`.
+- Converging the direct shape comparisons (X3) and sharing the two runner dispatches are parked.
 
 ### Outside the current proposal
 
@@ -675,6 +747,9 @@ follow from those constraints. They are not separately decided; confirm them whe
   `Semantics.Plan` rewrite: review 03 measured each as not paying now (items (e), (f), (h)).
 - The front-end items filed under D4 (`Decl` as a record, merging `Stmt.assign`/`Stmt.scatter`, a
   typed binding stage) are separate and not examined here.
+- Parked beside L1 (Rule 14): converging the five direct shape comparisons onto one signature
+  accessor ([X3](#x3)); one runner dispatch shared by `runDenseBlockOf` and `runDensePlanOf`,
+  which the unified evidence makes possible but the register's guard-first order constrains.
 - Representations for [richer index domains and tensor networks](#extension-points-left-open). The
   design records only the constraints that keep them reachable.
 
@@ -686,9 +761,9 @@ meaning or capabilities of the IR.
 | Step | Size | Gate |
 |---|---|---|
 | [L0: Raw vocabulary](#l0-separate-raw-vocabulary-from-interpretation) | S-M | **DONE 2026-12-23.** `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored; the import closure of `Eval/Plan/Graph` excludes `Plan.Carrier` and the dense/nonlinear implementation modules (a one-off measurement, not a new script) |
-| [L1: Coproduct, placement policy, derived ports](#l1-share-local-step-validation) | M | `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11; the block nonlinear-provenance rule keeps its mutant; a fixture where one node lists a destination twice is refused, with a mutant that removes the guard |
+| [L1: Coproduct, shared local checker, read enumeration](#l1-share-local-step-validation) | M | `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11, hygiene baseline updated for removed comments; each commit passes the gates; one mutant per kind's read-enumeration arm, not on the shared traversal; the block nonlinear-provenance rule keeps its mutant; the first-failure-order fixtures are unchanged; the import closure of `Eval/Plan/Graph` stays at 5 `Eval` modules; last commit: a hand-built node listing `#[0, 0]` is refused, `#[0, 1]` is accepted, and a mutant removing the guard fails the fixture |
 | [L2: `Located` errors](#l2-separate-error-causes-from-locations) | M | same; plus a fixture per `Loc` shape, so a wrong path fails |
-| [L3: `Diagram` (optional)](#l3-consider-a-shared-diagram-type) | S-M | same gates as L1; only if it carries `LocalPolicy`; unblocked by [P1](#p1-compare-the-plan-shapes) |
+| [L3: `Diagram` (optional)](#l3-consider-a-shared-diagram-type) | S-M | same gates as L1; only if its checker takes `LocalCheckEnv`; unblocked by [P1](#p1-compare-the-plan-shapes) |
 | [L3b: Interface view](#l3b-derive-an-ordered-checked-interface) | S-M | same gates; a fixture per input/output ordering claim, with unchanged public results and full positional store |
 | [L4: Semantics and categorical foundation](#l4-semantics-and-categorical-foundation) | see [routing options](#routing-and-br-options) for `Br` work | the wiring theorem needs L3b and explicit per-node premises; it does not depend on `Br` |
 
@@ -711,8 +786,8 @@ IR).
 the context rule (outer: empty; block: equal to the block's `contextShape`), in the nonlinear source
 rule (block only: a preceding `.assign` destination), and in error lifting (`PlanStepError.assign`
 against `BlockError.wiring`), as `checkPlanBlockCore` and `checkPlan` show.
-[L3](#l3-consider-a-shared-diagram-type) is viable only with the policy of
-[L1](#l1-share-local-step-validation).
+[L3](#l3-consider-a-shared-diagram-type) is viable only with the shared local checker of
+[L1](#l1-share-local-step-validation) and the caller-owned context and provenance rules.
 
 ### P2. Compare wiring guarantees
 
@@ -801,10 +876,11 @@ re-measured before being adopted or rejected.
 
 - N4 as **L0**: the raw vocabulary must sit upstream of the dense/nonlinear implementation modules
   (the import closure measured in [L0](#l0-separate-raw-vocabulary-from-interpretation)).
-- Ports derived from the detailed read enumeration, not a flat `reads` list. The gain of L1 is a
-  shared local-step check (`LocalPolicy`), not nesting. The block-only stronger nonlinear provenance
-  rule stays.
-- `Diagram` is a design change, worthwhile only if it carries `LocalPolicy`.
+- One detailed read enumeration (`ReadSite`), not a flat `reads` list. The gain of L1 is a shared
+  local-step check (`LocalCheckEnv`), not nesting. The block-only stronger nonlinear provenance
+  rule stays with the block checker.
+- `Diagram` is a design change, worthwhile only if its checker takes the shared local checker's
+  environment.
 - **L3b**, an ordered checked interface view. It fills the "no designated output" gap of P2 and one
   R3 decision.
 - Section 6 of the reassessment as L4 content: the three claims, the non-laws, the proof ladder,
@@ -828,8 +904,8 @@ re-measured before being adopted or rejected.
 **Corrected 2026-12-23.**
 
 - "`BlockStep.sourceSlots` has no call site" (taken from review 03 and the accessor's docstring) was
-  wrong: `soleConsumerMask` calls it. The docstring was corrected the same day, and L1 now converts
-  both accessors into the derived port summary rather than deleting one.
+  wrong: `soleConsumerMask` calls it. The docstring was corrected the same day, and L1 now derives
+  `BlockStep.sourceSlots` from the detailed read enumeration rather than deleting it.
 
 **Not considered.** Reassessment sections 1–4 and notes N1, N2, N5, and N6 were not read. If they
 bear on the plan IR, this document does not reflect them.
