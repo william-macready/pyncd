@@ -26,7 +26,7 @@ list 6 times. One real second use is enough to extract; a single use is not (no 
 **A3. A classification is one total function into a sum type, consumed everywhere else.** The owner has a private constructor and one eliminator (a record of per-case data). Other code asks the owner
 for a predicate or a field; it does not `match` the cases again, re-derive them from field shapes, or compare against constants.
 *Why:* a type fences a constructor, not a decision: `== SortAlgebra.bool` slipped past the type checker four times (assessment Amend 2). *Check:* `check-hygiene.py` rule `sort-compare` and `check-sort-fence.py`
-for sorts; convention for new classifications (add the lint rule when you add the owner).
+for sorts (errors must point into the rogue body and the legal neighbour must elaborate); convention for new classifications (add the lint rule when you add the owner).
 
 **A4. Share the function, not the call.** An independent re-check of compiler output is deliberate (the evidence discipline of `CheckedScanPlan`, the reference oracle's own loops, `checkStepGraph`); do not
 "deduplicate" it. Share the pure function that two sites both need; keep each site's check. Before deleting anything that looks redundant, read the register in assessment section 10; if the deletion proves
