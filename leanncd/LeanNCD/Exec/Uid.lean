@@ -19,7 +19,6 @@ inductive CompileError
   | shapeMismatch        : String → String → CompileError   -- expected shape, actual shape
   | missingBaseCase      : String → CompileError            -- tensor name missing iterAt stmt
   | causalityViolation   : String → CompileError            -- l+1 on RHS for iteration axis l
-  | overlappingScatter   : String → CompileError            -- producer-less since F3-b stage 1 (no code raises it; kept on purpose, see the Eval/Plan AGENTS.md pitfall on producer-less constructors): a constant LHS slot, top-level or in a scan, lowers to a unit-axis scatter
   | undeclaredName       : String → CompileError            -- name used but not declared
   | rankMismatch         : String → Nat → Nat → CompileError -- tensor name, expected rank, actual rank
   | predicateNonlin      : String → CompileError            -- predicate tensor with non-identity nonlin

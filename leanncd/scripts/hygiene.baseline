@@ -35,7 +35,7 @@ process-marker LeanNCD/Eval/Scan.lean 4
 process-marker LeanNCD/Eval/Scatter.lean 1
 process-marker LeanNCD/Eval/SizeInfer.lean 2
 process-marker LeanNCD/Eval/Tensor.lean 1
-process-marker LeanNCD/Exec/Uid.lean 3
+process-marker LeanNCD/Exec/Uid.lean 2
 process-marker LeanNCD/Semantics/Plan/Fusion.lean 1
 process-marker LeanNCD/Semantics/Plan/FusionCorrectness.lean 1
 process-marker LeanNCD/Semantics/Source/Adapter.lean 1

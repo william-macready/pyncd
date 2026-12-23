@@ -78,14 +78,6 @@ inductive PlanError
       for EVERY dimension). Located by dimension like its neighbours; the checked layer is
       positional and carries no tensor name. -/
   | scatterWriteOutOfRange        (dim : Nat) (minImage maxImage : Int) (extent : Nat)
-  /-- An inline unary read factor inside an assignment whose graph storage kind has no unary
-      implementation. Located at the ORIGINAL all-factor index (an Iverson ahead of the read does
-      not shift it down), matching every other per-factor locator in this family. Producer-less:
-      both current carriers implement inline unary math. Reserved for a future carrier's checker
-      admission rule when that carrier has no unary implementation.
-      Carries the DTYPE rather than the storage kind: it is the
-      destination's own declared dtype the rejection would be about, matching `dtypeNotAdmitted`. -/
-  | unaryNotAdmittedForDtype      (termIndex factorIndex : Nat) (dtype : ScalarDType)
   /-- One signature table names two different REAL storage kinds. `slot` is the FIRST signature slot
       whose real storage kind disagrees with the kind an earlier slot established; `first` is the
       establishing slot's dtype and `actual` is this slot's — both concrete `ScalarDType`s, never
@@ -168,20 +160,6 @@ inductive PositionalInputError
       each carrier-parametric core raises the same guard as its FIRST statement,
       before their shared source-slot validation runs. -/
   | storageKindMismatch (expected actual : LeanNCD.StorageKind)
-  /-- A carrier whose scalar runtime has NO implementation of inline unary math was asked to apply
-      one. `kind` is that carrier, `op` the requested operation, `slot` the read's source slot.
-
-      Producer-less: both current carriers implement inline unary math. Reserved for a future
-      carrier's fallible unary callback when it has no implementation. A carrier without inline
-      unary math must
-      be able to say so, instead of being forced to invent an answer or to route the value through
-      the binary64 helper, which would be false to that carrier's own precision.
-
-      Deliberately NOT a reuse of `unaryDomain`/`unaryDomain32`: those constructors' `valueBits` are
-      the OFFENDING VALUE's own bits, and this rejection is not a domain violation at all — it is
-      "this carrier does not implement the operation", which has no offending value. -/
-  | unaryNotAdmittedForStorage (kind : LeanNCD.StorageKind) (op : LeanNCD.UnaryOp)
-                               (slot : TensorSlot)
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- Whether one runtime tensor, given as its `shape` and native buffer length `dataSize`, conforms to
