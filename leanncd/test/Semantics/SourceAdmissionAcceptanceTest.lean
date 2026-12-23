@@ -55,7 +55,7 @@ private def copyAccepted (s : SourceSnapshot) (uid : UID)
     origins s == some [readOrigin]
 
 def FinitePinnedRealCopy : Bool :=
-    copyAccepted (copySnapshot .f64 [3, 5]) 7 .f64 [3, 5] &&
+  copyAccepted (copySnapshot .f64 [3, 5]) 7 .f64 [3, 5] &&
     copyAccepted (copySnapshot .f32 [1 / 3, 5 / 7]) 7 .f32 [1 / 3, 5 / 7]
 
 #guard FinitePinnedRealCopy
