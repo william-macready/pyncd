@@ -358,10 +358,9 @@ def unaryF32Plan (unary : Option UnaryOp) : AssignPlan :=
   , algebra := admittedAlgebraF32 }
 
 /-- f32 slice Task 2: an inline unary read is now admitted for every `UnaryOp`, not just rejected at
-    its all-factor index — `unaryNotAdmittedForDtype` has no producer left (retained on `PlanError`
-    for a future carrier without inline unary math; see its doc comment). Acceptance, and the
-    evidence records `.float32`, for all six ops — the Iverson-before-unary shape survives from the
-    donor unchanged, though there is no longer a rejection locator for it to pin. -/
+    its all-factor index. Acceptance, and the evidence records `.float32`, for all six ops — the
+    Iverson-before-unary shape survives from the donor unchanged, though there is no rejection
+    locator for it to pin. -/
 def unaryOpsAll : List UnaryOp := [.log, .exp, .sin, .cos, .sqrt, .recip]
 
 #guard unaryOpsAll.all fun op =>

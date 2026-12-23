@@ -437,7 +437,7 @@ eventually changed; this audit neither performs nor schedules those changes.
 ## Conversion status
 
 The [current groups 4/5/7 status](#groups-4-5-and-7) completes all authorized
-production B rows: 44 exact arms/18 files and 82 variants/27 files remain.
+production B rows: 44 exact arms/18 files and 81 variants/27 files remain.
 
 ### Groups 1–3
 
@@ -526,8 +526,8 @@ repair is needed. The exact population is protected by the `wildcard-arm`
 hygiene ratchet; design-rules section G records the uncovered forms and
 new-constructor exhaustiveness obligations.
 
-Current census: **44 exact arms in 18 files (A34/B10/C0)** and **82 variants
-in 27 files (A79/B2/C1)**. Per-file counts that move after groups 1–3:
+Current census: **44 exact arms in 18 files (A34/B10/C0)** and **81 variants
+in 27 files (A78/B2/C1)**. Per-file counts that move after groups 1–3:
 
 | File | Exact | Variants |
 |---|---:|---:|

@@ -86,7 +86,9 @@ def tracked(root: Path) -> list[str]:
                        text=True, env=git_env())
     if r.returncode != 0:
         raise RuntimeError(f"git ls-files failed: {r.stderr.strip()}")
-    return sorted(p for p in r.stdout.splitlines() if p.split("/")[0] in SCAN_ROOTS or p == "LeanNCD.lean")
+    # `-c` also lists a file deleted from the working tree but still in the index: it has nothing to count.
+    return sorted(p for p in r.stdout.splitlines()
+                  if (p.split("/")[0] in SCAN_ROOTS or p == "LeanNCD.lean") and (root / p).is_file())
 
 
 def load_ledger(path: Path) -> dict[str, tuple[int, str]]:
@@ -164,6 +166,8 @@ def selftest() -> int:
         (root / "LeanNCD/A.lean").write_text("theorem a : True := by sorry\ntheorem c : True := by sorry\n")
         run("git", "add", "-A")
         assert any("ledger says 1" in e for e in check(root)), check(root)          # a second sorry in a listed file
+        (root / "LeanNCD/A.lean").unlink()                                          # deleted, not yet staged
+        assert any("A.lean" in e and "remove the entry" in e for e in check(root)), check(root)
     print("check-sorry-ledger selftest: PASSED")
     return 0
 

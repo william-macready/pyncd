@@ -67,8 +67,21 @@ else
   step lake-build build_targets LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests JaxEmit IndexedExecutionExperiment
   step lean-drivers bash "$ROOT/jax_emit/check-lean-drivers.sh"
 fi
-# needs the built `LeanNCD.DSL.SortAlgebra` olean, so it runs after the build
-step sort-fence python3 "$HERE/check-sort-fence.py" "$ROOT"
+# needs the built `LeanNCD.DSL.SortAlgebra` olean, so it runs after the build, and is skipped (not reported as a
+# second failure that buries the build's) when the build failed
+passed() {
+  local i
+  for i in "${!names[@]}"; do
+    [[ "${names[$i]}" == "$1" && "${results[$i]}" == PASS ]] && return 0
+  done
+  return 1
+}
+if passed lake-build; then
+  step sort-fence python3 "$HERE/check-sort-fence.py" "$ROOT"
+else
+  echo "== sort-fence (skipped: lake-build did not pass)"
+  names+=(sort-fence); results+=("SKIPPED"); secs+=(0)
+fi
 
 echo
 echo "full-build summary ($ROOT; logs in $LOG)"
