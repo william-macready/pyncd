@@ -3,7 +3,8 @@
 **Status:** Design draft, restructured 2026-12-23. The retyping proposal ([L0–L4](#proposed-design))
 refines D4 of the [architecture assessment](lean_architecture_assessment.md) and was revised against
 the [post-refactor reassessment](lean_architecture_reassessment.md) on 2026-12-20. Option
-[R1](#routing-and-br-options) is implemented; L0–L4 remain proposals. The
+[R1](#routing-and-br-options) and [L0](#l0-separate-raw-vocabulary-from-interpretation) are
+implemented; L1–L4 remain proposals. The
 [constraints from future uses](#constraints-from-future-uses) and the
 [research sequence](#research-sequence) are design direction, not commitments to an implementation
 or schedule.
@@ -267,7 +268,7 @@ Each retyping step lands independently and preserves existing plan behavior
 
 ### L0. Separate raw vocabulary from interpretation
 
-`RawStep` imports `Plan/Nonlin` only to name the two raw nonlinear node records. `Plan/Nonlin` also
+Before L0, `RawStep` imported `Plan/Nonlin` only to name the two raw nonlinear node records. `Plan/Nonlin` also
 holds checked evidence, checkers, and workers, and it imports `Plan/Carrier`. Measured 2026-12-20
 over the `import LeanNCD.*` closure: `Eval/Plan/Graph` reaches **13 `Eval` modules** (`Error Gather
 Nonlin Plan.Carrier Plan.Coordinates Plan.Error Plan.Graph Plan.Kernel Plan.Nonlin Plan.RawStep
@@ -277,6 +278,15 @@ interpretation that only wants to name a node pulls in the numerical workers.
 
 Move `RawPointwisePlan`, `RawAxiswisePlan`, and the elementary instances they need into the raw
 layer next to `Kernel`. Leave checked construction and workers downstream.
+
+**Done 2026-12-23.** `Plan/RawNonlin.lean` imports only `Plan/Kernel` and owns the two records and
+the `BEq` instances for `PointwiseFn` and `AxiswiseFn`; `Plan/Nonlin` and `RawStep` import it, and
+`RawStep` no longer imports `Plan/Nonlin`. Re-measured over the same `import LeanNCD.*` closure:
+`Eval/Plan/Graph` reaches **5 `Eval` modules** (`Plan.Graph Plan.Kernel Plan.RawNonlin Plan.RawStep
+Plan.Types`), down from 13, and excludes `Plan.Carrier`, `Plan.Nonlin` and `Eval.Nonlin`. The
+modules that name `Nonlin`-owned checkers or evidence in code (`Plan/Block`, `Plan/EvalPlan`,
+`jax_emit/EvalPlanCodegen`) now import `Plan/Nonlin` themselves instead of reaching it through
+`RawStep`. No behavior changed: golden was EMPTY.
 
 **Gate:** the import closure of `Graph` excludes `Plan.Carrier` and the dense and nonlinear
 implementation modules. This is a measurable dependency improvement, and it comes before
@@ -675,7 +685,7 @@ meaning or capabilities of the IR.
 
 | Step | Size | Gate |
 |---|---|---|
-| [L0: Raw vocabulary](#l0-separate-raw-vocabulary-from-interpretation) | S-M | `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored; the import closure of `Eval/Plan/Graph` excludes `Plan.Carrier` and the dense/nonlinear implementation modules (a one-off measurement, not a new script) |
+| [L0: Raw vocabulary](#l0-separate-raw-vocabulary-from-interpretation) | S-M | **DONE 2026-12-23.** `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored; the import closure of `Eval/Plan/Graph` excludes `Plan.Carrier` and the dense/nonlinear implementation modules (a one-off measurement, not a new script) |
 | [L1: Coproduct, placement policy, derived ports](#l1-share-local-step-validation) | M | `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11; the block nonlinear-provenance rule keeps its mutant; a fixture where one node lists a destination twice is refused, with a mutant that removes the guard |
 | [L2: `Located` errors](#l2-separate-error-causes-from-locations) | M | same; plus a fixture per `Loc` shape, so a wrong path fails |
 | [L3: `Diagram` (optional)](#l3-consider-a-shared-diagram-type) | S-M | same gates as L1; only if it carries `LocalPolicy`; unblocked by [P1](#p1-compare-the-plan-shapes) |

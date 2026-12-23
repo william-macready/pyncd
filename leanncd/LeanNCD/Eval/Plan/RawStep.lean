@@ -1,6 +1,6 @@
 -- leanncd/LeanNCD/Eval/Plan/RawStep.lean
 import LeanNCD.Eval.Plan.Kernel
-import LeanNCD.Eval.Plan.Nonlin
+import LeanNCD.Eval.Plan.RawNonlin
 
 namespace LeanNCD.Eval.Plan
 
@@ -131,8 +131,8 @@ def BlockStep.assign? : BlockStep → Option AssignPlan
 
 /-- A local, acyclic, context-parameterized dataflow graph — the base block or the step block of a
     scan (proposal §6.2). Relocated from `Block.lean` (F2): this type only ever needed the raw
-    node types (`Kernel.lean`'s `AssignPlan`/`TensorSlot`/`TensorSignature`, and since Task 3
-    `Nonlin.lean`'s `RawPointwisePlan`/`RawAxiswisePlan` via `BlockStep`) — the CHECKERS and
+    node types (`Kernel.lean`'s `AssignPlan`/`TensorSlot`/`TensorSignature`, and
+    `RawNonlin.lean`'s `RawPointwisePlan`/`RawAxiswisePlan` via `BlockStep`) — the CHECKERS and
     WORKERS (`checkPlanBlock`/`runDenseBlock`, and through them `checkAssign`/`runDenseAssignAt`
     and their nonlinear counterparts) are what live downstream, not this definition. Moving it here
     (instead of leaving it in `Block.lean`) is what lets `RawEvalPlan` (`Graph.lean`) reference

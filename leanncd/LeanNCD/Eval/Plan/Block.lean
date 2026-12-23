@@ -1,5 +1,6 @@
 -- leanncd/LeanNCD/Eval/Plan/Block.lean
 import LeanNCD.Eval.Plan.Dense
+import LeanNCD.Eval.Plan.Nonlin
 
 /-!
 # Wave F checked plan-block vertical slice (F2), generalized to `BlockStep`

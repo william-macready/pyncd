@@ -136,6 +136,7 @@ import LeanNCD.Eval.Eval
 import LeanNCD.Eval.Entry
 import LeanNCD.Eval.Plan.Adapter
 import LeanNCD.Eval.Plan.Adapter32
+import LeanNCD.Eval.Plan.RawNonlin
 import LeanNCD.Eval.Plan.Nonlin
 import LeanNCD.Eval.Plan.RawStep
 import LeanNCD.Eval.Plan.Block
