@@ -19,7 +19,12 @@ The broader goals below are design direction, not commitments to an implementati
   - [Charge-preserving block-sparse contraction](#charge-preserving-block-sparse-contraction) · [Its design implications](#design-implications-for-sector-dependent-contraction)
   - [Contraction with coupled sectors](#contraction-with-coupled-sectors) · [Its design implications](#design-implications-for-sector-fusion)
   - [Non-Abelian recoupling](#non-abelian-recoupling) · [Its design implications](#design-implications-for-recoupling)
+  - [Naperian index domains for symmetry](#naperian-index-domains-for-symmetry)
 - [Worked example: ragged batched attention](#worked-example-ragged-batched-attention) · [Its design implications](#design-implications-for-ragged-attention)
+- [Worked example: graph message passing](#worked-example-graph-message-passing) · [Its design implications](#design-implications-for-graph-message-passing)
+- [Worked example: sparse mixture-of-experts](#worked-example-sparse-mixture-of-experts) · [Its design implications](#design-implications-for-mixture-of-experts)
+- [Worked example: input-dependent token pruning](#worked-example-input-dependent-token-pruning) · [Its design implications](#design-implications-for-token-pruning)
+- [Worked example: sparse voxel skip connection](#worked-example-sparse-voxel-skip-connection) · [Its design implications](#design-implications-for-sparse-voxel-fusion)
 - [Current architecture](#current-architecture)
   - [Source boundary](#source-boundary-and-specialization) · [Checked interface](#raw-graph-checked-evidence-and-external-interface) · [Backend execution](#lowering-execution-and-observation)
 - [Problems to solve](#problems-to-solve)
@@ -112,9 +117,10 @@ local step are current restrictions, not commitments for every future plan.
   to test whether local steps and their
   checked ports can describe several results, and specify agreement by the factorization contract
   where the factors themselves are not unique.
-- **Richer index domains:** use a [sector-dependent contraction](#charge-preserving-block-sparse-contraction)
-  and [ragged batched attention](#worked-example-ragged-batched-attention) to test which wiring
-  and kernel rules really require rectangular extents and affine coordinates. Keep logical index
+- **Richer index domains:** use a [sector-dependent contraction](#charge-preserving-block-sparse-contraction),
+  [ragged batched attention](#worked-example-ragged-batched-attention), and
+  [graph message passing](#worked-example-graph-message-passing) to test which wiring and kernel
+  rules really require rectangular extents and affine coordinates. Keep logical index
   structure separate from physical layout. A fixed representable domain is a starting point;
   ragged fibers may need dependent index domains, and symmetry may need separate sector and
   compatibility information.
@@ -450,6 +456,45 @@ assignment can apply a supplied matrix; today's DSL does not identify fusion bas
    conversion to a common basis, not require matching coefficient arrays or bit-identical
    results for different machine execution paths.
 
+### Naperian index domains for symmetry
+
+The [generalized tensor proposal](../../papers/generalized_tensors.md#72-container-schema-declarations-shape-pos)
+uses `shape` and `pos` to describe which coordinates exist. For fixed sector dimensions and a
+chosen basis, a tensor's stored coefficients are Naperian: they can be represented as a
+function from a fixed type of legal coordinates to scalars. As in
+[ragged attention](#worked-example-ragged-batched-attention), those coordinates need not form
+a rectangular product. Unlike in ragged attention, symmetry also determines how sectors
+combine and how their coordinates transform.
+
+In the [charge-preserving example](#charge-preserving-block-sparse-contraction), `W.pos(q)` can
+return the basis positions of $W_q$. The same `q` selects the block on both sides of the
+contraction, and `w` ranges only over `W.pos(q)`. In the
+[coupled-sector example](#contraction-with-coupled-sectors), each total charge `q` instead has a
+fiber containing every admissible pair of sectors and their coordinates. Schematic notation:
+
+```text
+container ProductSector[X, Y] where
+  shape := TotalCharge
+  pos(q) := { (r, x, s, y) |
+    r in sectors(X), s in sectors(Y),
+    x in X.pos(r), y in Y.pos(s),
+    U1.combine(r, s) = q }
+```
+
+`TotalCharge` is the domain of total charges under consideration. `U1` supplies
+`combine(r, s) := r + s`; `pos(q)` uses that rule rather than defining it. In the example at
+charge 1, the fiber contains four coordinates from `(0, 1)` and three from `(1, 0)`.
+The checked reduction can traverse that seven-position fiber without constructing a
+rectangular domain or masking forbidden combinations.
+
+For [non-Abelian recoupling](#non-abelian-recoupling), `pos(q)` can also enumerate intermediate
+sectors and multiplicity channels **in a chosen fusion basis**. It cannot determine the
+conversion to another basis: both spin bases in the example have two positions, but connecting
+them requires the coefficients of `F`. Keep the logical leg and basis information in the
+checked interface; use Naperian domains to describe available coordinates and explicit
+conversions to describe how those coordinates change. Neither a flat position count nor the
+choice of dense or block-sparse storage supplies that information.
+
 ### What the examples leave open
 
 Retain both coordinate summation and typed composition. Where a
@@ -534,6 +579,278 @@ is no one fixed coordinate type for the entire family.
    sequence. This tests that a rectangular lowering respects the ragged semantics, not just
    that it returns a buffer of the expected padded shape. Runtime-dependent lengths and
    causal masking are separate extensions.
+
+## Worked example: graph message passing
+
+### Example: Gather and sum incoming messages
+
+Fix a graph at plan preparation. For each vertex `v`, `adj[v]` lists the source vertices of
+its incoming edges in slot order. The [generalized tensor proposal's neighborhood gather](../../papers/generalized_tensors.md#91-gather-over-neighborhood)
+uses `Neighborhood[Node]` for those local slots and `nbr(v, p)` for the source vertex of slot
+`p`. Below, `Nbr` spells out that domain using the proposal's
+[`shape`/`pos` notation](../../papers/generalized_tensors.md#72-container-schema-declarations-shape-pos).
+`deg(v)` is the length of `adj[v]`. The separate map `nbr(v, p) = adj[v][p]` must return a
+valid vertex for every legal slot.
+
+Using the proposed dependent-axis binder from the [ragged example](#worked-example-ragged-batched-attention),
+one weighted sum-aggregation layer can be written as:
+
+```text
+container Node = List[numNodes]
+container Feature = List[numFeatures]
+
+container Nbr where
+  shape := Node
+  pos(v) := { p | 0 <= p < deg(v) }
+
+tensor X(Node, Feature)
+tensor W(v : Node, Nbr(v))
+tensor M(v : Node, Nbr(v), Feature)
+tensor Y(Node, Feature)
+
+M[v, p, f] := W[v, p] · X[nbr(v, p), f]
+Y[v, f]    := M[v, p, f]
+```
+
+The declarations and `nbr` gather are proposed notation. `M` is Naperian for this fixed graph:
+its coordinates are triples `(v, p, f)` with `p` in `pos(v)`. The reduction in `Y` sums over
+that fiber. A vertex with no incoming edges still has an output row, but has no message positions; its
+row is zero under sum aggregation.
+
+### Design implications for graph message passing
+
+1. **Keep the position domain separate from the gather map.** Neighborhood sizes determine
+   which `(v, p)` positions exist, not which source vertex each position reads. Graphs with
+   incoming lists `[[], [0], [0, 1]]` and `[[], [2], [0, 1]]` have the same message domain.
+   With unit weights and one feature `[2, 3, 5]`, they must produce `[0, 2, 5]` and
+   `[0, 5, 5]` respectively.
+2. **Check gathers against their declared domains.** `nbr` must be defined on every legal
+   slot and land in `Node`. It need not be affine or injective: distinct message slots can
+   read the same source. An invalid endpoint should be rejected, not turned into a padded read.
+3. **Specify the fiber reduction.** The operation reduces `p` for each `(v, f)`, uses zero
+   for an empty fiber, and uses the declared slot order where machine fold order is observable.
+   Unlike the empty sequence in ragged attention, a vertex with no incoming edges still has a
+   result because `Y` is indexed by vertices, not by edge slots.
+4. **Leave graph storage and intermediates to lowering.** A backend can use an adjacency
+   table or compressed sparse rows and can fuse the gather, weighting, and reduction without
+   materializing `M`, provided it preserves the checked computation. Learned or runtime-varying
+   topology is outside this fixed-graph example.
+
+## Worked example: sparse mixture-of-experts
+
+### Example: Route each token to two experts
+
+Fix the number of tokens, at least two experts, and the feature extents at plan preparation.
+Each token selects two distinct experts from its router scores. The token and choice axes
+are fixed, but the number of tokens assigned to each expert is known only after routing.
+Start with no capacity limit or dropped tokens, and use a linear map for each expert.
+
+The following is a complete illustrative layer. It uses the
+[generalized tensor proposal's `shape`/`pos` notation](../../papers/generalized_tensors.md#72-container-schema-declarations-shape-pos)
+for the expert batches. The `index table` declarations, `routeTop2`, and dependence on its
+runtime output `Load` are proposed extensions, not existing DSL syntax:
+
+```text
+container Token = List[numTokens]
+container Expert = List[numExperts]
+container Choice = List[2]
+container InFeature = List[numIn]
+container OutFeature = List[numOut]
+
+index table Load(Expert) : Nat
+index table ExpertOf(Token, Choice) : Expert
+
+container Slots where
+  shape := Expert
+  pos(e) := { p | 0 <= p < Load[e] }
+
+index table SlotOf(t : Token, k : Choice) : Slots(ExpertOf[t, k])
+index table TokenAt(e : Expert, Slots(e)) : Token
+
+tensor X(Token, InFeature)
+tensor Router(Expert, InFeature)
+tensor Weight(Expert, OutFeature, InFeature)
+tensor Scores(Token, Expert)
+tensor Selected(Token, Choice)
+tensor Gate(Token, Choice)
+tensor Packed(e : Expert, Slots(e), InFeature)
+tensor ExpertResult(e : Expert, Slots(e), OutFeature)
+tensor Y(Token, OutFeature)
+
+Scores[t, e] := Router[e, d] · X[t, d]
+(Selected, ExpertOf, Load, SlotOf, TokenAt) := routeTop2(Scores)
+Gate[t, k.] := softmax(Selected[t, k])
+Packed[e, p, d] := X[TokenAt[e, p], d]
+ExpertResult[e, p, f] := Weight[e, f, d] · Packed[e, p, d]
+Y[t, f] := Gate[t, k] · ExpertResult[ExpertOf[t, k], SlotOf[t, k], f]
+```
+
+For finite scores, `routeTop2` returns the selected scores and expert IDs in descending score
+order, breaking ties by lower expert ID. Within each expert it assigns packed slots in
+lexicographic `(t, k)` order. `Load[e]` counts those slots, and `TokenAt` maps each packed slot
+back to its source token. The gather that forms `Packed` uses that reverse lookup. The final
+assignment uses the forward lookup and sums over the two choices.
+
+For example, with three experts, two tokens choosing `(0, 1)` and `(0, 2)` give loads
+`[2, 1, 1]`. If the second token instead chooses `(0, 1)`, the loads become `[2, 2, 0]`.
+Both runs have the same input and output domains, but in the second run expert 2 has no
+packed positions.
+
+### Design implications for mixture-of-experts
+
+1. **Distinguish prepared domains from runtime-derived domains.** Each concrete routing
+   result gives `Packed` and `ExpertResult` fixed, Naperian coordinate types. Across runs
+   those types form a family indexed by `Load`. Unlike
+   [fixed-topology message passing](#worked-example-graph-message-passing), a single checked
+   plan must describe how to construct that domain during execution.
+2. **Check the routing outputs together.** Each `(t, k)` must map to a distinct valid
+   `(e, p)`, every packed slot must be assigned, and the reverse lookup must satisfy
+   `TokenAt[e, p] = t` at that slot. Checking the arrays' shapes separately does not establish
+   that dispatch and recombination use the same routing.
+3. **Keep routing policy in the semantics.** Tie-breaking and normalizing the selected
+   scores rather than all scores are part of the operation. A future limit on expert capacity
+   would also need a defined overflow policy; it cannot be introduced as a storage optimization.
+4. **Preserve fixed external ports without freezing the internal layout.** A backend can
+   pack the slots or use padded buffers, provided it honors the logical domain and gathers.
+   One test is to run the same checked plan on the two routing patterns above and compare
+   each result with independent per-token execution of its selected experts, including the
+   case where one expert receives no tokens.
+
+## Worked example: input-dependent token pruning
+
+### Example: Keep selected patches before self-attention
+
+A vision transformer can score its patch tokens, keep only the patches whose scores exceed a
+threshold, and run attention on the survivors. Token `0` is the class token and is always kept.
+The input token count and the output class count are fixed at preparation, but the number of
+retained tokens and their original positions depend on the input. This example uses a single
+attention head with the packed features as queries, keys, and values.
+
+The following illustrative layer uses the [generalized tensor proposal's `shape`/`pos` notation](../../papers/generalized_tensors.md#72-container-schema-declarations-shape-pos).
+The `extent` and `index table` declarations, `prune`, and the runtime specialization of `Kept`
+are proposed extensions:
+
+```text
+container Token = List[numTokens]
+container Feature = List[numFeatures]
+container Class = List[numClasses]
+
+extent Count : Nat
+container Kept where
+  shape := Nat
+  pos(n) := { p | 0 <= p < n }
+
+index table OrigAt(Kept[Count]) : Token
+
+tensor X(Token, Feature)
+tensor ScoreWeight(Feature)
+tensor Position(Token, Feature)
+tensor Head(Class, Feature)
+tensor Score(Token)
+tensor Packed(Kept[Count], Feature)
+tensor P(Kept[Count], Kept[Count])
+tensor H(Kept[Count], Feature)
+tensor Logits(Class)
+
+Score[t] := ScoreWeight[d] · X[t, d]
+(Count, OrigAt) := prune(Score; threshold = tau, alwaysKeep = 0)
+Packed[p, d] := X[OrigAt[p], d] + Position[OrigAt[p], d]
+P[p, s.] := softmax(Packed[p, d] · Packed[s, d])
+H[p, d] := P[p, s] · Packed[s, d]
+Logits[c] := Head[c, d] · H[0, d]
+```
+
+`prune` keeps token `0` and the patches with `Score[t] > tau`, in ascending original token
+order. Thus `OrigAt[0] = 0`, and `1 <= Count <= numTokens`. For example, survivors `[0, 3, 7]`
+occupy packed positions `[0, 1, 2]`, but their position embeddings still come from original
+positions `0`, `3`, and `7`. A different input of the same shape can retain only `[0, 7]`:
+attention then runs over two rather than three tokens, while `Logits` has the same domain.
+
+### Design implications for token pruning
+
+1. **Represent a runtime domain and its index map together.** The pruning result must establish
+   that `OrigAt` is total on `Kept[Count]`, in bounds, and strictly increasing, with the class
+   token first. The plan should not be able to combine a count from one pruning result with
+   the index map from another.
+2. **Preserve original positions after compaction.** The packed index determines the attention
+   domain, not the token's original position. Two inputs retaining `[0, 3, 7]` and `[0, 2, 7]`
+   have the same packed extent but must gather different position embeddings. Checking extents
+   alone cannot detect a lowering that uses packed indices for those lookups.
+3. **Carry a bound without fixing the logical extent.** In
+   [top-2 expert routing](#worked-example-sparse-mixture-of-experts), the total number of
+   assignments is fixed. Here the number of live positions changes, but `numTokens` still
+   bounds it. A backend can use bounded buffers or specialization buckets, provided dropped
+   tokens do not enter the logical softmax or change the class result.
+4. **Test both the variable domain and the fixed result interface.** Run the same prepared
+   plan on inputs that retain different sets at the same count and on inputs that change the
+   count. Compare the class logits with attention on the explicitly gathered subsequences,
+   using their original positions. Include the class-token-only case: it has one valid
+   attention row, not an empty softmax.
+
+## Worked example: sparse voxel skip connection
+
+### Example: Add encoder and decoder features on the union of active voxels
+
+In a sparse 3D segmentation U-Net, suppose the encoder skip tensor and the upsampled decoder
+tensor are already on the same voxel grid and use the same feature channels. Their active
+voxels can differ. The encoder might store rows for voxel IDs `[1, 4, 9]`, and the decoder for
+`[1, 6, 9]`. Both buffers have three rows, but adding them row by row would incorrectly
+combine voxel `4` with voxel `6`.
+
+Here the model chooses the **union** of active voxels and explicitly treats a missing
+branch contribution as zero. The following illustrative Tensor Logic code uses `shape` and
+`pos` from the [generalized tensor proposal](../../papers/generalized_tensors.md#72-container-schema-declarations-shape-pos).
+The runtime extents, `index table`, `alignUnion`, and `readOrZero` are proposed notation:
+
+```text
+container Voxel = List[numVoxels]
+container Feature = List[numFeatures]
+container Packed where
+  shape := Nat
+  pos(n) := { p | 0 <= p < n }
+
+extent nSkip, nDecoded, nUnion : Nat
+index table SkipId(Packed[nSkip]) : Voxel
+index table DecodedId(Packed[nDecoded]) : Voxel
+index table UnionId(Packed[nUnion]) : Voxel
+index table SkipSlot(Packed[nUnion]) : Option[Packed[nSkip]]
+index table DecodedSlot(Packed[nUnion]) : Option[Packed[nDecoded]]
+
+tensor Skip(Packed[nSkip], Feature)
+tensor Decoded(Packed[nDecoded], Feature)
+tensor Y(Packed[nUnion], Feature)
+
+(nUnion, UnionId, SkipSlot, DecodedSlot) := alignUnion(SkipId, DecodedId)
+Y[u, f] := readOrZero(Skip, SkipSlot[u], f) + readOrZero(Decoded, DecodedSlot[u], f)
+```
+
+In this example, input ID tables are sorted and duplicate-free. `alignUnion` returns their
+sorted union, plus an optional packed slot in each branch for each output voxel.
+`readOrZero` reads a present slot and returns zero for an absent slot **without reading the
+branch at all**. With one feature, skip values `[10, 40, 90]` and decoder values `[1, 6, 9]`
+produce `[11, 40, 6, 99]` at union IDs `[1, 4, 6, 9]`. The ID table remains associated with
+`Y` so later operations know which voxel each row represents.
+
+### Design implications for sparse voxel fusion
+
+1. **Check domain alignment, not just extents.** Pointwise addition without alignment is
+   valid only when both sides agree on the voxel ID at every corresponding position.
+   Unlike [token pruning](#worked-example-input-dependent-token-pruning), this is a join
+   between independently formed domains, so a shared original grid does not establish that
+   their packed rows correspond.
+2. **Check the joined domain and both lookups together.** Each output ID appears exactly
+   once, each appears in at least one branch, and every present lookup must land on the
+   same ID in its branch. The output signature needs to keep the runtime domain together
+   with its voxel map; the row count alone loses the correspondence.
+3. **Treat join and fill policies as semantics.** Requiring equal domains, using their
+   intersection, and using their union produce different results or admit different inputs.
+   Zero fill is the chosen rule for this additive merge, not a default for absent data.
+   A backend must not implement it by evaluating an invalid gather and multiplying by zero.
+4. **Leave the representation to the backend and test all membership cases.** A lowering
+   can merge sorted ID lists or use a dense grid with validity metadata, provided it
+   returns the same logical IDs and values. The test should include voxels present in both
+   branches, in only the skip branch, and in only the decoder branch; the example above
+   covers all three.
 
 ## Current architecture
 
