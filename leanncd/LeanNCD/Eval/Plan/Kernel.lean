@@ -14,7 +14,7 @@ compiled away before an `AssignPlan` exists.
 namespace LeanNCD.Eval.Plan
 
 /-- `UnaryOp` (`DSL/Ast.lean`) derives `DecidableEq` but not `BEq`; `ReadPlan` derives `BEq`, so it
-    needs one for its `Option UnaryOp` field. Mirrors the manual instances `Plan/Nonlin.lean` adds
+    needs one for its `Option UnaryOp` field. Mirrors the manual instances `Plan/RawNonlin.lean` adds
     for `PointwiseFn`/`AxiswiseFn`. -/
 instance : BEq LeanNCD.UnaryOp := ⟨fun a b => decide (a = b)⟩
 

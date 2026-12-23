@@ -1,5 +1,6 @@
 -- leanncd/LeanNCD/Eval/Plan/EvalPlan.lean
 import LeanNCD.Eval.Plan.Scan
+import LeanNCD.Eval.Plan.Nonlin
 
 /-!
 # Wave F outer-graph integration (F3, Task 4)
