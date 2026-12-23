@@ -5,9 +5,9 @@ open LeanNCD LeanNCD.Semantics LeanNCD.Semantics.Source
 
 namespace SourceAdmissionFixtures
 
-def i : AxisSpec := ⟨"i", 7, .nat⟩
-def k : AxisSpec := ⟨"k", 3, .nat⟩
-def e : AxisSpec := ⟨"empty", 11, .nat⟩
+def i : AxisSpec := ⟨"i", 7⟩
+def k : AxisSpec := ⟨"k", 3⟩
+def e : AxisSpec := ⟨"empty", 11⟩
 
 def decls : List Decl :=
   [.axis i (some 2), .axis k (some 3), .axis e (some 0),

@@ -473,8 +473,8 @@ private def substitutePins (pins : HashMap UID Int) (basis : List UID) (row : Li
 /-- Pin substitution sanity check: pinning `u := 5` into
     `7 + 2u - 3v + 4u` over basis `[u, v]` leaves residual basis `[v]`, coefficient row `[-3]`
     (`2 + 4 = 6` on `u`, dropped), bias `7 + 6·5 = 37`. -/
-private def pinCheckU : AxisSpec := { name := "u", uid := 9001, kind := .nat }
-private def pinCheckV : AxisSpec := { name := "v", uid := 9002, kind := .nat }
+private def pinCheckU : AxisSpec := { name := "u", uid := 9001 }
+private def pinCheckV : AxisSpec := { name := "v", uid := 9002 }
 #guard substitutePins (({} : HashMap UID Int).insert pinCheckU.uid 5) [pinCheckU.uid, pinCheckV.uid]
     (idxToRow [pinCheckU.uid, pinCheckV.uid]
       (.affine 7 [(2, pinCheckU), (-3, pinCheckV), (4, pinCheckU)]))

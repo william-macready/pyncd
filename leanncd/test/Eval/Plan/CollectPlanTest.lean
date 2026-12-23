@@ -818,8 +818,8 @@ private def scanBase : TLProgram := tlprog!{
   S[j, 0]    := X[j]
   S[j, l +1] := maxreduce(S[j, l] · A[j, k])
 }
-private def axJ : AxisSpec := { name := "j", uid := 1, kind := .nat }
-private def axL : AxisSpec := { name := "l", uid := 2, kind := .nat }
+private def axJ : AxisSpec := { name := "j", uid := 1 }
+private def axL : AxisSpec := { name := "l", uid := 2 }
 private def scanPlusMax : Option ScheduledProgram :=
   (sched64 scanBase).map fun sp =>
     { sp with stmts := sp.stmts ++ [.plain (.assign "S" [.free axJ, .free axL]

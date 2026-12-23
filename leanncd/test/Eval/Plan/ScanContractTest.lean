@@ -76,8 +76,8 @@ end LeanNCD.PlanContract.WaveF
 
 open LeanNCD LeanNCD.PlanContract LeanNCD.PlanContract.WaveF in
 section
-private def j : AxisSpec := ⟨"j", 1, .real⟩
-private def l : AxisSpec := ⟨"l", 9, .nat⟩
+private def j : AxisSpec := ⟨"j", 1⟩
+private def l : AxisSpec := ⟨"l", 9⟩
 
 private def acceptedBase : Stmt :=
   .assign "S" [.free j, .iterAt l 0]

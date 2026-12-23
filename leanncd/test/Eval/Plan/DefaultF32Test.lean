@@ -82,10 +82,10 @@ def outcome (c : Case) (v : Variant) : Outcome :=
 def env32 (xs : List (String × List Nat × Array Float32)) : NamedDenseEnv32 :=
   xs.foldl (fun m (n, sh, d) => m.insert n ⟨sh, d⟩) {}
 
-def lA : AxisSpec := ⟨"l", 1, .nat⟩
-def jA : AxisSpec := ⟨"j", 2, .real⟩
-def kA : AxisSpec := ⟨"k", 3, .real⟩
-def oA : AxisSpec := ⟨"o", 4, .real⟩
+def lA : AxisSpec := ⟨"l", 1⟩
+def jA : AxisSpec := ⟨"j", 2⟩
+def kA : AxisSpec := ⟨"k", 3⟩
+def oA : AxisSpec := ⟨"o", 4⟩
 
 /-- Linear scan with an external initial state and an external input (clone of
     `ScanDense32Test.linProg`): after the flip `S0`, `X` and the state `S` are undeclared. -/

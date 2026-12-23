@@ -1218,8 +1218,8 @@ def f32CtxAssign : AssignPlan := retag32Assign ctxAssign
 
 -- Donor: B5's declared interleaving geometry, kept local to the experiment.
 def b5ScatterScheduled : ScheduledProgram :=
-  let i : AxisSpec := { name := "i", uid := 0, kind := .nat }
-  let k : AxisSpec := { name := "k", uid := 1, kind := .nat }
+  let i : AxisSpec := { name := "i", uid := 0 }
+  let k : AxisSpec := { name := "k", uid := 1 }
   { decls := [.axis i (some 2), .axis k (some 4),
       .typedTensor .f64 "A" [i], .typedTensor .f64 "B" [i], .typedTensor .f64 "S" [k]]
   , stmts := [

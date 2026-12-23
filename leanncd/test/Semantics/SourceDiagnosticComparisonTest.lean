@@ -10,7 +10,7 @@ open SourceAdmissionFixtures SourceDiagnosticFixtures
 
 namespace SourceDiagnosticComparisonTest
 
-private def j : AxisSpec := ⟨"j", 19, .nat⟩
+private def j : AxisSpec := ⟨"j", 19⟩
 
 private def matrixSnapshot : SourceSnapshot :=
   ⟨resolvedOf [.axis i (some 2), .axis k (some 3), .axis j (some 4),

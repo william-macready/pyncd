@@ -11,9 +11,9 @@ open Oracle SortedDifferential
 
 namespace SourceSortedDifferentialTest
 
-private def a : AxisSpec := ⟨"a", 7, .real⟩
-private def b : AxisSpec := ⟨"b", 8, .real⟩
-private def k : AxisSpec := ⟨"k", 9, .real⟩
+private def a : AxisSpec := ⟨"a", 7⟩
+private def b : AxisSpec := ⟨"b", 8⟩
+private def k : AxisSpec := ⟨"k", 9⟩
 
 private def rhs (agg : AggOp) (terms : List (List Factor)) : RHSExpr :=
   ⟨⟨terms.map ProdTerm.mk⟩, .identity, agg⟩
@@ -322,9 +322,9 @@ private def bellman (s1 s2 : AggOp) : SourceSnapshot :=
 The real harness `compareSource` refuses `agg max`/`min` (`nonSum`), so the tropical legs of these
 geometries are vouched for here: oracle, Core leg, legacy native leg and checked native leg must all agree.
 The destination axis is declared with exactly the exact reach production derives (slice A decision M1). -/
-private def o6 : AxisSpec := ⟨"o6", 10, .real⟩
-private def o13 : AxisSpec := ⟨"o13", 11, .real⟩
-private def o4 : AxisSpec := ⟨"o4", 12, .real⟩
+private def o6 : AxisSpec := ⟨"o6", 10⟩
+private def o13 : AxisSpec := ⟨"o13", 11⟩
+private def o4 : AxisSpec := ⟨"o4", 12⟩
 
 /-- `snap` with a destination axis `yAxis` of declared extent `n` (new uids, so `snap` is untouched). -/
 private def snapG (yAxis : AxisSpec) (n : Nat) (stmts : List Stmt) : SourceSnapshot :=

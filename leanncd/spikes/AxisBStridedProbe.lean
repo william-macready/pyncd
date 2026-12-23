@@ -230,8 +230,8 @@ checked-plan row kind's image, measured at `size(i) = 4`:
   `.affine c0 [(c,a)]` <- `.affine (.affine ..)`    -> STRIDED (scale c, offset c0)
   `.affine c0 xs`, |xs| ≥ 2                         -> NO checked image (S17's two-nonzero row) -/
 
-def axI : AxisSpec := { name := "i", uid := 1, kind := .nat }
-def axJ : AxisSpec := { name := "j", uid := 2, kind := .nat }
+def axI : AxisSpec := { name := "i", uid := 1 }
+def axJ : AxisSpec := { name := "j", uid := 2 }
 def sz : UID → Option Nat := fun u => if u == 1 then some 4 else if u == 2 then some 3 else none
 
 #eval ( LHSSlot.outExtent (.free axI) sz                              -- .axis   -> 4
@@ -256,7 +256,7 @@ def sz : UID → Option Nat := fun u => if u == 1 then some 4 else if u == 2 the
 -- block output's extent reproduces the number exactly.
 def synthetic (outputExtent : Nat) : (UID → Option Nat) :=
   fun u => if u == 0 then some outputExtent else none
-def syntheticAxis : AxisSpec := { name := "_out", uid := 0, kind := .nat }
+def syntheticAxis : AxisSpec := { name := "_out", uid := 0 }
 
 -- output extent 3, scale 2, offset 0 => the state dimension a strided row needs is 6.
 #eval ( LHSSlot.outExtent (.affine (.scale 2 syntheticAxis)) (synthetic 3)

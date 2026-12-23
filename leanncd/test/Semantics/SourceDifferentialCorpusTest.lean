@@ -240,8 +240,8 @@ def F17 : Bool :=
         (run.reference.observe.endpoint.snapshot.tensors.filter
           (fun t => t.role != .input)).length == 4
 
-private def sameFirst : AxisSpec := ⟨"same", 7, .nat⟩
-private def sameSecond : AxisSpec := ⟨"same", 19, .nat⟩
+private def sameFirst : AxisSpec := ⟨"same", 7⟩
+private def sameSecond : AxisSpec := ⟨"same", 19⟩
 
 private def sameNameResolved : SourceSnapshot :=
   ⟨resolvedOf [.axis sameFirst (some 2), .axis sameSecond (some 3),

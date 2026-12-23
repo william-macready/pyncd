@@ -79,8 +79,8 @@ def F7 : Bool :=
 
 #guard F7
 
-private def k2 : AxisSpec := ⟨"k", 3, .nat⟩
-private def j3 : AxisSpec := ⟨"j", 19, .nat⟩
+private def k2 : AxisSpec := ⟨"k", 3⟩
+private def j3 : AxisSpec := ⟨"j", 19⟩
 
 private def packedMatrix (reordered : Bool) : SourceSnapshot :=
   let xAxes := if reordered then [j3, k2] else [k2, j3]

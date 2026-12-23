@@ -4,8 +4,8 @@ import LeanNCD.Semantics.Source.ProgramCorrespondence
 namespace LeanNCD.Semantics.Source
 
 theorem mapUID_axis_metadata (f : UData → UData) (a : AxisSpec) :
-    (AxisSpec.mapUID f a).name = a.name ∧ (AxisSpec.mapUID f a).kind = a.kind := by
-  exact ⟨rfl, rfl⟩
+    (AxisSpec.mapUID f a).name = a.name := by
+  exact AxisSpec.mapUID_metadata f a
 
 private abbrev leaves {α : Type}
     (traverse : (AxisSpec → ConstL (List AxisSpec) AxisSpec) →
@@ -514,10 +514,9 @@ theorem RawCorrespondence.pinned {raw : TLProgram} {specs : List TensorSpec}
 theorem RawAxisFields.metadata {raw : TLProgram} {memo : Std.HashMap String UID}
     {a : AxisSpec} {uid : UID} (h : RawAxisFields raw memo a uid) :
     (a.mapUID (sourceUIDRelabel memo)).uid = uid ∧
-    (a.mapUID (sourceUIDRelabel memo)).name = a.name ∧
-    (a.mapUID (sourceUIDRelabel memo)).kind = a.kind := by
+    (a.mapUID (sourceUIDRelabel memo)).name = a.name := by
   rw [h.mapped]
-  exact ⟨rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl⟩
 
 theorem RawAxisFields.same_name {raw : TLProgram} {memo : Std.HashMap String UID}
     {a b : AxisSpec} {u v : UID} (ha : RawAxisFields raw memo a u)

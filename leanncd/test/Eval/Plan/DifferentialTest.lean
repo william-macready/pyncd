@@ -927,7 +927,7 @@ any more — the corpus count alone does not keep this gate honest"
 -- must be literally the same value (names live only in `PlanBindings`), and the two runs must
 -- produce the same tensors under the renaming.
 
-private def alphaScanAxis : AxisSpec := ⟨"m", 21, .nat⟩   -- same UID as `ScanCompileTest.axM`
+private def alphaScanAxis : AxisSpec := ⟨"m", 21⟩   -- same UID as `ScanCompileTest.axM`
 
 private def renamedScanSched : ScheduledProgram :=
   { decls := [.iter alphaScanAxis 3]
@@ -990,8 +990,8 @@ run_cmd do
 -- program) or mis-place `advancingDims`. Cross-checked against `evalScheduled`, which resolves
 -- axes by UID too.
 
-private def sameNameIter : AxisSpec := ⟨"l", 3101, .nat⟩
-private def sameNameFree : AxisSpec := ⟨"l", 3102, .nat⟩
+private def sameNameIter : AxisSpec := ⟨"l", 3101⟩
+private def sameNameFree : AxisSpec := ⟨"l", 3102⟩
 
 private def sameAxisNameSched : ScheduledProgram :=
   { decls := [.iter sameNameIter 3, .axis sameNameFree (some 2)]
@@ -1196,10 +1196,10 @@ run_cmd do
     | .ok () => pure ()
     | .error m => throwError s!"SCAN SCATTER THREE-WAY CORPUS (S-B Task 7) FAILED:\n{m}"
 
-private def sbCancelJ : AxisSpec := ⟨"sbCancelJ", 6201, .real⟩
-private def sbCancelQ : AxisSpec := ⟨"sbCancelQ", 6202, .real⟩
-private def sbCancelK : AxisSpec := ⟨"sbCancelK", 6203, .real⟩
-private def sbCancelL : AxisSpec := ⟨"sbCancelL", 6204, .nat⟩
+private def sbCancelJ : AxisSpec := ⟨"sbCancelJ", 6201⟩
+private def sbCancelQ : AxisSpec := ⟨"sbCancelQ", 6202⟩
+private def sbCancelK : AxisSpec := ⟨"sbCancelK", 6203⟩
+private def sbCancelL : AxisSpec := ⟨"sbCancelL", 6204⟩
 
 /-- A syntactically present but normalized-away LHS axis remains an RHS contraction on all three
     execution legs. This form requires a hand-built schedule because surface affine LHS syntax is
@@ -1452,8 +1452,8 @@ run_cmd do
 -- basis positions (context 0, output 1), so the mask is a real `iter == free` filter. Resolving
 -- predicate axes by NAME (mutation 1) would collapse them into `[l = l]` (always true), erasing the
 -- mask — a divergence from `evalScheduled`, which resolves by UID.
-private def unIter : AxisSpec := ⟨"l", 7201, .nat⟩
-private def unFree : AxisSpec := ⟨"l", 7202, .nat⟩
+private def unIter : AxisSpec := ⟨"l", 7201⟩
+private def unFree : AxisSpec := ⟨"l", 7202⟩
 private def uidNotNameSched : ScheduledProgram :=
   { decls := [.iter unIter 3, .axis unFree (some 2)]
   , stmts := [.scan "S" [unIter]
@@ -1474,7 +1474,7 @@ private def uidNotNameInputs : HashMap String DenseTensor :=
 
 -- Fixture 5 — Scan base Iverson: a predicate factor alongside the base read. Exercises base-block
 -- admission and the base residualization's `.iverson` arm.
-private def blL : AxisSpec := ⟨"l", 7301, .nat⟩
+private def blL : AxisSpec := ⟨"l", 7301⟩
 private def baseIversonSched : ScheduledProgram :=
   { decls := [.iter blL 3]
   , stmts := [.scan "S" [blL]
@@ -1494,7 +1494,7 @@ private def baseIversonInputs : HashMap String DenseTensor :=
 -- Fixture 6 — Scan recurrence Iverson: a predicate over the live context axis `l`. `[l ≥ 1]`
 -- annihilates the state-carry at step 0, so `S = [S0, 0, 0]` — a value that DEPENDS on the predicate
 -- (not always-true), while the read `S[l]` stays causal (the Iverson is skipped in causality).
-private def rlL : AxisSpec := ⟨"l", 7401, .nat⟩
+private def rlL : AxisSpec := ⟨"l", 7401⟩
 private def recurIversonSched : ScheduledProgram :=
   { decls := [.iter rlL 3]
   , stmts := [.scan "S" [rlL]
@@ -1517,8 +1517,8 @@ private def recurIversonInputs : HashMap String DenseTensor :=
 -- leaving an EMPTY basis (width 0). Omitting `substitutePins` in predicate leaves (mutation 4) would
 -- leave a width-2 leaf against a size-0 iteration basis, which `checkAssign` rejects. The recurrence
 -- predicate `[iabs(r · c) ≥ 0]` keeps both context axes in the basis (no pins there).
-private def pcR : AxisSpec := ⟨"r", 7501, .nat⟩
-private def pcC : AxisSpec := ⟨"c", 7502, .nat⟩
+private def pcR : AxisSpec := ⟨"r", 7501⟩
+private def pcC : AxisSpec := ⟨"c", 7502⟩
 private def pinCtxSched : ScheduledProgram :=
   { decls := [.iter pcR 3, .iter pcC 3]
   , stmts := [.scan "dp" [pcR, pcC]
@@ -1884,7 +1884,7 @@ private def template3BoolCase (L : Nat) : ScanCase :=
 -- coordinate, so history `S = [5, 5, 0]` (l=0 keeps the first carry, l=1 drops the second). Omitting
 -- the oracle's Iverson substitution (mutation 1) would read `l = 0` always (`evalIdx` default 0),
 -- giving `[5, 5, 5]` — a three-way disagreement.
-private def orL : AxisSpec := ⟨"l", 7601, .nat⟩
+private def orL : AxisSpec := ⟨"l", 7601⟩
 private def oracleRecurIversonSched : ScheduledProgram :=
   { decls := [.iter orL 3]
   , stmts := [.scan "S" [orL]

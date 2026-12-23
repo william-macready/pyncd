@@ -6,15 +6,9 @@ import Std.Data.HashMap   -- `DeclEnv`, relocated here (see `buildDeclEnv` below
 
 namespace LeanNCD
 
-inductive AxisKind
-  | real
-  | nat
-  deriving DecidableEq, Repr, Lean.ToExpr, Inhabited
-
 structure AxisSpec where
   name : String
   uid  : UID
-  kind : AxisKind
   deriving DecidableEq, Repr, Lean.ToExpr, Inhabited
 
 /-- The element type written in an EXPLICIT `tensor <ty> A(…)` or `linear <ty> W(…)` declaration

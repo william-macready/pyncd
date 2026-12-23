@@ -82,8 +82,8 @@ re-run here through `prepareEvalPlan` end-to-end: a hand-built two-axis `Y[·] :
 `ScheduledProgram` (mirrors `CompileTest.lean`'s own hand-built-schedule convention), varied only in
 LHS slots and `Nonlin`. -/
 
-def axQ1 : AxisSpec := { name := "q", uid := 101, kind := .nat }
-def axS1 : AxisSpec := { name := "s", uid := 102, kind := .real }
+def axQ1 : AxisSpec := { name := "q", uid := 101 }
+def axS1 : AxisSpec := { name := "s", uid := 102 }
 
 def axiswiseSched (slots : List LHSSlot) (nonlin : Nonlin) : ScheduledProgram :=
   let stmt : Stmt := .assign "Y" slots

@@ -301,8 +301,8 @@ def f4Store (xs : List Float) : Array DenseTensor :=
 
 /-- The direct reference `evalScatter` on the same program (`Out[i+1] := agg(X[i,j])`). -/
 def f4Reference (agg : AggOp) (xs : List Float) : Option (Array Float) :=
-  let i : AxisSpec := { name := "i", uid := 1, kind := .real }
-  let j : AxisSpec := { name := "j", uid := 2, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 1 }
+  let j : AxisSpec := { name := "j", uid := 2 }
   let env : Std.HashMap String DenseTensor :=
     ({} : Std.HashMap String DenseTensor).insert "X" ⟨[3, 2], xs.toArray⟩
   let rhs : RHSExpr :=

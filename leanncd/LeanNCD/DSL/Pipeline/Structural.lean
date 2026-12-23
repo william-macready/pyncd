@@ -291,13 +291,12 @@ def iterDeclUids (decls : List Decl) : List UID :=
   decls.filterMap (fun d => match d with | .iter ax _ => some ax.uid | _ => none)
 
 /-- Reclassify one LHS slot: an `.affine (.shift a 1)` write becomes `.iterNext` iff `a` is
-    declared `iter` (setting its kind to `.nat` — `iter` carries no kind of its own, unlike
-    `axis`; this field does not decide admission). Otherwise: reject. Every other slot shape passes
-    through unchanged, including `.affine (.shift a n)` for any `n ≠ 1` (an ordinary shifted
-    write — never ambiguous, never touched). -/
+    declared `iter`; otherwise, reject the offset-1 shift.
+    Every other slot shape passes through unchanged, including `.affine (.shift a n)`
+    for any `n ≠ 1` (an ordinary shifted write). -/
 def reclassifyLHSSlot (iterUids : List UID) : LHSSlot → FreshM LHSSlot
   | .affine (.shift a 1) =>
-      if a.uid ∈ iterUids then return .iterNext { a with kind := .nat }
+      if a.uid ∈ iterUids then return .iterNext a
       else throw (CompileError.scanAxisNotIter a.name)
   | sl => return sl
 
@@ -562,7 +561,7 @@ def lowerConstSlots (slots : List LHSSlot) : FreshM (List LHSSlot × List Decl) 
     match sl with
     | .affine (.const n) =>
         let u ← freshNonZero
-        let ax : AxisSpec := ⟨"#const" ++ toString u, u, .nat⟩
+        let ax : AxisSpec := ⟨"#const" ++ toString u, u⟩
         out := out ++ [.affine (.affine n [(1, ax)])]
         ds := ds ++ [.axis ax (some 1)]
     | .free _ | .freeNorm _ | .iterAt .. | .iterNext _

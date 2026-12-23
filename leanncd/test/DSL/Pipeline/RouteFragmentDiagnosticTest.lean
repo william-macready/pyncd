@@ -72,7 +72,7 @@ namespace LeanNCD.RouteFragmentDiagnostic
 
 open Std
 
-private def ax (name : String) (kind := AxisKind.real) : AxisSpec := { name, uid := 0, kind }
+private def ax (name : String) : AxisSpec := { name, uid := 0 }
 
 private def read1 (name : String) (a : AxisSpec) : RHSExpr :=
   { body := { terms := [{ factors := [.read name [.axis a]] }] }, nonlin := .identity }

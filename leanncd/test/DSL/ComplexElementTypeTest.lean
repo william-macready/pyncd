@@ -197,7 +197,7 @@ with the complex rejection. -/
 namespace Table
 open Std Eval Eval.Plan
 
-private def i : AxisSpec := { name := "i", uid := 1, kind := .real }
+private def i : AxisSpec := { name := "i", uid := 1 }
 
 /-- What an entry did with a declaration list. -/
 inductive Obs
@@ -262,9 +262,9 @@ private def inputs : HashMap String DenseTensor :=
 private def sizes : HashMap UID Nat := ({} : HashMap UID Nat).insert 1 2
 
 -- `ScanTest.lean`'s S-B 1 scan, fully sized: `S[2*j, 0] := X[j]; S[o, l+1] := S[o, l]`.
-private def sj : AxisSpec := { name := "j", uid := 11, kind := .real }
-private def so : AxisSpec := { name := "o", uid := 12, kind := .real }
-private def sl : AxisSpec := { name := "l", uid := 19, kind := .nat }
+private def sj : AxisSpec := { name := "j", uid := 11 }
+private def so : AxisSpec := { name := "o", uid := 12 }
+private def sl : AxisSpec := { name := "l", uid := 19 }
 private def scanNode : ScanStmt :=
   .scan "S" [sl]
     [.scatter "S" [.affine (.scale 2 sj), .iterAt sl 0]

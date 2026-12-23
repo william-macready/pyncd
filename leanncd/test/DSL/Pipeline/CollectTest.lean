@@ -348,7 +348,7 @@ def c11 : TLProgram := tlprog!{
 #guard (slotsOf c11 "Y").map (·.any isFreeNormSlot) == some false
 
 -- C8 rejection: a source name already spells a generated name (programmatic only).
-private def ax : AxisSpec := { name := "i", uid := 1, kind := .nat }
+private def ax : AxisSpec := { name := "i", uid := 1 }
 private def copyStmt (dst src : String) : Stmt :=
   .assign dst [.free ax] { body := ⟨[⟨[.read src [.axis ax]]⟩]⟩, nonlin := .identity }
 private def c8 : ScheduledProgram :=

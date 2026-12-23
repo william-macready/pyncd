@@ -51,7 +51,7 @@ def interleave : TLProgram := tlprog!{
   S[2*i + 1] := B[i]
 }
 def overlap : TLProgram := { interleave with stmts := interleave.stmts.map fun
-  | .assign nm _ r => .assign nm [.affine (.scale 2 { name := "i", uid := 0, kind := .nat })] r
+  | .assign nm _ r => .assign nm [.affine (.scale 2 { name := "i", uid := 0 })] r
   | s => s }
 
 -- Donor: interleave; use the same stride for both writers and max/min annotations.
@@ -208,10 +208,10 @@ def routeError (p : TLProgram) : Option CompileError :=
 -- Donor: tropical; append an illegal max-plus to min-plus direct reader.
 def badCast : TLProgram := { tropical with
   decls := tropical.decls ++
-    [.typedTensor .f32 "R" [{ name := "k", uid := 0, kind := .nat }]]
+    [.typedTensor .f32 "R" [{ name := "k", uid := 0 }]]
   stmts := tropical.stmts ++
-    [.assign "R" [.free { name := "k", uid := 0, kind := .nat }]
-      { body := ⟨[⟨[.read "S" [.axis { name := "k", uid := 0, kind := .nat }]]⟩]⟩,
+    [.assign "R" [.free { name := "k", uid := 0 }]
+      { body := ⟨[⟨[.read "S" [.axis { name := "k", uid := 0 }]]⟩]⟩,
         nonlin := .identity, agg := .min }] }
 #guard sourceError badCast == some (.sortCastUnsupported "R" "S")
 
@@ -333,7 +333,7 @@ def predRun64 (p : TLProgram) (i : NamedDenseEnv) : Option NamedDenseEnv :=
 
 def closureUnsizedSource : Bool :=
   let e := some (ShapeError.unsizedScatterOutput
-    (.affine (.scale 2 { name := "i", uid := 1, kind := .nat })))
+    (.affine (.scale 2 { name := "i", uid := 1 })))
   refShape unsizedSource {} == e && planShape unsizedSource {} == e &&
     planShape32 unsizedSource {} == e
 run_cmd do
@@ -342,7 +342,7 @@ run_cmd do
 
 def closureUnsizedBasis : Bool :=
   let e := some (ShapeError.unsizedScatterOutput
-    (.free { name := "k", uid := 2, kind := .real }))
+    (.free { name := "k", uid := 2 }))
   refShape unsizedBasis {} == e && planShape unsizedBasis {} == e &&
     planShape32 unsizedBasis {} == e
 #guard closureUnsizedBasis
@@ -391,11 +391,11 @@ def withSecondPlacement (slot : LHSSlot) : TLProgram :=
     match s with
     | .assign nm _ r | .scatter nm _ r =>
         .scatter nm [if n == 1 then slot
-          else .affine (.scale 2 { name := "i", uid := 0, kind := .nat })] r }
+          else .affine (.scale 2 { name := "i", uid := 0 })] r }
 def offsetWriter : TLProgram :=
-  withSecondPlacement (.affine (.affine 2 [(1, { name := "i", uid := 0, kind := .nat })]))
+  withSecondPlacement (.affine (.affine 2 [(1, { name := "i", uid := 0 })]))
 def negativeWriter : TLProgram :=
-  withSecondPlacement (.affine (.affine 3 [(-1, { name := "i", uid := 0, kind := .nat })]))
+  withSecondPlacement (.affine (.affine 3 [(-1, { name := "i", uid := 0 })]))
 
 #guard sourceError offsetWriter == none
 #guard agree offsetWriter in64 in32 #[-5, 0, -9, -3] #[-5, 0, -9, -3]

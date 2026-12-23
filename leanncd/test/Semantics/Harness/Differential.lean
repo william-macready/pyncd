@@ -194,7 +194,7 @@ private def derivedShape (source : AdmittedSource) (st : AdmittedStatement sourc
     List Nat :=
   st.output.forms.map fun f =>
     if f.2.isEmpty then (f.1 + 1).toNat else
-    ((LHSSlot.affine (.affine f.1 (f.2.map fun (coef, u) => (coef, ⟨"", u, .nat⟩)))).outExtent
+    ((LHSSlot.affine (.affine f.1 (f.2.map fun (coef, u) => (coef, ⟨"", u⟩)))).outExtent
       (fun u => (source.source.context.axes.find? (·.uid == u)).map (·.extent))).getD 0
 
 /-- B5c + slice B (B-D3): production publishes the DECLARED shape for a single write whose destination

@@ -140,7 +140,7 @@ private def acceptedNonintegral : Bool :=
     | _, _, _, _ => false)
   | _, _ => false
 
-private def otherI : AxisSpec := ⟨"i", 99, .nat⟩
+private def otherI : AxisSpec := ⟨"i", 99⟩
 
 private def sameNameSnapshot : SourceSnapshot :=
   ⟨resolvedOf [.axis i (some 2), .axis otherI (some 2),

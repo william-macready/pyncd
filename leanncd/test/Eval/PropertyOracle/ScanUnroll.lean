@@ -91,8 +91,8 @@ def constIdx (σ : UID → Option Int) (e : IdxExpr) : Option Int :=
 
 -- TEST-THE-TESTER: substitution arithmetic, including the duplicate-coefficient case plan §4.4
 -- pins by hand (`7 + 2·5 + 4·5 = 37` over a residual basis `[v]`).
-private def sx : AxisSpec := ⟨"u", 901, .nat⟩
-private def sy : AxisSpec := ⟨"v", 902, .nat⟩
+private def sx : AxisSpec := ⟨"u", 901⟩
+private def sy : AxisSpec := ⟨"v", 902⟩
 private def pinX : UID → Option Int := fun u => if u == sx.uid then some 5 else none
 #guard constIdx pinX (.affine 7 [(2, sx), (-3, sy), (4, sx)]) == none
 #guard substIdx pinX (.affine 7 [(2, sx), (-3, sy), (4, sx)]) == IdxExpr.affine 37 [(-3, sy)]
@@ -282,7 +282,7 @@ non-advancing placement ({repr sl})"
     | none           => .error s!"{nm}: dimension {p} is out of range")
   let sliceExt ← sliceSlots.mapM (oracleSlotExtent sizes)
   let sliceAxes := slicePos.zipIdx.map (fun (_, k) =>
-    ({ name := s!"%slice_{nm}_{k}", uid := fresh + k, kind := .real } : AxisSpec))
+    ({ name := s!"%slice_{nm}_{k}", uid := fresh + k } : AxisSpec))
   pure { name := nm, rank := slots.length, advDim, slicePos, sliceSlots, sliceExt, sliceAxes }
 
 /-- All source axes named by declarations and statements, including RHS-only contraction axes. -/
@@ -1062,8 +1062,8 @@ run_cmd do
 /- A predicate state retaining `j` distinguishes scalar leaf declarations from correctly ranked
    ones. Its generated leaves assign over the synthetic state-slice axis, so each declaration must
    carry that same fresh AxisSpec while the scan coordinate `l` is eliminated into the leaf name. -/
-private def retainedPredL : AxisSpec := ⟨"l", 7701, .nat⟩
-private def retainedPredJ : AxisSpec := ⟨"j", 7702, .nat⟩
+private def retainedPredL : AxisSpec := ⟨"l", 7701⟩
+private def retainedPredJ : AxisSpec := ⟨"j", 7702⟩
 
 def retainedPredicateSched : ScheduledProgram :=
   { decls := [.iter retainedPredL 3, .axis retainedPredJ (some 2),
@@ -1122,11 +1122,11 @@ structure ScanScatterOracleCase where
   inputs   : HashMap String DenseTensor
   expected : DenseTensor
 
-private def sbJ : AxisSpec := ⟨"j", 8101, .real⟩
-private def sbK : AxisSpec := ⟨"k", 8106, .real⟩
-private def sbO : AxisSpec := ⟨"o", 8103, .real⟩
-private def sbP : AxisSpec := ⟨"p", 8104, .real⟩
-private def sbL : AxisSpec := ⟨"l", 8105, .nat⟩
+private def sbJ : AxisSpec := ⟨"j", 8101⟩
+private def sbK : AxisSpec := ⟨"k", 8106⟩
+private def sbO : AxisSpec := ⟨"o", 8103⟩
+private def sbP : AxisSpec := ⟨"p", 8104⟩
+private def sbL : AxisSpec := ⟨"l", 8105⟩
 
 private def sbSchedule (decls : List Decl) (sizes : HashMap UID Nat)
     (external : Finset String) (base recur : List Stmt) : ScheduledProgram :=

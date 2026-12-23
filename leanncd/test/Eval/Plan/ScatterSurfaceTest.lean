@@ -14,9 +14,9 @@ Inputs: `A[a] = [1,2,3,4]`, `B[b] = [1,10,100]`, as in `ScatterGeometryTest`.
 namespace LeanNCD.Eval.Plan.ScatterSurfaceTest
 open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan LeanNCD.Eval.Plan.B5NativeTest Std
 
-private def a : AxisSpec := ⟨"a", 90, .nat⟩
-private def b : AxisSpec := ⟨"b", 91, .nat⟩
-private def k : AxisSpec := ⟨"k", 92, .nat⟩
+private def a : AxisSpec := ⟨"a", 90⟩
+private def b : AxisSpec := ⟨"b", 91⟩
+private def k : AxisSpec := ⟨"k", 92⟩
 
 def convIn64 : NamedDenseEnv :=
   ({} : NamedDenseEnv).insert "A" ⟨[4], #[1, 2, 3, 4]⟩ |>.insert "B" ⟨[3], #[1, 10, 100]⟩

@@ -55,7 +55,7 @@ Read [contract details](AGENTS_REFERENCE.md) before changing any owner or its bo
 
 ### Declarations, sorts and slots
 
-- Axis identity is UID, never name. `AxisKind` has no extent; sizes come from axis/iter declarations.
+- Axis identity is UID, never name. Sizes come from axis/iter declarations; `: ℕ` and `: ℝ` mean the same thing.
 - Plain/untyped and undeclared real tensors default to binary32; spell every real external `f64` for reference
   execution. `predicate` selects algebra, not a carrier. Unused declarations do not constrain storage.
 - `complex64`/`complex128` are spelled but always rejected, used or unused, before storage classification.
@@ -88,7 +88,7 @@ Read [contract details](AGENTS_REFERENCE.md) before changing any owner or its bo
 - Rewrite eligible recurrence writer groups into scratch scatters plus one commit, in the state's sort.
   A lone shifted row stays native; linear, mixed-sort and source-free affine groups stay untouched.
 - `ScanNode.ofParts` re-derives node name/affinity. Semantic snapshot tests use `resolvedOf` for shared construction.
-- Scan axes require `iter l = N`; an `axis` kind is insufficient. Empty-base `∅` is legal only with an iterAt LHS;
+- Scan axes require `iter l = N`; an `axis` declaration is insufficient. Empty-base `∅` is legal only with an iterAt LHS;
   its identity comes from the state's sort, it contributes no size, and omission still fails `missingBaseCase`.
 - Causality uses net affine coefficients and the state's advancing dimensions, not surface syntax.
 - Scratch diagnostics use the recorded owner lookup, never a generated-name pattern. Keep exhaustive rename matches.

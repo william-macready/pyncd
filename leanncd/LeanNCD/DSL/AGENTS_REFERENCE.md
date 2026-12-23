@@ -6,7 +6,7 @@ fixture entry points needed when changing the DSL. They describe contracts, not 
 ## Declarations and storage
 
 `Stmt` is assign/scatter. `LHSSlot` is free/freeNorm/iterAt/iterNext/affine; `Nonlin` is identity,
-pointwise or axiswise with an optional mask. `AxisKind` is real/nat with no extent payload.
+pointwise or axiswise with an optional mask. `AxisSpec` carries a name and a UID.
 `Decl` includes tensor, typedTensor, predicate, linear, typedLinear, axis and iter.
 `TensorElementType` is f32/f64/complex64/complex128. `typedTensor` and `typedLinear` carry the element type;
 introducing a new element type does not require another declaration constructor.
@@ -34,7 +34,7 @@ The `tl_elem_type` category has `(behavior := symbol)` and `&"f32"`/`&"f64"`/com
 Preserve both: tensor/definition names may themselves be f64 or complex128.
 Update spelling/isComplex, storageConstraintOfDecl, Eval/Plan/Signature.dtypeOfDecl, Syntax and Elab together.
 Iteration axes require `iter l = N`; `axis l : ℕ = N` is not a scan declaration (`IterDeclTest`).
-`declaredAxisSizes` reads optional axis sizes and iter sizes, never kind.
+`declaredAxisSizes` reads optional axis sizes and iter sizes. Both `: ℕ` and `: ℝ` elaborate to the same axis declaration.
 
 ## Sorts and slot geometry
 

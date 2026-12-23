@@ -331,9 +331,9 @@ that shape and asserts physicalization is a verbatim copy whose routed OUTCOME (
 unchanged; `f9CoupledRoutable` re-orders `H` to `[r, c]` so the routed steps and wires themselves
 can be compared. -/
 
-private def f9AxR : AxisSpec := ⟨"r", 11, .nat⟩
-private def f9AxC : AxisSpec := ⟨"c", 12, .nat⟩
-private def f9AxJ : AxisSpec := ⟨"j", 13, .nat⟩
+private def f9AxR : AxisSpec := ⟨"r", 11⟩
+private def f9AxC : AxisSpec := ⟨"c", 12⟩
+private def f9AxJ : AxisSpec := ⟨"j", 13⟩
 
 private def f9Coupled : ScheduledProgram :=
   { decls := [.iter f9AxR 3, .iter f9AxC 3, .axis f9AxJ (some 2)]
@@ -412,7 +412,7 @@ every other source name. The generated private name must still be absent from th
 Hand-built (no surface syntax can produce a `#`-named tensor). -/
 
 private def f10LongHash : TLProgram :=
-  let i : AxisSpec := { name := "i", uid := 0, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 0 }
   { decls := [], stmts := [
       .assign "####" [.free i]
         { body := { terms := [{ factors := [.read "###" [.axis i]] }] },
@@ -436,7 +436,7 @@ Construction cloned from `test/DSL/Pipeline/LoweringTest.lean`'s "plain identity
 unchanged" fixture (`Y[i] := X[i]`). -/
 
 private def f11Identity : ScheduledProgram :=
-  let i : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 1 }
   { decls := []
   , stmts := [.plain (.assign "Y" [.free i]
       { body := { terms := [{ factors := [.read "X" [.axis i]] }] }, nonlin := .identity })]
@@ -469,7 +469,7 @@ this asserts at `physicalizeForRoute`, the checked constructor — which is exac
 `route` will delegate to in Task 2. Fixture 12 is Task 2's. -/
 
 private def f13ScatterLogical (nl : Nonlin) : ScheduledProgram :=
-  let i : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 1 }
   { decls := []
   , stmts := [.plain (.scatter "Out" [.affine (.scale 2 i)]
       { body := { terms := [{ factors := [.read "X" [.axis i]] }] }, nonlin := nl, agg := .sum })]
@@ -508,7 +508,7 @@ silently DROPPED and the program routed as if it had never been written. Unreach
 caller set §2.4 names. Asserted at **public `route`**, which is what a hand-builder actually calls. -/
 
 private def f14AffineAssign (slots : List LHSSlot) (nl : Nonlin) : ScheduledProgram :=
-  let i : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 1 }
   { decls := []
   , stmts := [.plain (.assign "Y" slots
       { body := { terms := [{ factors := [.read "X" [.axis i]] }] }, nonlin := nl, agg := .sum })]
@@ -516,7 +516,7 @@ private def f14AffineAssign (slots : List LHSSlot) (nl : Nonlin) : ScheduledProg
   , extNames := insert "X" (∅ : Finset String)
   , explicitSizes := ∅ }
 
-private def f14Axis : AxisSpec := { name := "i", uid := 1, kind := .real }
+private def f14Axis : AxisSpec := { name := "i", uid := 1 }
 /-- Affine trigger: `Y[i, 2*i]`. -/
 private def f14AffineSlots : List LHSSlot := [.free f14Axis, .affine (.scale 2 f14Axis)]
 /-- Diagonal trigger: `Y[i, i]` repeats the free-axis UID. -/
@@ -563,7 +563,7 @@ affine triggers of `slotsBecomeScatter`; this covers the `.freeNorm` trigger fou
 review (2026-08-27) and fixed here — `slotsBecomeScatter`'s `freeUID?` now counts `.freeNorm` too.
 Asserted at public `route`, mirroring fixture 14 exactly. -/
 
-private def f15Axis : AxisSpec := { name := "i", uid := 1, kind := .real }
+private def f15Axis : AxisSpec := { name := "i", uid := 1 }
 /-- FreeNorm-diagonal trigger: `Y[i, i.]` — the SAME axis, once plain once norm-marked. -/
 private def f15FreeNormDiagSlots : List LHSSlot := [.free f15Axis, .freeNorm f15Axis]
 
@@ -593,7 +593,7 @@ producer/consumer pair with mismatched read/write coordinates (see `RouteFragmen
 Closed here by rejecting instead, mirroring class 6. Asserted at public `route`, mirroring
 fixtures 14/15. -/
 
-private def f16Axis : AxisSpec := { name := "l", uid := 1, kind := .nat }
+private def f16Axis : AxisSpec := { name := "l", uid := 1 }
 /-- Base-case trigger: a pinned literal write `Y[2]`. -/
 private def f16IterAtSlots : List LHSSlot := [.iterAt f16Axis 2]
 /-- Recurrence trigger: a shifted write `Y[l+1]`. -/

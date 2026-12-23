@@ -18,9 +18,9 @@ open LeanNCD LeanNCD.PropertyOracle LeanNCD.OracleSorts
 
 namespace OracleSortRulesTest
 
-private def a : AxisSpec := ⟨"a", 1, .nat⟩
-private def b : AxisSpec := ⟨"b", 2, .nat⟩
-private def c : AxisSpec := ⟨"c", 3, .nat⟩
+private def a : AxisSpec := ⟨"a", 1⟩
+private def b : AxisSpec := ⟨"b", 2⟩
+private def c : AxisSpec := ⟨"c", 3⟩
 
 private def rhs (ag : AggOp) (nl : Nonlin) (terms : List (List Factor)) : RHSExpr :=
   ⟨⟨terms.map ProdTerm.mk⟩, nl, ag⟩
@@ -324,8 +324,8 @@ run_cmd assertNone "C3 hand rows" (rowsProblems c3Rows)
 
 /-! Supplemental rows use rank-correct declarations without expanding C1's writer product. -/
 
-private def matrixA : AxisSpec := { a with kind := .real }
-private def matrixB : AxisSpec := { b with kind := .real }
+private def matrixA : AxisSpec := a
+private def matrixB : AxisSpec := b
 
 private def matrixDecls (second : AxisSpec) : List Decl :=
   [.axis matrixA (some 4), .axis second (some 3),
@@ -446,7 +446,7 @@ private def concreteC1 : List (List Stmt) :=
 run_cmd assertNone "C1 SHAPED disagreements" <|
   (concreteC1.zipIdx.flatMap fun (ss, i) => shapedProblems s!"C1#{i}" c1Decls ss)
 
-private def k : AxisSpec := ⟨"k", 44, .nat⟩
+private def k : AxisSpec := ⟨"k", 44⟩
 private def extent8Decls : List Decl :=
   .axis k (some 8) :: hDecls.map (fun
     | .typedTensor t "Y" _ => .typedTensor t "Y" [k]

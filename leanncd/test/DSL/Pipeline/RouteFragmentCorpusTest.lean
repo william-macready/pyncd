@@ -94,14 +94,14 @@ structure CorpusCase where
   logical : ScheduledProgram
   collision : Bool
 
-def mkAxis (name : String) (uid : Nat) (kind := AxisKind.real) : AxisSpec :=
-  { name, uid, kind }
+def mkAxis (name : String) (uid : Nat) : AxisSpec :=
+  { name, uid }
 
 def i := mkAxis "i" 1
 def j := mkAxis "j" 2
 def k := mkAxis "k" 3
-def l := mkAxis "l" 4 .nat
-def m := mkAxis "m" 5 .nat
+def l := mkAxis "l" 4
+def m := mkAxis "m" 5
 
 def rhs (name : String) (idxs : List IdxExpr) (nonlin := Nonlin.identity) : RHSExpr :=
   { body := { terms := [{ factors := [.read name idxs] }] }, nonlin }

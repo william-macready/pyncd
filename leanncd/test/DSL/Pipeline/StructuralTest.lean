@@ -4,7 +4,7 @@ namespace LeanNCD
 -- matmul: Y[i,j] := W[i,k]·X[k,j].  After assignUIDs: no axis uid is 0, and the
 -- two `k` occurrences share one uid while i,j,k are pairwise distinct.
 run_cmd do
-  let ax (nm : String) : AxisSpec := { name := nm, uid := 0, kind := .real }
+  let ax (nm : String) : AxisSpec := { name := nm, uid := 0 }
   let p : TLProgram := { decls := [], stmts := [
     .assign "Y" [ .free (ax "i"), .free (ax "j") ]
       { body := { terms := [ { factors := [
@@ -21,7 +21,7 @@ run_cmd do
 
 -- matmul Y[i,j] := W[i,k]·X[k,j]: W,X are external inputs; Y is produced (not external).
 run_cmd do
-  let ax (nm : String) : AxisSpec := { name := nm, uid := 0, kind := .real }
+  let ax (nm : String) : AxisSpec := { name := nm, uid := 0 }
   let p : TLProgram := { decls := [], stmts := [
     .assign "Y" [ .free (ax "i"), .free (ax "j") ]
       { body := { terms := [ { factors := [
@@ -50,7 +50,7 @@ constructor. Three claims, matching the donor family: it lands in the `DeclEnv`;
 its RANK for read-arity purposes; and a second tensor-bearing declaration of the same name is a
 `duplicateTensorDecl` exactly as for `.tensor`. -/
 
-private def axF32 : AxisSpec := { name := "i", uid := 0, kind := .real }
+private def axF32 : AxisSpec := { name := "i", uid := 0 }
 
 -- lands in env
 run_cmd do
@@ -144,7 +144,7 @@ The same declaration-environment donor shape as the fixtures above, pushed one l
 its declarations are built into a `DeclEnv` through the shared `buildDeclEnv` and handed to
 `scheduleStorageKind` together with the schedule's statements. -/
 
-private def axS : AxisSpec := { name := "i", uid := 7, kind := .real }
+private def axS : AxisSpec := { name := "i", uid := 7 }
 
 private def readsOf (names : List String) : RHSExpr :=
   { body := { terms := [{ factors := names.map (fun nm => .read nm [.axis axS]) }] }
@@ -207,7 +207,7 @@ run_cmd do
 -- lowerArith
 -- Upsample: Out[2*i, 2*j] := X[i,j] — affine LHS ⇒ reclassified to Stmt.scatter, injective (no error).
 run_cmd do
-  let ax (nm : String) : AxisSpec := { name := nm, uid := 1, kind := .real }
+  let ax (nm : String) : AxisSpec := { name := nm, uid := 1 }
   let upsample : Stmt := .assign "Out"
     [ .affine (.scale 2 (ax "i")), .affine (.scale 2 (ax "j")) ]
     { body := { terms := [ { factors := [ .read "X" [ .axis (ax "i"), .axis (ax "j") ] ] } ] },
@@ -225,7 +225,7 @@ run_cmd do
 -- i/j must NOT share a uid, else the LHS `Y[i,j]` looks like a diagonal `Y[i,i]` write.)
 run_cmd do
   let ax (nm : String) : AxisSpec :=
-    { name := nm, uid := (if nm == "i" then 1 else if nm == "j" then 2 else 3), kind := .real }
+    { name := nm, uid := (if nm == "i" then 1 else if nm == "j" then 2 else 3) }
   let mm : Stmt := .assign "Y" [ .free (ax "i"), .free (ax "j") ]
     { body := { terms := [ { factors := [ .read "W" [.axis (ax "i"), .axis (ax "k")],
                                             .read "X" [.axis (ax "k"), .axis (ax "j")] ] } ] },
@@ -259,8 +259,8 @@ run_cmd do
 -- the next two pins): it stays as written, with no synthetic decl. Donor: the `.assign` fixture above
 -- plus an iteration slot.
 run_cmd do
-  let l : AxisSpec := { name := "l", uid := 4, kind := .nat }
-  let j : AxisSpec := { name := "j", uid := 5, kind := .nat }
+  let l : AxisSpec := { name := "l", uid := 4 }
+  let j : AxisSpec := { name := "j", uid := 5 }
   let st : Stmt := .assign "S" [ .iterAt l 0, .affine (.scale 2 j) ]
     { body := { terms := [ { factors := [ .read "X" [ .const 0 ] ] } ] }, nonlin := .identity }
   let rp : ResolvedProgram :=
@@ -277,7 +277,7 @@ run_cmd do
 -- `3 + 1·u` (`.affine 3 [(1, u)]`) and exactly one `.axis u (some 1)` is declared, with `u` the same axis
 -- in slot and decl. (Was `.error (.overlappingScatter "S")`.)
 run_cmd do
-  let l : AxisSpec := { name := "l", uid := 4, kind := .nat }
+  let l : AxisSpec := { name := "l", uid := 4 }
   let st : Stmt := .assign "S" [ .iterAt l 0, .affine (.const 3) ]
     { body := { terms := [ { factors := [ .read "X" [ .const 0 ] ] } ] }, nonlin := .identity }
   let rp : ResolvedProgram :=
@@ -293,7 +293,7 @@ run_cmd do
 
 -- The same for a HAND-BUILT `.scatter` (the `.scatter` arm of `lowerArith` calls `lowerConstSlots` too).
 run_cmd do
-  let l : AxisSpec := { name := "l", uid := 4, kind := .nat }
+  let l : AxisSpec := { name := "l", uid := 4 }
   let st : Stmt := .scatter "S" [ .iterAt l 0, .affine (.const 3) ]
     { body := { terms := [ { factors := [ .read "X" [ .const 0 ] ] } ] }, nonlin := .identity }
   let rp : ResolvedProgram :=
@@ -329,8 +329,8 @@ private def scanSurfaceConst : TLProgram :=
 -- Coupled scan: G and H both recur over `l` (uid 9) ⇒ ONE ScanStmt.scan whose recur list
 -- has BOTH G and H steps; each has a base case (no missingBaseCase).
 run_cmd do
-  let l : AxisSpec := { name := "l", uid := 9, kind := .nat }
-  let j : AxisSpec := { name := "j", uid := 1, kind := .real }
+  let l : AxisSpec := { name := "l", uid := 9 }
+  let j : AxisSpec := { name := "j", uid := 1 }
   let rhs (nm : String) : RHSExpr :=
     { body := { terms := [ { factors := [ .read nm [ .axis j, .axis l ] ] } ] }, nonlin := .pointwise .relu }
   let gBase : Stmt := .assign "G" [ .free j, .iterAt l 0 ] { body := { terms := [] }, nonlin := .identity }
@@ -350,7 +350,7 @@ run_cmd do
 
 -- A recurrence with no matching base case ⇒ missingBaseCase.
 run_cmd do
-  let l : AxisSpec := { name := "l", uid := 9, kind := .nat }
+  let l : AxisSpec := { name := "l", uid := 9 }
   let orphan : Stmt := .assign "S" [ .iterNext l ]
     { body := { terms := [ { factors := [ .read "S" [ .axis l ] ] } ] }, nonlin := .identity }
   let lp : LoweredProgram := { decls := [], stmts := [orphan], env := {}, extNames := ∅ }
@@ -677,8 +677,8 @@ private def postFreeSumCFed : TLProgram := tlprog!{ iter l = 3
 #guard layoutOf postFreeSumCFed == .ok ["scan base=[H] body=[Y, H]"]
 
 private def lowered (nonIter : String) : LoweredProgram :=
-  let l : AxisSpec := { name := "l", uid := 9, kind := .nat }
-  let j : AxisSpec := { name := "j", uid := 1, kind := .real }
+  let l : AxisSpec := { name := "l", uid := 9 }
+  let j : AxisSpec := { name := "j", uid := 1 }
   let rd (nm : String) (ix : List IdxExpr) : RHSExpr :=
     { body := { terms := [ { factors := [ .read nm ix ] } ] }, nonlin := .identity }
   { decls := [], env := {}, extNames := ∅, stmts := [
@@ -700,7 +700,7 @@ private def layoutOfLowered (lp : LoweredProgram) : Except CompileError (List St
 -- (a) `!stateNames.contains r`: a post statement `Z` reads `S`, which is both a scan state and has a
 -- non-iteration writer. Reading a state is not reading a per-step intermediate, so it is accepted.
 private def loweredStateReadByPost : LoweredProgram :=
-  let j : AxisSpec := { name := "j", uid := 1, kind := .real }
+  let j : AxisSpec := { name := "j", uid := 1 }
   let lp := lowered "S"
   { lp with stmts := lp.stmts ++ [
       .assign "Z" [ .free j ]
@@ -711,8 +711,8 @@ private def loweredStateReadByPost : LoweredProgram :=
 -- has a non-iteration writer, so it looks like a per-step intermediate of the first scan). Reading another
 -- scan's state is not reading a per-step intermediate, so it is accepted.
 private def loweredStateReadByOtherScan : LoweredProgram :=
-  let m : AxisSpec := { name := "m", uid := 10, kind := .nat }
-  let j : AxisSpec := { name := "j", uid := 1, kind := .real }
+  let m : AxisSpec := { name := "m", uid := 10 }
+  let j : AxisSpec := { name := "j", uid := 1 }
   let rd (nm : String) (ix : List IdxExpr) : RHSExpr :=
     { body := { terms := [ { factors := [ .read nm ix ] } ] }, nonlin := .identity }
   let lp := lowered "S"
@@ -724,7 +724,7 @@ private def loweredStateReadByOtherScan : LoweredProgram :=
   .ok ["scan base=[S] body=[S, S]", "scan base=[H] body=[H]"]
 -- checkReadRanks: declared tensor read with matching rank passes through.
 run_cmd do
-  let ax (nm : String) : AxisSpec := { name := nm, uid := 0, kind := .real }
+  let ax (nm : String) : AxisSpec := { name := nm, uid := 0 }
   let p : TLProgram := {
     decls := [.tensor "W" [ax "i", ax "k"]],
     stmts := [.assign "Y" [.free (ax "i")]
@@ -737,7 +737,7 @@ run_cmd do
 
 -- checkReadRanks: declared tensor read with wrong rank ⇒ rankMismatch.
 run_cmd do
-  let ax (nm : String) : AxisSpec := { name := nm, uid := 0, kind := .real }
+  let ax (nm : String) : AxisSpec := { name := nm, uid := 0 }
   let p : TLProgram := {
     decls := [.tensor "W" [ax "i", ax "k"]],   -- declared rank 2
     stmts := [.assign "Y" [.free (ax "i")]
@@ -752,8 +752,8 @@ run_cmd do
 -- Declared destinations use their raw syntactic LHS rank, not the published rank of an
 -- undeclared intermediate.
 run_cmd do
-  let i : AxisSpec := { name := "i", uid := 1, kind := .real }
-  let j : AxisSpec := { name := "j", uid := 2, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 1 }
+  let j : AxisSpec := { name := "j", uid := 2 }
   let rp : ResolvedProgram :=
     { decls := [.tensor "Y" [i, j]]
     , env := ({} : DeclEnv).insert "Y" (.tensor "Y" [i, j])
@@ -765,8 +765,8 @@ run_cmd do
   | .ok _ _ => throwError "expected declared destination under-rank rejection"
 
 run_cmd do
-  let i : AxisSpec := { name := "i", uid := 1, kind := .real }
-  let j : AxisSpec := { name := "j", uid := 2, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 1 }
+  let j : AxisSpec := { name := "j", uid := 2 }
   let rp : ResolvedProgram :=
     { decls := [.tensor "Y" [i]]
     , env := ({} : DeclEnv).insert "Y" (.tensor "Y" [i])
@@ -781,7 +781,7 @@ run_cmd do
 -- runs before `checkReadRanks`, so the duplicate declaration is reported and the (still present,
 -- still wrong) read rank is never reached — the distinguishing fixture for that order.
 run_cmd do
-  let ax (nm : String) : AxisSpec := { name := nm, uid := 0, kind := .real }
+  let ax (nm : String) : AxisSpec := { name := nm, uid := 0 }
   let p : TLProgram := {
     decls := [.tensor "W" [ax "i", ax "k"], .tensor "W" [ax "i", ax "k"]],   -- declared TWICE
     stmts := [.assign "Y" [.free (ax "i")]
@@ -795,7 +795,7 @@ run_cmd do
 
 -- checkReadRanks: external tensor with consistent read arity passes through.
 run_cmd do
-  let ax : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let ax : AxisSpec := { name := "i", uid := 1 }
   let readX n : Factor := .read "X" (List.replicate n (.axis ax))
   let mkStmt (nm : String) (n : Nat) : Stmt :=
     .assign nm [] { body := { terms := [{ factors := [readX n] }] }, nonlin := .identity }
@@ -808,7 +808,7 @@ run_cmd do
 
 -- checkReadRanks: external tensor with conflicting read arities ⇒ rankMismatch.
 run_cmd do
-  let ax : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let ax : AxisSpec := { name := "i", uid := 1 }
   let readX n : Factor := .read "X" (List.replicate n (.axis ax))
   let mkStmt (nm : String) (n : Nat) : Stmt :=
     .assign nm [] { body := { terms := [{ factors := [readX n] }] }, nonlin := .identity }
@@ -823,8 +823,8 @@ run_cmd do
 -- checkReadRanks: over-indexed read of a produced-but-undeclared intermediate ⇒ rankMismatch
 -- (Track A #1 guard: T produced rank 1, read at arity 2, no declaration to justify the higher rank).
 run_cmd do
-  let i : AxisSpec := { name := "i", uid := 0, kind := .real }
-  let k : AxisSpec := { name := "k", uid := 1, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 0 }
+  let k : AxisSpec := { name := "k", uid := 1 }
   let rp : ResolvedProgram := {
     decls := [], env := {}, extNames := insert "A" ∅,
     stmts := [
@@ -839,7 +839,7 @@ run_cmd do
 
 -- checkReadRanks: reading the produced intermediate at its produced rank passes.
 run_cmd do
-  let i : AxisSpec := { name := "i", uid := 0, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 0 }
   let rp : ResolvedProgram := {
     decls := [], env := {}, extNames := insert "A" ∅,
     stmts := [
@@ -855,9 +855,9 @@ run_cmd do
 -- the produced rank of an affine LHS is its slot count (e.g. Out[2*i,2*i] ⇒ 2), not its free-axis
 -- count (0). Regression for the guard's scatter-rank handling.
 run_cmd do
-  let i : AxisSpec := { name := "i", uid := 0, kind := .real }
-  let a : AxisSpec := { name := "a", uid := 2, kind := .real }
-  let b : AxisSpec := { name := "b", uid := 3, kind := .real }
+  let i : AxisSpec := { name := "i", uid := 0 }
+  let a : AxisSpec := { name := "a", uid := 2 }
+  let b : AxisSpec := { name := "b", uid := 3 }
   let rp : ResolvedProgram := {
     decls := [], env := {}, extNames := insert "X" ∅,
     stmts := [
@@ -871,7 +871,7 @@ run_cmd do
 
 -- checkDtypes: predicate tensor with non-identity nonlin ⇒ predicateNonlin.
 run_cmd do
-  let ax : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let ax : AxisSpec := { name := "i", uid := 1 }
   let s : Stmt := .assign "P" [.free ax]
     { body := { terms := [] }, nonlin := .pointwise .relu }  -- ← relu on a predicate
   let env : DeclEnv := ({} : Std.HashMap String Decl).insert "P" (.predicate "P" [ax])
@@ -883,7 +883,7 @@ run_cmd do
 
 -- checkDtypes: predicate tensor with identity nonlin passes through.
 run_cmd do
-  let ax : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let ax : AxisSpec := { name := "i", uid := 1 }
   let s : Stmt := .assign "P" [.free ax]
     { body := { terms := [] }, nonlin := .identity }
   let env : DeclEnv := ({} : Std.HashMap String Decl).insert "P" (.predicate "P" [ax])
@@ -897,7 +897,7 @@ run_cmd do
 -- diagnostic — the distinguishing fixture for that order (shared by `checkDtypes` and
 -- `prepareEvalPlan`'s direct-schedule check through `checkPredicateOutput`).
 run_cmd do
-  let ax : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let ax : AxisSpec := { name := "i", uid := 1 }
   let s : Stmt := .assign "P" [.free ax]
     { body := { terms := [] }, nonlin := .pointwise .relu, agg := .max }
   let env : DeclEnv := ({} : Std.HashMap String Decl).insert "P" (.predicate "P" [ax])
@@ -912,7 +912,7 @@ run_cmd do
 -- A max/min-annotated statement with a non-identity nonlinearity is `tropicalNonlin`.
 private def tropicalStmtResult (nm : String) (nl : Nonlin) (ag : AggOp) (pred : Bool := false) :
     Except CompileError Unit :=
-  let ax : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let ax : AxisSpec := { name := "i", uid := 1 }
   let s : Stmt := .assign nm [.free ax]
     { body := { terms := [{ factors := [.read "X" [.axis ax]] }] }, nonlin := nl, agg := ag }
   let env : DeclEnv :=
@@ -937,7 +937,7 @@ private def tropicalStmtResult (nm : String) (nl : Nonlin) (ag : AggOp) (pred : 
 -- The `TLProgram.compile` path reaches the same rule (a programmatic statement: `relu(maxreduce ..)`
 -- has no surface form).
 run_cmd do
-  let ax : AxisSpec := { name := "i", uid := 1, kind := .real }
+  let ax : AxisSpec := { name := "i", uid := 1 }
   let p : TLProgram :=
     { decls := [.tensor "M" [ax]]
     , stmts := [.assign "M" [.free ax]
@@ -1245,10 +1245,10 @@ run_cmd do
   | _, _ => throwError "nearest recurrence-bearing neighbour must compile"
 
 private def uidGuardScan : TLProgram :=
-  let j : AxisSpec := { name := "j", uid := 0, kind := .real }
-  let l : AxisSpec := { name := "l", uid := 0, kind := .nat }
-  let declaredOnly : AxisSpec := { name := "declOnly", uid := 0, kind := .real }
-  let iterOnly : AxisSpec := { name := "iterOnly", uid := 0, kind := .nat }
+  let j : AxisSpec := { name := "j", uid := 0 }
+  let l : AxisSpec := { name := "l", uid := 0 }
+  let declaredOnly : AxisSpec := { name := "declOnly", uid := 0 }
+  let iterOnly : AxisSpec := { name := "iterOnly", uid := 0 }
   let read (nm : String) (indices : List IdxExpr) : RHSExpr :=
     { body := { terms := [{ factors := [.read nm indices] }] }, nonlin := .identity }
   { decls := [.axis j (some 2), .iter l 3, .axis declaredOnly (some 4), .iter iterOnly 2,
@@ -1286,8 +1286,8 @@ run_cmd do
     | .error e _ => throwError s!"constant lowering failed: {repr e}"
     | .ok ([.affine (.affine 3 [(1, synthetic)])], [.axis declared (some 1)]) _ =>
       unless synthetic.uid != 0 do throwError "constant lowering minted UID 0"
-      unless synthetic == declared && synthetic.kind == .nat do
-        throwError "synthetic slot and sized declaration must share the same natural axis"
+      unless synthetic == declared do
+        throwError "synthetic slot and sized declaration must share the same axis"
     | .ok result _ => throwError s!"unexpected constant lowering result: {repr result}"
   let lowerAssigned : FreshM (List UID × List Decl) := do
     let rp ← uidGuardScan.toChecked
@@ -1318,7 +1318,7 @@ run_cmd do
 
 -- Concrete UID 0 is valid downstream; only front-end assignment and minting outputs are guarded.
 run_cmd do
-  let concreteAxis : AxisSpec := { name := "j", uid := 0, kind := .real }
+  let concreteAxis : AxisSpec := { name := "j", uid := 0 }
   let stmt : Stmt := .assign "Y" [.free concreteAxis]
     { body := { terms := [{ factors := [.read "X" [.axis concreteAxis]] }] }, nonlin := .identity }
   let sched : ScheduledProgram :=

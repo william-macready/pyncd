@@ -8,7 +8,7 @@ open SourceAdmissionFixtures
 
 namespace SourceDifferentialFixtures
 
-def j : AxisSpec := ⟨"j", 19, .nat⟩
+def j : AxisSpec := ⟨"j", 19⟩
 
 def matmul : SourceSnapshot :=
   ⟨resolvedOf [.axis i (some 2), .axis j (some 2), .axis k (some 3),

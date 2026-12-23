@@ -54,7 +54,7 @@ def explicitF64Sched (sched : ScheduledProgram) : ScheduledProgram :=
 -- accepted: an ordinary in-fragment scheduled program (`Y[i] := X[i]`)
 def acceptedSched : ScheduledProgram :=
   { decls := [.tensor "X" [], .tensor "Y" []]
-  , stmts := [.plain (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+  , stmts := [.plain (.assign "Y" [.free ⟨"i", 0⟩]
       { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })]
   , env := {}
   , extNames := {}
@@ -85,7 +85,7 @@ def acceptedSched : ScheduledProgram :=
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
         [.plain (.scatter "Out"
-          [.affine (.affine 0 [(1, ⟨"i", 0, .nat⟩), (1, ⟨"j", 1, .nat⟩)])]
+          [.affine (.affine 0 [(1, ⟨"i", 0⟩), (1, ⟨"j", 1⟩)])]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
 
 -- The same two-axis coefficient row spelled as a REPEATED single axis is not multi-axis at all:
@@ -94,7 +94,7 @@ def acceptedSched : ScheduledProgram :=
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
         [.plain (.scatter "Out"
-          [.affine (.affine 0 [(1, ⟨"i", 0, .nat⟩), (1, ⟨"i", 0, .nat⟩)])]
+          [.affine (.affine 0 [(1, ⟨"i", 0⟩), (1, ⟨"i", 0⟩)])]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
 
 -- A constant affine LHS slot (`Out[3]`) stays rejected: it is the ONE slot form whose
@@ -121,14 +121,14 @@ def acceptedSched : ScheduledProgram :=
 -- `.const` locator above. `ScatterCompileTest`'s S9 pins the same distinction end to end.
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.scatter "Out" [.affine (.scale 0 ⟨"i", 0, .nat⟩)]
+        [.plain (.scatter "Out" [.affine (.scale 0 ⟨"i", 0⟩)]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
 
 -- … and so is the general-affine spelling of the same thing, `Out[0*i + 5]`, whose coefficient list
 -- likewise normalises to empty but whose extent (`5`) both derivations agree on.
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.scatter "Out" [.affine (.affine 5 [(0, ⟨"i", 0, .nat⟩)])]
+        [.plain (.scatter "Out" [.affine (.affine 5 [(0, ⟨"i", 0⟩)])]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
 
 -- A non-identity nonlinearity on a scatter is `unsupportedNonlin` — the constructor's restored
@@ -136,7 +136,7 @@ def acceptedSched : ScheduledProgram :=
 -- silently; the reference evaluator's own `evalScatter` rejects it for the same reason.
 #guard errOf (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.scatter "Out" [.free ⟨"i", 0, .nat⟩]
+        [.plain (.scatter "Out" [.free ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }
           , nonlin := .pointwise .relu })] })
   == some (.unsupportedNonlin "Out: scatter nonlinearity")
@@ -146,15 +146,15 @@ def acceptedSched : ScheduledProgram :=
 -- remaining option clause, nonzero `fill`, is still refused (see the scan fixtures below).
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.scatter "Out" [.free ⟨"i", 0, .nat⟩]
+        [.plain (.scatter "Out" [.free ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
 
 /-! Scan-scatter capability: iteration slots plus S-A's single-axis affine forms are admitted in
 both block halves. Capability remains deliberately narrower than source syntax for constant and
 multi-axis affine slots and nonlinear scatters. -/
 
-def scanScatterAxis : AxisSpec := ⟨"l", 40, .nat⟩
-def scanScatterDataAxis : AxisSpec := ⟨"i", 41, .nat⟩
+def scanScatterAxis : AxisSpec := ⟨"l", 40⟩
+def scanScatterDataAxis : AxisSpec := ⟨"i", 41⟩
 
 def scanScatterStmt (nm : String) (slots : List LHSSlot) (rhs : RHSExpr :=
     { body := { terms := [{ factors := [.read "X" [.axis scanScatterDataAxis]] }] }
@@ -213,7 +213,7 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- that admitting it would strip.
 #guard errOf (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.affine (.axis ⟨"i", 0, .nat⟩)]
+        [.plain (.assign "Y" [.affine (.axis ⟨"i", 0⟩)]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
   == some (.scatterOrAffineLhs "Y: affine LHS slot")
 
@@ -224,20 +224,20 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- `unmarkedReductionAxis` fixture for the same program rejected one phase later).
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.freeNorm ⟨"i", 0, .nat⟩]
+        [.plain (.assign "Y" [.freeNorm ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
 
 -- unsupportedLhsSlot: iterAt
 #guard errOf (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.iterAt ⟨"i", 0, .nat⟩ 0]
+        [.plain (.assign "Y" [.iterAt ⟨"i", 0⟩ 0]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
   == some (.unsupportedLhsSlot "Y: iterAt i")
 
 -- unsupportedLhsSlot: iterNext
 #guard errOf (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.iterNext ⟨"i", 0, .nat⟩]
+        [.plain (.assign "Y" [.iterNext ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .identity })] })
   == some (.unsupportedLhsSlot "Y: iterNext i")
 
@@ -245,7 +245,7 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- an assignment (only a scatter's `checkNonlinScatter` rejects a non-identity one).
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+        [.plain (.assign "Y" [.free ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .pointwise .relu })] })
 
 -- `.axiswise` (mask `none`) at top level (Thread 4): structurally ADMITTED now, same as pointwise
@@ -253,7 +253,7 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- `lowerMaskPredicate` (it is no longer a compile-tier rejection).
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+        [.plain (.assign "Y" [.free ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }
           , nonlin := .axiswise .softmax none })] })
 
@@ -263,13 +263,13 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- is likewise admitted here and (Slice 5.3) lowered via `lowerMaskPredicate`, not rejected.
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.scan "s" [⟨"l", 5, .nat⟩] [] [.assign "Y" [.iterNext ⟨"l", 5, .nat⟩]
+        [.scan "s" [⟨"l", 5⟩] [] [.assign "Y" [.iterNext ⟨"l", 5⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }, nonlin := .pointwise .relu }]
           false] })
 
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.scan "s" [⟨"l", 5, .nat⟩] [] [.assign "Y" [.iterNext ⟨"l", 5, .nat⟩]
+        [.scan "s" [⟨"l", 5⟩] [] [.assign "Y" [.iterNext ⟨"l", 5⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }
           , nonlin := .axiswise .softmax none }]
           false] })
@@ -281,7 +281,7 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- fixtures in `DifferentialTest.lean` (pure-Iverson identity and the reduction-order cases).
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+        [.plain (.assign "Y" [.free ⟨"i", 0⟩]
           { body := { terms := [{ factors :=
               [.iverson (.rel .eq (.embed (.const 0)) (.embed (.const 0)))] }] }
           , nonlin := .identity })] })
@@ -291,20 +291,20 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- rejection.
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+        [.plain (.assign "Y" [.free ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.unaryFn .log "X" []] }] }, nonlin := .identity })] })
 
 -- unsupportedAgg: max/min are now ADMITTED (they compile to the tropical algebras) — preflight
 -- returns none, so these two donor programs become accepted-case fixtures rather than rejections.
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+        [.plain (.assign "Y" [.free ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }
           , nonlin := .identity, agg := .max })] })
 
 #guard isOk (capabilityPreflight
     { acceptedSched with stmts :=
-        [.plain (.assign "Y" [.free ⟨"i", 0, .nat⟩]
+        [.plain (.assign "Y" [.free ⟨"i", 0⟩]
           { body := { terms := [{ factors := [.read "X" []] }] }
           , nonlin := .identity, agg := .min })] })
 
@@ -335,17 +335,17 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- accepted: the strided `Out[2*i]` and the diagonal `Out[i, i]` (a `.scatter` with repeated free slots).
 #guard isOk (capabilityPreflight
     { acceptedSched with
-        decls := [.predicate "Out" [⟨"i", 0, .nat⟩]]
+        decls := [.predicate "Out" [⟨"i", 0⟩]]
       , stmts :=
-        [.plain (.scatter "Out" [.affine (.scale 2 ⟨"i", 0, .nat⟩)]
-          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0, .nat⟩]] }] }
+        [.plain (.scatter "Out" [.affine (.scale 2 ⟨"i", 0⟩)]
+          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0⟩]] }] }
           , nonlin := .identity })] })
 #guard isOk (capabilityPreflight
     { acceptedSched with
-        decls := [.predicate "Out" [⟨"i", 0, .nat⟩, ⟨"j", 1, .nat⟩]]
+        decls := [.predicate "Out" [⟨"i", 0⟩, ⟨"j", 1⟩]]
       , stmts :=
-        [.plain (.scatter "Out" [.free ⟨"i", 0, .nat⟩, .free ⟨"i", 0, .nat⟩]
-          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0, .nat⟩]] }] }
+        [.plain (.scatter "Out" [.free ⟨"i", 0⟩, .free ⟨"i", 0⟩]
+          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0⟩]] }] }
           , nonlin := .identity })] })
 
 -- unloweredScatterAssign: a scatter-shaped `.assign` (LHS `slotsBecomeScatter`) that reached
@@ -365,10 +365,10 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- lowered to `.scatter`, which is admitted).
 #guard errOf (capabilityPreflight
     { acceptedSched with
-        decls := [.predicate "Out" [⟨"i", 0, .nat⟩, ⟨"j", 1, .nat⟩]]
+        decls := [.predicate "Out" [⟨"i", 0⟩, ⟨"j", 1⟩]]
       , stmts :=
-        [.plain (.assign "Out" [.free ⟨"i", 0, .nat⟩, .free ⟨"i", 0, .nat⟩]
-          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0, .nat⟩]] }] }
+        [.plain (.assign "Out" [.free ⟨"i", 0⟩, .free ⟨"i", 0⟩]
+          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0⟩]] }] }
           , nonlin := .identity })] })
   == some (.unloweredScatterAssign "Out: scatter-shaped LHS reached as an unlowered assign")
 
@@ -377,10 +377,10 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- (checked `[1,2,2,0]` vs reference `[1,2,1,2]`); now it is refused at capability tier.
 #guard errOf (capabilityPreflight
     { acceptedSched with
-        decls := [.tensor "Out" [⟨"i", 0, .nat⟩, ⟨"j", 1, .nat⟩]]
+        decls := [.tensor "Out" [⟨"i", 0⟩, ⟨"j", 1⟩]]
       , stmts :=
-        [.plain (.assign "Out" [.free ⟨"i", 0, .nat⟩, .free ⟨"i", 0, .nat⟩]
-          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0, .nat⟩]] }] }
+        [.plain (.assign "Out" [.free ⟨"i", 0⟩, .free ⟨"i", 0⟩]
+          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0⟩]] }] }
           , nonlin := .identity })] })
   == some (.unloweredScatterAssign "Out: scatter-shaped LHS reached as an unlowered assign")
 
@@ -390,10 +390,10 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- and the reference agree on `[1, 1]`, and this fixture is the guard that keeps it accepted.
 #guard isOk (capabilityPreflight
     { acceptedSched with
-        decls := [.predicate "Out" [⟨"i", 0, .nat⟩]]
+        decls := [.predicate "Out" [⟨"i", 0⟩]]
       , stmts :=
-        [.plain (.assign "Out" [.free ⟨"i", 0, .nat⟩]
-          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0, .nat⟩]] }] }
+        [.plain (.assign "Out" [.free ⟨"i", 0⟩]
+          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0⟩]] }] }
           , nonlin := .identity })] })
 
 -- A scatter destination that is NOT `predicate`-declared (an ordinary tensor, or undeclared, both
@@ -401,10 +401,10 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- destination specifically, not every scatter. Pins the discrimination the classifier turns on.
 #guard isOk (capabilityPreflight
     { acceptedSched with
-        decls := [.tensor "Out" [⟨"i", 0, .nat⟩]]
+        decls := [.tensor "Out" [⟨"i", 0⟩]]
       , stmts :=
-        [.plain (.scatter "Out" [.affine (.scale 2 ⟨"i", 0, .nat⟩)]
-          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0, .nat⟩]] }] }
+        [.plain (.scatter "Out" [.affine (.scale 2 ⟨"i", 0⟩)]
+          { body := { terms := [{ factors := [.read "A" [.axis ⟨"i", 0⟩]] }] }
           , nonlin := .identity })] })
 
 
@@ -415,11 +415,11 @@ def scanScatterSched (base recur : List Stmt) (decls : List Decl := []) : Schedu
 -- does reject a COMPLEX element type; that is pinned in `test/DSL/ComplexElementTypeTest.lean`.)
 -- This guard pins only that preflight stays free of the real-type case.
 #guard isOk (capabilityPreflight
-    { acceptedSched with decls := [.typedTensor .f32 "Out" [⟨"i", 0, .nat⟩]] })
+    { acceptedSched with decls := [.typedTensor .f32 "Out" [⟨"i", 0⟩]] })
 #guard (CapabilityError.unsupportedDtype "unreachable") == CapabilityError.unsupportedDtype "unreachable"
 
 -- Example 1: identity copy `Y[i] := X[i]`, axis i : ℕ = 3.
-def axI1 : AxisSpec := { name := "i", uid := 1, kind := .nat }
+def axI1 : AxisSpec := { name := "i", uid := 1 }
 -- `X`/`Y` are written without a declaration; `explicitF64Sched` declares them `tensor f64`, since
 -- the `Float` signature below (`identitySig`) is binary64 and an undeclared name is binary32.
 def identitySched : ScheduledProgram :=
@@ -438,8 +438,8 @@ def identitySig : InputSignature := InputSignature.ofDenseInputs identityInputs
 -- contracted-axis case (A[i]'s row over basis [i,j] densifies to a zero column for j — proposal
 -- §7.4: "do not infer reduction axes from matrix coefficients," confirmed here: the zero column
 -- does not cause j to be dropped from the basis).
-def axI2 : AxisSpec := { name := "i", uid := 1, kind := .nat }
-def axJ2 : AxisSpec := { name := "j", uid := 2, kind := .nat }
+def axI2 : AxisSpec := { name := "i", uid := 1 }
+def axJ2 : AxisSpec := { name := "j", uid := 2 }
 def contractSched : ScheduledProgram :=
   explicitF64Sched
   { decls := [.axis axI2 (some 2), .axis axJ2 (some 3)]
@@ -497,9 +497,9 @@ def stepKind : PlanStep → String
 -- play — confirmed by reading `Gen.lean` directly), so this is the only coverage anywhere in the
 -- suite for reduction ORDER with more than one axis, and the only multi-dimensional-read (`A[i,j]`,
 -- two idx-expr rows in one factor) coverage in this file.
-def axI2b : AxisSpec := { name := "i", uid := 1, kind := .nat }
-def axJ2b : AxisSpec := { name := "j", uid := 2, kind := .nat }
-def axK2b : AxisSpec := { name := "k", uid := 3, kind := .nat }
+def axI2b : AxisSpec := { name := "i", uid := 1 }
+def axJ2b : AxisSpec := { name := "j", uid := 2 }
+def axK2b : AxisSpec := { name := "k", uid := 3 }
 def multiReductionSched : ScheduledProgram :=
   explicitF64Sched
   { decls := [.axis axI2b (some 2), .axis axJ2b (some 2), .axis axK2b (some 2)]
@@ -543,7 +543,7 @@ def multiReductionPrepared : Option PreparedPlan :=
   some #[#[0, 0, 1]]
 
 -- Example 3: repeated assignment `Y[i]:=A[i]; Y[i]:=B[i]; Z[i]:=Y[i]`, axis i : ℕ = 2.
-def axI3 : AxisSpec := { name := "i", uid := 1, kind := .nat }
+def axI3 : AxisSpec := { name := "i", uid := 1 }
 def repeatSchedRaw : ScheduledProgram :=
   { decls := [.axis axI3 (some 2)]
   , stmts :=
@@ -1081,7 +1081,7 @@ pinned by Fixtures 4.1 and 2.8); (c) top-level scatter is accepted as of F32-D (
 -- flips this exact donor to acceptance. This case
 -- declares its own `s : ℝ`, exactly as `NonlinCompileTest.axiswiseSched` does, and is otherwise the
 -- same one-read f32 identity assignment.
-def f32AxS : AxisSpec := { name := "s", uid := 1102, kind := .real }
+def f32AxS : AxisSpec := { name := "s", uid := 1102 }
 
 def f32AxiswiseProg : ScheduledProgram :=
   { decls := [ .axis f32AxS (some 3), .typedTensor .f32 "X" [f32AxS]
@@ -1252,7 +1252,7 @@ def f32ScatterMinFillProg : ScheduledProgram :=
 
 -- (d) scan: `ScanCompileTest.selfRecurSched`'s statement with binary32 declarations for its two
 -- externals and its state. The scan's representative name is `S`.
-def f32ScanAxL : AxisSpec := ⟨"l", 1, .nat⟩
+def f32ScanAxL : AxisSpec := ⟨"l", 1⟩
 
 def f32ScanProg : ScheduledProgram :=
   { decls := [ .iter f32ScanAxL 3, .typedTensor .f32 "S0" [], .typedTensor .f32 "X" [f32ScanAxL]
@@ -1326,7 +1326,7 @@ def f32ScanThenScatterProg : ScheduledProgram :=
 -- `T0`, `Xt`, axis `m`), first-rejection-wins at Step 0c. Since F32-C both scans are admitted and
 -- Step 0c is deleted, so this pair NO LONGER PINS SOURCE ORDER either: both orders reach Step B,
 -- which reports `T0`, the first-read external `f32ScanSig` lacks in either order.
-def f32ScanAxM : AxisSpec := ⟨"m", 7, .nat⟩
+def f32ScanAxM : AxisSpec := ⟨"m", 7⟩
 
 def f32TwoScanProg : ScheduledProgram :=
   { decls := f32ScanProg.decls ++
@@ -1410,7 +1410,7 @@ def f32MixedScatterReluProg : ScheduledProgram :=
 -- `PlanCompileCause.shape` through `prepareEvalPlan`: axis `i` never appears in any read, so shape
 -- inference succeeds vacuously (no read positions to fail on) but leaves `i` unsized;
 -- `resolveSizeOrFail` then fails on it while resolving the statement's output shape.
-def axUnsized : AxisSpec := { name := "i", uid := 1, kind := .nat }
+def axUnsized : AxisSpec := { name := "i", uid := 1 }
 
 def unsizedSched : ScheduledProgram :=
   { decls := [.axis axUnsized none]
@@ -1680,7 +1680,7 @@ private def warnProg : TLProgram := tlprog!{
 }
 private def warnInputs : HashMap String DenseTensor :=
   ({} : HashMap String DenseTensor).insert "X" ⟨[6], #[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]⟩
-def axUnsized2 : AxisSpec := { name := "k", uid := 1000, kind := .nat }
+def axUnsized2 : AxisSpec := { name := "k", uid := 1000 }
 
 -- statement 1 alone, for cross-check that the combined program's warnings didn't change.
 def warnBaselinePrepared : Option PreparedPlan := Id.run do
@@ -1726,8 +1726,8 @@ run_cmd do
 -- The attack needs an axis NO input shape can pin, or the disagreement would surface as an ordinary
 -- `sizeConflict` instead of silently winning: `Y[i] := X[j]` contracts over `j` (pinned by `X`'s own
 -- shape) and leaves `i` free on the LHS, where the declaration is its ONLY source of extent.
-def axICache : AxisSpec := { name := "i", uid := 1, kind := .nat }
-def axJCache : AxisSpec := { name := "j", uid := 2, kind := .nat }
+def axICache : AxisSpec := { name := "i", uid := 1 }
+def axJCache : AxisSpec := { name := "j", uid := 2 }
 
 def cacheSchedWith (cachedI : Nat) : ScheduledProgram :=
   explicitF64Sched
@@ -1800,7 +1800,7 @@ def cacheUnsizedSched : ScheduledProgram :=
 --
 -- Both fixtures use `Y[i] := A[i] + B[i]` with `A = B = [1, 1]`, where the two readings genuinely
 -- differ: real sum-product gives `2.0` per element, the Boolean `(∧, ∃)` reading gives `1.0`.
-def axIDup : AxisSpec := { name := "i", uid := 1, kind := .nat }
+def axIDup : AxisSpec := { name := "i", uid := 1 }
 
 def dupDeclStmts : List ScanStmt :=
   [ .plain (.assign "Y" [.free axIDup]
@@ -1829,7 +1829,7 @@ def axShadowSched : ScheduledProgram :=
   explicitF64Sched
   { dupDeclSched with
       decls := [ .axis axIDup (some 2)
-               , .axis { name := "Y", uid := 77, kind := .real } none
+               , .axis { name := "Y", uid := 77 } none
                , .predicate "Y" [axIDup] ] }
 
 run_cmd do
@@ -2030,8 +2030,8 @@ run_cmd do
 -- both halves carry the obligation and their ORDER is fixed. The donor is a Boolean scan:
 -- `predicate S(j, l)`, `S[j,0] := X[j]`, `S[j,l+1] := S[j,l] + A[j]` — where the readings again
 -- differ, the real one growing (1, 2, 3) and the Boolean one saturating (1, 1, 1).
-def axJScan : AxisSpec := { name := "j", uid := 11, kind := .nat }
-def axLScan : AxisSpec := { name := "l", uid := 12, kind := .nat }
+def axJScan : AxisSpec := { name := "j", uid := 11 }
+def axLScan : AxisSpec := { name := "l", uid := 12 }
 
 def scanBase (nl : Nonlin) (ag : AggOp) : Stmt :=
   .assign "S" [.free axJScan, .iterAt axLScan 0]
@@ -2128,8 +2128,8 @@ run_cmd do
 -- order: declarations, then read ranks, then predicate invariants, then statement order — the source
 -- pipeline's own `assignUIDs → resolveDecls → checkReadRanks → checkDtypes → … → schedule`.
 
-def axIRank : AxisSpec := { name := "i", uid := 21, kind := .nat }
-def axJRank : AxisSpec := { name := "j", uid := 22, kind := .nat }
+def axIRank : AxisSpec := { name := "i", uid := 21 }
+def axJRank : AxisSpec := { name := "j", uid := 22 }
 
 def rankInputs : HashMap String DenseTensor :=
   (({} : HashMap String DenseTensor).insert "X" (⟨[2], #[1.0, 1.0]⟩ : DenseTensor)).insert
@@ -2324,8 +2324,8 @@ run_cmd do
 -- Donor: `tensor A(j)`, `S[j,0] := A[j]`, `S[j,l+1] := S[j,l] + A[j]`, over `axis j = 2`,
 -- `iter l = 3`. Each half's read of `A` is what varies.
 
-def axJRankScan : AxisSpec := { name := "j", uid := 23, kind := .nat }
-def axLRankScan : AxisSpec := { name := "l", uid := 24, kind := .nat }
+def axJRankScan : AxisSpec := { name := "j", uid := 23 }
+def axLRankScan : AxisSpec := { name := "l", uid := 24 }
 
 def rankScanBase (readIdx : List IdxExpr) : Stmt :=
   .assign "S" [.free axJRankScan, .iterAt axLRankScan 0]
@@ -2426,7 +2426,7 @@ def plainNormSched (ax : AxisSpec) (slot : LHSSlot) (outDecl : Decl)
   , explicitSizes := ({} : HashMap UID Nat).insert ax.uid 2 }
 
 -- A real normalization axis is accepted and executable at both boundaries.
-def realNormAxis : AxisSpec := { name := "realNorm", uid := 36, kind := .real }
+def realNormAxis : AxisSpec := { name := "realNorm", uid := 36 }
 def validNormSched : ScheduledProgram :=
   plainNormSched realNormAxis (.freeNorm realNormAxis) (.typedTensor .f64 "Y" [realNormAxis])
     (.axiswise .softmax none)
@@ -2519,7 +2519,7 @@ run_cmd do
 -- (b) scan-state agreement. State `S` over (j, l): base writes `S[j,0]`, recurrence `S[j,l+1]`.
 -- `s3bBaseC ag` CONTRACTS `k` (non-neutral, sort = `ag`); `scanBase .identity ag` reads `X[j]` only
 -- (SORT-NEUTRAL: its `agg` is meaningless and the state adopts the recurrence's annotation).
-def axKScan : AxisSpec := { name := "k", uid := 13, kind := .nat }
+def axKScan : AxisSpec := { name := "k", uid := 13 }
 
 def s3bBaseC (ag : AggOp) : Stmt :=
   .assign "S" [.free axJScan, .iterAt axLScan 0]

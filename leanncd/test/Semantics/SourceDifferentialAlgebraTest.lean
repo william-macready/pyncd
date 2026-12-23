@@ -201,7 +201,7 @@ private def diagonalRows : List Oracle.Contribution :=
 
 -- This valid reference neighbor cannot be represented by the native name resolver.
 private def independentSlotNeighbor : SourceSnapshot :=
-  let other : AxisSpec := ⟨"i", 19, .nat⟩
+  let other : AxisSpec := ⟨"i", 19⟩
   ⟨resolvedOf [.axis i (some 2), .axis other (some 2),
       .typedTensor .f64 "A" [i, other], .typedTensor .f64 "Y" []]
     [.assign "Y" [] (rhs [[.read "A" [.axis i, .axis other]]])],
@@ -228,7 +228,7 @@ private def refusedIndependentNeighbor : Bool :=
         | .error (.sameNameDistinctUID first second),
             .unavailable (.identity (.sameNameDistinctUID legacyFirst legacySecond)),
             .unavailable (.identity (.sameNameDistinctUID checkedFirst checkedSecond)) =>
-          first == i && second == (⟨"i", 19, .nat⟩ : AxisSpec) &&
+          first == i && second == (⟨"i", 19⟩ : AxisSpec) &&
             legacyFirst == first && legacySecond == second &&
             checkedFirst == first && checkedSecond == second
         | _, _, _ => false

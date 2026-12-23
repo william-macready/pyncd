@@ -479,7 +479,7 @@ shape={repr shape} dataSize={dataSize}"
 -- as well as payload — a one-warning fixture would pass under any permutation. Cross-checked
 -- against the legacy evaluator producing the same list on the same inputs.
 
-def axWarn : AxisSpec := ⟨"l", 3201, .nat⟩
+def axWarn : AxisSpec := ⟨"l", 3201⟩
 
 /-- Public (unlike this file's other fixtures) because `DifferentialTest.lean`'s scan parity matrix
     reuses it: every scan fixture in `ScanCompileTest.lean` is warning-free, so without this one the
