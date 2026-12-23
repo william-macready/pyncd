@@ -90,12 +90,12 @@ inductive BlockStep
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- Every slot this step reads: `.assign` flattens its per-term factor reads, the two nonlinear
-    kinds read exactly one. Symmetric with `PlanStep.sourceSlots` (`EvalPlan.lean`) and provided
-    for the same reason — but note `checkPlanBlock` does NOT route through it, for the same reason
-    `checkPlan` does not for `.assign`: the forward-read check needs the original per-term/
+    kinds read exactly one. Symmetric with `PlanStep.sourceSlots` (`EvalPlan.lean`). Its caller is
+    `soleConsumerMask` (`Scan.lean`). `checkPlanBlock` does NOT route through it, for the same
+    reason `checkPlan` does not for `.assign`: the forward-read check needs the original per-term/
     per-factor indices to fill `invalidForwardRead`'s payload, and the nonlinear arms read their
-    single `sourceSlot` field directly. Retained as the symmetric half of the accessor pair; it has
-    no call site today. -/
+    single `sourceSlot` field directly.
+    -/
 def BlockStep.sourceSlots : BlockStep → Array TensorSlot
   | .assign a => a.terms.flatMap TermPlan.readSourceSlots
   | .pointwise p => #[p.sourceSlot]
