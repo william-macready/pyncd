@@ -238,9 +238,9 @@ run_cmd do
                 | _ => throwError "matmul assign should remain Stmt.assign"
   | .error e _ => throwError s!"errored: {repr e}"
 
--- A constant LHS coord is no longer refused (D5: the `overlappingScatter` guard is gone): it is
--- reclassified to a `Stmt.scatter` whose slot is the unit-axis placement `0 + 1·u`, and the synthetic
--- axis `u` (its name is display only, nothing reads it) is declared pinned to size 1. (Was: `.error (.overlappingScatter "Z")`.)
+-- A constant LHS coordinate lowers to a `Stmt.scatter` with unit-axis placement `0 + 1·u`.
+-- The synthetic axis `u` is declared with size 1.
+-- Its name is for display only.
 run_cmd do
   let collapse : Stmt := .assign "Z" [ .affine (.const 0) ]
     { body := { terms := [ { factors := [ .read "X" [ .const 0 ] ] } ] }, nonlin := .identity }
@@ -272,10 +272,10 @@ run_cmd do
       | s, d => throwError s!"scan-slot statement must keep its slots, got {repr s} / {repr d}"
   | .error e _ => throwError s!"errored: {repr e}"
 
--- F3-b stage 1: a scan statement that carries a RAW constant slot is lowered like a top-level one. Donor:
+-- A scan statement with a constant slot lowers like a top-level one. Donor:
 -- the top-level `collapse` pin above plus an iteration slot. The slot becomes the unit-axis placement
 -- `3 + 1·u` (`.affine 3 [(1, u)]`) and exactly one `.axis u (some 1)` is declared, with `u` the same axis
--- in slot and decl. (Was `.error (.overlappingScatter "S")`.)
+-- in the slot and declaration.
 run_cmd do
   let l : AxisSpec := { name := "l", uid := 4 }
   let st : Stmt := .assign "S" [ .iterAt l 0, .affine (.const 3) ]

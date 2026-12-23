@@ -114,8 +114,8 @@ private def fH6 := snap 6 [k] [.assign "Y" [.affine (.scale 2 a)] readX]
 private def fH9 := snap 9 [k] [.assign "Y" [.affine (.scale 2 a)] readX]
 private def fI1 := snapB 1 5 [k] [.assign "Y" [.affine (.const 3)] readW]
 private def fI2 := snap 5 [k] [.assign "Y" [.affine (.const 3)] readX]
-/-- `fE` (now parity) plus an independent constant-slot statement on `Z` that makes the legacy leg
-fail at COMPILATION (`overlappingScatter "Z"`). -/
+/-- `fE` plus an independent constant-slot statement on `Z`; both outputs agree across the four legs.
+    `Z` is declared larger than the constant slot's derived extent. -/
 private def fMask : SourceSnapshot :=
   let s := snap 8 [k] [.assign "Y" [.affine (.scale 2 a)] readXW,
     .assign "Z" [.affine (.const 3)] readX]
@@ -147,16 +147,16 @@ private def fMask : SourceSnapshot :=
 -- the declared shape like the oracle: parity, and no `scatterExtentOverridesDeclared` condition.
 #guard tag fH9 == "parity"
 #guard tag fH6 == "refused:writeOutOfRange"
--- Constant slots written by `.assign`: they used to fail compilation (`overlappingScatter`, the
--- `lowerArith` `.assign` arm's guard, deleted by slice A T3/D5: it predated S3a and the oracle and the
--- reference define the write). They now compile and run. Each destination is DECLARED larger than the
--- derived `n + 1` (5 vs 4; `fMask`'s `Z` 8 vs 4); before slice B the class was `known:extent` (the
--- oracle published the declared shape, both native legs the derived one: the B5c D2 residual, the same
--- class as `fFbig` for a multi-axis writer).
+-- `lowerArith` turns a constant `.assign` slot into a scatter placement over a size-1 axis.
+-- The oracle and reference both define the write.
+-- Each constant writer's destination is declared larger than the derived `n + 1`:
+-- 5 vs 4 for `fI1` and `fI2`, and 8 vs 4 for `fMask`'s `Z`.
+-- The same declared-extent rule applies to the multi-axis writer in `fFbig`.
+--
 -- The three programs are `fI1`, `fI2` and `fMask`.
--- Slice B (B-D3), observed: all three were `known:extent` and are now `parity`: a single constant writer
--- into an oversized declared destination is boxed, so production publishes the DECLARED shape like the
--- oracle (and `declaredShapeWins` predicts no condition).
+-- A single constant writer into an oversized declared destination is boxed.
+-- Production publishes the declared shape like the oracle, so all three fixtures have parity
+-- and `declaredShapeWins` predicts no condition.
 #guard tag fI1 == "parity"
 #guard tag fI2 == "parity"
 -- `fMask` (the independent constant-slot statement on `Z`): parity like `fI2`.
