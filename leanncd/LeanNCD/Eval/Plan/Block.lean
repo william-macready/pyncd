@@ -49,7 +49,7 @@ inductive CheckedLocalEvidence
     flattening it), and nonlinear-source provenance (`nonlinearSourceNotLocalAssignment` — a
     `.pointwise`/`.axiswise` step may read only a PRECEDING `.assign` step's destination, never a
     block input/capture and never another nonlinear step's result). The last three carry path
-    `[node ni]`. -/
+    `[node ni]`, attached by `checkStepGraph`. -/
 inductive BlockCause
   | wiring                (cause : PlanError)
   | duplicateOutputSlot   (slot : TensorSlot)
@@ -94,16 +94,23 @@ structure CheckedPlanBlock where private mk ::
     and `checkPlanBlock`'s near-identical loops (see this module's own `checkPlanBlock` and
     `EvalPlan.lean`'s `checkPlan`, both built on this). Every genuinely shared `PlanError`-shaped
     failure (slot range, input ordering, overwrite, duplicate destination, missing production) is
-    embedded through exactly one caller-supplied function, `liftWiring : Located PlanError → E`
+    embedded through exactly one caller-supplied function, `liftWiring : PlanError → K`
     (`checkStepGraph`'s own parameter, not a `WiringNode` field); what varies per call site and per
     node is the context obligation (`contextCheck`), which slots this node writes
     (`destinationSlots`), how its reads are validated against the current availability snapshot
-    (`sourceCheck`), and its own local checker's result (`localCheck`). -/
-structure WiringNode (E C : Type) where
-  contextCheck     : Except E Unit
+    (`sourceCheck`), and its own local checker's result (`localCheck`). The three callbacks fail
+    with a `Located K` whose path is relative to the node: they never name the node's own
+    position, which `checkStepGraph` prepends. -/
+structure WiringNode (K C : Type) where
+  contextCheck     : Except (Located K) Unit
   destinationSlots : Array TensorSlot
-  sourceCheck      : Array Bool → Except E Unit
-  localCheck       : Except E C
+  sourceCheck      : Array Bool → Except (Located K) Unit
+  localCheck       : Except (Located K) C
+
+/-- Place a failure of node `ni` under that node: the one construction of `Loc.node` in the plan
+    checkers. -/
+private def underNode {K α : Type} (ni : Nat) (r : Except (Located K) α) : Except (Located K) α :=
+  r.mapError (·.under (.node ni))
 
 /-- Shared availability/production-order wiring loop: validate `inputs` (in-range, unique, ordered),
     then for each node in sequence — context check, destination-availability check (every declared
@@ -117,105 +124,109 @@ structure WiringNode (E C : Type) where
     checker (a scan's `duplicateStateDestSlot`) reports a repeated destination before the graph
     does; a node past the first failure is never reached by the `for` loop.
 
-    The graph-level errors raised here carry their location in the path: `[node ni]` for a
-    destination fault at node `ni` (the later writer of a `duplicateDestination`, whose cause names
-    the first), `[]` for the input table and `missingProduction`. -/
-def checkStepGraph {E C : Type} (n : Nat) (inputs : Array TensorSlot)
-    (liftWiring : Located PlanError → E) (nodes : Array (WiringNode E C)) :
-    Except E (Array C) := do
+    This is the only place a node segment is attached: a failure of node `ni` — one of its four
+    callbacks, or a destination fault found here (the later writer of a `duplicateDestination`,
+    whose cause names the first) — leaves under `[node ni]` followed by the callback's own relative
+    path (`underNode`). The input table and `missingProduction` are not a node's: path `[]`. -/
+def checkStepGraph {K C : Type} (n : Nat) (inputs : Array TensorSlot)
+    (liftWiring : PlanError → K) (nodes : Array (WiringNode K C)) :
+    Except (Located K) (Array C) := do
   for h : i in [0 : inputs.size] do
     let s := inputs[i]
-    unless s < n do throw (liftWiring (.here (.slotOutOfRange s n)))
+    unless s < n do throw (.here (liftWiring (.slotOutOfRange s n)))
     if h2 : i + 1 < inputs.size then
       let s2 := inputs[i + 1]
-      if s == s2 then throw (liftWiring (.here (.duplicateInputSlot s)))
-      else if s2 < s then throw (liftWiring (.here (.inputSlotsNotOrdered i)))
+      if s == s2 then throw (.here (liftWiring (.duplicateInputSlot s)))
+      else if s2 < s then throw (.here (liftWiring (.inputSlotsNotOrdered i)))
   let mut available : Array Bool := Array.replicate n false
   let mut producedBy : Array (Option Nat) := Array.replicate n none
   for s in inputs do available := available.set! s true
   let mut checkedNodes : Array C := #[]
   for h : ni in [0 : nodes.size] do
     let node := nodes[ni]
-    node.contextCheck
+    underNode ni node.contextCheck
     for dest in node.destinationSlots do
       match available[dest]? with
-      | none => throw (liftWiring ⟨[.node ni], .slotOutOfRange dest n⟩)
+      | none => underNode ni (throw (.here (liftWiring (.slotOutOfRange dest n))))
       | some isAvail =>
           if isAvail then
             match producedBy[dest]?.join with
-            | none => throw (liftWiring ⟨[.node ni], .inputSlotOverwritten dest⟩)
+            | none => underNode ni (throw (.here (liftWiring (.inputSlotOverwritten dest))))
             | some firstNode =>
-                throw (liftWiring ⟨[.node ni], .duplicateDestination dest firstNode⟩)
-    node.sourceCheck available
-    let c ← node.localCheck
+                underNode ni
+                  (throw (.here (liftWiring (.duplicateDestination dest firstNode))))
+    underNode ni (node.sourceCheck available)
+    let c ← underNode ni node.localCheck
     for h : j in [0 : node.destinationSlots.size] do
       let dest := node.destinationSlots[j]
       if (node.destinationSlots.extract 0 j).contains dest then
-        throw (liftWiring ⟨[.node ni], .duplicateDestination dest ni⟩)
+        underNode ni (throw (.here (liftWiring (.duplicateDestination dest ni))))
     checkedNodes := checkedNodes.push c
     for dest in node.destinationSlots do
       available := available.set! dest true
       producedBy := producedBy.set! dest (some ni)
   for h : i in [0 : n] do
-    unless available[i]! do throw (liftWiring (.here (.missingProduction i)))
+    unless available[i]! do throw (.here (liftWiring (.missingProduction i)))
   return checkedNodes
 
 /-- What a checker supplies to `localNode`: the storage kind its local checkers run under, its
     signature table, the context rank an `.axiswise` step is checked against (`0` for the outer
-    graph, the block's context size inside a block), and how a located `PlanError` (wiring or an
-    assignment/scatter checker failure) and a located `NonlinPlanError` (a pointwise/axiswise
-    checker failure) embed into its own error type. `localNode` prepends the step's `node ni`
-    segment to every path it hands them. -/
-structure LocalCheckEnv (E : Type) where
+    graph, the block's context size inside a block), and how a `PlanError` (wiring or an
+    assignment/scatter checker failure) and a `NonlinPlanError` (a pointwise/axiswise checker
+    failure) embed into its own cause type `K`. The failures `localNode` raises are located
+    relative to the step: the node's own segment is `checkStepGraph`'s. -/
+structure LocalCheckEnv (K : Type) where
   kind        : LeanNCD.StorageKind
   sigs        : Array TensorSignature
   contextRank : Nat
-  liftWiring  : Located PlanError → E
-  liftNonlin  : Located NonlinPlanError → E
+  liftWiring  : PlanError → K
+  liftNonlin  : NonlinPlanError → K
 
-/-- Read availability for node `ni`, in `reads` order: a slot outside the `n`-slot table is
-    `slotOutOfRange` at `[node ni]`, a slot not yet available is `forwardRead` at the read's own
-    site (`ReadAt`): `[node ni, term t, factor f]` for an assignment/scatter factor, `[node ni]`
-    for a read that has no term/factor structure. -/
-def checkReadSites {E : Type} (liftWiring : Located PlanError → E) (n ni : Nat)
-    (available : Array Bool) (reads : Array ReadSite) : Except E Unit := do
+/-- Read availability, in `reads` order: a slot outside the `n`-slot table is `slotOutOfRange` at
+    `[]`, a slot not yet available is `forwardRead` at the read's own site (`ReadAt`):
+    `[term t, factor f]` for an assignment/scatter factor, `[]` for a read that has no term/factor
+    structure. The paths are relative to the reading node. -/
+def checkReadSites {K : Type} (liftWiring : PlanError → K) (n : Nat)
+    (available : Array Bool) (reads : Array ReadSite) : Except (Located K) Unit := do
   for r in reads do
     match available[r.slot]? with
-    | none => throw (liftWiring ⟨[.node ni], .slotOutOfRange r.slot n⟩)
+    | none => throw (.here (liftWiring (.slotOutOfRange r.slot n)))
     | some true => pure ()
     | some false =>
         match r.site with
-        | .factor t f => throw (liftWiring ⟨[.node ni, .term t, .factor f], .forwardRead r.slot⟩)
-        | .whole => throw (liftWiring ⟨[.node ni], .forwardRead r.slot⟩)
+        | .factor t f => throw ⟨[.term t, .factor f], liftWiring (.forwardRead r.slot)⟩
+        | .whole => throw (.here (liftWiring (.forwardRead r.slot)))
 
-/-- The `WiringNode` of one `BlockStep` at node `ni`, shared by `checkPlan` (`EvalPlan.lean`) and
+/-- The `WiringNode` of one `BlockStep`, shared by `checkPlan` (`EvalPlan.lean`) and
     `checkPlanBlockCore` below: the caller's `contextCheck`, the step's `destinationSlots`, read
     availability over `BlockStep.reads` (`checkReadSites`), and the step's own local checker under
-    `env`. The caller keeps what differs between the two graphs: the context rule it passes in, and
-    any extra source rule, which it adds by wrapping `sourceCheck`. -/
-def localNode {E : Type} (env : LocalCheckEnv E) (ni : Nat) (step : BlockStep)
-    (contextCheck : Except E Unit) : WiringNode E CheckedLocalEvidence :=
+    `env`. Its failures are located relative to the step (the checkers' own `Located PlanError`
+    path, or `[]` for a nonlinear checker's failure); `checkStepGraph` places them under the node.
+    The caller keeps what differs between the two graphs: the context rule it passes in, and any
+    extra source rule, which it adds by wrapping `sourceCheck`. -/
+def localNode {K : Type} (env : LocalCheckEnv K) (step : BlockStep)
+    (contextCheck : Except (Located K) Unit) : WiringNode K CheckedLocalEvidence :=
   { contextCheck
   , destinationSlots := step.destinationSlots
-  , sourceCheck := fun available => checkReadSites env.liftWiring env.sigs.size ni available step.reads
+  , sourceCheck := fun available => checkReadSites env.liftWiring env.sigs.size available step.reads
   , localCheck := match step with
       -- `checkScatterCore` runs the compute half through `checkAssignCore` under the destination's
       -- own extent, and returns `.scatter` evidence, never the compute half's `.assign` evidence.
       | .assign a =>
           match checkAssignCore env.kind env.sigs a none with
-          | .error e => throw (env.liftWiring (e.under (.node ni)))
+          | .error e => throw (e.map env.liftWiring)
           | .ok c => pure (.assign c)
       | .scatter s =>
           match checkScatterCore env.kind env.sigs s with
-          | .error e => throw (env.liftWiring (e.under (.node ni)))
+          | .error e => throw (e.map env.liftWiring)
           | .ok c => pure (.scatter c)
       | .pointwise p =>
           match checkPointwiseCore env.kind env.sigs p with
-          | .error e => throw (env.liftNonlin ⟨[.node ni], e⟩)
+          | .error e => throw (.here (env.liftNonlin e))
           | .ok c => pure (.pointwise c)
       | .axiswise a =>
           match checkAxiswiseCore env.kind env.sigs a env.contextRank with
-          | .error e => throw (env.liftNonlin ⟨[.node ni], e⟩)
+          | .error e => throw (.here (env.liftNonlin e))
           | .ok c => pure (.axiswise c) }
 
 /-- Validate one local block graph. Each step is a `localNode` under this block's own storage kind,
@@ -232,9 +243,10 @@ def localNode {E : Type} (env : LocalCheckEnv E) (ni : Nat) (step : BlockStep)
     `.assign` step in this same block — enforced by wrapping the node's `sourceCheck`, after the
     shared read-availability check and before the step's own local checker runs, against a snapshot
     taken before this node's destinations are marked produced (so a nonlinear step can never
-    source its own result). A nonlinear step's `forwardRead` is located at `[node ni]` alone, its
+    source its own result). A nonlinear step's `forwardRead` is located at the node alone, its
     `ReadSite` being `.whole` (`RawStep.lean`): these steps have no term/factor structure to point
-    into.
+    into. The block-level context and provenance obligations are likewise located at the node
+    alone: they are raised relative to the step, and `checkStepGraph` places them under `[node ni]`.
 
     **This obligation is one of FOUR guards that together keep assignment-only scan causality
     complete. Do not read it as sufficient on its own** — the conclusion "a nonlinear step can
@@ -299,18 +311,18 @@ def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
   unless (block.outputs.toList).Nodup do
     throw (.here (.duplicateOutputSlot
       ((firstDuplicateSlot block.outputs.toList).getD 0)))
-  let env : LocalCheckEnv (Located BlockCause) :=
+  let env : LocalCheckEnv BlockCause :=
     { kind, sigs := block.tensorSigs, contextRank := block.contextShape.size
-    , liftWiring := Located.map .wiring, liftNonlin := Located.map .nonlin }
-  let mut nodes : Array (WiringNode (Located BlockCause) CheckedLocalEvidence) := #[]
+    , liftWiring := .wiring, liftNonlin := .nonlin }
+  let mut nodes : Array (WiringNode BlockCause CheckedLocalEvidence) := #[]
   let mut precedingAssignmentDestinations : Array TensorSlot := #[]
   for h : ni in [0 : block.steps.size] do
     let step := block.steps[ni]
     let precedingAssignments := precedingAssignmentDestinations
-    let node := localNode env ni step (match step.contextShape? with
+    let node := localNode env step (match step.contextShape? with
       | some actual =>
           unless actual == block.contextShape do
-            throw ⟨[.node ni], .blockContextMismatch block.contextShape actual⟩
+            throw (.here (.blockContextMismatch block.contextShape actual))
       | none => pure ())
     -- Nonlinear-source provenance, after read availability and before the local check.
     nodes := nodes.push { node with sourceCheck := fun available => do
@@ -318,10 +330,10 @@ def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
       match step with
       | .pointwise p =>
           unless precedingAssignments.contains p.sourceSlot do
-            throw ⟨[.node ni], .nonlinearSourceNotLocalAssignment p.sourceSlot⟩
+            throw (.here (.nonlinearSourceNotLocalAssignment p.sourceSlot))
       | .axiswise a =>
           unless precedingAssignments.contains a.sourceSlot do
-            throw ⟨[.node ni], .nonlinearSourceNotLocalAssignment a.sourceSlot⟩
+            throw (.here (.nonlinearSourceNotLocalAssignment a.sourceSlot))
       | .assign _ | .scatter _ => pure () }
     match step with
     | .assign a => precedingAssignmentDestinations :=
@@ -329,7 +341,7 @@ def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
     -- A scratch scatter's destination is deliberately NOT a nonlinear source (conservative: the
     -- compiler never emits a nonlinearity over one; a scatter's own `Nonlin` is `.identity`).
     | .pointwise _ | .axiswise _ | .scatter _ => pure ()
-  let checkedNodes ← checkStepGraph n block.inputs (Located.map .wiring) nodes
+  let checkedNodes ← checkStepGraph n block.inputs .wiring nodes
   return CheckedPlanBlock.mk block checkedNodes kind
 
 /-- Check a block for the binary64 carrier. -/

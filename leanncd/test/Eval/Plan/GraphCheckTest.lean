@@ -518,7 +518,7 @@ node as both first and second writer.
 -/
 
 /-- One node with no context, read or local obligation, writing `dests`. -/
-def destsNode (dests : Array TensorSlot) : WiringNode (Located PlanError) Unit :=
+def destsNode (dests : Array TensorSlot) : WiringNode PlanError Unit :=
   { contextCheck := pure (), destinationSlots := dests, sourceCheck := fun _ => pure ()
   , localCheck := pure () }
 

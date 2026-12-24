@@ -140,18 +140,18 @@ def checkPlan (raw : RawEvalPlan) : Except (Located StepCause) CheckedEvalPlan :
     else storageKind
   -- The graph's own storage kind selects every local checker; a top-level node has no enclosing
   -- scan context, so an `.axiswise` step is checked at context rank `0`.
-  let env : LocalCheckEnv (Located StepCause) :=
+  let env : LocalCheckEnv StepCause :=
     { kind := storageKind, sigs := raw.tensorSigs, contextRank := 0
-    , liftWiring := Located.map .plan, liftNonlin := Located.map .nonlin }
-  let mut nodes : Array (WiringNode (Located StepCause) CheckedPlanStepEvidence) := #[]
+    , liftWiring := .plan, liftNonlin := .nonlin }
+  let mut nodes : Array (WiringNode StepCause CheckedPlanStepEvidence) := #[]
   for h : ni in [0 : raw.steps.size] do
     let step := raw.steps[ni]
     nodes := nodes.push <| match step with
       -- A step with a `contextShape` (`.assign`, and `.scatter` through its compute half) must have
       -- an empty one: the outer graph is evaluated at no runtime context coordinate.
       | .local s =>
-          let node := localNode env ni s (match s.contextShape? with
-            | some shape => unless shape == #[] do throw ⟨[.node ni], .plan .topLevelContextNotEmpty⟩
+          let node := localNode env s (match s.contextShape? with
+            | some shape => unless shape == #[] do throw (.here (.plan .topLevelContextNotEmpty))
             | none => pure ())
           { node with localCheck := CheckedPlanStepEvidence.local <$> node.localCheck }
       -- A scan owns its blocks' context; its outer reads are its external captures, at `.whole`.
@@ -159,11 +159,11 @@ def checkPlan (raw : RawEvalPlan) : Except (Located StepCause) CheckedEvalPlan :
           { contextCheck := pure ()
           , destinationSlots := step.destinationSlots
           , sourceCheck := fun available =>
-              checkReadSites (Located.map .plan) n ni available step.reads
+              checkReadSites StepCause.plan n available step.reads
           , localCheck := match checkScanCore storageKind raw.tensorSigs s with
-              | .error e => throw ⟨[.node ni], .scan e⟩
+              | .error e => throw (.here (.scan e))
               | .ok c => pure (.scan c) }
-  let checkedNodes ← checkStepGraph n raw.inputSlots (Located.map .plan) nodes
+  let checkedNodes ← checkStepGraph n raw.inputSlots StepCause.plan nodes
   return CheckedEvalPlan.mk raw checkedNodes storageKind
 
 /-- Execute a checked graph over positional Dense inputs of carrier `α` (`Float` is `runDensePlan`,
