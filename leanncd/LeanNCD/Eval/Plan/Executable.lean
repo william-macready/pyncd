@@ -186,9 +186,7 @@ inductive JaxSupportError
   | contextualAssignment   (nodeIndex : Nat) (contextShape : Array Nat)
   | sourceDType            (nodeIndex termIndex factorIndex : Nat) (dtype : ScalarDType)
   | unaryFactor            (nodeIndex termIndex factorIndex : Nat)
-  -- `cause`'s path is relative to the assignment (`[]`, `[term t]`, `[term t, factor f]`); the
-  -- outer step index is `nodeIndex`.
-  | invalidSignatureContext (nodeIndex : Nat) (cause : Located PlanError)
+  | invalidSignatureContext (nodeIndex : Nat) (cause : Located PlanError) -- path relative to the assignment
   -- A scan state whose cells start at an `initValue` the active profile does not admit: `.zero` is
   -- always admitted, and a tropical init only under the `.maxPlus` profile and its superset
   -- `.booleanReach` and only when some `TropicalDir` starts its states there (`TropicalDir.initValue`:
