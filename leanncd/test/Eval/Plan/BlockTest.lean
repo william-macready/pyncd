@@ -454,6 +454,93 @@ run_cmd do
       unless e == Located.mk [] (.wiring (PlanError.mixedStorageKinds 1 .f32 .f64)) do
         throwError s!"f32 fixture 19b: wrong error {repr e}"
 
+/-! ## One path per failing site, with indices that cannot coincide
+
+A path is `[node n]`, `[node n, term t]` or `[node n, term t, factor f]`. Each fixture below fails
+at node 3, term 1 or factor 2 of a four-node block with context `#[2]`, so a swapped, dropped or
+off-by-one segment differs from the right one. The legal neighbour of every fixture is `tallBlock`,
+which differs from it in the one field the fixture names. -/
+
+def blockErrOf (b : RawPlanBlock) : Option (Located BlockCause) :=
+  match checkPlanBlock b with
+  | .error e => some e
+  | .ok _ => none
+
+def tallSigs : Array TensorSignature := Array.replicate 5 { shape := #[4], dtype := .f64 }
+
+/-- Reads the last axis of slot `src`, whatever the context coordinate. -/
+def tallRead (src : TensorSlot) : ReadPlan :=
+  { sourceSlot := src, map := { coeffs := #[#[0, 1]], bias := #[0] }
+  , sourceShape := #[4], oobPolicy := .zeroPad }
+
+def tallTerm (reads : Array ReadPlan) : TermPlan :=
+  { iterationShape := #[2, 4], contextPos := #[0], outputPos := #[1], reductionPos := #[]
+  , factors := reads.map .read }
+
+def tallAssign (dest : TensorSlot) (terms : Array TermPlan) : AssignPlan :=
+  { contextShape := #[2], destinationSlot := dest, outputShape := #[4], terms := terms
+  , algebra := admittedAlgebra }
+
+/-- Term 0 reads slot 3; term 1 is a three-factor product whose last factor is `f2`. -/
+def tallTerms (f2 : ReadPlan) : Array TermPlan :=
+  #[tallTerm #[tallRead 3], tallTerm #[tallRead 3, tallRead 3, f2]]
+
+/-- The step at index 3: it writes slot 4 from slot 3, produced by the copy chain before it. -/
+def tallLast : AssignPlan := tallAssign 4 (tallTerms (tallRead 3))
+
+def tallBlockOf (last : AssignPlan) : RawPlanBlock :=
+  { contextShape := #[2], tensorSigs := tallSigs, inputs := #[0]
+  , steps := #[.assign (tallAssign 1 #[tallTerm #[tallRead 0]])
+              , .assign (tallAssign 2 #[tallTerm #[tallRead 1]])
+              , .assign (tallAssign 3 #[tallTerm #[tallRead 2]]), .assign last]
+  , outputs := #[4] }
+
+def tallBlock : RawPlanBlock := tallBlockOf tallLast
+
+def tallTerm1 : TermPlan := (tallTerms (tallRead 3))[1]!
+
+/-- `tallBlock` with its last step's second term replaced. -/
+def tallBlockTerm1 (t : TermPlan) : RawPlanBlock :=
+  tallBlockOf (tallAssign 4 #[tallTerm #[tallRead 3], t])
+
+#guard (blockErrOf tallBlock).isNone
+
+-- the table's inputs list slot 0 twice
+#guard blockErrOf { tallBlock with inputs := #[0, 0] }
+  == some (Located.mk [] (.wiring (.duplicateInputSlot 0)))
+
+-- node 3, term 1, factor 2: the third factor of the second term reads slot 4, its own destination
+#guard blockErrOf (tallBlockOf (tallAssign 4 (tallTerms (tallRead 4))))
+  == some (Located.mk [.node 3, .term 1, .factor 2] (.wiring (.forwardRead 4)))
+
+-- node 3, term 1, factor 2: a declared source shape that disagrees with the slot's signature
+#guard blockErrOf (tallBlockOf (tallAssign 4 (tallTerms { tallRead 3 with sourceShape := #[7] })))
+  == some (Located.mk [.node 3, .term 1, .factor 2] (.wiring (.sourceShapeMismatch #[7] #[4])))
+
+-- node 3, term 1: the term's positions no longer partition its iteration basis
+#guard blockErrOf (tallBlockTerm1 { tallTerm1 with outputPos := #[] })
+  == some (Located.mk [.node 3, .term 1] (.wiring .positionsNotPartition))
+
+-- node 3, term 1: the term's output projection disagrees with the declared output shape
+#guard blockErrOf (tallBlockTerm1 { tallTerm1 with iterationShape := #[2, 5] })
+  == some (Located.mk [.node 3, .term 1] (.wiring (.outputProjectionMismatch #[5] #[4])))
+
+-- node 3, term 1: the term's context projection disagrees with the declared context
+#guard blockErrOf (tallBlockTerm1 { tallTerm1 with iterationShape := #[3, 4] })
+  == some (Located.mk [.node 3, .term 1] (.wiring (.contextProjectionMismatch #[3] #[2])))
+
+-- node 3: the step's context differs from the block's
+#guard blockErrOf (tallBlockOf { tallLast with contextShape := #[3] })
+  == some (Located.mk [.node 3] (.blockContextMismatch #[2] #[3]))
+
+-- node 3: the destination is an input slot
+#guard blockErrOf (tallBlockOf (tallAssign 0 (tallTerms (tallRead 3))))
+  == some (Located.mk [.node 3] (.wiring (.inputSlotOverwritten 0)))
+
+-- node 3 is the later writer of slot 2, node 1 the first: the path carries the second, the cause the first
+#guard blockErrOf (tallBlockOf (tallAssign 2 (tallTerms (tallRead 3))))
+  == some (Located.mk [.node 3] (.wiring (.duplicateDestination 2 1)))
+
 end LeanNCD.Eval.Plan.BlockTest
 
 /-! `checkTensorFits`, the one tensor-vs-signature check the five positional entry points share:

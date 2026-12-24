@@ -60,6 +60,23 @@ def upScatter : ScatterPlan :=
 
 #guard upScatter.destShape == #[6]
 
+/- A scatter's compute half reports its term and factor relative to the checker, as `checkAssign`
+   does. `upScatter` with a second term of three reads: the third read's declared source shape is
+   wrong, so the path is term 1, factor 2; the neighbour with the right shape is accepted. -/
+def threeReadTerm (shape : Array Nat) : TermPlan :=
+  { (upCompute.terms[0]!) with factors :=
+      #[upCompute.terms[0]!.factors[0]!, upCompute.terms[0]!.factors[0]!
+       , .read { sourceSlot := 0, map := { coeffs := #[#[1]], bias := #[0] }
+               , sourceShape := shape, oobPolicy := .zeroPad }] }
+
+def threeReadScatter (shape : Array Nat) : ScatterPlan :=
+  { upScatter with compute := { upCompute with
+      terms := #[upCompute.terms[0]!, threeReadTerm shape] } }
+
+#guard isOk (checkScatter upSigs (threeReadScatter #[3]))
+#guard errOf (checkScatter upSigs (threeReadScatter #[7]))
+  == some (Located.mk [.term 1, .factor 2] (.sourceShapeMismatch #[7] #[3]))
+
 /-! ## `Out[2*i+1] := X[i]` — a stride-aligned nonzero placement bias (extent 6) -/
 
 def offsetSigs : Array TensorSignature :=

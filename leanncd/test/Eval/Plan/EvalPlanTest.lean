@@ -116,6 +116,65 @@ def captureForwardReadPlan : RawEvalPlan := { outerPlan with inputSlots := #[0] 
 
 #guard errOf (checkPlan captureForwardReadPlan) == some (Located.mk [.node 0] (.plan (.forwardRead 1)))
 
+/-! ## A block failure inside a scan keeps both paths
+
+A scan at outer node 2 whose step (or base) block fails at its inner node 1: the outer path is
+`[node 2]` and the scan cause carries the inner `Located` path `[node 1]`, so neither index can
+stand in for the other. The block's node 0 is a legal assignment; node 1 writes the slot node 0
+already wrote in the failing variant, and a fresh slot in the legal neighbour. -/
+
+def embedSigs : Array TensorSignature :=
+  outerSigs ++ #[{ shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 }]
+
+/-- Copies the input `X` (slot 1) into `dest`. -/
+def embedPre (dest : TensorSlot) : AssignPlan :=
+  { yAssign with destinationSlot := dest, terms :=
+      #[{ yAssign.terms[0]! with factors := #[.read { readS with sourceSlot := 1 }] }] }
+
+def embedPlan (scan : RawScanPlan) : RawEvalPlan :=
+  { tensorSigs := embedSigs, inputSlots := #[0, 1]
+  , steps := #[.local (.assign (embedPre 3)), .local (.assign (embedPre 4)), .scan scan] }
+
+/-- `linearScan`'s step block with one more assignment in front: it writes `firstDest`, a scalar
+    scratch slot (3) or, to collide with node 1, the output slot (2). -/
+def embedStepBlock (firstDest : TensorSlot) : RawPlanBlock :=
+  { stepBlock with
+    tensorSigs := stepBlock.tensorSigs.push { shape := #[], dtype := .f64 }
+  , steps := #[.assign { stepAssign with destinationSlot := firstDest, terms := #[termX] }
+              , .assign stepAssign] }
+
+/-- `linearScan`'s base block with two scalar copies of its input: slots 1 and `secondDest`. -/
+def embedBaseBlock (secondDest : TensorSlot) : RawPlanBlock :=
+  let copy (dest : TensorSlot) : AssignPlan :=
+    { contextShape := #[], destinationSlot := dest, outputShape := #[]
+    , terms := #[{ iterationShape := #[], contextPos := #[], outputPos := #[], reductionPos := #[]
+                 , factors := #[.read { sourceSlot := 0, map := { coeffs := #[], bias := #[] }
+                                      , sourceShape := #[], oobPolicy := .zeroPad }] }]
+    , algebra := admittedAlgebra }
+  { baseBlock with
+    tensorSigs := #[{ shape := #[], dtype := .f64 }, { shape := #[], dtype := .f64 }
+                   , { shape := #[], dtype := .f64 }]
+  , steps := #[.assign (copy 1), .assign (copy secondDest)] }
+
+-- legal neighbours: the scratch slot, and a fresh base slot
+#guard isOk (checkPlan (embedPlan { linearScan with stepBlock := embedStepBlock 3 }))
+#guard isOk (checkPlan (embedPlan { linearScan with baseBlock := embedBaseBlock 2 }))
+
+#guard errOf (checkPlan (embedPlan { linearScan with stepBlock := embedStepBlock 2 }))
+  == some (Located.mk [.node 2]
+      (.scan (.stepBlockError (Located.mk [.node 1] (.wiring (.duplicateDestination 2 0))))))
+
+#guard errOf (checkPlan (embedPlan { linearScan with baseBlock := embedBaseBlock 1 }))
+  == some (Located.mk [.node 2]
+      (.scan (.baseBlockError (Located.mk [.node 1] (.wiring (.duplicateDestination 1 0))))))
+
+/-! ## A scan failure at an outer node past the first
+
+`scanFailPlan`'s scan after two assignments: the path is `[node 2]`. -/
+
+#guard errOf (checkPlan (embedPlan { linearScan with historyExtents := #[0] }))
+  == some (Located.mk [.node 2] (.scan (.zeroExtent 0)))
+
 /-! ## Fix-wave addition: a `.assign` step's bad forward read at term index ≥ 1
 
 A flat slot list would lose the per-term/per-factor locators that `PlanStep.reads` keeps, and every

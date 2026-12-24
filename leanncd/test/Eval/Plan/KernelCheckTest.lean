@@ -195,6 +195,40 @@ def badWidthPred : PosBoolExpr :=
       factors := #[.iverson truePred2, .read { readA with sourceShape := #[7] }] }] })
   == some (Located.mk [.term 0, .factor 1] (.sourceShapeMismatch #[7] #[4]))
 
+/-! ## Paths relative to the checker: term and factor indices that cannot coincide
+
+`checkAssign` reports `[term t]` or `[term t, factor f]`, never a node. Each fixture fails at term 1
+or 2 and factor 1 or 2; the legal neighbour `threeTermPlan` is `goodPlan`'s term repeated three times
+with a third factor on terms 1 and 2. -/
+
+def threeTermPlan : AssignPlan :=
+  let t0 := goodPlan.terms[0]!
+  { goodPlan with terms := #[t0, { t0 with factors := #[.read readA, .read readB, .read readA] }
+                            , { t0 with factors := #[.read readA, .read readB, .read readA] }] }
+
+#guard isOk (checkAssign sigs threeTermPlan)
+
+-- two coefficient rows, for a rank-1 source
+def twoRowMap : AffineMap := { coeffs := #[#[0, 1], #[0, 1]], bias := #[0] }
+
+-- term 1, factor 2: the third factor's declared source shape disagrees with the signature table
+#guard errOf (checkAssign sigs
+  { threeTermPlan with terms := threeTermPlan.terms.modify 1 fun t =>
+      { t with factors := t.factors.set! 2 (.read { readA with sourceShape := #[7] }) } })
+  == some (Located.mk [.term 1, .factor 2] (.sourceShapeMismatch #[7] #[4]))
+
+-- term 2, factor 1: the second factor's affine map has too many rows for its rank-1 source
+#guard errOf (checkAssign sigs
+  { threeTermPlan with terms := threeTermPlan.terms.modify 2 fun t =>
+      { t with factors := t.factors.set! 1 (.read { readB with map := twoRowMap }) } })
+  == some (Located.mk [.term 2, .factor 1] (.affineRankMismatch 1 2))
+
+-- term 2: the term's output projection disagrees with the declared output shape
+#guard errOf (checkAssign sigs
+  { threeTermPlan with terms := threeTermPlan.terms.modify 2 fun t =>
+      { t with iterationShape := #[5, 3] } })
+  == some (Located.mk [.term 2] (.outputProjectionMismatch #[5] #[4]))
+
 /-! ## Task 4.2: Boolean destinations, mixed source dtypes, and `f32` still rejected
 
 `goodPlan` unchanged except for the one field each fixture names. `sigs` is

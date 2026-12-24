@@ -529,4 +529,94 @@ def destsNode (dests : Array TensorSlot) : WiringNode PlanError Unit :=
 -- Legal neighbour: the same node listing two distinct slots of a two-slot table is accepted.
 #guard isOk (checkStepGraph 2 #[] id #[destsNode #[0, 1]])
 
+/-!
+## One path per failing site, with indices that cannot coincide
+
+A path is `[node n]`, `[node n, term t]` or `[node n, term t, factor f]`. Each fixture below fails
+at node 3, term 1 or factor 2 of a four-node graph, so a swapped, dropped or off-by-one segment
+differs from the right one. The legal neighbour of every fixture is `gPlan`, which differs from it
+in the one field the fixture names.
+-/
+
+def gSigs : Array TensorSignature := Array.replicate 5 { shape := #[2], dtype := .f64 }
+
+/-- One single-read term over a two-element iteration domain. -/
+def gTerm (reads : Array ReadPlan) : TermPlan :=
+  { iterationShape := #[2], contextPos := #[], outputPos := #[0], reductionPos := #[]
+  , factors := reads.map .read }
+
+def gAssign (dest : TensorSlot) (terms : Array TermPlan) : AssignPlan :=
+  { contextShape := #[], destinationSlot := dest, outputShape := #[2], terms := terms
+  , algebra := admittedAlgebra }
+
+/-- Term 0 reads slot 3; term 1 is a three-factor product whose last factor is `f2`. -/
+def gLastTerms (f2 : ReadPlan) : Array TermPlan :=
+  #[gTerm #[idRead 3], gTerm #[idRead 3, idRead 3, f2]]
+
+/-- The step at index 3: it writes slot 4 from slot 3, produced by the identity chain before it. -/
+def gLast : AssignPlan := gAssign 4 (gLastTerms (idRead 3))
+
+def gPlanOf (last : PlanStep) : RawEvalPlan :=
+  { tensorSigs := gSigs, inputSlots := #[0]
+  , steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 1))
+              , .local (.assign (idNode 3 2)), last] }
+
+def gPlan : RawEvalPlan := gPlanOf (.local (.assign gLast))
+
+#guard isOk (checkPlan gPlan)
+
+def gTerm1 : TermPlan := (gLastTerms (idRead 3))[1]!
+
+/-- `gPlan` with its last step's second term replaced. -/
+def gPlanTerm1 (t : TermPlan) : RawEvalPlan :=
+  gPlanOf (.local (.assign (gAssign 4 #[gTerm #[idRead 3], t])))
+
+-- node 3, term 1, factor 2: the third factor of the second term reads slot 4, its own destination
+#guard errOf (checkPlan (gPlanOf (.local (.assign (gAssign 4 (gLastTerms (idRead 4)))))))
+  == some (Located.mk [.node 3, .term 1, .factor 2] (.plan (.forwardRead 4)))
+
+-- the same forward read through a scatter's compute half
+#guard errOf (checkPlan (gPlanOf (.local (.scatter
+    { compute := gAssign 4 (gLastTerms (idRead 4)), destShape := #[2]
+    , outCoeffs := #[#[1]], outBias := #[0] }))))
+  == some (Located.mk [.node 3, .term 1, .factor 2] (.plan (.forwardRead 4)))
+
+-- legal neighbour: the scatter reading slot 3
+#guard isOk (checkPlan (gPlanOf (.local (.scatter
+    { compute := gLast, destShape := #[2], outCoeffs := #[#[1]], outBias := #[0] }))))
+
+-- node 3, term 1, factor 2: a declared source shape that disagrees with the slot's signature
+#guard errOf (checkPlan (gPlanOf (.local (.assign
+    (gAssign 4 (gLastTerms { idRead 3 with sourceShape := #[7] }))))))
+  == some (Located.mk [.node 3, .term 1, .factor 2] (.plan (.sourceShapeMismatch #[7] #[2])))
+
+-- node 3, term 1: the term's positions no longer partition its iteration basis
+#guard errOf (checkPlan (gPlanTerm1 { gTerm1 with outputPos := #[] }))
+  == some (Located.mk [.node 3, .term 1] (.plan .positionsNotPartition))
+
+-- node 3, term 1: the term's output projection disagrees with the declared output shape
+#guard errOf (checkPlan (gPlanTerm1 { gTerm1 with iterationShape := #[5] }))
+  == some (Located.mk [.node 3, .term 1] (.plan (.outputProjectionMismatch #[5] #[2])))
+
+-- node 3: the destination is an input slot
+#guard errOf (checkPlan (gPlanOf (.local (.assign (idNode 0 3)))))
+  == some (Located.mk [.node 3] (.plan (.inputSlotOverwritten 0)))
+
+-- node 3 is the later writer of slot 2, node 1 the first: the path carries the second, the cause the first
+#guard errOf (checkPlan (gPlanOf (.local (.assign (idNode 2 3)))))
+  == some (Located.mk [.node 3] (.plan (.duplicateDestination 2 1)))
+
+-- node 3: a nonlinear step whose declared shape disagrees with its source slot
+#guard errOf (checkPlan (gPlanOf (.local (.pointwise
+    { sourceSlot := 3, destinationSlot := 4, shape := #[5], fn := .relu }))))
+  == some (Located.mk [.node 3] (.nonlin (.sourceShapeMismatch #[5] #[2])))
+
+-- legal neighbour: the same step with the slot's own shape
+#guard isOk (checkPlan (gPlanOf (.local (.pointwise
+    { sourceSlot := 3, destinationSlot := 4, shape := #[2], fn := .relu }))))
+
+-- node 3: an outer step with a nonempty context
+#guard errOf (checkPlan (gPlanOf (.local (.assign { gLast with contextShape := #[2] }))))
+  == some (Located.mk [.node 3] (.plan .topLevelContextNotEmpty))
+
 end LeanNCD.Eval.Plan.GraphCheckTest
