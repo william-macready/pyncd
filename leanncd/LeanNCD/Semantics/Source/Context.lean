@@ -25,10 +25,6 @@ inductive Diagnostic
   | unbound (uid : UID)
   | domain (uid : UID) (expected actual : Nat)
   | rank (expected actual : Nat)
-  | unusedBinder (uid : UID)
-  | outputContext
-  | emptyOperands
-  | outputOnly (uid : UID)
   deriving Repr, DecidableEq
 
 def checkContext (sh : Shape) : Except Diagnostic {c : Context // c.axes = sh} :=
