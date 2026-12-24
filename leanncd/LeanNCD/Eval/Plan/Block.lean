@@ -326,12 +326,23 @@ def checkPlanBlock (block : RawPlanBlock) : Except BlockError CheckedPlanBlock :
 def checkPlanBlockF32 (block : RawPlanBlock) : Except BlockError CheckedPlanBlock :=
   checkPlanBlockCore .float32 block
 
+/-- Evaluate one checked local step at context coordinate `ctx` against `store`: the destination
+    slot it writes and the tensor that lands there. The one place the four local kinds are
+    dispatched to their Dense workers (`Dense.lean`, `Nonlin.lean`) — `runDenseBlockOf` at its
+    enclosing scan's coordinate, `runDensePlanOf` at `[]`; no Dense math is defined here. A scatter
+    rebuilds its destination from the identity on every call, so nothing carries across steps. -/
+def runLocalStepOf {α : Type} [Carrier α] (ctx : List Int) (e : CheckedLocalEvidence)
+    (store : Array (DenseTensorOf α)) : Except PositionalInputError (Nat × DenseTensorOf α) :=
+  match e with
+  | .assign a => do return (a.plan.destinationSlot, ← runDenseAssignAtOf a ctx store)
+  | .pointwise p => do return (p.raw.destinationSlot, ← runDensePointwiseOf p store)
+  | .axiswise a => do return (a.raw.destinationSlot, ← runDenseAxiswiseAtOf a ctx store)
+  | .scatter s => do return (s.plan.compute.destinationSlot, ← runDenseScatterAtOf s ctx store)
+
 /-- Execute one checked block at a fixed enclosing-scan context coordinate. Positional store is
-    local to this invocation — sized to the block's own `tensorSigs`, not the outer plan's.
-    Dispatches each checked step to the existing worker for its kind —
-    `runDenseAssignAt`/`runDensePointwise`/`runDenseAxiswise` — exactly as `runDensePlan` does for
-    the outer graph; this is the only place a local block step is evaluated. No Dense math is
-    defined here, only the wiring to workers `Dense.lean` and `Nonlin.lean` already provide. -/
+    local to this invocation — sized to the block's own `tensorSigs`, not the outer plan's. After
+    its storage-kind, arity and input-fit guards, runs each checked step through `runLocalStepOf` at
+    `ctx` and stores the result at the step's destination slot. -/
 def runDenseBlockOf {α : Type} [ops : Carrier α]
     (c : CheckedPlanBlock) (ctx : List Int) (inputs : Array (DenseTensorOf α)) :
     Except PositionalInputError (Array (DenseTensorOf α)) := do
@@ -350,17 +361,8 @@ def runDenseBlockOf {α : Type} [ops : Carrier α]
     checkTensorFits slot sig.shape t.shape t.data.size
     store := store.set! slot t
   for node in c.checkedNodes do
-    match node with
-    | .assign a =>
-        store := store.set! a.plan.destinationSlot (← runDenseAssignAtOf a ctx store)
-    | .pointwise p =>
-        store := store.set! p.raw.destinationSlot (← runDensePointwiseOf p store)
-    | .axiswise a =>
-        store := store.set! a.raw.destinationSlot (← runDenseAxiswiseAtOf a ctx store)
-    | .scatter s =>
-        -- the top-level scatter worker at this step's context; it rebuilds the destination from
-        -- the identity on every call, so nothing carries across steps.
-        store := store.set! s.plan.compute.destinationSlot (← runDenseScatterAtOf s ctx store)
+    let (slot, t) ← runLocalStepOf ctx node store
+    store := store.set! slot t
   return store
 
 /-- The binary64 block door, `Float`; the storage-kind guard is the one in `runDenseBlockOf`. -/
