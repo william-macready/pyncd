@@ -1012,10 +1012,10 @@ def runDenseScanOf {α : Type} [ops : Carrier α]
     { shape := sig.shape.toList, data := Array.replicate (sig.shape.toList.foldl (· * ·) 1) init })
   let baseExternalInputs ← raw.baseBlock.inputs.mapM (fun inputSlot =>
     match raw.baseCaptures.find? (fun cap => cap.inputSlot == inputSlot) with
-    | none => throw (PositionalInputError.arityMismatch 0 0)  -- unreachable: checked (checkCaptures)
+    | none => throw (.missingSlot inputSlot raw.baseCaptures.size)  -- checkCaptures: every input captured
     | some cap => match cap.source with
       | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
-      | .state _ => throw (PositionalInputError.arityMismatch 0 0))  -- unreachable: checked
+      | .state _ => throw (.missingSlot inputSlot raw.baseCaptures.size))  -- checkCaptures: no base state
   let baseStore ← runDenseBlockOf c.checkedBase [] baseExternalInputs
   for w in c.baseWrites do
     let target := states.getD w.stateIndex { shape := [], data := #[] }
@@ -1026,7 +1026,7 @@ def runDenseScanOf {α : Type} [ops : Carrier α]
     let oldStates := states
     let stepInputs ← raw.stepBlock.inputs.mapM (fun inputSlot =>
       match raw.stepCaptures.find? (fun cap => cap.inputSlot == inputSlot) with
-      | none => throw (PositionalInputError.arityMismatch 0 0)  -- unreachable: checked (checkCaptures)
+      | none => throw (.missingSlot inputSlot raw.stepCaptures.size)  -- checkCaptures: every input captured
       | some cap => match cap.source with
         | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
         | .state si => pure (oldStates.getD si { shape := [], data := #[] }))
