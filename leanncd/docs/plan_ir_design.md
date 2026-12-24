@@ -4,7 +4,8 @@
 refines D4 of the [architecture assessment](lean_architecture_assessment.md) and was revised against
 the [post-refactor reassessment](lean_architecture_reassessment.md) on 2026-12-20. Option
 [R1](#routing-and-br-options), [L0](#l0-separate-raw-vocabulary-from-interpretation) and
-[L1](#l1-share-local-step-validation) are implemented; L2–L4 remain proposals. The
+[L1](#l1-share-local-step-validation) and [L2](#l2-separate-error-causes-from-locations) are
+implemented; L3–L4 remain proposals. The
 [constraints from future uses](#constraints-from-future-uses) and the
 [research sequence](#research-sequence) are design direction, not commitments to an implementation
 or schedule.
@@ -246,7 +247,7 @@ question for the [probes](#appendix-a-evidence-from-probes).
      explicit premise.
 3. **Error shape.** `PlanStepError.assign` wraps every `PlanError` (about 40 sites), `nodeError`
    recurses, nonlinear steps fake `invalidForwardRead ni 0 0 slot`, and error types live in six
-   modules. [R]
+   modules. [R] Resolved by [L2](#l2-separate-error-causes-from-locations) except the module spread.
 4. **`ThreadedComposed` is a shape, not a semantics.** `BrBaseP` is
    `op tag + degree + input/output weaves + reindexings`; it has no algebra, dtype, constant, or
    factor payload. `AssignPlan` carries `algebra`, per-term `factors` (reads and Iverson
@@ -315,21 +316,22 @@ them (below), so no new type is warranted (B1 of [design_rules.md](design_rules.
 ```lean
 inductive PlanStep | local (s : BlockStep) | scan (s : RawScanPlan)   -- non-nesting stays a type fact: a scan's blocks hold `BlockStep`s
 
-structure ReadSite where (term factor : Nat) (slot : TensorSlot)       -- the locators `invalidForwardRead` reports
-def BlockStep.reads : BlockStep → Array ReadSite   -- the ONE detailed enumeration; the nonlinear kinds yield `0 0`
-def PlanStep.reads  : PlanStep → Array ReadSite    -- `.local`: `BlockStep.reads`; `.scan`: its external captures, at `0 0`
+inductive ReadAt | factor (term factor : Nat) | whole                  -- the locators a forward read reports
+structure ReadSite where (site : ReadAt) (slot : TensorSlot)
+def BlockStep.reads : BlockStep → Array ReadSite   -- the ONE detailed enumeration; the nonlinear kinds yield `.whole`
+def PlanStep.reads  : PlanStep → Array ReadSite    -- `.local`: `BlockStep.reads`; `.scan`: its external captures, `.whole`
 
-structure LocalCheckEnv (E : Type) where
+structure LocalCheckEnv (K : Type) where
   kind        : StorageKind
   sigs        : Array TensorSignature
   contextRank : Nat                         -- `0` outside, the block's context size inside (axiswise needs it)
-  liftWiring  : PlanError → E               -- `PlanStepError.assign` outside, `BlockError.wiring` inside
-  liftNonlin  : Nat → NonlinPlanError → E   -- `PlanStepError.nonlin` outside, `BlockError.nonlin` inside
+  liftWiring  : PlanError → K               -- `StepCause.plan` outside, `BlockCause.wiring` inside
+  liftNonlin  : NonlinPlanError → K         -- `StepCause.nonlin` outside, `BlockCause.nonlin` inside
 
 -- ONE read-availability traversal over `reads`, ONE local dispatch (`checkAssign/Scatter/Pointwise/AxiswiseCore`);
--- the caller supplies the context check. The exact signature is the plan author's.
-def localNode (env : LocalCheckEnv E) (ni : Nat) (step : BlockStep) (contextCheck : Except E Unit) :
-    WiringNode E CheckedLocalEvidence
+-- the caller supplies the context check; failures carry node-relative paths ([L2](#l2-separate-error-causes-from-locations)).
+def localNode (env : LocalCheckEnv K) (step : BlockStep) (contextCheck : Except (Located K) Unit) :
+    WiringNode K CheckedLocalEvidence
 ```
 
 `CheckedLocalEvidence` replaces `CheckedBlockStepEvidence`, and `CheckedPlanStepEvidence` becomes
@@ -360,8 +362,8 @@ through `.local`, and those matches stay exhaustive.
 Constraints on the shared check:
 
 - **Keep the detailed read enumeration.** A flat `reads : Array TensorSlot` cannot replace read
-  validation: `invalidForwardRead` needs the original term and factor indices, and the nonlinear
-  steps rely on the documented `0 0` convention. Do not flatten and then reconstruct locators for
+  validation: `forwardRead` needs the original term and factor indices, and the nonlinear
+  steps are `.whole` reads with no term or factor. Do not flatten and then reconstruct locators for
   diagnostics. No port-summary structure is built now: its only consumers would be the two
   accessors above, and a summary type needs a second consumer before it earns a place (B1, C2).
   L3b defines one when it has one.
@@ -418,8 +420,8 @@ in these measured ways:
 - **Commit 2 split in two**: 2a unified the evidence sums (`CheckedLocalEvidence`,
   `CheckedPlanStepEvidence := local | scan`), 2b added the shared checker.
 - **`ReadSite` and `BlockStep.reads` arrived with 2b**, not 3, because one shared traversal cannot
-  exist without the enumeration. Commit 3 added `PlanStep.reads` (the scan's external captures at
-  `0 0`) and deleted `PlanStep.sourceSlots` and `TermPlan.readSourceSlots`; `PlanStep.reads` has one
+  exist without the enumeration. Commit 3 added `PlanStep.reads` (the scan's external captures, at
+  `0 0` until L2 made them `.whole`) and deleted `PlanStep.sourceSlots` and `TermPlan.readSourceSlots`; `PlanStep.reads` has one
   production caller, the `.scan` arm of `checkPlan`.
 - **One addition the sketch did not name:** `checkReadSites`, the single availability loop
   (`localNode` calls it over `BlockStep.reads`, `checkPlan`'s `.scan` arm over `PlanStep.reads`).
@@ -457,13 +459,57 @@ structure Located (C : Type) where (path : List Loc) (cause : C)
 `PlanError` splits into location-free causes. `invalidForwardRead ni ti fi slot` becomes
 `Located [node ni, term ti, factor fi] (forwardRead slot)`; a nonlinear step is
 `Located [node ni] ...` with no `0 0` placeholder. `nodeError` and the `assign` misnomer disappear.
-Do it after [L1](#l1-share-local-step-validation), as its own commit. Cost: about 101 test
-assertions change shape. [R] The D4 phase-5 item (`checkScanWrites` behind one parser with a typed
-reason) belongs here.
+Done after [L1](#l1-share-local-step-validation). The decided sketch above names `block` and `stmt`
+locations and put the D4 phase-5 item (`checkScanWrites` behind one parser with a typed reason) in
+this step; [as implemented](#l2-as-implemented) it has neither, and records the measured cost.
 
 `Loc` is a closed inductive. Later locations, such as an output port of a multi-output step or a
 fiber of a dependent domain, are new constructors, and every exhaustive match then fails to compile
 until it handles them.
+
+#### L2 as implemented
+
+Eight commits on one branch after the runner share, each green under the default build and the
+hygiene gate; golden was EMPTY over 3907 hashes where it was run (the type commit and the node-once
+refactor): no error type appears in a plan's `Repr`, so unlike L1 no recapture was needed. The shape is
+the decided one, with these measured differences:
+
+- **`Loc = node | term | factor`.** `block` and `stmt` are not defined: with `ScanPlanError` kept as
+  is, neither would have a producer (design rule B5). They arrive with that conversion.
+- **Names.** `PlanError` is the location-free cause sum; `PlanStepError` became `StepCause`
+  (`plan | scan | nonlin`) and `BlockError` became `BlockCause`; `checkPlan` returns
+  `Located StepCause`, `checkPlanBlock*` `Located BlockCause`, and `checkAssign*`/`checkScatter*`
+  `Located PlanError` with a path relative to the checker (`[term t, factor f]`, `[term t]`, `[]`).
+  `ReadSite` carries `ReadAt = factor t f | whole`; the `0 0` placeholder is gone.
+- **The node segment is built once.** The first implementation wrote `[.node ni]` at 15 throw sites.
+  `WiringNode`'s callbacks now return node-relative paths and `checkStepGraph` (`underNode`) is the
+  only construction of `Loc.node`, so a new node-level cause cannot forget it. The commit changed no
+  assertion but one hand-built `WiringNode` fixture.
+- **Stayed cause data:** the scatter `dim`, `inputSlotsNotOrdered`'s input position and
+  `duplicateDestination`'s first writer (the later writer is the path's node). A `duplicateDestination`
+  pin therefore has two different node indices.
+- **Churn, measured.** The compiler found 8 failing test files, then 5 more once those compiled
+  (`ScatterDense32Test`, `EvalPlanTest`, `ExecutableTest`, `ScanDense32Test`,
+  `jax_emit/EvalPlanCodegenTest`): 13 test files plus 9 library files. The eight lean
+  drivers needed no edit. The type commit touched 22 files (418 insertions, 370 deletions, library
+  included); the audit counted 96 to 130 assertion lines depending on how shared constructor names are
+  counted (the doc's 101 is the B7 first-failure-order count, not the L2 cost). Every migrated
+  assertion compares the whole `Located`.
+- **Pins and mutants.** 26 new pins, each beside its legal neighbour, with node, term and factor
+  indices pairwise different and the node nonzero so a dropped, swapped or off-by-one segment fails.
+  `papers/plan_ir_l2_mutations.json` (live) has one mutant per path-attaching arm (L2-1 to L2-20, none
+  on `underNode`, `localNode` or `checkReadSites` themselves). Measuring it found a gap: the pointwise
+  nonlinear-source mutant survived because every pin used source slot 0 (`pointwiseInputSourceBlock`
+  closes it). The L1 manifests R2-R7 and the f32 `localNode` mutants Q9-Q11 were re-anchored and re-run.
+- **Not done.** `Executable.lean`'s hard-coded `nodeIndex 0`: it validates a kernel candidate outside
+  any graph, so no real location exists, and the fix is an `Option` `nodeIndex` across the eight
+  `JaxSupportError` constructors plus about 110 test lines. `JaxSupportError`/`JaxCodegenError`
+  `.invalidSignatureContext` keep their `nodeIndex` and carry a relative `Located PlanError`;
+  `PreparedBindingsError.materializedSlot` and `PlanRunCause.materialization` stay plain `PlanError`
+  (their only producer has path `[]`).
+- **Moved out of L2.** The D4 phase-5 item (`checkScanWrites` behind one parser with a typed reason)
+  throws `ScanCompileError`, not a located plan error, and no source defines its reason type; it is its
+  own slice. Also parked: converting `ScanPlanError` (44 constructors, 18 with `isBase`).
 
 ### L3. Consider a shared diagram type
 
@@ -809,7 +855,7 @@ meaning or capabilities of the IR.
 |---|---|---|
 | [L0: Raw vocabulary](#l0-separate-raw-vocabulary-from-interpretation) | S-M | **DONE 2026-12-23.** `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored; the import closure of `Eval/Plan/Graph` excludes `Plan.Carrier` and the dense/nonlinear implementation modules (a one-off measurement, not a new script) |
 | [L1: Coproduct, shared local checker, read enumeration](#l1-share-local-step-validation) | M | **DONE 2026-12-24** ([as implemented](#l1-as-implemented); golden EMPTY after one marked recapture in commit 1). Acceptance as written: `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11, hygiene baseline updated for removed comments; each commit passes the gates; one mutant per kind's read-enumeration arm, not on the shared traversal; the block nonlinear-provenance rule keeps its mutant; the first-failure-order fixtures are unchanged; the import closure of `Eval/Plan/Graph` stays at 5 `Eval` modules; last commit: a hand-built node listing `#[0, 0]` is refused, `#[0, 1]` is accepted, and a mutant removing the guard fails the fixture |
-| [L2: `Located` errors](#l2-separate-error-causes-from-locations) | M | same; plus a fixture per `Loc` shape, so a wrong path fails |
+| [L2: `Located` errors](#l2-separate-error-causes-from-locations) | M | **DONE 2026-12-24** ([as implemented](#l2-as-implemented); golden EMPTY, no recapture). Acceptance as written: same gates; a fixture per `Loc` shape (26 pins with legal neighbours) and `papers/plan_ir_l2_mutations.json` (live) so a wrong path fails |
 | [L3: `Diagram` (optional)](#l3-consider-a-shared-diagram-type) | S-M | same gates as L1; only if its checker takes `LocalCheckEnv`; unblocked by [P1](#p1-compare-the-plan-shapes) |
 | [L3b: Interface view](#l3b-derive-an-ordered-checked-interface) | S-M | same gates; a fixture per input/output ordering claim, with unchanged public results and full positional store |
 | [L4: Semantics and categorical foundation](#l4-semantics-and-categorical-foundation) | see [routing options](#routing-and-br-options) for `Br` work | the wiring theorem needs L3b and explicit per-node premises; it does not depend on `Br` |
@@ -831,8 +877,8 @@ IR).
 
 **Caveat (post-reassessment):** the records coincide on those fields only. The checkers differ in
 the context rule (outer: empty; block: equal to the block's `contextShape`), in the nonlinear source
-rule (block only: a preceding `.assign` destination), and in error lifting (`PlanStepError.assign`
-against `BlockError.wiring`), as `checkPlanBlockCore` and `checkPlan` show.
+rule (block only: a preceding `.assign` destination), and in error lifting (`StepCause.plan`
+against `BlockCause.wiring`), as `checkPlanBlockCore` and `checkPlan` show.
 [L3](#l3-consider-a-shared-diagram-type) is viable only with the shared local checker of
 [L1](#l1-share-local-step-validation) and the caller-owned context and provenance rules.
 
