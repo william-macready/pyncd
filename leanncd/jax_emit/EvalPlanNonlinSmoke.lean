@@ -43,8 +43,8 @@ def pyTensorEntry32 (t : DenseTensor32) : String :=
     `countScans`. -/
 def flatSteps (p : PreparedPlan) : Array PlanStep :=
   let asPlan : BlockStep → PlanStep
-    | .assign a => .assign a | .pointwise q => .pointwise q | .axiswise a => .axiswise a
-    | .scatter s => .scatter s
+    | .assign a => .local (.assign a) | .pointwise q => .local (.pointwise q)
+    | .axiswise a => .local (.axiswise a) | .scatter s => .local (.scatter s)
   p.plan.raw.steps.foldl (fun acc st => match st with
     | .scan sc => acc ++ sc.baseBlock.steps.map asPlan ++ sc.stepBlock.steps.map asPlan
     | _ => acc.push st) #[]
@@ -55,14 +55,14 @@ def countScans (p : PreparedPlan) : Nat :=
 
 def countSteps (p : PreparedPlan) : Nat × Nat :=
   (flatSteps p).foldl (fun (pw, aw) st => match st with
-    | .pointwise _ => (pw + 1, aw) | .axiswise _ => (pw, aw + 1) | _ => (pw, aw)) (0, 0)
+    | .local (.pointwise _) => (pw + 1, aw) | .local (.axiswise _) => (pw, aw + 1) | _ => (pw, aw)) (0, 0)
 
 /-- Exact step-kind counts `(assign, pointwise, axiswise)`; any other step kind is counted nowhere,
     so a plan with a scatter or scan step fails an exact pin. -/
 def countKinds (p : PreparedPlan) : Nat × Nat × Nat :=
   (flatSteps p).foldl (fun (a, pw, aw) st => match st with
-    | .assign _ => (a + 1, pw, aw) | .pointwise _ => (a, pw + 1, aw)
-    | .axiswise _ => (a, pw, aw + 1) | _ => (a, pw, aw)) (0, 0, 0)
+    | .local (.assign _) => (a + 1, pw, aw) | .local (.pointwise _) => (a, pw + 1, aw)
+    | .local (.axiswise _) => (a, pw, aw + 1) | _ => (a, pw, aw)) (0, 0, 0)
 
 /-- Number of `.scatter` steps inside the step blocks of the plan's scans (a scratch scatter in a scan step). -/
 def countScanScatters (p : PreparedPlan) : Nat :=
@@ -73,7 +73,7 @@ def countScanScatters (p : PreparedPlan) : Nat :=
 /-- Number of inline unary reads in the prepared plan's assignment steps. -/
 def countUnary (p : PreparedPlan) : Nat :=
   (flatSteps p).foldl (fun n st => match st with
-    | .assign a => a.terms.foldl (fun n t => t.factors.foldl (fun n f => match f with
+    | .local (.assign a) => a.terms.foldl (fun n t => t.factors.foldl (fun n f => match f with
         | .read r => if r.unary.isSome then n + 1 else n
         | .iverson _ => n) n) n
     | _ => n) 0

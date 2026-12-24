@@ -718,7 +718,7 @@ private def scanParityCheck (name : String) (sched0 : ScheduledProgram)
 {PlanCompileCause.render f.cause}"
   unless prepared.plan.raw.steps.any (fun s => match s with
       | .scan _ => true
-      | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => false) do
+      | .local _ => false) do
     throw s!"{name}: the compiled plan contains no scan step — this fixture no longer exercises \
 F4's source scan compiler"
   -- (6b) scratch never becomes a published name. Checked BEFORE the run so a leak is reported as
@@ -1560,7 +1560,7 @@ private def scanParity2 (name : String) (sched0 : ScheduledProgram)
 {PlanCompileCause.render f.cause}"
   unless prepared.plan.raw.steps.any (fun s => match s with
       | .scan _ => true
-      | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => false) do
+      | .local _ => false) do
     throw s!"{name}: the compiled plan contains no scan step"
   let planReport ← match runPreparedDense prepared inputs with
     | .ok r => pure r
@@ -1744,7 +1744,7 @@ run_cmd do
 The proof the scatter-affine-LHS-writes slice works end to end: a compact corpus of ACCEPTED scatter
 programs, run through the SAME checked-vs-reference differential (`planAgreesForDecls`, exact
 `envEq`) and observed-value assertion (`approxEq`) as `predicatePrograms`, but exercising
-`PlanStep.scatter` instead of Iverson/masked assignments. Every entry starts from real `tlprog!{…}`
+`PlanStep.local (.scatter _)` instead of Iverson/masked assignments. Every entry starts from real `tlprog!{…}`
 surface syntax, so it drives the whole source-to-checked-plan path (`compileToScheduled`'s
 `lowerArith` reclassifies an affine or diagonal LHS into `Stmt.scatter`), not a hand-built plan. The
 two legs are the shared, kind-generic `planAgreesForDecls`/`envOf` — no scatter-specific checker

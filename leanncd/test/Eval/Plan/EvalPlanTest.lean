@@ -12,7 +12,7 @@ built and unit-tested `checkScanPlan`/`runDenseScan` in isolation; nothing befor
 
 Reuses `ScanTest`'s `linearScan` fixture (Task 3: `S[iterAt l 0] := S0`, `S[iterNext l] := S[l] +
 X[l]`, outer slots `0 = S0`, `1 = X`, `2 = S`) verbatim as one `PlanStep.scan` node, composed with a
-plain `PlanStep.assign` node reading the scan's own output (`Y[i] := S[i]`, a new outer slot `3 =
+plain `PlanStep.local (.assign _)` node reading the scan's own output (`Y[i] := S[i]`, a new outer slot `3 =
 Y`) — proving multi-output outer-graph wiring: the scan's single state destination (slot 2) is
 marked produced ATOMICALLY by `checkPlan`, then the plain node reads it.
 
@@ -47,7 +47,7 @@ def outerTensorSigs : Array TensorSignature := outerSigs ++ #[{ shape := #[3], d
 
 def outerPlan : RawEvalPlan :=
   { tensorSigs := outerTensorSigs, inputSlots := #[0, 1]
-  , steps := #[.scan linearScan, .assign yAssign]
+  , steps := #[.scan linearScan, .local (.assign yAssign)]
   }
 
 def outerInputs : Array DenseTensor :=
@@ -79,7 +79,7 @@ run_cmd do
 -- The plain step moved BEFORE the scan step: `yAssign` (now node 0) reads slot 2 (S), which the
 -- scan step (now node 1) has not yet produced.
 def forwardReadPlan : RawEvalPlan :=
-  { outerPlan with steps := #[.assign yAssign, .scan linearScan] }
+  { outerPlan with steps := #[.local (.assign yAssign), .scan linearScan] }
 
 #guard errOf (checkPlan forwardReadPlan) == some (.assign (.invalidForwardRead 0 0 0 2))
 
@@ -91,7 +91,7 @@ def forwardReadPlan : RawEvalPlan :=
 def zAssign : AssignPlan := { yAssign with destinationSlot := 2 }
 
 def duplicateDestPlan : RawEvalPlan :=
-  { outerPlan with steps := #[.scan linearScan, .assign zAssign] }
+  { outerPlan with steps := #[.scan linearScan, .local (.assign zAssign)] }
 
 #guard errOf (checkPlan duplicateDestPlan) == some (.assign (.duplicateDestination 2 0 1))
 
@@ -144,7 +144,7 @@ def termLocatorAssign : AssignPlan :=
 
 def termLocatorPlan : RawEvalPlan :=
   { tensorSigs := termLocatorSigs, inputSlots := #[0]
-  , steps := #[.assign termLocatorAssign]
+  , steps := #[.local (.assign termLocatorAssign)]
   }
 
 -- `ti = 1`, `fi = 0`, slot = 1 — the exact locator of the bad read, not `0 0` by coincidence.
@@ -165,7 +165,7 @@ def termLocatorAssignIverson : AssignPlan :=
 
 def termLocatorPlanIverson : RawEvalPlan :=
   { tensorSigs := termLocatorSigs, inputSlots := #[0]
-  , steps := #[.assign termLocatorAssignIverson] }
+  , steps := #[.local (.assign termLocatorAssignIverson)] }
 
 #guard errOf (checkPlan termLocatorPlanIverson) == some (.assign (.invalidForwardRead 0 1 1 1))
 
@@ -176,7 +176,7 @@ def sourceSlotIversonAssign : AssignPlan :=
   { termLocatorAssign with terms := #[{ termLocatorTerm0 with
       factors := #[.read termLocatorReadA, .iverson termLocatorPredZ, .read termLocatorReadZ] }] }
 
-#guard (PlanStep.assign sourceSlotIversonAssign).sourceSlots == #[0, 1]
+#guard (PlanStep.local (.assign sourceSlotIversonAssign)).sourceSlots == #[0, 1]
 
 /-! ## Fix-wave addition: a genuine two-state scan, exercised through the multi-destination path
 
@@ -233,7 +233,7 @@ def preemptAssign : AssignPlan :=
 
 def collideOuterPlan : RawEvalPlan :=
   { tensorSigs := outerSigsCoupled, inputSlots := #[0]
-  , steps := #[.assign preemptAssign, .scan coupledScan]
+  , steps := #[.local (.assign preemptAssign), .scan coupledScan]
   }
 
 -- Reported collision is slot 2 (H), first produced by node 0 (`preemptAssign`), re-targeted by

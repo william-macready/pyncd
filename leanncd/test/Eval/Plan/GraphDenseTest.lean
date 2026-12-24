@@ -9,7 +9,7 @@ this interpreter's own output. Mirrors `GraphCheckTest`'s reference graphs (chai
 than inventing a third topology.
 
 Migrated (Wave F F3, Task 4) to `RawEvalPlan`'s current shape: no `version` field, `steps : Array
-PlanStep` (every entry wrapped in `.assign`).
+PlanStep` (every entry wrapped in `.local (.assign _)`).
 -/
 
 namespace LeanNCD.Eval.Plan.GraphDenseTest
@@ -49,7 +49,7 @@ def oneNodeSigs : Array TensorSignature :=
 
 def oneNodePlan : RawEvalPlan :=
   { tensorSigs := oneNodeSigs, inputSlots := #[0]
-  , steps := #[.assign (idNode 1 0)] }
+  , steps := #[.local (.assign (idNode 1 0))] }
 
 def oneNodeInputs : Array DenseTensor := #[ { shape := [2], data := #[3.0, 4.0] } ]
 
@@ -67,7 +67,7 @@ def chainSigs : Array TensorSignature :=
 
 def chainPlan : RawEvalPlan :=
   { tensorSigs := chainSigs, inputSlots := #[0]
-  , steps := #[.assign (idNode 1 0), .assign (idNode 2 1)] }
+  , steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 1))] }
 
 def chainInputs : Array DenseTensor := #[ { shape := [2], data := #[5.0, 7.0] } ]
 
@@ -99,7 +99,7 @@ def nodeC : AssignPlan :=
 
 def diamondPlan : RawEvalPlan :=
   { tensorSigs := diamondSigs, inputSlots := #[0, 4]
-  , steps := #[.assign (idNode 1 0), .assign (idNode 2 0), .assign nodeC]
+  , steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 0)), .local (.assign nodeC)]
    }
 
 -- inputs ordered by inputSlots = #[0, 4]: X first, then W.
@@ -142,7 +142,8 @@ def sumNode (dest srcA srcB : TensorSlot) : AssignPlan :=
 
 def placementPlan : RawEvalPlan :=
   { tensorSigs := placementSigs, inputSlots := #[0, 4]
-  , steps := #[.assign (idNode 1 4), .assign (idNode 2 1), .assign (sumNode 3 2 0)]
+  , steps := #[.local (.assign (idNode 1 4)), .local (.assign (idNode 2 1))
+              , .local (.assign (sumNode 3 2 0))]
    }
 
 /-- Inputs ordered by `inputSlots = #[0, 4]`: slot 0 first, then slot 4. -/
@@ -160,7 +161,8 @@ def placementInputs : Array DenseTensor :=
 -- reordering independent nodes: swap A/B's step order (neither depends on the other) — the graph
 -- is still accepted and the final store is identical, slot-for-slot.
 def diamondPlanSwapped : RawEvalPlan :=
-  { diamondPlan with steps := #[.assign (idNode 2 0), .assign (idNode 1 0), .assign nodeC] }
+  { diamondPlan with steps := #[.local (.assign (idNode 2 0)), .local (.assign (idNode 1 0)),
+      .local (.assign nodeC)] }
 
 #guard dataOf (runGraph diamondPlanSwapped diamondInputs) 1 == some #[5.0, 7.0]
 #guard dataOf (runGraph diamondPlanSwapped diamondInputs) 2 == some #[5.0, 7.0]
@@ -225,7 +227,7 @@ def fosNode : AssignPlan :=
 
 def fosPlan : RawEvalPlan :=
   { tensorSigs := fosSigs, inputSlots := #[0, 1, 2]
-  , steps := #[.assign fosNode] }
+  , steps := #[.local (.assign fosNode)] }
 
 def fosInputs : Array DenseTensor :=
   #[ { shape := [], data := #[1e16] }, { shape := [], data := #[1.0] }
@@ -264,8 +266,8 @@ def scatterCompute : AssignPlan :=
 
 def scatterPlan : RawEvalPlan :=
   { tensorSigs := scatterSigs, inputSlots := #[0]
-  , steps := #[.scatter { compute := scatterCompute, destShape := #[6]
-                        , outCoeffs := #[#[2]], outBias := #[0] }] }
+  , steps := #[.local (.scatter { compute := scatterCompute, destShape := #[6]
+                                , outCoeffs := #[#[2]], outBias := #[0] })] }
 
 def scatterInputs : Array DenseTensor := #[ { shape := [3], data := #[1.0, 2.0, 3.0] } ]
 

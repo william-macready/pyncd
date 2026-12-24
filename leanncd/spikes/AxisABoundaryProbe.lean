@@ -236,8 +236,8 @@ private def nonlinInputs : HashMap String DenseTensor :=
   ({} : HashMap String DenseTensor).insert "X" ⟨[2], #[1.0, -2.0]⟩
 
 private def stepKind : PlanStep → String
-  | .assign _ => "assign" | .scatter _ => "scatter" | .scan _ => "scan"
-  | .pointwise _ => "pointwise" | .axiswise _ => "axiswise"
+  | .local (.assign _) => "assign" | .local (.scatter _) => "scatter" | .scan _ => "scan"
+  | .local (.pointwise _) => "pointwise" | .local (.axiswise _) => "axiswise"
 
 run_cmd do
   match nonlinProg.compileToScheduled.run 0 with
@@ -249,7 +249,7 @@ run_cmd do
       let raw := prepared.plan.raw
       Lean.logInfo s!"S8 step kinds: {repr (raw.steps.map stepKind)}"
       match (raw.steps[0]? : Option PlanStep) with
-      | some (.assign a) =>
+      | some (.local (.assign a)) =>
         match checkAssign raw.tensorSigs a, a.terms[0]? with
         | .ok checked, some term =>
           let opRow : Array Nat := match (term.factors[0]? : Option FactorPlan) with
@@ -369,7 +369,7 @@ run_cmd do
         let raw := prepared.plan.raw
         Lean.logInfo s!"S11 step kinds: {repr (raw.steps.map stepKind)}"
         match (raw.steps[1]? : Option PlanStep) with
-        | some (.assign a) =>
+        | some (.local (.assign a)) =>
           match checkAssign raw.tensorSigs a, a.terms[0]? with
           | .ok checked, some term =>
             -- the LOCATED gate, called with this step's real index:

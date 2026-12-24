@@ -238,8 +238,8 @@
     "label": "Q20 (scan-scratch fallback overrides a real outer table)",
     "task": "final",
     "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
-    "old": "        | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => none).getD storageKind\n    else storageKind\n",
-    "new": "        | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => none).getD storageKind\n    else (raw.steps.findSome? fun\n        | .scan s => (s.baseBlock.tensorSigs ++ s.stepBlock.tensorSigs).findSome?\n            (fun sig => storageConstraintOfDtype sig.dtype)\n        | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => none).getD storageKind\n",
+    "old": "        | .local (.assign _) | .local (.scatter _) | .local (.pointwise _)\n        | .local (.axiswise _) => none).getD storageKind\n    else storageKind\n",
+    "new": "        | .local (.assign _) | .local (.scatter _) | .local (.pointwise _)\n        | .local (.axiswise _) => none).getD storageKind\n    else (raw.steps.findSome? fun\n        | .scan s => (s.baseBlock.tensorSigs ++ s.stepBlock.tensorSigs).findSome?\n            (fun sig => storageConstraintOfDtype sig.dtype)\n        | .local (.assign _) | .local (.scatter _) | .local (.pointwise _)\n        | .local (.axiswise _) => none).getD storageKind\n",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -350,8 +350,8 @@
       "Eval.Plan.NonlinDenseTest"
     ],
     "expect": [
-      "NonlinDenseTest.lean:179:0: Expression",
-      "NonlinDenseTest.lean:181:0: Expression"
+      "NonlinDenseTest.lean:180:0: Expression",
+      "NonlinDenseTest.lean:182:0: Expression"
     ]
   },
   {
@@ -380,8 +380,8 @@
       "Eval.Plan.NonlinDenseTest"
     ],
     "expect": [
-      "NonlinDenseTest.lean:185:0: Expression",
-      "NonlinDenseTest.lean:187:0: Expression"
+      "NonlinDenseTest.lean:186:0: Expression",
+      "NonlinDenseTest.lean:188:0: Expression"
     ]
   },
   {
@@ -411,7 +411,7 @@
       "Eval.Plan.GraphDenseTest"
     ],
     "expect": [
-      "GraphDenseTest.lean:334:0: Expression",
+      "GraphDenseTest.lean:336:0: Expression",
       "EvalPlan32Test.lean:173:0: Expression"
     ]
   }

@@ -75,9 +75,9 @@ structure StateWriteMap where
     nonlinearity operations (Thread 4's `RawPointwisePlan`/`RawAxiswisePlan`). Generalizes
     `RawPlanBlock`'s former assignment-only element type so a block can express the
     `assign → pointwise/axiswise` chain a nonlinear statement lowers to
-    (`papers/nonlinearity_split_pair_direct_lowering.md` §3.5). Deliberately a separate sum from
-    `PlanStep` below rather than a reuse of it: a block step has no `.scan` case (scans do not
-    nest), and its nonlinear cases carry no `contextShape` of their own. A scatter into a STATE
+    (`papers/nonlinearity_split_pair_direct_lowering.md` §3.5). `PlanStep.local` below carries one of
+    these. A block step has no `.scan` case (scans do not nest), and its nonlinear cases carry no
+    `contextShape` of their own. A scatter into a STATE
     lowers its dense computation to `.assign`, its affine placement living in the scan's
     `StateWriteMap`; a scatter into step-local SCRATCH is `.scatter`, the same `ScatterPlan` a
     top-level scatter carries, whose `compute` shares the block's context and whose destination is
@@ -162,15 +162,11 @@ structure RawScanPlan where
   snapshotPolicy : ScanSnapshotPolicy
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/-- One outer graph node: an ordinary local assignment, a top-level scatter (an affine LHS write —
-    S-A), a scan, or one of the two nonlinearity operations (Thread 4). `RawEvalPlan.steps` becomes
-    `Array PlanStep` in F3 (was `Array AssignPlan`). -/
+/-- One outer graph node: a local step (any `BlockStep` kind: assignment, scatter, or one of the two
+    nonlinearity operations) or a scan. A scan's blocks hold `BlockStep`s, so scans do not nest. -/
 inductive PlanStep
-  | assign   (a : AssignPlan)
-  | scatter  (s : ScatterPlan)
-  | scan     (s : RawScanPlan)
-  | pointwise (p : RawPointwisePlan)
-  | axiswise  (a : RawAxiswisePlan)
+  | «local» (s : BlockStep)
+  | scan    (s : RawScanPlan)
   deriving DecidableEq, BEq, Repr, Inhabited
 
 end LeanNCD.Eval.Plan

@@ -49,8 +49,9 @@ def oneNodeSigs : Array TensorSignature :=
 
 def pointwisePlan : RawEvalPlan :=
   { tensorSigs := oneNodeSigs, inputSlots := #[0]
-  , steps := #[.assign (idNode 1 0)
-              , .pointwise { sourceSlot := 1, destinationSlot := 2, shape := #[2], fn := .relu }]
+  , steps := #[.local (.assign (idNode 1 0))
+              , .local (.pointwise
+                  { sourceSlot := 1, destinationSlot := 2, shape := #[2], fn := .relu })]
   }
 
 def pointwiseInputs : Array DenseTensor := #[ { shape := [2], data := #[-1.0, 2.0] } ]
@@ -83,9 +84,9 @@ def idNode22 (dest src : TensorSlot) : AssignPlan :=
 
 def axiswisePlan : RawEvalPlan :=
   { tensorSigs := axiswiseSigs, inputSlots := #[0]
-  , steps := #[.assign (idNode22 1 0)
-              , .axiswise { sourceSlot := 1, destinationSlot := 2, shape := #[2,2]
-                          , axisPos := 1, fn := .normalize }]
+  , steps := #[.local (.assign (idNode22 1 0))
+              , .local (.axiswise { sourceSlot := 1, destinationSlot := 2, shape := #[2,2]
+                                  , axisPos := 1, fn := .normalize })]
   }
 
 def axiswiseInputs : Array DenseTensor := #[ { shape := [2,2], data := #[1.0, 3.0, 2.0, 2.0] } ]

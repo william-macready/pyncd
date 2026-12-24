@@ -995,7 +995,8 @@ def analyzeScan (sizes : HashMap UID Nat) (declEnv : DeclEnv) (n : ScanNode) :
     preactivation slot `sigs.size` (the destination of `plan`), then, for a nonlinearity, a result slot, and emit
     `.assign` followed by the `.pointwise`/`.axiswise` step reading the preactivation. Returns the new signature
     table, the steps in order, and the PUBLISHED slot (the result slot, or the preactivation for `.identity`).
-    The step type is the caller's (`PlanStep` or `BlockStep`; the three constructors have the same payloads).
+    The step type is the caller's (`PlanStep` or `BlockStep`): the caller passes the three constructors,
+    each wrapped in `.local` for `PlanStep`.
 
     The destination's own declaration (`destDtype`, never a source factor's) types both slots. `axisPos?` is
     `resolveNonlinAxis`'s answer, remapped by `retainedAxisPos` (the identity on a top-level, all-free slot list).
@@ -1516,7 +1517,7 @@ private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (decl
         checkPlainStatePins stateSlotInfo stmtIdx computePlan
         let sp ← scatterPlanOf nm computePlan srcUids srcShape slots id
         tensorSigsAcc := tensorSigsAcc.push { shape := sp.destShape, dtype := destDtype }
-        stepsAcc := stepsAcc.push (.scatter sp)
+        stepsAcc := stepsAcc.push (.local (.scatter sp))
         materializedAcc := materializedAcc.push { name := nm, slot := destSlot }
         slotOf := slotOf.insert nm destSlot
     | .plain s =>
@@ -1570,7 +1571,8 @@ private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (decl
         -- (`checkPredicateOutput`), so a nonlinear chain's `destDtype` is never `.bool`. A top-level
         -- statement has no seeded scan axes, so its mask basis is exactly its output axes (`retainedUids`)
         -- and its mask context is empty.
-        let (sigs', chain, publishedSlot) := emitChain PlanStep.assign PlanStep.pointwise PlanStep.axiswise
+        let (sigs', chain, publishedSlot) := emitChain (fun a => PlanStep.local (.assign a))
+          (fun p => PlanStep.local (.pointwise p)) (fun a => PlanStep.local (.axiswise a))
           tensorSigsAcc assignPlan rhs.nonlin slots axisPos? outputShape (dtypeOfDecl (declEnv[nm]?))
           retainedUids []
         tensorSigsAcc := sigs'

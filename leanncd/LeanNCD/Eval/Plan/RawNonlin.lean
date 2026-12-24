@@ -4,7 +4,8 @@ import LeanNCD.Eval.Plan.Kernel
 # Raw nonlinearity records
 
 The UID-free, position-based records for one pointwise and one axiswise nonlinearity operation,
-the payloads of the `.pointwise` and `.axiswise` cases of `PlanStep` and `BlockStep` (`RawStep.lean`).
+the payloads of the `.pointwise` and `.axiswise` cases of `BlockStep` (`RawStep.lean`), which
+`PlanStep.local` carries.
 This module owns the vocabulary only. Geometry checkers, error types, and dense workers live in
 `Nonlin.lean`, which imports this module; the scalar carrier (`Carrier.lean`) is not reachable from
 here, so naming a nonlinearity node never depends on a choice of carrier.

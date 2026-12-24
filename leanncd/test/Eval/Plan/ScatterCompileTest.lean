@@ -4,7 +4,7 @@ import LeanNCD.Eval.Plan.Adapter   -- `runPreparedDense`: every fixture below ex
 import Eval.ExplicitF64
 
 /-!
-# S-A Task 5 — source reachability of `PlanStep.scatter`
+# S-A Task 5 — source reachability of `PlanStep.local (.scatter _)`
 
 The connectivity proof for the scatter feature. Tasks 1-4 built the IR node, the checker, the dense
 worker, and the `checkPlan`/`runDensePlan` wiring, but **no source program could reach any of it**,
@@ -14,7 +14,7 @@ these fixtures are.
 
 Every fixture here starts from real `tlprog!{…}` SURFACE SYNTAX, not a hand-built
 `ScheduledProgram`: parse → `compileToScheduled` (whose `lowerArith` phase reclassifies an affine or
-diagonal LHS into `Stmt.scatter`) → `prepareEvalPlan` → a real `PlanStep.scatter` → `runDensePlan`.
+diagonal LHS into `Stmt.scatter`) → `prepareEvalPlan` → a real `PlanStep.local (.scatter _)` → `runDensePlan`.
 Each one is then checked THREE ways: the compiled plan really carries a `.scatter` step, the checked
 backend's value matches the independently measured reference value, and the reference evaluator
 (`evalScheduled`, which has executed affine LHS writes end to end since long before the checked
@@ -56,12 +56,12 @@ def preparedOf (p : TLProgram) (env : HashMap String DenseTensor) : Option Prepa
     claim these fixtures exist to make, so it must be asserted, not assumed. -/
 def scatterStepAt (p : PreparedPlan) (i : Nat) : Option ScatterPlan :=
   match p.plan.raw.steps[i]? with
-  | some (.scatter s) => some s
+  | some (.local (.scatter s)) => some s
   | _ => none
 
-/-- Does this plan contain a `PlanStep.scatter` at all? -/
+/-- Does this plan contain a `PlanStep.local (.scatter _)` at all? -/
 def hasScatterStep (p : PreparedPlan) : Bool :=
-  p.plan.raw.steps.any (fun s => match s with | .scatter _ => true | _ => false)
+  p.plan.raw.steps.any (fun s => match s with | .local (.scatter _) => true | _ => false)
 
 open Lean Elab Command in
 /-- The three-way check: a source program compiles to a plan containing a real `.scatter` step, the
@@ -78,7 +78,7 @@ def assertScatterParity (nm : String) (prog : TLProgram) (env : HashMap String D
     | .ok p => pure p
     | .error _ => throwError s!"{nm}: prepareEvalPlan rejected a source-compiled scatter program"
   unless hasScatterStep prepared do
-    throwError s!"{nm}: the compiled plan carries no PlanStep.scatter"
+    throwError s!"{nm}: the compiled plan carries no scatter step"
   let dense ← match runPreparedDense prepared env with
     | .ok r => pure r
     | .error e => throwError s!"{nm}: checked execution failed: {repr e.cause}"
@@ -104,7 +104,7 @@ def upsampleEnv : HashMap String DenseTensor :=
   HashMap.ofList [("X", dt [3] [1.0, 2.0, 3.0])]
 def upsamplePrepared : Option PreparedPlan := preparedOf upsampleProg upsampleEnv
 
--- The claim the whole task exists to establish: surface syntax reaches a real `PlanStep.scatter`.
+-- The claim the whole task exists to establish: surface syntax reaches a real `PlanStep.local (.scatter _)`.
 #guard upsamplePrepared.map hasScatterStep == some true
 
 def upsampleScatter : Option ScatterPlan := upsamplePrepared.bind (scatterStepAt · 0)

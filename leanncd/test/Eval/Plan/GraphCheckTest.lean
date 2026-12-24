@@ -8,7 +8,7 @@ Reference graphs plus mutation coverage for `checkPlan`'s wiring invariants (slo
 production order) on top of `checkAssign`'s already-tested local invariants.
 
 Migrated (Wave F F3, Task 4) to `RawEvalPlan`'s current shape: no `version` field (removed §2.3),
-`steps : Array PlanStep` (every entry wrapped in `.assign`), and `checkPlan`'s error type
+`steps : Array PlanStep` (every entry wrapped in `.local (.assign _)`), and `checkPlan`'s error type
 generalized to `PlanStepError` (every `PlanError`-shaped expectation below wrapped in `.assign`).
 -/
 
@@ -38,7 +38,7 @@ def chainSigs : Array TensorSignature :=
 
 def chainPlan : RawEvalPlan :=
   { tensorSigs := chainSigs, inputSlots := #[0]
-  , steps := #[.assign (idNode 1 0), .assign (idNode 2 1)] }
+  , steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 1))] }
 
 -- the chain is accepted
 #guard isOk (checkPlan chainPlan)
@@ -66,7 +66,7 @@ def nodeC : AssignPlan :=
 
 def diamondPlan : RawEvalPlan :=
   { tensorSigs := diamondSigs, inputSlots := #[0, 4]
-  , steps := #[.assign (idNode 1 0), .assign (idNode 2 0), .assign nodeC]
+  , steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 0)), .local (.assign nodeC)]
    }
 
 -- the diamond (fan-out + convergence + an unused input) is accepted
@@ -92,21 +92,22 @@ def diamondPlan : RawEvalPlan :=
 -- in the 5-slot table. Wrapped with node context via `.nodeError`, matching every other per-node
 -- failure in this loop.
 #guard errOf (checkPlan
-    { diamondPlan with steps := #[.assign (idNode 99 0), .assign (idNode 2 0), .assign nodeC] })
+    { diamondPlan with steps := #[.local (.assign (idNode 99 0)), .local (.assign (idNode 2 0)),
+      .local (.assign nodeC)] })
   == some (.assign (.nodeError 0 (.slotOutOfRange 99 5)))
 
 -- node-level source slot out of range: nodeC (index 2) reads slot 99 via its first term/first
 -- factor instead of slot 1. Wrapped with node context, same as the destination case above.
 #guard errOf (checkPlan
-  { diamondPlan with steps := #[.assign (idNode 1 0), .assign (idNode 2 0),
-      .assign { nodeC with terms := #[{ nodeC.terms[0]! with factors := #[.read (idRead 99)] }, nodeC.terms[1]!] }] })
+  { diamondPlan with steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 0)),
+      .local (.assign { nodeC with terms := #[{ nodeC.terms[0]! with factors := #[.read (idRead 99)] }, nodeC.terms[1]!] })] })
   == some (.assign (.nodeError 2 (.slotOutOfRange 99 5)))
 
 -- invalid forward read: nodeC (index 2) reads slot 3 (its own not-yet-produced destination) via
 -- its first term/first factor instead of slot 1
 #guard errOf (checkPlan
-  { diamondPlan with steps := #[.assign (idNode 1 0), .assign (idNode 2 0),
-      .assign { nodeC with terms := #[{ nodeC.terms[0]! with factors := #[.read (idRead 3)] }, nodeC.terms[1]!] }] })
+  { diamondPlan with steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 0)),
+      .local (.assign { nodeC with terms := #[{ nodeC.terms[0]! with factors := #[.read (idRead 3)] }, nodeC.terms[1]!] })] })
   == some (.assign (.invalidForwardRead 2 0 0 3))
 
 -- reordering a DEPENDENT node is rejected outright, not merely "a different but valid result":
@@ -114,21 +115,25 @@ def diamondPlan : RawEvalPlan :=
 -- invalidForwardRead, not a permitted reordering — "reordering preserves results only when
 -- dependencies permit it" (A.7) is enforced by rejection here, not by computing a wrong answer.
 #guard errOf (checkPlan
-    { diamondPlan with steps := #[.assign nodeC, .assign (idNode 1 0), .assign (idNode 2 0)] })
+    { diamondPlan with steps := #[.local (.assign nodeC), .local (.assign (idNode 1 0)),
+      .local (.assign (idNode 2 0))] })
   == some (.assign (.invalidForwardRead 0 0 0 1))
 
 -- duplicate destination: nodeB (index 1) overwritten to also target slot 1 (nodeA's destination)
 #guard errOf (checkPlan
-    { diamondPlan with steps := #[.assign (idNode 1 0), .assign (idNode 1 0), .assign nodeC] })
+    { diamondPlan with steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 1 0)),
+      .local (.assign nodeC)] })
   == some (.assign (.duplicateDestination 1 0 1))
 
 -- input slot overwritten: a node targets input slot 4 (W)
 #guard errOf (checkPlan
-    { diamondPlan with steps := #[.assign (idNode 4 0), .assign (idNode 2 0), .assign nodeC] })
+    { diamondPlan with steps := #[.local (.assign (idNode 4 0)), .local (.assign (idNode 2 0)),
+      .local (.assign nodeC)] })
   == some (.assign (.inputSlotOverwritten 4 0))
 
 -- missing production: drop nodeC, so slot 3 (C) is declared in tensorSigs but never produced
-#guard errOf (checkPlan { diamondPlan with steps := #[.assign (idNode 1 0), .assign (idNode 2 0)] })
+#guard errOf (checkPlan { diamondPlan with
+    steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 0))] })
   == some (.assign (.missingProduction 3))
 
 -- local error propagated with node context: nodeA's own outputShape is mutated to disagree with
@@ -136,7 +141,8 @@ def diamondPlan : RawEvalPlan :=
 -- wrapped here with the node index that produced it
 #guard errOf (checkPlan
   { diamondPlan with steps :=
-      #[.assign { idNode 1 0 with outputShape := #[3] }, .assign (idNode 2 0), .assign nodeC] })
+      #[.local (.assign { idNode 1 0 with outputShape := #[3] }), .local (.assign (idNode 2 0)),
+        .local (.assign nodeC)] })
   == some (.assign (.nodeError 0 (.destinationShapeMismatch #[3] #[2])))
 
 /-!
@@ -156,7 +162,8 @@ def selfAliasSigs : Array TensorSignature :=
     slot 1 unavailable — `invalidForwardRead`, not `duplicateDestination`. -/
 def neverProducedSelfAliasPlan : RawEvalPlan :=
   { tensorSigs := selfAliasSigs, inputSlots := #[]
-  , steps := #[.pointwise { sourceSlot := 1, destinationSlot := 1, shape := #[2], fn := .relu }]
+  , steps := #[.local (.pointwise
+      { sourceSlot := 1, destinationSlot := 1, shape := #[2], fn := .relu })]
    }
 
 #guard errOf (checkPlan neverProducedSelfAliasPlan) == some (.assign (.invalidForwardRead 0 0 0 1))
@@ -166,8 +173,9 @@ def neverProducedSelfAliasPlan : RawEvalPlan :=
     run, so the destination-check fires first — `duplicateDestination`, not `invalidForwardRead`. -/
 def duplicateSelfAliasPlan : RawEvalPlan :=
   { tensorSigs := selfAliasSigs, inputSlots := #[0]
-  , steps := #[.assign (idNode 1 0)
-              , .pointwise { sourceSlot := 1, destinationSlot := 1, shape := #[2], fn := .relu }]
+  , steps := #[.local (.assign (idNode 1 0))
+              , .local (.pointwise
+                  { sourceSlot := 1, destinationSlot := 1, shape := #[2], fn := .relu })]
    }
 
 #guard errOf (checkPlan duplicateSelfAliasPlan) == some (.assign (.duplicateDestination 1 0 1))
@@ -188,7 +196,8 @@ def nonlinFailSigs : Array TensorSignature :=
 -- `checkNonlinIO` catches this as `sourceShapeMismatch` before any dense evaluation is possible.
 def nonlinFailPlan : RawEvalPlan :=
   { tensorSigs := nonlinFailSigs, inputSlots := #[0]
-  , steps := #[.pointwise { sourceSlot := 0, destinationSlot := 1, shape := #[3], fn := .relu }]
+  , steps := #[.local (.pointwise
+      { sourceSlot := 0, destinationSlot := 1, shape := #[3], fn := .relu })]
    }
 
 #guard errOf (checkPlan nonlinFailPlan) == some (.nonlin 0 (.sourceShapeMismatch #[3] #[2]))
@@ -216,13 +225,13 @@ def storageOf : Except PlanStepError CheckedEvalPlan → Option LeanNCD.StorageK
 
 /-! ### Fixture 6: an accepted one-node f32 graph, and a located mixed-table rejection -/
 
-/-- `chainPlan` reduced to its FIRST step (`.assign (idNode 1 0)`) and its first two signatures,
-    both retagged `f32`, with the binary32 sum-product algebra. Everything else — shapes, the
+/-- `chainPlan` reduced to its FIRST step (`.local (.assign (idNode 1 0))`) and its first two
+    signatures, both retagged `f32`, with the binary32 sum-product algebra. Everything else — shapes, the
     identity read, `inputSlots` — is `chainPlan`'s own. -/
 def f32OneNodePlan : RawEvalPlan :=
   { tensorSigs := #[ { shape := #[2], dtype := .f32 }, { shape := #[2], dtype := .f32 } ]
   , inputSlots := #[0]
-  , steps := #[.assign { idNode 1 0 with algebra := admittedAlgebraF32 }] }
+  , steps := #[.local (.assign { idNode 1 0 with algebra := admittedAlgebraF32 })] }
 
 #guard isOk (checkPlan f32OneNodePlan)
 #guard storageOf (checkPlan f32OneNodePlan) == some LeanNCD.StorageKind.float32
@@ -271,8 +280,8 @@ def f32BoolChainPlan : RawEvalPlan :=
                    , { shape := #[2], dtype := .bool }
                    , { shape := #[2], dtype := .f32 } ]
   , inputSlots := #[0]
-  , steps := #[ .assign { idNode 1 0 with algebra := admittedAlgebraBool }
-              , .assign { idNode 2 1 with algebra := admittedAlgebraF32 } ] }
+  , steps := #[ .local (.assign { idNode 1 0 with algebra := admittedAlgebraBool })
+              , .local (.assign { idNode 2 1 with algebra := admittedAlgebraF32 }) ] }
 
 #guard isOk (checkPlan f32BoolChainPlan)
 #guard storageOf (checkPlan f32BoolChainPlan) == some LeanNCD.StorageKind.float32
@@ -290,7 +299,7 @@ def f32PointwiseStep : RawPointwisePlan :=
 def f32PointwisePlan : RawEvalPlan :=
   { tensorSigs := #[ { shape := #[2], dtype := .f32 }, { shape := #[2], dtype := .f32 } ]
   , inputSlots := #[0]
-  , steps := #[.pointwise f32PointwiseStep] }
+  , steps := #[.local (.pointwise f32PointwiseStep)] }
 
 #guard isOk (checkPlan f32PointwisePlan)
 #guard storageOf (checkPlan f32PointwisePlan) == some LeanNCD.StorageKind.float32
@@ -327,9 +336,10 @@ def f32UnsupportedStepOrder : RawEvalPlan :=
                    , { shape := #[2], dtype := .f32 }
                    , { shape := #[4], dtype := .f32 } ]
   , inputSlots := #[0]
-  , steps := #[ .assign { idNode 1 0 with algebra := admittedAlgebraF32 }
-              , .pointwise { sourceSlot := 1, destinationSlot := 2, shape := #[2], fn := .relu }
-              , .scatter (stepOrderScatter admittedAlgebraF32) ] }
+  , steps := #[ .local (.assign { idNode 1 0 with algebra := admittedAlgebraF32 })
+              , .local (.pointwise
+                  { sourceSlot := 1, destinationSlot := 2, shape := #[2], fn := .relu })
+              , .local (.scatter (stepOrderScatter admittedAlgebraF32)) ] }
 
 #guard storageOf (checkPlan f32UnsupportedStepOrder) == some LeanNCD.StorageKind.float32
 
@@ -341,9 +351,10 @@ def f32UnsupportedStepOrder : RawEvalPlan :=
                    , { shape := #[2], dtype := .f64 }
                    , { shape := #[4], dtype := .f64 } ]
   , inputSlots := #[0]
-  , steps := #[ .assign (idNode 1 0)
-              , .pointwise { sourceSlot := 1, destinationSlot := 2, shape := #[2], fn := .relu }
-              , .scatter (stepOrderScatter admittedAlgebra) ] })
+  , steps := #[ .local (.assign (idNode 1 0))
+              , .local (.pointwise
+                  { sourceSlot := 1, destinationSlot := 2, shape := #[2], fn := .relu })
+              , .local (.scatter (stepOrderScatter admittedAlgebra)) ] })
 
 /-! ### Fixture 16: every remaining non-assignment `PlanStep` constructor, through outer `checkPlan`
 
@@ -371,7 +382,7 @@ def f32Scatter : ScatterPlan :=
 
 def f32ScatterPlan : RawEvalPlan :=
   { tensorSigs := #[ { shape := #[3], dtype := .f32 }, { shape := #[6], dtype := .f32 } ]
-  , inputSlots := #[0], steps := #[.scatter f32Scatter] }
+  , inputSlots := #[0], steps := #[.local (.scatter f32Scatter)] }
 
 #guard storageOf (checkPlan f32ScatterPlan) == some LeanNCD.StorageKind.float32
 
@@ -440,7 +451,7 @@ def f32AxiswiseStep : RawAxiswisePlan :=
 
 def f32AxiswisePlan : RawEvalPlan :=
   { tensorSigs := #[ { shape := #[2], dtype := .f32 }, { shape := #[2], dtype := .f32 } ]
-  , inputSlots := #[0], steps := #[.axiswise f32AxiswiseStep] }
+  , inputSlots := #[0], steps := #[.local (.axiswise f32AxiswiseStep)] }
 
 #guard isOk (checkPlan f32AxiswisePlan)
 #guard storageOf (checkPlan f32AxiswisePlan) == some LeanNCD.StorageKind.float32
