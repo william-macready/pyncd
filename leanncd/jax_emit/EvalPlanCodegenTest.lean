@@ -1023,7 +1023,7 @@ def f32NonemptyAssign? : Option (Array TensorSignature × CheckedAssignPlan) :=
   match f32NonemptyPrepared? with
   | some p =>
       match p.plan.checkedNodes[0]? with
-      | some (CheckedPlanStepEvidence.assign a) => some (p.plan.raw.tensorSigs, a)
+      | some (CheckedPlanStepEvidence.local (.assign a)) => some (p.plan.raw.tensorSigs, a)
       | _ => none
   | none => none
 
@@ -1273,7 +1273,7 @@ def b5Scatters : Array (Nat × CheckedScatterPlan) :=
   | none => #[]
   | some p => (p.plan.checkedNodes.mapIdx fun ni n => (ni, n)).filterMap fun (ni, n) =>
       match n with
-      | .scatter s => some (ni, s)
+      | .local (.scatter s) => some (ni, s)
       | _ => none
 
 /-- First checked scatter of the donor, with its node index and the plan's signature table. -/

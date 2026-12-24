@@ -240,7 +240,7 @@ def fosInputs : Array DenseTensor :=
 ## A scatter step (S-A Task 2 wiring)
 
 The one graph in this file whose step is not an assignment. It exercises both halves of the
-outer-graph wiring at once: `checkPlan` publishes `CheckedPlanStepEvidence.scatter` (via
+outer-graph wiring at once: `checkPlan` publishes `CheckedPlanStepEvidence.local (.scatter _)` (via
 `checkScatter`), and `runDensePlan` routes that evidence to `runDenseScatter` and stores the result
 at the scatter's one destination slot.
 

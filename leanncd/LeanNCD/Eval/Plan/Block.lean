@@ -23,12 +23,14 @@ identical availability/production-order wiring loop `checkPlan` already applies 
 
 namespace LeanNCD.Eval.Plan
 
-/-- Evidence that one `BlockStep` passed the local checker for its own kind, tagged by kind so
-    `runDenseBlock` can dispatch exhaustively without re-inspecting the raw step. Each payload's
-    own constructor is `private mk ::` in its defining module (`CheckedAssignPlan` in `Check.lean`,
-    the other two in `Nonlin.lean`), so a value of this type cannot be assembled around
-    `checkAssign`/`checkPointwise`/`checkAxiswise`. -/
-inductive CheckedBlockStepEvidence
+/-- Evidence that one `BlockStep` — a step that touches no other block — passed the local checker
+    for its own kind, tagged by kind so `runDenseBlock` and `runDensePlan` can dispatch
+    exhaustively without re-inspecting the raw step. It is the payload of
+    `CheckedPlanStepEvidence.local` and the element type of `CheckedPlanBlock.checkedNodes`. Each
+    payload's own constructor is `private mk ::` in its defining module (`CheckedAssignPlan` in
+    `Check.lean`, the pointwise/axiswise ones in `Nonlin.lean`), so a value of this type cannot be
+    assembled around `checkAssign`/`checkPointwise`/`checkAxiswise`/`checkScatter`. -/
+inductive CheckedLocalEvidence
   | assign (c : CheckedAssignPlan)
   | pointwise (c : CheckedPointwisePlan)
   | axiswise (c : CheckedAxiswisePlan)
@@ -79,7 +81,7 @@ private def firstDuplicateSlot : List TensorSlot → Option TensorSlot
     non-input local slot — outputs included — is produced exactly once. -/
 structure CheckedPlanBlock where private mk ::
   raw          : RawPlanBlock
-  checkedNodes : Array CheckedBlockStepEvidence
+  checkedNodes : Array CheckedLocalEvidence
   /-- The carrier this block was checked for, set only by `checkPlanBlock` (`.float64`) and
       `checkPlanBlockF32` (`.float32`). `runDenseBlock`/`runDenseBlock32` refuse a mismatch as their
       FIRST statement. -/
@@ -227,7 +229,7 @@ def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
   unless (block.outputs.toList).Nodup do
     throw (.duplicateOutputSlot
       ((firstDuplicateSlot block.outputs.toList).getD 0))
-  let mut nodes : Array (WiringNode BlockError CheckedBlockStepEvidence) := #[]
+  let mut nodes : Array (WiringNode BlockError CheckedLocalEvidence) := #[]
   let mut precedingAssignmentDestinations : Array TensorSlot := #[]
   for h : ni in [0 : block.steps.size] do
     let step := block.steps[ni]

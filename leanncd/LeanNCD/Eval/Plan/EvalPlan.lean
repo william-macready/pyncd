@@ -19,22 +19,17 @@ constraint one layer up, so both types move here too.
 
 namespace LeanNCD.Eval.Plan
 
-/-- One outer step's checked meaning: a local assignment, a scatter (S-A), a scan, or one of the
-    two nonlinearity operations (Thread 4). Replaces `CheckedEvalPlan.checkedNodes`'s previous
-    element type, `CheckedAssignPlan`, now that outer nodes are no longer uniformly
-    assignments. One constructor per `BlockStep` kind (the payload of `PlanStep.local`), then `.scan`.
+/-- One outer step's checked meaning: the evidence of a local step (`.local`, one constructor per
+    `BlockStep` kind, the payload of `PlanStep.local`) or of a scan (`.scan`).
 
-    `.scatter` carries a `CheckedScatterPlan` and NOT the `CheckedAssignPlan` `checkScatter`'s own
+    A local scatter's `CheckedLocalEvidence.scatter` carries a `CheckedScatterPlan` and NOT the `CheckedAssignPlan` `checkScatter`'s own
     compute-half check produced — that is `CheckedScatterPlan`'s own deliberate omission (see its
     doc comment), and it is what stops `runDensePlan` below from being able to hand a scatter's
     compute half to `runDenseAssign` and publish the SOURCE-shaped result under the destination's
     name. -/
 inductive CheckedPlanStepEvidence
-  | assign    (c : CheckedAssignPlan)
-  | scatter   (c : CheckedScatterPlan)
-  | scan      (c : CheckedScanPlan)
-  | pointwise (c : CheckedPointwisePlan)
-  | axiswise  (c : CheckedAxiswisePlan)
+  | «local» (c : CheckedLocalEvidence)
+  | scan    (c : CheckedScanPlan)
   deriving Repr
 
 /-- A `PlanStep`'s outer-graph-visible source/destination slots — derived, not stored (proposal
@@ -245,7 +240,7 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
           | .local (.assign a) =>
               match checkAssignCore storageKind raw.tensorSigs a none with
               | .error e => throw (.assign (.nodeError ni e))
-              | .ok c => pure (.assign c)
+              | .ok c => pure (.local (.assign c))
           -- The graph's own storage kind selects the scatter checker, exactly as `.assign` above.
           -- `checkScatter`/`checkScatterF32` run the compute half through `checkAssign`/`checkAssignF32`
           -- themselves, under `destSigShape? := some s.destShape` — which is the whole reason this arm
@@ -256,7 +251,7 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
           | .local (.scatter s) =>
               match checkScatterCore storageKind raw.tensorSigs s with
               | .error e => throw (.assign (.nodeError ni e))
-              | .ok c => pure (.scatter c)
+              | .ok c => pure (.local (.scatter c))
           | .scan s =>
               match checkScanCore storageKind raw.tensorSigs s with
               | .error e => throw (.scan ni e)
@@ -268,12 +263,12 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
           | .local (.pointwise p) =>
               match checkPointwiseCore storageKind raw.tensorSigs p with
               | .error e => throw (.nonlin ni e)
-              | .ok c => pure (.pointwise c)
+              | .ok c => pure (.local (.pointwise c))
           -- The `0` is the context rank: a top-level graph node has no enclosing scan context.
           | .local (.axiswise a) =>
               match checkAxiswiseCore storageKind raw.tensorSigs a 0 with
               | .error e => throw (.nonlin ni e)
-              | .ok c => pure (.axiswise c)
+              | .ok c => pure (.local (.axiswise c))
       }
   let checkedNodes ← checkStepGraph n raw.inputSlots PlanStepError.assign nodes
   return CheckedEvalPlan.mk raw checkedNodes storageKind
@@ -312,12 +307,13 @@ def runDensePlanOf {α : Type} [ops : Carrier α] (c : CheckedEvalPlan)
     store := store.set! slot t
   for node in c.checkedNodes do
     match node with
-    | .assign c => store := store.set! c.plan.destinationSlot (← runDenseAssignOf c store)
-    | .scatter c => store := store.set! c.plan.compute.destinationSlot (← runDenseScatterOf c store)
+    | .local (.assign c) => store := store.set! c.plan.destinationSlot (← runDenseAssignOf c store)
+    | .local (.scatter c) =>
+        store := store.set! c.plan.compute.destinationSlot (← runDenseScatterOf c store)
     | .scan c => store ← runDenseScanOf raw.tensorSigs c store
-    | .pointwise c =>
+    | .local (.pointwise c) =>
         store := store.set! c.raw.destinationSlot (← runDensePointwiseOf c store)
-    | .axiswise c =>
+    | .local (.axiswise c) =>
         store := store.set! c.raw.destinationSlot (← runDenseAxiswiseOf c store)
   return store
 

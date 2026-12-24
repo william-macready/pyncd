@@ -348,7 +348,7 @@ def checkAssignF32 (sigs : Array TensorSignature) (a : AssignPlan)
 
 `checkPlan`'s `.scatter` local check (`EvalPlan.lean`) calls `checkScatter` (or, in a `.float32`
 graph, `checkScatterF32`) and publishes its `CheckedScatterPlan` as
-`CheckedPlanStepEvidence.scatter` (S-A Task 2 wired this; the transient
+`CheckedPlanStepEvidence.local (.scatter _)` (S-A Task 2 wired this; the transient
 unconditional rejection that stood in its place between Tasks 3 and 2 is gone). A `checkScatter`
 failure surfaces as `PlanStepError.assign (.nodeError ni e)`, like `checkAssign`'s — that
 constructor names the error's SHAPE (a plain `PlanError`, which is what this function returns), not

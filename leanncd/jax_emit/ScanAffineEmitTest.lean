@@ -232,7 +232,7 @@ def brDiag6 : List Nat :=
 #guard match brPrepared? brReach brEdgeEnv false with
   | none => false
   | some pp =>
-    match pp.plan.checkedNodes.findSome? (fun | .assign a => some a | _ => none) with
+    match pp.plan.checkedNodes.findSome? (fun | .local (.assign a) => some a | _ => none) with
     | none => false
     | some a =>
       match renderAffineAssign pp.plan.raw.tensorSigs a with

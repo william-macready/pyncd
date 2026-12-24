@@ -47,8 +47,8 @@
   "label": "JS-T1-04 (affineReference refuses scatter again)",
   "task": "T1",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "    | .scatter s => entries := entries.push (.node (← lowerScatterNode sigs ni s))\n",
-  "new": "    | .scatter _ => throw (.unsupportedStep ni)\n",
+  "old": "    | .local (.scatter s) => entries := entries.push (.node (← lowerScatterNode sigs ni s))\n",
+  "new": "    | .local (.scatter _) => throw (.unsupportedStep ni)\n",
   "targets": [
    "JaxEmit"
   ],

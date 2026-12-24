@@ -269,10 +269,10 @@ def testValidPlanCandidate : Bool :=
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence) with
     | none => false
     | some (.scan _) => false  -- unreachable: idRaw is scan-free by construction
-    | some (.scatter _) => false  -- unreachable: idRaw contains no scatter step
-    | some (.pointwise _) | some (.axiswise _) =>
+    | some (.local (.scatter _)) => false  -- unreachable: idRaw contains no scatter step
+    | some (.local (.pointwise _)) | some (.local (.axiswise _)) =>
         false  -- unreachable: idRaw never contains a nonlinearity step
-    | some (.assign checkedAssign) =>
+    | some (.local (.assign checkedAssign)) =>
       match checkBindings #[0] #[{ name := "x", slot := 0 }] with
       | .error _ => false
       | .ok requiredInputs =>
@@ -309,10 +309,10 @@ def testValidPlanCandidateEvidence : Bool :=
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence) with
     | none => false
     | some (.scan _) => false  -- unreachable: idRaw is scan-free by construction
-    | some (.scatter _) => false  -- unreachable: idRaw contains no scatter step
-    | some (.pointwise _) | some (.axiswise _) =>
+    | some (.local (.scatter _)) => false  -- unreachable: idRaw contains no scatter step
+    | some (.local (.pointwise _)) | some (.local (.axiswise _)) =>
         false  -- unreachable: idRaw never contains a nonlinearity step
-    | some (.assign checkedAssign) =>
+    | some (.local (.assign checkedAssign)) =>
       match checkBindings #[0] #[{ name := "x", slot := 0 }] with
       | .error _ => false
       | .ok requiredInputs =>
@@ -396,7 +396,7 @@ def testMixedKernelPlanEvidence : Bool :=
   | .ok checkedPlan =>
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence),
           (checkedPlan.checkedNodes[1]? : Option CheckedPlanStepEvidence) with
-    | some (.assign checkedAssign0), some (.assign checkedAssign1) =>
+    | some (.local (.assign checkedAssign0)), some (.local (.assign checkedAssign1)) =>
       match checkBindings #[0] #[{ name := "x", slot := 0 }] with
       | .error _ => false
       | .ok requiredInputs =>
@@ -1381,7 +1381,7 @@ def twoInExecutableWith (bindings : PlanBindings) :
   | .error _ => none
   | .ok checkedPlan =>
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence) with
-    | some (.assign checkedAssign) =>
+    | some (.local (.assign checkedAssign)) =>
       let kernel : OrderedAffineTableKernelCandidate :=
         { semanticAssignment := checkedAssign, tables := #[#[idTable, twoInTable1]] }
       match validateAndConstructKernel mixedSigs (.affineTable kernel) with
@@ -1477,7 +1477,7 @@ def mixedExecutableWith (bindings : PlanBindings) :
   | .ok checkedPlan =>
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence),
           (checkedPlan.checkedNodes[1]? : Option CheckedPlanStepEvidence) with
-    | some (.assign checkedAssign0), some (.assign checkedAssign1) =>
+    | some (.local (.assign checkedAssign0)), some (.local (.assign checkedAssign1)) =>
       let affineKernel : OrderedAffineTableKernelCandidate :=
         { semanticAssignment := checkedAssign0, tables := #[#[idTable]] }
       let einsumKernel : EinsumExperimentKernelCandidate :=
@@ -1552,7 +1552,7 @@ def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutable
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence),
           (checkedPlan.checkedNodes[1]? : Option CheckedPlanStepEvidence),
           checkBindings #[0] #[{ name := "x", slot := 0 }] with
-    | some (.assign checkedAssign0), some (.assign checkedAssign1), .ok requiredInputs =>
+    | some (.local (.assign checkedAssign0)), some (.local (.assign checkedAssign1)), .ok requiredInputs =>
       let affineKernel : OrderedAffineTableKernelCandidate :=
         { semanticAssignment := checkedAssign0, tables := #[#[idTable]] }
       let einsumKernel : EinsumExperimentKernelCandidate :=
@@ -1596,7 +1596,7 @@ def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutable
 /-! ### S-A Task 2: the checked/JAX boundary says NO to a scatter step
 
 A scatter (`PlanStep.local (.scatter _)`) is now a fully checked outer step — `checkPlan` publishes real
-`CheckedPlanStepEvidence.scatter` for it and `runDensePlan` executes it. Since the JAX scatter
+`CheckedPlanStepEvidence.local (.scatter _)` for it and `runDensePlan` executes it. Since the JAX scatter
 slice `EvalPlanCodegen.lean`'s `affineReference` RENDERS a scatter (a source-driven record graded by
 `checkJaxScatterSupport`, below); what stays refused is the EVIDENCE path: no `JaxKernelCandidate`
 carries a placement map, so no `ExecutionEvidence` is exposed for a scatter step, and the guards
@@ -1631,7 +1631,7 @@ def idScatterRaw : RawEvalPlan := { idRaw with steps := #[.local (.scatter idSca
 -- result under the destination slot.
 #guard match checkPlan idScatterRaw with
   | .ok c => (match (c.checkedNodes[0]? : Option CheckedPlanStepEvidence) with
-              | some (.scatter s) => s.plan == idScatter
+              | some (.local (.scatter s)) => s.plan == idScatter
               | _ => false)
   | .error _ => false
 
@@ -2070,7 +2070,7 @@ open LeanNCD.Eval.Plan.ScanTest
 #guard scanVerdict outerSigs linearScan == none
 #guard (match checkScanPlan outerSigs linearScan with
   | .ok c => match c.checkedStep.checkedNodes[0]? with
-    | some (CheckedBlockStepEvidence.assign a) => (match checkJaxAssignSupport c.raw.stepBlock.tensorSigs 5 a with
+    | some (CheckedLocalEvidence.assign a) => (match checkJaxAssignSupport c.raw.stepBlock.tensorSigs 5 a with
         | .error e => e == .contextualAssignment 5 #[2]
         | .ok _ => false)
     | _ => false

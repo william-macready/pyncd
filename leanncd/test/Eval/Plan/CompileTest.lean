@@ -798,7 +798,7 @@ def f32IdentityPrepared : Option PreparedPlan :=
 -- ... and `.float32` recorded on the checked evidence, at the plan level and on the step itself.
 #guard f32IdentityPrepared.map (·.plan.storageKind) == some LeanNCD.StorageKind.float32
 #guard f32IdentityPrepared.map (fun p => match p.plan.checkedNodes[0]? with
-  | some (CheckedPlanStepEvidence.assign c) => c.storageKind == LeanNCD.StorageKind.float32
+  | some (CheckedPlanStepEvidence.local (.assign c)) => c.storageKind == LeanNCD.StorageKind.float32
   | _ => false) == some true
 
 -- Controls. The binary32 default means the UNTYPED spelling (`.tensor`, no element type) IS the f32

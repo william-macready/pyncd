@@ -70,8 +70,8 @@
   "label": "JN-T1-06 (affineReference refuses pointwise and axiswise steps again)",
   "task": "T1",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "    | .pointwise p => entries := entries.push (.node (lowerPointwiseNode p))\n    | .axiswise a => entries := entries.push (.node (← lowerAxiswiseNode ni a))\n    | .scan sc => entries := entries.push (.scan (← lowerScanNode ni sc))",
-  "new": "    | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)",
+  "old": "    | .local (.pointwise p) => entries := entries.push (.node (lowerPointwiseNode p))\n    | .local (.axiswise a) => entries := entries.push (.node (← lowerAxiswiseNode ni a))\n    | .scan sc => entries := entries.push (.scan (← lowerScanNode ni sc))",
+  "new": "    | .scan _ | .local (.pointwise _) | .local (.axiswise _) => throw (.unsupportedStep ni)",
   "targets": [
    "JaxEmit"
   ],

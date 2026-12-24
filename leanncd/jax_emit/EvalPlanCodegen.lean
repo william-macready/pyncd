@@ -372,10 +372,11 @@ def lowerPlan (c : CheckedEvalPlan) : Except JaxCodegenError (Array NodeLowering
   let mut nodes : Array NodeLowering := #[]
   for h : ni in [0 : c.checkedNodes.size] do
     match c.checkedNodes[ni] with
-    | .assign a => nodes := nodes.push (← lowerAssign sigs ni a)
+    | .local (.assign a) => nodes := nodes.push (← lowerAssign sigs ni a)
     -- einsum has no scatter form (a scatter is source-driven; `jnp.einsum` is a gather), so a
     -- scatter stays the located `unsupportedStep` here; only `affineReference` renders it.
-    | .scatter _ | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)
+    | .local (.scatter _) | .scan _ | .local (.pointwise _) | .local (.axiswise _) =>
+        throw (.unsupportedStep ni)
   return nodes
 
 /-- PRIVATE (Task 4.5): emits `jnp.einsum` from publicly constructible IR, so it is reachable only
@@ -859,10 +860,10 @@ private def lowerPlanNodes (c : CheckedEvalPlan) : Except JaxCodegenError (Block
   let mut entries : Array PlanNode := #[]
   for h : ni in [0 : c.checkedNodes.size] do
     match c.checkedNodes[ni] with
-    | .assign a => entries := entries.push (.node (← lowerAffineNode sigs ni a))
-    | .scatter s => entries := entries.push (.node (← lowerScatterNode sigs ni s))
-    | .pointwise p => entries := entries.push (.node (lowerPointwiseNode p))
-    | .axiswise a => entries := entries.push (.node (← lowerAxiswiseNode ni a))
+    | .local (.assign a) => entries := entries.push (.node (← lowerAffineNode sigs ni a))
+    | .local (.scatter s) => entries := entries.push (.node (← lowerScatterNode sigs ni s))
+    | .local (.pointwise p) => entries := entries.push (.node (lowerPointwiseNode p))
+    | .local (.axiswise a) => entries := entries.push (.node (← lowerAxiswiseNode ni a))
     | .scan sc => entries := entries.push (.scan (← lowerScanNode ni sc))
   return { numSlots := sigs.size, inputSlots := c.raw.inputSlots, nodes := entries }
 
@@ -1065,7 +1066,7 @@ def lowerCheckPlanToCandidate (plan : PreparedPlan) :
   let mut steps : Array SomeJaxKernel := #[]
   for h : ni in [0 : plan.plan.checkedNodes.size] do
     match plan.plan.checkedNodes[ni] with
-    | .assign a =>
+    | .local (.assign a) =>
         let candidate ← loweringToAffineTableCandidate sigs ni a
         match validateAndConstructKernel sigs (.affineTable candidate) with
         | .ok k => steps := steps.push k
@@ -1076,7 +1077,8 @@ def lowerCheckPlanToCandidate (plan : PreparedPlan) :
     -- checked assignment — would build a kernel for the source-shaped compute result and stamp it
     -- with this step's index. The RENDERING path (`lowerPlanNodes`) does admit a scatter;
     -- it carries no `ExecutionEvidence`.
-    | .scatter _ | .scan _ | .pointwise _ | .axiswise _ => throw (.unsupportedStep ni)
+    | .local (.scatter _) | .scan _ | .local (.pointwise _) | .local (.axiswise _) =>
+        throw (.unsupportedStep ni)
   return { source := plan, steps
          , evidence := aggregateEvidenceList plan.plan.storageKind (steps.map (·.evidence))
          , aggregated := rfl }

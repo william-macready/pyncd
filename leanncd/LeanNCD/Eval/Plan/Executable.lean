@@ -867,8 +867,9 @@ private def stepTiedToPreparedStep (prepared : PreparedPlan) (stepIndex : Nat)
     (sk : SomeJaxKernel) : Bool :=
   sk.kernel.signatureContext == prepared.plan.raw.tensorSigs &&
   (match prepared.plan.checkedNodes[stepIndex]? with
-   | some (.assign checked) => checked.plan == (candidateAssignment sk.kernel.candidate).plan
-   | none | some (.scatter _) | some (.scan _) | some (.pointwise _) | some (.axiswise _) => false) &&
+   | some (.local (.assign checked)) => checked.plan == (candidateAssignment sk.kernel.candidate).plan
+   | none | some (.local (.scatter _)) | some (.scan _) | some (.local (.pointwise _))
+   | some (.local (.axiswise _)) => false) &&
   kernelWellFormedBool sk.kernel.signatureContext sk.kernel.candidate
 
 /-- Validate an executable plan against its own semantic source:
