@@ -541,6 +541,30 @@ def tallBlockTerm1 (t : TermPlan) : RawPlanBlock :=
 #guard blockErrOf (tallBlockOf (tallAssign 2 (tallTerms (tallRead 3))))
   == some (Located.mk [.node 3] (.wiring (.duplicateDestination 2 1)))
 
+-- Payload pin for the pointwise nonlinear-source rule. Every pointwise provenance fixture above
+-- sources slot 0, so none sees which slot the cause names. Here the pointwise step sources slot 2,
+-- a second block INPUT (available, shape [3], but not a preceding assignment's destination); the
+-- report must name slot 2, at node 1.
+def pointwiseInputSourceBlock (source : TensorSlot) : RawPlanBlock :=
+  { contextShape := #[2]
+  , tensorSigs := blockSigs ++ #[{ shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 }]
+  , inputs := #[0, 2]
+  , steps := #[.assign blockAssign,
+      .pointwise { sourceSlot := source, destinationSlot := 3, shape := #[3], fn := .relu }]
+  , outputs := #[3] }
+
+run_cmd do
+  match checkPlanBlock (pointwiseInputSourceBlock 2) with
+  | .ok _ => throwError "a pointwise step sourcing a block input should have been rejected"
+  | .error e => unless e == Located.mk [.node 1] (.nonlinearSourceNotLocalAssignment 2) do
+      throwError s!"pointwise provenance payload: wrong error {repr e}"
+
+-- Legal neighbour: the same block with the pointwise step sourcing the assignment's destination.
+run_cmd do
+  match checkPlanBlock (pointwiseInputSourceBlock 1) with
+  | .error e => throwError s!"pointwise provenance neighbour rejected: {repr e}"
+  | .ok _ => pure ()
+
 end LeanNCD.Eval.Plan.BlockTest
 
 /-! `checkTensorFits`, the one tensor-vs-signature check the five positional entry points share:

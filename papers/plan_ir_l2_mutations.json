@@ -236,5 +236,16 @@
       "test/Eval/Plan/KernelCheckTest.lean:215:0",
       "test/Eval/Plan/ScatterCheckTest.lean:77:0"
     ]
+  },
+  {
+    "label": "L2-20 (nonlinear-source rule, pointwise arm reports slot 0)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "throw (.here (.nonlinearSourceNotLocalAssignment p.sourceSlot))",
+    "new": "throw (.here (.nonlinearSourceNotLocalAssignment 0))",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:556:0"
+    ]
   }
 ]
