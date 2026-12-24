@@ -186,7 +186,7 @@ inductive JaxSupportError
   | contextualAssignment   (nodeIndex : Nat) (contextShape : Array Nat)
   | sourceDType            (nodeIndex termIndex factorIndex : Nat) (dtype : ScalarDType)
   | unaryFactor            (nodeIndex termIndex factorIndex : Nat)
-  | invalidSignatureContext (nodeIndex : Nat) (cause : PlanError)
+  | invalidSignatureContext (nodeIndex : Nat) (cause : Located PlanError) -- path relative to the assignment
   -- A scan state whose cells start at an `initValue` the active profile does not admit: `.zero` is
   -- always admitted, and a tropical init only under the `.maxPlus` profile and its superset
   -- `.booleanReach` and only when some `TropicalDir` starts its states there (`TropicalDir.initValue`:
@@ -346,7 +346,7 @@ private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Nat)
   -- statement (so a `realToBool` read, which needs a non-Boolean source, is refused here).
   let boolSourceOk := tropical || boolean || (profile.admitsBoolean && a.algebra == realAlgebra)
   match sigs[a.destinationSlot]? with
-  | none => throw (.invalidSignatureContext nodeIndex (.slotOutOfRange a.destinationSlot sigs.size))
+  | none => throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange a.destinationSlot sigs.size)))
   | some destSig =>
       unless destSig.dtype == realDType || (boolean && destSig.dtype == .bool) do
         throw (.destinationDType nodeIndex a.destinationSlot destSig.dtype)
@@ -361,7 +361,7 @@ private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Nat)
       | .iverson _ => pure ()  -- the existing located Iverson rejection owns this case
       | .read f =>
         match sigs[f.sourceSlot]? with
-        | none => throw (.invalidSignatureContext nodeIndex (.slotOutOfRange f.sourceSlot sigs.size))
+        | none => throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange f.sourceSlot sigs.size)))
         | some srcSig =>
             unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) do
               throw (.sourceDType nodeIndex ti fi srcSig.dtype)

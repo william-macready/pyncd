@@ -17,10 +17,10 @@ Y`) — proving multi-output outer-graph wiring: the scan's single state destina
 marked produced ATOMICALLY by `checkPlan`, then the plain node reads it.
 
 Four cases: the accept case (checked + run end-to-end, against Task 3's own verified numbers), a
-plain step reading the scan's state destination BEFORE the scan step runs (`invalidForwardRead`),
+plain step reading the scan's state destination BEFORE the scan step runs (`forwardRead`),
 two steps (a `.scan` and an `.assign`) targeting the same outer slot (`duplicateDestination`), and a
-scan step whose own `checkScanPlan` fails, confirming it surfaces as `PlanStepError.scan` (not
-double-wrapped through `.assign`/`nodeError`).
+scan step whose own `checkScanPlan` fails, confirming it surfaces as `StepCause.scan` at path
+`[node n]` (not a `StepCause.plan`, and not wrapped a second time).
 -/
 
 namespace LeanNCD.Eval.Plan.EvalPlanTest
@@ -54,7 +54,7 @@ def outerInputs : Array DenseTensor :=
   #[ { shape := [], data := #[1.0] }, { shape := [3], data := #[10.0, 20.0, 30.0] } ]
 
 -- Accept: `checkPlan` dispatches the scan node to `checkScanPlan`, marks its one state destination
--- (slot 2) available, then checks the plain node's read of it — no `invalidForwardRead`, no
+-- (slot 2) available, then checks the plain node's read of it — no `forwardRead`, no
 -- `duplicateDestination`. `runDensePlan` then dispatches to `runDenseScan` for the scan node and
 -- `runDenseAssign` for the plain node. Reuses Task 3's own verified numbers (`ScanTest` Fixture 1):
 -- S0=1, X=[10,20,30] ⇒ S=[1,11,31]; Y is an identity copy of S, so Y=[1,11,31] too.
@@ -81,7 +81,8 @@ run_cmd do
 def forwardReadPlan : RawEvalPlan :=
   { outerPlan with steps := #[.local (.assign yAssign), .scan linearScan] }
 
-#guard errOf (checkPlan forwardReadPlan) == some (.assign (.invalidForwardRead 0 0 0 2))
+#guard errOf (checkPlan forwardReadPlan) ==
+  some (Located.mk [.node 0, .term 0, .factor 0] (.plan (.forwardRead 2)))
 
 /-! ## Mutation: two steps (a `.scan` and an `.assign`) both targeting the same outer slot -/
 
@@ -93,27 +94,86 @@ def zAssign : AssignPlan := { yAssign with destinationSlot := 2 }
 def duplicateDestPlan : RawEvalPlan :=
   { outerPlan with steps := #[.scan linearScan, .local (.assign zAssign)] }
 
-#guard errOf (checkPlan duplicateDestPlan) == some (.assign (.duplicateDestination 2 0 1))
+#guard errOf (checkPlan duplicateDestPlan) == some (Located.mk [.node 1] (.plan (.duplicateDestination 2 0)))
 
-/-! ## Mutation: a scan step whose `checkScanPlan` fails, surfacing as `PlanStepError.scan` -/
+/-! ## Mutation: a scan step whose `checkScanPlan` fails, surfacing as `StepCause.scan` -/
 
 -- Reuses `ScanTest`'s own plan-verified `zeroExtent` mutation (`historyExtents := #[0]`) —
 -- `checkScanPlan` fails immediately (before any sigs-dependent check), so the surrounding
 -- `outerTensorSigs`/`inputSlots` don't matter here. Confirms `checkScanPlan`'s failure surfaces as
--- `PlanStepError.scan stepIndex cause` directly, not wrapped through `.assign`/`nodeError`.
+-- `StepCause.scan cause` at path `[.node stepIndex]` directly, not wrapped as a `StepCause.plan`.
 def scanFailPlan : RawEvalPlan :=
   { outerPlan with steps := #[.scan { linearScan with historyExtents := #[0] }] }
 
-#guard errOf (checkPlan scanFailPlan) == some (.scan 0 (.zeroExtent 0))
+#guard errOf (checkPlan scanFailPlan) == some (Located.mk [.node 0] (.scan (.zeroExtent 0)))
 
 /-! ## Mutation: a scan's external capture read before it is available
 
 `outerPlan` with `X` (slot 1) no longer a graph input. `linearScan`'s step block captures `X`
-externally, so the scan node reads an unavailable slot; `PlanStep.reads` reports a capture at `0 0`.
+externally, so the scan node reads an unavailable slot; `PlanStep.reads` reports a capture as a `.whole` read, so the path is the node alone.
 The legal neighbour is `outerPlan` itself, accepted above. -/
 def captureForwardReadPlan : RawEvalPlan := { outerPlan with inputSlots := #[0] }
 
-#guard errOf (checkPlan captureForwardReadPlan) == some (.assign (.invalidForwardRead 0 0 0 1))
+#guard errOf (checkPlan captureForwardReadPlan) == some (Located.mk [.node 0] (.plan (.forwardRead 1)))
+
+/-! ## A block failure inside a scan keeps both paths
+
+A scan at outer node 2 whose step (or base) block fails at its inner node 1: the outer path is
+`[node 2]` and the scan cause carries the inner `Located` path `[node 1]`, so neither index can
+stand in for the other. The block's node 0 is a legal assignment; node 1 writes the slot node 0
+already wrote in the failing variant, and a fresh slot in the legal neighbour. -/
+
+def embedSigs : Array TensorSignature :=
+  outerSigs ++ #[{ shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 }]
+
+/-- Copies the input `X` (slot 1) into `dest`. -/
+def embedPre (dest : TensorSlot) : AssignPlan :=
+  { yAssign with destinationSlot := dest, terms :=
+      #[{ yAssign.terms[0]! with factors := #[.read { readS with sourceSlot := 1 }] }] }
+
+def embedPlan (scan : RawScanPlan) : RawEvalPlan :=
+  { tensorSigs := embedSigs, inputSlots := #[0, 1]
+  , steps := #[.local (.assign (embedPre 3)), .local (.assign (embedPre 4)), .scan scan] }
+
+/-- `linearScan`'s step block with one more assignment in front: it writes `firstDest`, a scalar
+    scratch slot (3) or, to collide with node 1, the output slot (2). -/
+def embedStepBlock (firstDest : TensorSlot) : RawPlanBlock :=
+  { stepBlock with
+    tensorSigs := stepBlock.tensorSigs.push { shape := #[], dtype := .f64 }
+  , steps := #[.assign { stepAssign with destinationSlot := firstDest, terms := #[termX] }
+              , .assign stepAssign] }
+
+/-- `linearScan`'s base block with two scalar copies of its input: slots 1 and `secondDest`. -/
+def embedBaseBlock (secondDest : TensorSlot) : RawPlanBlock :=
+  let copy (dest : TensorSlot) : AssignPlan :=
+    { contextShape := #[], destinationSlot := dest, outputShape := #[]
+    , terms := #[{ iterationShape := #[], contextPos := #[], outputPos := #[], reductionPos := #[]
+                 , factors := #[.read { sourceSlot := 0, map := { coeffs := #[], bias := #[] }
+                                      , sourceShape := #[], oobPolicy := .zeroPad }] }]
+    , algebra := admittedAlgebra }
+  { baseBlock with
+    tensorSigs := #[{ shape := #[], dtype := .f64 }, { shape := #[], dtype := .f64 }
+                   , { shape := #[], dtype := .f64 }]
+  , steps := #[.assign (copy 1), .assign (copy secondDest)] }
+
+-- legal neighbours: the scratch slot, and a fresh base slot
+#guard isOk (checkPlan (embedPlan { linearScan with stepBlock := embedStepBlock 3 }))
+#guard isOk (checkPlan (embedPlan { linearScan with baseBlock := embedBaseBlock 2 }))
+
+#guard errOf (checkPlan (embedPlan { linearScan with stepBlock := embedStepBlock 2 }))
+  == some (Located.mk [.node 2]
+      (.scan (.stepBlockError (Located.mk [.node 1] (.wiring (.duplicateDestination 2 0))))))
+
+#guard errOf (checkPlan (embedPlan { linearScan with baseBlock := embedBaseBlock 1 }))
+  == some (Located.mk [.node 2]
+      (.scan (.baseBlockError (Located.mk [.node 1] (.wiring (.duplicateDestination 1 0))))))
+
+/-! ## A scan failure at an outer node past the first
+
+`scanFailPlan`'s scan after two assignments: the path is `[node 2]`. -/
+
+#guard errOf (checkPlan (embedPlan { linearScan with historyExtents := #[0] }))
+  == some (Located.mk [.node 2] (.scan (.zeroExtent 0)))
 
 /-! ## Fix-wave addition: a `.assign` step's bad forward read at term index ≥ 1
 
@@ -155,7 +215,8 @@ def termLocatorPlan : RawEvalPlan :=
   }
 
 -- `ti = 1`, `fi = 0`, slot = 1 — the exact locator of the bad read, not `0 0` by coincidence.
-#guard errOf (checkPlan termLocatorPlan) == some (.assign (.invalidForwardRead 0 1 0 1))
+#guard errOf (checkPlan termLocatorPlan) ==
+  some (Located.mk [.node 0, .term 1, .factor 0] (.plan (.forwardRead 1)))
 
 -- Task 5.1: outer forward-read locator with an Iverson factor BEFORE the failing read. The bad term
 -- becomes `[iverson, read(Z)]` (iteration basis `#[2]`, size 1, so leaf width 1). The forward-read
@@ -174,7 +235,8 @@ def termLocatorPlanIverson : RawEvalPlan :=
   { tensorSigs := termLocatorSigs, inputSlots := #[0]
   , steps := #[.local (.assign termLocatorAssignIverson)] }
 
-#guard errOf (checkPlan termLocatorPlanIverson) == some (.assign (.invalidForwardRead 0 1 1 1))
+#guard errOf (checkPlan termLocatorPlanIverson) ==
+  some (Located.mk [.node 0, .term 1, .factor 1] (.plan (.forwardRead 1)))
 
 -- `PlanStep.reads` excludes Iverson factors. An assign whose term is
 -- `[read(slot 0), iverson, read(slot 1)]` yields only the two read sites, in order, each at its
@@ -184,7 +246,7 @@ def sourceSlotIversonAssign : AssignPlan :=
       factors := #[.read termLocatorReadA, .iverson termLocatorPredZ, .read termLocatorReadZ] }] }
 
 #guard (PlanStep.local (.assign sourceSlotIversonAssign)).reads ==
-  #[{ term := 0, factor := 0, slot := 0 }, { term := 0, factor := 2, slot := 1 }]
+  #[{ site := .factor 0 0, slot := 0 }, { site := .factor 0 2, slot := 1 }]
 
 /-! ## Fix-wave addition: a genuine two-state scan, exercised through the multi-destination path
 
@@ -246,7 +308,7 @@ def collideOuterPlan : RawEvalPlan :=
 
 -- Reported collision is slot 2 (H), first produced by node 0 (`preemptAssign`), re-targeted by
 -- node 1 (the scan) — NOT slot 1 (G), which never collides here.
-#guard errOf (checkPlan collideOuterPlan) == some (.assign (.duplicateDestination 2 0 1))
+#guard errOf (checkPlan collideOuterPlan) == some (Located.mk [.node 1] (.plan (.duplicateDestination 2 0)))
 
 /-! ## A scan's own duplicate-state refusal precedes the graph's
 
@@ -257,7 +319,7 @@ def duplicateStatePlan : RawEvalPlan :=
   { outerPlan with steps := #[.scan { linearScan with
       states := #[stateS, stateS], baseBlock := emptyBlock, stepBlock := emptyBlock }] }
 
-#guard errOf (checkPlan duplicateStatePlan) == some (.scan 0 (.duplicateStateDestSlot 1 0 2))
+#guard errOf (checkPlan duplicateStatePlan) == some (Located.mk [.node 0] (.scan (.duplicateStateDestSlot 1 0 2)))
 
 /-! ## Mutation: a scan's BASE capture read before it is available
 
@@ -267,6 +329,6 @@ step-capture fixture above keeps `S0` an input and cannot see a base capture dro
 neighbour is `outerPlan` itself, accepted above. -/
 def baseCaptureForwardReadPlan : RawEvalPlan := { outerPlan with inputSlots := #[1] }
 
-#guard errOf (checkPlan baseCaptureForwardReadPlan) == some (.assign (.invalidForwardRead 0 0 0 0))
+#guard errOf (checkPlan baseCaptureForwardReadPlan) == some (Located.mk [.node 0] (.plan (.forwardRead 0)))
 
 end LeanNCD.Eval.Plan.EvalPlanTest

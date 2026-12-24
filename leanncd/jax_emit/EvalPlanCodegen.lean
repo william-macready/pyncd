@@ -131,7 +131,7 @@ inductive JaxCodegenError
   -- The supplied standalone signature table is not even structurally compatible with the same raw
   -- assignment (`checkAssign` re-run under it fails): a caller-supplied table is that entry's
   -- semantic authority, so it is rejected outright rather than consulted for its dtype tags alone.
-  | invalidSignatureContext (nodeIndex : Nat) (cause : PlanError)
+  | invalidSignatureContext (nodeIndex : Nat) (cause : Located PlanError)
   -- The scan support gate (`checkJaxScanSupport`): a scan state whose cells start at an `initValue`
   -- the active profile does not admit (`.zero` always; a `TropicalDir.initValue`, `.negInf` for max-plus
   -- and `.posInf` for min-plus, only under a tropical-admitting profile: `.maxPlus` and its superset
@@ -737,9 +737,9 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
   let mut out : Array WriteRec := #[]
   for w in ws do
     let some outSig := block.tensorSigs[w.outputSlot]?
-      | throw (.invalidSignatureContext nodeIndex (.slotOutOfRange w.outputSlot block.tensorSigs.size))
+      | throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange w.outputSlot block.tensorSigs.size)))
     let some stShape := stateShapes[w.stateIndex]?
-      | throw (.invalidSignatureContext nodeIndex (.slotOutOfRange w.stateIndex stateShapes.size))
+      | throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange w.stateIndex stateShapes.size)))
     let idxs ← buildScanWriteIndex nodeIndex w.stateIndex stShape.toList outSig.shape.toList w ctxs
     out := out.push { outputSlot := w.outputSlot, state := w.stateIndex, index := idxs }
   return out
@@ -824,7 +824,7 @@ def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCode
   let mut stateShapes : Array (Array Nat) := #[]
   for st in raw.states do
     let some sig := checked.sigs[st.destSlot]?
-      | throw (.invalidSignatureContext nodeIndex (.slotOutOfRange st.destSlot checked.sigs.size))
+      | throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange st.destSlot checked.sigs.size)))
     stateShapes := stateShapes.push sig.shape
   let stepCtxs := (List.range (mixedRadixDomainSize checked.stepExtents)).map fun r =>
     (mixedRadixUnrank checked.stepExtents r).toList.map Int.ofNat

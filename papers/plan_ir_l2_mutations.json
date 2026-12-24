@@ -1,0 +1,251 @@
+[
+  {
+    "label": "L2-1 (inputSlotOverwritten destination arm raised at path [])",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "| none => underNode ni (throw (.here (liftWiring (.inputSlotOverwritten dest))))",
+    "new": "| none => throw (.here (liftWiring (.inputSlotOverwritten dest)))",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:537:0",
+      "test/Eval/Plan/GraphCheckTest.lean:602:0"
+    ]
+  },
+  {
+    "label": "L2-2 (duplicateDestination first-writer arm swaps first and second)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "            | some firstNode =>\n                underNode ni\n                  (throw (.here (liftWiring (.duplicateDestination dest firstNode))))",
+    "new": "            | some firstNode =>\n                underNode firstNode\n                  (throw (.here (liftWiring (.duplicateDestination dest ni))))",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:541:0",
+      "test/Eval/Plan/GraphCheckTest.lean:606:0"
+    ]
+  },
+  {
+    "label": "L2-3 (node localCheck not placed under the node)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "    let c ← underNode ni node.localCheck",
+    "new": "    let c ← node.localCheck",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:517:0",
+      "test/Eval/Plan/BlockTest.lean:529:0",
+      "test/Eval/Plan/GraphCheckTest.lean:589:0",
+      "test/Eval/Plan/GraphCheckTest.lean:598:0"
+    ]
+  },
+  {
+    "label": "L2-4 (node sourceCheck not placed under the node)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "underNode ni (node.sourceCheck available)",
+    "new": "node.sourceCheck available",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:513:0",
+      "test/Eval/Plan/GraphCheckTest.lean:108:0"
+    ]
+  },
+  {
+    "label": "L2-5 (node contextCheck not placed under the node)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "underNode ni node.contextCheck",
+    "new": "node.contextCheck",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:533:0",
+      "test/Eval/Plan/GraphCheckTest.lean:619:0"
+    ]
+  },
+  {
+    "label": "L2-6 (forwardRead .factor arm swaps term and factor segments)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "throw ⟨[.term t, .factor f], liftWiring (.forwardRead r.slot)⟩",
+    "new": "throw ⟨[.factor f, .term t], liftWiring (.forwardRead r.slot)⟩",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:513:0",
+      "test/Eval/Plan/GraphCheckTest.lean:575:0",
+      "test/Eval/Plan/GraphCheckTest.lean:579:0"
+    ]
+  },
+  {
+    "label": "L2-7 (forwardRead .factor arm drops the factor segment)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "throw ⟨[.term t, .factor f], liftWiring (.forwardRead r.slot)⟩",
+    "new": "throw ⟨[.term t], liftWiring (.forwardRead r.slot)⟩",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:513:0",
+      "test/Eval/Plan/GraphCheckTest.lean:575:0",
+      "test/Eval/Plan/GraphCheckTest.lean:579:0"
+    ]
+  },
+  {
+    "label": "L2-8 (forwardRead .whole arm reports the [term 0, factor 0] placeholder)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "| .whole => throw (.here (liftWiring (.forwardRead r.slot)))",
+    "new": "| .whole => throw ⟨[.term 0, .factor 0], liftWiring (.forwardRead r.slot)⟩",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:253:0",
+      "test/Eval/Plan/BlockTest.lean:267:0",
+      "test/Eval/Plan/GraphCheckTest.lean:170:0",
+      "test/Eval/Plan/GraphCheckTest.lean:218:0"
+    ]
+  },
+  {
+    "label": "L2-9 (affineRankMismatch drops its factor segment)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Check.lean",
+    "old": "throw (.mk [.term ti, .factor fi]\n            (.affineRankMismatch",
+    "new": "throw (.mk [.term ti]\n            (.affineRankMismatch",
+    "targets": ["Eval.Plan.KernelCheckTest", "Eval.Plan.ScatterCheckTest", "Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "test/Eval/Plan/KernelCheckTest.lean:87:0",
+      "test/Eval/Plan/KernelCheckTest.lean:221:0"
+    ]
+  },
+  {
+    "label": "L2-10 (positionsNotPartition drops its term segment)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Check.lean",
+    "old": "throw (.mk [.term ti] .positionsNotPartition)",
+    "new": "throw (.mk [] .positionsNotPartition)",
+    "targets": ["Eval.Plan.KernelCheckTest", "Eval.Plan.ScatterCheckTest", "Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:521:0",
+      "test/Eval/Plan/GraphCheckTest.lean:594:0",
+      "test/Eval/Plan/KernelCheckTest.lean:52:0"
+    ]
+  },
+  {
+    "label": "L2-11 (castNotAdmitted bool->tropical arm swaps term and factor segments)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Check.lean",
+    "old": "unless srcSig.dtype == .bool && f.unary.isNone && tropical do\n            throw (.mk [.term ti, .factor fi] .castNotAdmitted)",
+    "new": "unless srcSig.dtype == .bool && f.unary.isNone && tropical do\n            throw (.mk [.factor fi, .term ti] .castNotAdmitted)",
+    "targets": ["Eval.Plan.KernelCheckTest", "Eval.Plan.ScatterCheckTest", "Eval.Plan.BoolCastTest"],
+    "expect": [
+      "test/Eval/Plan/BoolCastTest.lean:263:0",
+      "test/Eval/Plan/BoolCastTest.lean:265:0",
+      "test/Eval/Plan/BoolCastTest.lean:267:0"
+    ]
+  },
+  {
+    "label": "L2-12 (castNotAdmitted real->bool arm swaps term and factor segments)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Check.lean",
+    "old": "unless srcSig.dtype != .bool && f.unary.isNone && a.algebra == admittedAlgebraBool do\n            throw (.mk [.term ti, .factor fi] .castNotAdmitted)",
+    "new": "unless srcSig.dtype != .bool && f.unary.isNone && a.algebra == admittedAlgebraBool do\n            throw (.mk [.factor fi, .term ti] .castNotAdmitted)",
+    "targets": ["Eval.Plan.KernelCheckTest", "Eval.Plan.ScatterCheckTest", "Eval.Plan.BoolCastTest"],
+    "expect": [
+      "test/Eval/Plan/BoolCastTest.lean:289:0",
+      "test/Eval/Plan/BoolCastTest.lean:291:0",
+      "test/Eval/Plan/BoolCastTest.lean:292:0",
+      "test/Eval/Plan/BoolCastTest.lean:294:0"
+    ]
+  },
+  {
+    "label": "L2-13 (blockContextMismatch swaps expected and actual)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "throw (.here (.blockContextMismatch block.contextShape actual))",
+    "new": "throw (.here (.blockContextMismatch actual block.contextShape))",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:59:0",
+      "test/Eval/Plan/BlockTest.lean:533:0"
+    ]
+  },
+  {
+    "label": "L2-14 (nonlinear-source rule, axiswise arm reports slot 0)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "throw (.here (.nonlinearSourceNotLocalAssignment a.sourceSlot))",
+    "new": "throw (.here (.nonlinearSourceNotLocalAssignment 0))",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:332:0"
+    ]
+  },
+  {
+    "label": "L2-15 (base-block failure reported as a step-block failure)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "(checkPlanBlockCore kind raw.baseBlock).mapError .baseBlockError",
+    "new": "(checkPlanBlockCore kind raw.baseBlock).mapError .stepBlockError",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": [
+      "test/Eval/Plan/ScanTest.lean:270:0"
+    ]
+  },
+  {
+    "label": "L2-16 (step-block failure reported as a base-block failure)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "(checkPlanBlockCore kind raw.stepBlock).mapError .stepBlockError",
+    "new": "(checkPlanBlockCore kind raw.stepBlock).mapError .baseBlockError",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": [
+      "test/Eval/Plan/ScanTest.lean:280:0"
+    ]
+  },
+  {
+    "label": "L2-17 (outputProjectionMismatch drops its term segment)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Check.lean",
+    "old": "throw (.mk [.term ti] (.outputProjectionMismatch",
+    "new": "throw (.mk [] (.outputProjectionMismatch",
+    "targets": ["Eval.Plan.KernelCheckTest", "Eval.Plan.ScatterCheckTest", "Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:525:0",
+      "test/Eval/Plan/GraphCheckTest.lean:598:0",
+      "test/Eval/Plan/KernelCheckTest.lean:227:0"
+    ]
+  },
+  {
+    "label": "L2-18 (contextProjectionMismatch drops its term segment)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Check.lean",
+    "old": "throw (.mk [.term ti] (.contextProjectionMismatch",
+    "new": "throw (.mk [] (.contextProjectionMismatch",
+    "targets": ["Eval.Plan.KernelCheckTest", "Eval.Plan.ScatterCheckTest", "Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:529:0",
+      "test/Eval/Plan/KernelCheckTest.lean:137:0"
+    ]
+  },
+  {
+    "label": "L2-19 (sourceShapeMismatch drops its factor segment)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Check.lean",
+    "old": "throw (.mk [.term ti, .factor fi] (.sourceShapeMismatch",
+    "new": "throw (.mk [.term ti] (.sourceShapeMismatch",
+    "targets": ["Eval.Plan.KernelCheckTest", "Eval.Plan.ScatterCheckTest", "Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:517:0",
+      "test/Eval/Plan/GraphCheckTest.lean:589:0",
+      "test/Eval/Plan/KernelCheckTest.lean:215:0",
+      "test/Eval/Plan/ScatterCheckTest.lean:77:0"
+    ]
+  },
+  {
+    "label": "L2-20 (nonlinear-source rule, pointwise arm reports slot 0)",
+    "task": "L2",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "throw (.here (.nonlinearSourceNotLocalAssignment p.sourceSlot))",
+    "new": "throw (.here (.nonlinearSourceNotLocalAssignment 0))",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest", "Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/BlockTest.lean:556:0"
+    ]
+  }
+]

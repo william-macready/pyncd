@@ -159,9 +159,9 @@ def dtypeAdmitted : ScalarDType → Bool
     Boolean tag (an algebra tag over the graph's selected real carrier, here `Float32`). The
     mirror image of `dtypeAdmitted`. The SOURCE rule is not this predicate — see
     `checkAssignCore`'s source clause, which reports an `f64` source as
-    `PlanError.dtypeMismatch .f32 .f64` rather than as a bare `dtypeNotAdmitted`, because in a
-    binary32 graph an `f64` read is a precision disagreement with a known other side, not an
-    unimplementable tag. -/
+    `PlanError.dtypeMismatch .f32 .f64` (path `[]`) rather than as a bare `dtypeNotAdmitted`,
+    because in a binary32 graph an `f64` read is a precision disagreement with a known other side,
+    not an unimplementable tag. -/
 def dtypeAdmittedF32 : ScalarDType → Bool
   | .f32 | .bool => true
   | .f64 => false
@@ -197,7 +197,7 @@ def storageConstraintOfDtype : ScalarDType → Option LeanNCD.StorageKind
     every graph that existed before this slice. `[f64, bool]` is `.float64` and `[f32, bool]` is
     `.float32`, because `bool` contributes no constraint at all. -/
 def deriveStorageKind (sigs : Array TensorSignature) :
-    Except PlanError LeanNCD.StorageKind := do
+    Except (Located PlanError) LeanNCD.StorageKind := do
   let mut established : Option (LeanNCD.StorageKind × ScalarDType) := none
   for h : i in [0 : sigs.size] do
     match storageConstraintOfDtype sigs[i].dtype with
@@ -206,7 +206,7 @@ def deriveStorageKind (sigs : Array TensorSignature) :
         match established with
         | none => established := some (k, sigs[i].dtype)
         | some (k0, dt0) =>
-            unless k0 == k do throw (.mixedStorageKinds i dt0 sigs[i].dtype)
+            unless k0 == k do throw (.here (.mixedStorageKinds i dt0 sigs[i].dtype))
   return (established.map (·.1)).getD .float64
 
 /-- Validate one operation against the positional signature table, for one storage kind.
@@ -238,47 +238,47 @@ def deriveStorageKind (sigs : Array TensorSignature) :
     right obligation on the source side. -/
 def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     (a : AssignPlan) (destSigShape? : Option (Array Nat)) :
-    Except PlanError CheckedAssignPlan := do
+    Except (Located PlanError) CheckedAssignPlan := do
   let destSig ← match sigs[a.destinationSlot]? with
     | some s => pure s
-    | none => throw (.slotOutOfRange a.destinationSlot sigs.size)
+    | none => throw (.here (.slotOutOfRange a.destinationSlot sigs.size))
   unless (match kind with
           | .float64 => dtypeAdmitted destSig.dtype
           | .float32 => dtypeAdmittedF32 destSig.dtype) do
-    throw (.dtypeNotAdmitted a.destinationSlot destSig.dtype)
+    throw (.here (.dtypeNotAdmitted a.destinationSlot destSig.dtype))
   let expectedDestShape := destSigShape?.getD a.outputShape
   unless destSig.shape == expectedDestShape do
-    throw (.destinationShapeMismatch expectedDestShape destSig.shape)
+    throw (.here (.destinationShapeMismatch expectedDestShape destSig.shape))
   let algebras := match kind with
     | .float64 => admittedAlgebrasFor destSig.dtype
     | .float32 => admittedAlgebrasForF32 destSig.dtype
   unless algebras.contains a.algebra do
-    throw (.algebraNotAdmitted a.algebra)
+    throw (.here (.algebraNotAdmitted a.algebra))
   unless constMatchesDtype destSig.dtype a.algebra.factorId do
-    throw (.constDtypeMismatch destSig.dtype a.algebra.factorId)
+    throw (.here (.constDtypeMismatch destSig.dtype a.algebra.factorId))
   unless constMatchesDtype destSig.dtype a.algebra.reduceId do
-    throw (.constDtypeMismatch destSig.dtype a.algebra.reduceId)
+    throw (.here (.constDtypeMismatch destSig.dtype a.algebra.reduceId))
   for h : ti in [0 : a.terms.size] do
     let t := a.terms[ti]
-    unless t.positionsPartition do throw (.positionsNotPartition ti)
+    unless t.positionsPartition do throw (.mk [.term ti] .positionsNotPartition)
     unless t.outputProjection == a.outputShape do
-      throw (.outputProjectionMismatch ti t.outputProjection a.outputShape)
+      throw (.mk [.term ti] (.outputProjectionMismatch t.outputProjection a.outputShape))
     unless t.contextProjection == a.contextShape do
-      throw (.contextProjectionMismatch ti t.contextProjection a.contextShape)
+      throw (.mk [.term ti] (.contextProjectionMismatch t.contextProjection a.contextShape))
     for h2 : fi in [0 : t.factors.size] do
       match t.factors[fi] with
       | .iverson b =>
           -- A positional Iverson predicate: no source slot, no affine read. Each Boolean-leaf
           -- coefficient row must span exactly the term's iteration basis; a width failure reuses the
-          -- same `affineWidthMismatch ti fi` locator a read affine row throws, `fi` kept at the
-          -- all-factor index.
+          -- same `affineWidthMismatch` path (`[term ti, factor fi]`) a read affine row throws, `fi`
+          -- kept at the all-factor index.
           for w in b.affineWidths do
             unless w == t.iterationShape.size do
-              throw (.affineWidthMismatch ti fi t.iterationShape.size w)
+              throw (.mk [.term ti, .factor fi] (.affineWidthMismatch t.iterationShape.size w))
       | .read f =>
         let srcSig ← match sigs[f.sourceSlot]? with
           | some s => pure s
-          | none => throw (.slotOutOfRange f.sourceSlot sigs.size)
+          | none => throw (.here (.slotOutOfRange f.sourceSlot sigs.size))
         -- A source dtype does not have to equal the destination's: the DESTINATION selects the
         -- algebra, and gathering is dtype-blind (a carrier's gather reads the same store either
         -- way, applies no truth check, and performs no conversion beyond the two flagged read casts
@@ -295,30 +295,32 @@ def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
         match kind with
         | .float64 =>
             unless dtypeAdmitted srcSig.dtype do
-              throw (.dtypeNotAdmitted f.sourceSlot srcSig.dtype)
+              throw (.here (.dtypeNotAdmitted f.sourceSlot srcSig.dtype))
         | .float32 =>
             unless dtypeAdmittedF32 srcSig.dtype do
-              throw (.dtypeMismatch .f32 srcSig.dtype)
+              throw (.here (.dtypeMismatch .f32 srcSig.dtype))
         unless f.sourceShape == srcSig.shape do
-          throw (.sourceShapeMismatch ti fi f.sourceShape srcSig.shape)
-        unless f.oobPolicy == .zeroPad do throw (.policyNotAdmitted f.oobPolicy)
+          throw (.mk [.term ti, .factor fi] (.sourceShapeMismatch f.sourceShape srcSig.shape))
+        unless f.oobPolicy == .zeroPad do throw (.here (.policyNotAdmitted f.oobPolicy))
         -- the bool -> tropical read cast: only a BARE read of a `.bool` source slot, under a tropical
         -- algebra (`+` factors, `max`/`min` reduction); anything else is a malformed raw plan.
         if f.boolToTropical then
           let tropical := a.algebra.factorOp == .add &&
             (a.algebra.reduceOp == .max || a.algebra.reduceOp == .min)
           unless srcSig.dtype == .bool && f.unary.isNone && tropical do
-            throw (.castNotAdmitted ti fi)
+            throw (.mk [.term ti, .factor fi] .castNotAdmitted)
         -- the real -> bool read cast (S3b-ii D1): only a BARE read of a NON-`.bool` source under the
         -- bool algebra (`and`-style factors/`or`-style reduction as `admittedAlgebraBool` fixes them).
         if f.realToBool then
           unless srcSig.dtype != .bool && f.unary.isNone && a.algebra == admittedAlgebraBool do
-            throw (.castNotAdmitted ti fi)
+            throw (.mk [.term ti, .factor fi] .castNotAdmitted)
         unless f.map.coeffs.size == f.sourceShape.size && f.map.bias.size == f.sourceShape.size do
-          throw (.affineRankMismatch ti fi f.sourceShape.size f.map.coeffs.size)
+          throw (.mk [.term ti, .factor fi]
+            (.affineRankMismatch f.sourceShape.size f.map.coeffs.size))
         for row in f.map.coeffs do
           unless row.size == t.iterationShape.size do
-            throw (.affineWidthMismatch ti fi t.iterationShape.size row.size)
+            throw (.mk [.term ti, .factor fi]
+              (.affineWidthMismatch t.iterationShape.size row.size))
   return CheckedAssignPlan.mk a kind
 
 /-- The FLOAT64 public checker: the original Wave C policy, unchanged in every clause, now naming
@@ -326,7 +328,7 @@ def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     and at every read (`dtypeAdmitted`), so the legacy entry was not widened by this slice. -/
 def checkAssign (sigs : Array TensorSignature) (a : AssignPlan)
     (destSigShape? : Option (Array Nat) := none) :
-    Except PlanError CheckedAssignPlan :=
+    Except (Located PlanError) CheckedAssignPlan :=
   checkAssignCore .float64 sigs a destSigShape?
 
 /-- The FLOAT32 public checker, through the same kind-parametric core (`checkAssignCore`, public so
@@ -341,7 +343,7 @@ def checkAssign (sigs : Array TensorSignature) (a : AssignPlan)
     `checkScatterF32`, which passes `some s.destShape` to `checkAssignCore` directly. -/
 def checkAssignF32 (sigs : Array TensorSignature) (a : AssignPlan)
     (destSigShape? : Option (Array Nat) := none) :
-    Except PlanError CheckedAssignPlan :=
+    Except (Located PlanError) CheckedAssignPlan :=
   checkAssignCore .float32 sigs a destSigShape?
 
 /-! ## The scatter checker (S-A Task 3)
@@ -350,8 +352,8 @@ def checkAssignF32 (sigs : Array TensorSignature) (a : AssignPlan)
 graph, `checkScatterF32`) and publishes its `CheckedScatterPlan` as
 `CheckedPlanStepEvidence.local (.scatter _)` (S-A Task 2 wired this; the transient
 unconditional rejection that stood in its place between Tasks 3 and 2 is gone). A `checkScatter`
-failure surfaces as `PlanStepError.assign (.nodeError ni e)`, like `checkAssign`'s — that
-constructor names the error's SHAPE (a plain `PlanError`, which is what this function returns), not
+failure surfaces as `StepCause.plan` under the step's `node` segment, like `checkAssign`'s — that
+constructor names the cause's SHAPE (a plain `PlanError`, which is what this function returns), not
 the step's kind. A scatter step is still unreachable from source syntax; that is Task 5.
 -/
 
@@ -452,42 +454,42 @@ def scatterRangeViolation (srcShape : Array Nat) (coeffs : Array (Array Int)) (b
     programmatic-only (`elabTLLHSSlot` parses only non-negative numerals). The dense worker's former
     silent skip is therefore unreachable for a checked plan (`runDenseScatterWith` fails loud). -/
 def checkScatterCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
-    (s : ScatterPlan) : Except PlanError CheckedScatterPlan := do
+    (s : ScatterPlan) : Except (Located PlanError) CheckedScatterPlan := do
   let _ ← checkAssignCore kind sigs s.compute (some s.destShape)
   unless s.outCoeffs.size == s.destShape.size && s.outBias.size == s.destShape.size do
-    throw (.scatterPlacementRankMismatch s.destShape.size s.outCoeffs.size s.outBias.size)
+    throw (.here (.scatterPlacementRankMismatch s.destShape.size s.outCoeffs.size s.outBias.size))
   let srcRank := s.compute.outputShape.size
   -- Zipped rather than indexed so each destination dimension's row, bias, and declared extent are
   -- in hand together; the rank clause above makes the zip lossless.
   for ((row, bias, declared), d) in
       (s.outCoeffs.toList.zip (s.outBias.toList.zip s.destShape.toList)).zipIdx do
     unless row.size == srcRank do
-      throw (.scatterPlacementWidthMismatch d srcRank row.size)
+      throw (.here (.scatterPlacementWidthMismatch d srcRank row.size))
     match scatterDestExtent s.compute.outputShape row bias with
-    | none => throw (.scatterDestExtentUnknown d)
+    | none => throw (.here (.scatterDestExtentUnknown d))
     | some derived =>
         -- a destination NARROWER than the image is a mismatch; a WIDER one is well defined (the worker
         -- fills it with `reduceId` and the range clause below checks every write against it): the
         -- scan-scratch scatter is allocated at its declared extent, which may exceed its image.
         unless derived ≤ declared do
-          throw (.scatterDestExtentMismatch d declared derived)
+          throw (.here (.scatterDestExtentMismatch d declared derived))
   -- Range, after EVERY extent clause (see the docstring). An empty source box writes nothing.
   if let some (d, lo, hi, declared) :=
       scatterRangeViolation s.compute.outputShape s.outCoeffs s.outBias s.destShape then
-    throw (.scatterWriteOutOfRange d lo hi declared)
+    throw (.here (.scatterWriteOutOfRange d lo hi declared))
   return CheckedScatterPlan.mk s kind
 
 /-- The FLOAT64 scatter checker: the S-A policy, unchanged in every clause, now naming its storage
     kind on the evidence it returns. Still rejects `f32` at the destination and at every read. -/
 def checkScatter (sigs : Array TensorSignature) (s : ScatterPlan) :
-    Except PlanError CheckedScatterPlan :=
+    Except (Located PlanError) CheckedScatterPlan :=
   checkScatterCore .float64 sigs s
 
 /-- The FLOAT32 scatter checker, through the same kind-parametric core (`checkScatterCore`):
     identical placement clauses, with the compute half checked by `checkAssignCore .float32`
     (f32/bool dtypes, `admittedAlgebrasForF32`). A sibling of `checkScatter`, never a relaxation of it. -/
 def checkScatterF32 (sigs : Array TensorSignature) (s : ScatterPlan) :
-    Except PlanError CheckedScatterPlan :=
+    Except (Located PlanError) CheckedScatterPlan :=
   checkScatterCore .float32 sigs s
 
 -- `CheckedEvalPlan`/`checkPlan` used to live here (C3), but now that the outer graph can contain a

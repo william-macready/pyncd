@@ -251,7 +251,7 @@ def accepted (sigs : Array TensorSignature) (a : AssignPlan) : Bool :=
   match checkAssign sigs a with | .ok _ => true | .error _ => false
 
 def rejectedCast (sigs : Array TensorSignature) (a : AssignPlan) : Bool :=
-  match checkAssign sigs a with | .error (.castNotAdmitted 0 0) => true | _ => false
+  match checkAssign sigs a with | .error (Located.mk [.term 0, .factor 0] .castNotAdmitted) => true | _ => false
 
 -- accept: cast on a bool source, max-plus and min-plus
 #guard accepted boolSigs (castPlan admittedAlgebraMax (castRead true))
@@ -727,3 +727,31 @@ run_cmd do
     [("X", [3], [1, 2, 4]), ("W", [3], [0, 0, 0])] "recip"
 
 end LeanNCD.Eval.Plan.BoolCastTest
+
+/-! `castNotAdmitted` is located at the offending TERM and FACTOR, here term 1 and factor 2 (a three-factor
+second term), so a cause that reuses one index for both, or swaps them, fails. Both cast flags. -/
+section CastNotAdmittedLocationPin
+open LeanNCD.Eval.Plan LeanNCD.Eval.Plan.BoolCastTest
+
+def castPlan2 (alg : ContractionAlgebra) (r0 r1 r2 : ReadPlan) : AssignPlan :=
+  { contextShape := #[], destinationSlot := 1, outputShape := #[3]
+  , terms := #[{ iterationShape := #[3], contextPos := #[], outputPos := #[0], reductionPos := #[]
+               , factors := #[.read r0] },
+               { iterationShape := #[3], contextPos := #[], outputPos := #[0], reductionPos := #[]
+               , factors := #[.read r0, .read r1, .read r2] }]
+  , algebra := alg }
+
+def rejectedCastAt (sigs : Array TensorSignature) (a : AssignPlan) : Bool :=
+  match checkAssign sigs a with
+  | .error (Located.mk [.term 1, .factor 2] .castNotAdmitted) => true | _ => false
+
+-- reject: bool -> tropical cast on a real source, at the third factor of the second term
+#guard rejectedCastAt realSigs (castPlan2 admittedAlgebraMax (castRead false) (castRead false) (castRead true))
+-- accept neighbour: the same plan without the cast
+#guard accepted realSigs (castPlan2 admittedAlgebraMax (castRead false) (castRead false) (castRead false))
+-- reject: real -> bool cast on a bool source, at the same place
+#guard rejectedCastAt rtbBoolSigs (castPlan2 admittedAlgebraBool (rtbRead false) (rtbRead false) (rtbRead true))
+-- accept neighbour: the same plan on a real source
+#guard accepted rtbRealSigs (castPlan2 admittedAlgebraBool (rtbRead false) (rtbRead false) (rtbRead true))
+
+end CastNotAdmittedLocationPin

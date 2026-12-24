@@ -264,24 +264,24 @@ run_cmd do
       unless e == .stepBlockContextMismatch #[2] #[9] do
         throwError s!"stepBlockContextMismatch: wrong error {repr e}"
 
--- baseBlockError (propagated BlockError from checkPlanBlock, e.g. a duplicate output slot)
+-- baseBlockError (propagated Located BlockCause from checkPlanBlock, e.g. a duplicate output slot)
 def brokenBaseBlock : RawPlanBlock := { baseBlock with outputs := #[0, 0] }
 
 run_cmd do
   match checkScanPlan outerSigs { linearScan with baseBlock := brokenBaseBlock } with
   | .ok _ => throwError "a checkPlanBlock-invalid base block should have been rejected"
   | .error e =>
-      unless e == .baseBlockError (.duplicateOutputSlot 0) do
+      unless e == .baseBlockError (Located.mk [] (.duplicateOutputSlot 0)) do
         throwError s!"baseBlockError: wrong error {repr e}"
 
--- stepBlockError (propagated BlockError from checkPlanBlock, e.g. a duplicate output slot)
+-- stepBlockError (propagated Located BlockCause from checkPlanBlock, e.g. a duplicate output slot)
 def brokenStepBlock : RawPlanBlock := { stepBlock with outputs := #[2, 2] }
 
 run_cmd do
   match checkScanPlan outerSigs { linearScan with stepBlock := brokenStepBlock } with
   | .ok _ => throwError "a checkPlanBlock-invalid step block should have been rejected"
   | .error e =>
-      unless e == .stepBlockError (.duplicateOutputSlot 2) do
+      unless e == .stepBlockError (Located.mk [] (.duplicateOutputSlot 2)) do
         throwError s!"stepBlockError: wrong error {repr e}"
 
 -- captureInputSlotOutOfRange
@@ -647,7 +647,7 @@ def capturedPointwiseBlockG : RawPlanBlock :=
 run_cmd do
   match checkPlanBlock capturedPointwiseBlockG with
   | .ok _ => throwError "a pointwise step sourcing a captured state slot directly should have been rejected"
-  | .error e => unless e == .nonlinearSourceNotLocalAssignment 0 0 do
+  | .error e => unless e == Located.mk [.node 0] (.nonlinearSourceNotLocalAssignment 0) do
       throwError s!"captured-pointwise provenance: wrong error {repr e}"
 
 -- Fixture 6. The laundering attempt: a `.pointwise` reads the capture into a scratch slot, and the
@@ -667,7 +667,7 @@ def launderingBlockG : RawPlanBlock :=
 run_cmd do
   match checkPlanBlock launderingBlockG with
   | .ok _ => throwError "laundering a captured state through a pointwise step should have been rejected"
-  | .error e => unless e == .nonlinearSourceNotLocalAssignment 0 0 do
+  | .error e => unless e == Located.mk [.node 0] (.nonlinearSourceNotLocalAssignment 0) do
       throwError s!"laundering provenance: wrong error {repr e}"
 
 -- Fixture 8. Accept: `deepHistoryScan`'s causal read is unchanged, and a scalar `.pointwise` is
@@ -785,7 +785,7 @@ Between them they pin legs 1-3 of the four-guard argument in `checkScanPlan`'s d
 run_cmd do
   match checkScanPlan outerSigsDeepHistory { deepHistoryScan with stepBlock := launderingBlockG } with
   | .ok _ => throwError "checkScanPlan admitted a block that launders a state read through a pointwise step"
-  | .error e => unless e == .stepBlockError (.nonlinearSourceNotLocalAssignment 0 0) do
+  | .error e => unless e == .stepBlockError (Located.mk [.node 0] (.nonlinearSourceNotLocalAssignment 0)) do
       throwError s!"scan-level laundering rejection: wrong error {repr e}"
 
 -- Leg 2: an assignment may never write a slot that is a declared block input. This is what makes
@@ -803,7 +803,7 @@ def overwriteCaptureBlockG : RawPlanBlock :=
 run_cmd do
   match checkPlanBlock overwriteCaptureBlockG with
   | .ok _ => throwError "an assignment writing a declared block input should have been rejected"
-  | .error e => unless e == .wiring (.inputSlotOverwritten 0 0) do
+  | .error e => unless e == Located.mk [.node 0] (.wiring (.inputSlotOverwritten 0)) do
       throwError s!"inputSlotOverwritten (leg 2): wrong error {repr e}"
 
 -- A nonlinear step's result reaching `commitWrite`. Fixture 8 shows such a block is ACCEPTED;
@@ -2260,7 +2260,7 @@ run_cmd do
                           , baseCaptures := #[baseCaptureS0, f32CaptureExtra] } with
   | .ok _ => throwError "review fixture 9: an f32 capture should have been rejected"
   | .error e =>
-      unless e == .baseBlockError (.storageKindNotAdmitted .float32) do
+      unless e == .baseBlockError (Located.mk [] (.storageKindNotAdmitted .float32)) do
         throwError s!"review fixture 9: wrong error {repr e}"
 
 /- `captureDtypeNotAdmitted` has no producer left: `dtypeAdmitted` rejects only `.f32`, and any

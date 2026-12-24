@@ -210,12 +210,12 @@ private, so no test can construct it), plus the non-real unwritten-cell identity
    reaches the worker. This fixture USED to assert the silent skip (`some ([2], #[2.0, 3.0])`) and was
    flipped, not weakened: the same plan, now refused. The in-range neighbour right below keeps the
    shifted placement accepted. Programmatic-only: `elabTLLHSSlot` parses no negative bias. -/
-def checkErrOf (sigs : Array TensorSignature) (s : ScatterPlan) : Option PlanError :=
+def checkErrOf (sigs : Array TensorSignature) (s : ScatterPlan) : Option (Located PlanError) :=
   match checkScatter sigs s with
   | .error e => some e
   | .ok _ => none
 
-#guard checkErrOf (sigsFor #[2]) (placed #[2] #[#[1]] #[-1]) == some (.scatterWriteOutOfRange 0 (-1) 1 2)
+#guard checkErrOf (sigsFor #[2]) (placed #[2] #[#[1]] #[-1]) == some (Located.here (.scatterWriteOutOfRange 0 (-1) 1 2))
 -- Accept-neighbour: `Out[i+1]` (extent 4, image [1,3]) runs and lands at cells 1..3.
 #guard shapeDataOf (runScatter (sigsFor #[4]) (placed #[4] #[#[1]] #[1]) (storeFor #[4]))
   == some ([4], #[0.0, 1.0, 2.0, 3.0])
@@ -224,13 +224,13 @@ def checkErrOf (sigs : Array TensorSignature) (s : ScatterPlan) : Option PlanErr
    (`ScatterCheckTest` pins `scatterDestExtent #[3] #[0] 0 == some 0`); every source coordinate
    places at destination `0`, outside the zero-extent dimension, so the plan is now REJECTED
    (`0 0 0 0`) instead of producing the empty tensor. Flipped from `some ([0], #[])`. -/
-#guard checkErrOf (sigsFor #[0]) (placed #[0] #[#[0]] #[0]) == some (.scatterWriteOutOfRange 0 0 0 0)
+#guard checkErrOf (sigsFor #[0]) (placed #[0] #[#[0]] #[0]) == some (Located.here (.scatterWriteOutOfRange 0 0 0 0))
 
 /- **Degeneracy 2 — a NEGATIVE placement coefficient.** `outExtent`'s `(0 + (-1)·3).toNat` clamps to
    `0`; the image is `[-2, 0]`, so the plan is REJECTED (`0 (-2) 0 0`). Distinct from degeneracy 1 in
    origin (`Int.toNat` clamping a negative extent versus a genuinely zero one) and in payload (min
    `-2` versus `0`). Flipped from `some ([0], #[])`. -/
-#guard checkErrOf (sigsFor #[0]) (placed #[0] #[#[-1]] #[0]) == some (.scatterWriteOutOfRange 0 (-2) 0 0)
+#guard checkErrOf (sigsFor #[0]) (placed #[0] #[#[-1]] #[0]) == some (Located.here (.scatterWriteOutOfRange 0 (-2) 0 0))
 
 /- **Unwritten cells hold the destination algebra's `reduceId`, not a hard-coded `0.0`.** Fixture
    1's placement under tropical max-plus, whose `reduceId` is `-∞`. The three written cells are

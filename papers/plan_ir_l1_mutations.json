@@ -19,32 +19,33 @@
     "new": "  | .scatter _ => #[]",
     "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
     "expect": [
-      "a scatter forward read should have been rejected",
-      "test/Eval/Plan/GraphCheckTest.lean:203:0"
+      "test/Eval/Plan/BlockTest.lean:293:0",
+      "test/Eval/Plan/GraphCheckTest.lean:206:0",
+      "test/Eval/Plan/GraphCheckTest.lean:579:0"
     ]
   },
   {
     "label": "R3 (BlockStep.reads pointwise arm empty)",
     "task": "L1-3b",
     "file": "LeanNCD/Eval/Plan/RawStep.lean",
-    "old": "  | .pointwise p => #[{ term := 0, factor := 0, slot := p.sourceSlot }]",
+    "old": "  | .pointwise p => #[{ site := .whole, slot := p.sourceSlot }]",
     "new": "  | .pointwise _ => #[]",
     "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
     "expect": [
-      "pointwise forward read: wrong error LeanNCD.Eval.Plan.BlockError.nonlinearSourceNotLocalAssignment 0 1",
-      "test/Eval/Plan/GraphCheckTest.lean:169:0"
+      "test/Eval/Plan/BlockTest.lean:253:0",
+      "test/Eval/Plan/GraphCheckTest.lean:170:0"
     ]
   },
   {
     "label": "R4 (BlockStep.reads axiswise arm empty)",
     "task": "L1-3b",
     "file": "LeanNCD/Eval/Plan/RawStep.lean",
-    "old": "  | .axiswise a => #[{ term := 0, factor := 0, slot := a.sourceSlot }]",
+    "old": "  | .axiswise a => #[{ site := .whole, slot := a.sourceSlot }]",
     "new": "  | .axiswise _ => #[]",
     "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
     "expect": [
-      "axiswise forward read: wrong error LeanNCD.Eval.Plan.BlockError.nonlinearSourceNotLocalAssignment 0 1",
-      "test/Eval/Plan/GraphCheckTest.lean:213:0"
+      "test/Eval/Plan/BlockTest.lean:267:0",
+      "test/Eval/Plan/GraphCheckTest.lean:218:0"
     ]
   },
   {
@@ -55,7 +56,8 @@
     "new": "  | .scan s => ((s.baseCaptures ++ s.stepCaptures).filter (fun _ => false)).filterMap (fun c => match c.source with",
     "targets": ["Eval.Plan.EvalPlanTest"],
     "expect": [
-      "test/Eval/Plan/EvalPlanTest.lean:116:0"
+      "test/Eval/Plan/EvalPlanTest.lean:117:0",
+      "test/Eval/Plan/EvalPlanTest.lean:332:0"
     ]
   },
   {
@@ -66,29 +68,29 @@
     "new": "  | .scan s => s.stepCaptures.filterMap (fun c => match c.source with",
     "targets": ["Eval.Plan.EvalPlanTest"],
     "expect": [
-      "test/Eval/Plan/EvalPlanTest.lean:270:0"
+      "test/Eval/Plan/EvalPlanTest.lean:332:0"
     ]
   },
   {
     "label": "R6 (own-duplicate destination guard removed)",
     "task": "L1-4b",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n",
+    "old": "    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        underNode ni (throw (.here (liftWiring (.duplicateDestination dest ni))))\n",
     "new": "",
     "targets": ["Eval.Plan.GraphCheckTest"],
     "expect": [
-      "test/Eval/Plan/GraphCheckTest.lean:519:0"
+      "test/Eval/Plan/GraphCheckTest.lean:526:0"
     ]
   },
   {
     "label": "R7 (own-duplicate destination guard before localCheck)",
     "task": "L1-4b",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "    let c ← node.localCheck\n    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n",
-    "new": "    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n    let c ← node.localCheck\n",
+    "old": "    let c ← underNode ni node.localCheck\n    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        underNode ni (throw (.here (liftWiring (.duplicateDestination dest ni))))\n",
+    "new": "    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        underNode ni (throw (.here (liftWiring (.duplicateDestination dest ni))))\n    let c ← underNode ni node.localCheck\n",
     "targets": ["Eval.Plan.EvalPlanTest"],
     "expect": [
-      "test/Eval/Plan/EvalPlanTest.lean:260:0"
+      "test/Eval/Plan/EvalPlanTest.lean:322:0"
     ]
   },
   {
