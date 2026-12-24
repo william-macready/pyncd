@@ -406,7 +406,7 @@ def stepCausalityViolation (raw : RawScanPlan) : Option (Nat × Nat × Nat × Na
             match stateCaptureFor f.sourceSlot with
             | none => pure ()
             | some si =>
-                let st := raw.states.getD si default
+                let some st := raw.states[si]? | return some (si, ai, ti, fi)  -- no such state: not causal
                 let guards := termCausalityGuards a.outputShape.size mask? t f a.algebra st.initValue
                 unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do
                   return some (si, ai, ti, fi)
