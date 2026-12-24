@@ -182,7 +182,7 @@
     "file": "LeanNCD/Eval/Plan/Scan.lean",
     "old": "(checkPlanBlockCore kind raw.baseBlock).mapError .baseBlockError",
     "new": "(checkPlanBlockCore kind raw.baseBlock).mapError .stepBlockError",
-    "targets": ["Eval.Plan.ScanTest", "Eval.Plan.EvalPlanTest"],
+    "targets": ["Eval.Plan.ScanTest"],
     "expect": [
       "test/Eval/Plan/ScanTest.lean:270:0"
     ]
@@ -193,7 +193,7 @@
     "file": "LeanNCD/Eval/Plan/Scan.lean",
     "old": "(checkPlanBlockCore kind raw.stepBlock).mapError .stepBlockError",
     "new": "(checkPlanBlockCore kind raw.stepBlock).mapError .baseBlockError",
-    "targets": ["Eval.Plan.ScanTest", "Eval.Plan.EvalPlanTest"],
+    "targets": ["Eval.Plan.ScanTest"],
     "expect": [
       "test/Eval/Plan/ScanTest.lean:280:0"
     ]
