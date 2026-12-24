@@ -108,10 +108,12 @@ structure WiringNode (E C : Type) where
     destination, none already produced), source check against the availability snapshot as it
     stands BEFORE this node's own destinations are marked produced (so a self-aliasing
     source-equals-destination read is rejected via `sourceCheck`, never silently satisfied), the
-    node's own local check, then mark every declared destination produced together — and finally
-    confirm every non-input slot ended up produced. Preserves `checkPlan`/`checkPlanBlock`'s existing
-    per-node order (context → destination → source → local-check) and their `Except`-short-circuit
-    behavior by construction: a node past the first failure is never reached by the `for` loop. -/
+    node's own local check, then a destination the node lists twice (`duplicateDestination dest ni
+    ni`, the node as both first and second writer), then mark every declared destination produced
+    together — and finally confirm every non-input slot ended up produced. The per-node order is
+    context → destination → source → local-check → own-duplicate, so a node's own checker (a scan's
+    `duplicateStateDestSlot`) reports a repeated destination before the graph does; a node past the
+    first failure is never reached by the `for` loop. -/
 def checkStepGraph {E C : Type} (n : Nat) (inputs : Array TensorSlot) (liftWiring : PlanError → E)
     (nodes : Array (WiringNode E C)) : Except E (Array C) := do
   for h : i in [0 : inputs.size] do
@@ -138,6 +140,10 @@ def checkStepGraph {E C : Type} (n : Nat) (inputs : Array TensorSlot) (liftWirin
             | some firstNode => throw (liftWiring (.duplicateDestination dest firstNode ni))
     node.sourceCheck available
     let c ← node.localCheck
+    for h : j in [0 : node.destinationSlots.size] do
+      let dest := node.destinationSlots[j]
+      if (node.destinationSlots.extract 0 j).contains dest then
+        throw (liftWiring (.duplicateDestination dest ni ni))
     checkedNodes := checkedNodes.push c
     for dest in node.destinationSlots do
       available := available.set! dest true
