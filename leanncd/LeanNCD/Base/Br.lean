@@ -5,7 +5,6 @@ namespace LeanNCD
 
 inductive DType
   | reals
-  | nat : SizeExpr → DType
 
 structure ArrayType where
   dtype : DType
