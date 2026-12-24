@@ -119,8 +119,7 @@
     ],
     "expect": [
       "ScanDense32Test.lean:54:0: Expression",
-      "ScanDense32Test.lean:80:0: Expression",
-      "GraphCheckTest.lean:274:0: Expression"
+      "GraphCheckTest.lean:279:0: Expression"
     ]
   },
   {
@@ -136,7 +135,7 @@
     "expect": [
       "ScanDense32Test.lean:223:0: Expression",
       "ScanDense32Test.lean:252:0: Expression",
-      "GraphCheckTest.lean:342:0: Expression"
+      "GraphCheckTest.lean:347:0: Expression"
     ]
   },
   {
@@ -152,7 +151,7 @@
     "expect": [
       "ScanDense32Test.lean:255:0: Expression",
       "ScanDense32Test.lean:257:0: Expression",
-      "GraphCheckTest.lean:494:0: Expression"
+      "GraphCheckTest.lean:501:0: Expression"
     ]
   },
   {
