@@ -84,7 +84,7 @@ inductive FactorPlan
     convenience for fixtures that operate over read factors only (every factor a source program
     compiles to is a `.read` today, so this never actually hits the predicate arm there) and index
     straight into `.factors` without the `.iverson`-skip discipline production code uses. Production
-    code must go through `TermPlan.forEachReadFactor`/`readSourceSlots`/`hasIverson` instead — those
+    code must go through `TermPlan.forEachReadFactor`/`readFactorsIndexed`/`hasIverson` instead — those
     skip `.iverson` factors rather than silently substituting a garbage default `ReadPlan` for one. -/
 def FactorPlan.readOrDefault : FactorPlan → ReadPlan
   | .read r => r
@@ -134,12 +134,6 @@ structure TermPlan where
 def TermPlan.readFactorsIndexed (t : TermPlan) : List (Nat × ReadPlan) :=
   t.factors.toList.zipIdx.filterMap (fun (f, fi) => match f with
     | .read r => some (fi, r) | .iverson _ => none)
-
-/-- Every `.read` factor's source slot, in source order, dropping `.iverson` factors. Used by
-    `PlanStep.sourceSlots`'s `.assign` and `.scatter` arms. -/
-def TermPlan.readSourceSlots (t : TermPlan) : Array TensorSlot :=
-  t.factors.filterMap (fun f => match f with
-    | .read r => some r.sourceSlot | .iverson _ => none)
 
 /-- Whether this term carries at least one Iverson predicate factor. -/
 def TermPlan.hasIverson (t : TermPlan) : Bool :=

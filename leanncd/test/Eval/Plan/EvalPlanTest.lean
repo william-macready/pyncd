@@ -108,13 +108,11 @@ def scanFailPlan : RawEvalPlan :=
 
 /-! ## Fix-wave addition: a `.assign` step's bad forward read at term index ≥ 1
 
-Review finding (Important #1): routing the forward-read availability check through the generic
-`PlanStep.sourceSlots` accessor loses the original per-term/per-factor locators — every fixture
-above happens to have its bad read at term 0/factor 0, which masked the loss (`checkPlan` now uses
-a direct per-term/per-factor loop for `.assign` steps instead, restoring the original locators).
-This fixture's bad read sits at term INDEX 1 (the second term), pinning the `ti` locator down for
-real: term 0 reads slot 0 (`A`, a graph input, available), term 1 reads slot 1 (`Z`, neither an
-input nor produced by anything), so the graph is rejected with `ti = 1`, not `ti = 0`. -/
+A flat slot list would lose the per-term/per-factor locators that `PlanStep.reads` keeps, and every
+fixture above has its bad read at term 0/factor 0, which would mask the loss. This fixture's bad
+read sits at term INDEX 1 (the second term), pinning the `ti` locator down for real: term 0
+reads slot 0 (`A`, a graph input, available), term 1 reads slot 1 (`Z`, neither an input nor
+produced by anything), so the graph is rejected with `ti = 1`, not `ti = 0`. -/
 
 def termLocatorSigs : Array TensorSignature :=
   #[ { shape := #[2], dtype := .f64 }   -- 0 = A (input)
@@ -169,14 +167,15 @@ def termLocatorPlanIverson : RawEvalPlan :=
 
 #guard errOf (checkPlan termLocatorPlanIverson) == some (.assign (.invalidForwardRead 0 1 1 1))
 
--- Task 5.1: `PlanStep.sourceSlots` excludes Iverson factors (filterMap reads). An assign whose term
--- is `[read(slot 0), iverson, read(slot 1)]` yields only the two read slots, in order — the Iverson
--- factor is omitted (unchanged accessor code a diff cannot show; this assertion is the guard).
+-- `PlanStep.reads` excludes Iverson factors. An assign whose term is
+-- `[read(slot 0), iverson, read(slot 1)]` yields only the two read sites, in order, each at its
+-- all-factor index (`0` and `2`, not filtered-read `1`); the Iverson factor is omitted.
 def sourceSlotIversonAssign : AssignPlan :=
   { termLocatorAssign with terms := #[{ termLocatorTerm0 with
       factors := #[.read termLocatorReadA, .iverson termLocatorPredZ, .read termLocatorReadZ] }] }
 
-#guard (PlanStep.local (.assign sourceSlotIversonAssign)).sourceSlots == #[0, 1]
+#guard (PlanStep.local (.assign sourceSlotIversonAssign)).reads ==
+  #[{ term := 0, factor := 0, slot := 0 }, { term := 0, factor := 2, slot := 1 }]
 
 /-! ## Fix-wave addition: a genuine two-state scan, exercised through the multi-destination path
 

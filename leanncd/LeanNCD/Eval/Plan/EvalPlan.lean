@@ -32,28 +32,14 @@ inductive CheckedPlanStepEvidence
   | scan    (c : CheckedScanPlan)
   deriving Repr
 
-/-- A `PlanStep`'s outer-graph-visible source/destination slots — derived, not stored (proposal
-    §6.6: "These are derived functions, not stored fields"). An assignment reads every factor's
-    source slot (flattened across all its terms) and has one destination; a scan reads every
-    EXTERNAL base/step capture (a state capture is not an outer-graph read — it is satisfied
-    entirely inside the checked scan, from the scan's own persistent state) and has one destination
-    per state; a `.pointwise`/`.axiswise` step (Thread 4) has exactly one source and one
-    destination, its own `sourceSlot`/`destinationSlot` field; a scatter (S-A) reads and writes
-    exactly what its compute half does, because the placement map is arithmetic on the source
-    iteration coordinate and touches no slot. These are general-purpose accessors
-    for any future consumer that needs a step's slots without caring which kind it is (proposal
-    §6.6's own stated purpose). `checkPlan` below checks a `.local` step's reads through
-    `BlockStep.reads`, which keeps the term/factor locators `invalidForwardRead` reports, and a
-    `.scan` step's reads through this accessor at `0 0`. -/
-def PlanStep.sourceSlots : PlanStep → Array TensorSlot
-  | .local (.assign a) => a.terms.flatMap TermPlan.readSourceSlots
-  -- Every slot a scatter reads is read by its compute half: `outCoeffs`/`outBias` are integer
-  -- arithmetic on the source iteration coordinate, so the placement map touches no store slot.
-  | .local (.scatter s) => s.compute.terms.flatMap TermPlan.readSourceSlots
+/-- Every outer-graph read of a step, derived, not stored. A local step reads what `BlockStep.reads`
+    enumerates, with its term/factor locators. A scan reads every EXTERNAL base/step capture, at
+    `0 0` (a capture has no term/factor structure); a state capture is not an outer-graph read,
+    because the checked scan satisfies it from its own persistent state. -/
+def PlanStep.reads : PlanStep → Array ReadSite
+  | .local s => s.reads
   | .scan s => (s.baseCaptures ++ s.stepCaptures).filterMap (fun c => match c.source with
-      | .external slot => some slot | .state _ => none)
-  | .local (.pointwise p) => #[p.sourceSlot]
-  | .local (.axiswise a) => #[a.sourceSlot]
+      | .external slot => some { term := 0, factor := 0, slot } | .state _ => none)
 
 /-- One destination per state for a scan; the single destination slot for an assignment, a scatter,
     or a nonlinearity step. -/
@@ -202,8 +188,7 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
       | .scan s =>
           { contextCheck := pure ()
           , destinationSlots := step.destinationSlots
-          , sourceCheck := fun available => checkReadSites .assign n ni available
-              (step.sourceSlots.map fun slot => { term := 0, factor := 0, slot })
+          , sourceCheck := fun available => checkReadSites .assign n ni available step.reads
           , localCheck := match checkScanCore storageKind raw.tensorSigs s with
               | .error e => throw (.scan ni e)
               | .ok c => pure (.scan c) }
