@@ -248,4 +248,15 @@ def collideOuterPlan : RawEvalPlan :=
 -- node 1 (the scan) — NOT slot 1 (G), which never collides here.
 #guard errOf (checkPlan collideOuterPlan) == some (.assign (.duplicateDestination 2 0 1))
 
+/-! ## A scan's own duplicate-state refusal precedes the graph's
+
+`ScanTest`'s `duplicateStateDestSlot` scan as the one node of `outerPlan`: its destinations are
+`#[2, 2]`, so it violates both the scan's own state rule and the graph's one-listing-per-destination
+rule. The scan's checker runs first and its error is the one reported. -/
+def duplicateStatePlan : RawEvalPlan :=
+  { outerPlan with steps := #[.scan { linearScan with
+      states := #[stateS, stateS], baseBlock := emptyBlock, stepBlock := emptyBlock }] }
+
+#guard errOf (checkPlan duplicateStatePlan) == some (.scan 0 (.duplicateStateDestSlot 1 0 2))
+
 end LeanNCD.Eval.Plan.EvalPlanTest

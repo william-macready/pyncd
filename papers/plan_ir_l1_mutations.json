@@ -57,5 +57,27 @@
     "expect": [
       "test/Eval/Plan/EvalPlanTest.lean:116:0"
     ]
+  },
+  {
+    "label": "R6 (own-duplicate destination guard removed)",
+    "task": "L1-4b",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n",
+    "new": "",
+    "targets": ["Eval.Plan.GraphCheckTest"],
+    "expect": [
+      "test/Eval/Plan/GraphCheckTest.lean:519:0"
+    ]
+  },
+  {
+    "label": "R7 (own-duplicate destination guard before localCheck)",
+    "task": "L1-4b",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "    let c ← node.localCheck\n    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n",
+    "new": "    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n    let c ← node.localCheck\n",
+    "targets": ["Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/EvalPlanTest.lean:260:0"
+    ]
   }
 ]

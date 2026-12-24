@@ -500,4 +500,25 @@ def f32AxiswisePlan : RawEvalPlan :=
     tensorSigs := #[ { shape := #[2], dtype := .f64 }, { shape := #[2], dtype := .f64 } ] })
   == some LeanNCD.StorageKind.float64
 
+/-!
+## A node lists each destination once
+
+The within-node form of the "duplicate destination" fixture above. No real step lists a slot
+twice: an assignment, a scatter, a pointwise and an axiswise step each have one destination, and a
+scan's own checker refuses repeated state destinations (`duplicateStateDestSlot`) before the graph
+looks. So the node is built by hand and `checkStepGraph` is called directly; the graph reports the
+node as both first and second writer.
+-/
+
+/-- One node with no context, read or local obligation, writing `dests`. -/
+def destsNode (dests : Array TensorSlot) : WiringNode PlanError Unit :=
+  { contextCheck := pure (), destinationSlots := dests, sourceCheck := fun _ => pure ()
+  , localCheck := pure () }
+
+-- One slot, listed twice by node 0.
+#guard errOf (checkStepGraph 1 #[] id #[destsNode #[0, 0]]) == some (.duplicateDestination 0 0 0)
+
+-- Legal neighbour: the same node listing two distinct slots of a two-slot table is accepted.
+#guard isOk (checkStepGraph 2 #[] id #[destsNode #[0, 1]])
+
 end LeanNCD.Eval.Plan.GraphCheckTest
