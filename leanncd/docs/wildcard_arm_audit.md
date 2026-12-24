@@ -50,9 +50,9 @@ actual wildcard arm in this immutable source snapshot.
 | F | Closed `Factor`: `read`, `iverson`, `unaryFn`; `DSL/Ast.lean`. |
 | SC | Closed `ScanStmt`: `plain`, `node`; `DSL/Pipeline/Types.lean`. `.scan …` is a match-pattern alias for `.node …`, **not another constructor**. |
 | R | Closed `ScanRole`: `plain`, `base`, `state`, `inter`, `straddle`, `post`; `DSL/Pipeline/Structural.lean`. |
-| PS | Closed `PlanStep`: `assign`, `scatter`, `scan`, `pointwise`, `axiswise`; `Eval/Plan/RawStep.lean`. |
+| PS | Closed `PlanStep`: `local` (a `BlockStep`), `scan`; `Eval/Plan/RawStep.lean`. |
 | BS | Closed `BlockStep`: `assign`, `pointwise`, `axiswise`, `scatter`; `Eval/Plan/RawStep.lean`. |
-| CP | Closed `CheckedPlanStepEvidence`: `assign`, `scatter`, `scan`, `pointwise`, `axiswise`; `Eval/Plan/EvalPlan.lean`. |
+| CP | Closed `CheckedPlanStepEvidence`: `local` (a `CheckedLocalEvidence`: `assign`, `pointwise`, `axiswise`, `scatter`), `scan`; `Eval/Plan/EvalPlan.lean`, `Eval/Plan/Block.lean`. |
 | W | Closed `WriteRowKind`: `pinned`, `free`, `advancing`, `strided`; `Eval/Plan/Scan.lean`; `Option W` additionally has `none`/`some`. |
 | PA | Closed `PosPredArith`: `affine`, `mul`, `iabs`; `Eval/Plan/Kernel.lean`. |
 | RR | Closed `ReadyResult`: `notReady`, `evaluated (Option V)`; `Semantics/Readiness.lean`. The nested `Option` has `none`/`some`, with generic scalar payload. |
@@ -153,9 +153,9 @@ and geometry/placement checks follow.
 | `DSL/Pipeline/Structural.lean:794` | `ScanAnalysis.isStepIntermediate` | R, closed | `false` | B | `.plain`, `.base`, `.state`, `.post`; not intermediate roles. Same RHS; no behavior change. |
 | `DSL/Pipeline/Structural.lean:801` | `ScanAnalysis.stepScanAxes` | R, closed | `[]` | B | `.plain`, `.base`, `.straddle`, `.post`; no admitted step context here (straddle rejected by checkNoStraddle). Same RHS; no behavior change. |
 | `DSL/Pipeline/Structural.lean:887` | `ScanAnalysis.checkMasks` output filter | L, closed | `none` | B | `.iterAt`, `.iterNext`, `.affine`; no free output UID; own step axes are added separately. Same RHS; no behavior change. |
-| `Eval/Plan/EvalPlan.lean:190` | `checkPlan` bool-only storage search | PS, closed | `none` | B | `.assign`, `.scatter`, `.pointwise`, `.axiswise`; only scans have hidden block signatures. Fallback retains already-derived outer storage, and block checkers reject disagreement. Same RHS; no behavior change. |
-| `Eval/Plan/Executable.lean:905` | `stepTiedToPreparedStep` | `Option CP`, closed payload | `false` | B | `none`, `some .scatter`, `some .scan`, `some .pointwise`, `some .axiswise`; not an assign-kernel tie. Same RHS; no behavior change. |
-| `Eval/Plan/Prepared.lean:186` | `rawPublicationSlots` assign lookahead | `Option PS`, closed payload | publish assignment destination | B | `none`, `some .assign`, `some .scatter`, `some .scan`; no fused nonlinearity consumes this assignment result. Raw IR uses syntactic adjacency intentionally. Same RHS; no behavior change. |
+| `Eval/Plan/EvalPlan.lean:190` | `checkPlan` bool-only storage search | PS, closed | `none` | B | `.local (.assign ..)`, `.local (.scatter ..)`, `.local (.pointwise ..)`, `.local (.axiswise ..)`; only scans have hidden block signatures. Fallback retains already-derived outer storage, and block checkers reject disagreement. Same RHS; no behavior change. |
+| `Eval/Plan/Executable.lean:905` | `stepTiedToPreparedStep` | `Option CP`, closed payload | `false` | B | `none`, `some (.local (.scatter ..))`, `some .scan`, `some (.local (.pointwise ..))`, `some (.local (.axiswise ..))`; not an assign-kernel tie. Same RHS; no behavior change. |
+| `Eval/Plan/Prepared.lean:186` | `rawPublicationSlots` assign lookahead | `Option PS`, closed payload | publish assignment destination | B | `none`, `some (.local (.assign ..))`, `some (.local (.scatter ..))`, `some .scan`; no fused nonlinearity consumes this assignment result. Raw IR uses syntactic adjacency intentionally. Same RHS; no behavior change. |
 | `Eval/Plan/Scan.lean:382` | `soleConsumerMask` | `List BS`, open length, closed elements | `none` | B | `[]`, `_ :: _ :: _`, `[.assign _]`, `[.pointwise _]`, `[.scatter _]`; singleton axiswise already handled. No unique masked consumer means no guard certificate, not recovery. Same RHS; no behavior change. |
 | `Eval/Plan/Scan.lean:851` | `checkScanCore` | `Nat`, open values | throws `multipleStepWritesForState` | A | Counts ≥2 are rejected; preceding 0/1 arms distinguish absent/unique write. |
 | `Eval/Plan/Tables.lean:29` | `rowProjectionTarget` | `List (Nat × Int)`, open length/numeric values | `none` | A | Everything except singleton coefficient 1 is a non-projection. Failure feeds einsum rejection, not a fabricated map. |

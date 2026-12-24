@@ -96,7 +96,7 @@ structure ReadSite where
   term   : Nat
   factor : Nat
   slot   : TensorSlot
-  deriving DecidableEq, BEq, Repr, Inhabited
+  deriving DecidableEq, BEq, Repr
 
 /-- Every read of this step, in term order and then factor order, `.iverson` factors skipped. The
     one read enumeration of a block step: `localNode` (`Block.lean`) checks each site's availability

@@ -22,11 +22,11 @@ namespace LeanNCD.Eval.Plan
 /-- One outer step's checked meaning: the evidence of a local step (`.local`, one constructor per
     `BlockStep` kind, the payload of `PlanStep.local`) or of a scan (`.scan`).
 
-    A local scatter's `CheckedLocalEvidence.scatter` carries a `CheckedScatterPlan` and NOT the `CheckedAssignPlan` `checkScatter`'s own
-    compute-half check produced — that is `CheckedScatterPlan`'s own deliberate omission (see its
-    doc comment), and it is what stops `runDensePlan` below from being able to hand a scatter's
-    compute half to `runDenseAssign` and publish the SOURCE-shaped result under the destination's
-    name. -/
+    A local scatter's `CheckedLocalEvidence.scatter` carries a `CheckedScatterPlan` and NOT the
+    `CheckedAssignPlan` `checkScatter`'s own compute-half check produced — that is
+    `CheckedScatterPlan`'s own deliberate omission (see its doc comment), and it is what stops
+    `runDensePlan` below from being able to hand a scatter's compute half to `runDenseAssign` and
+    publish the SOURCE-shaped result under the destination's name. -/
 inductive CheckedPlanStepEvidence
   | «local» (c : CheckedLocalEvidence)
   | scan    (c : CheckedScanPlan)
@@ -41,17 +41,11 @@ def PlanStep.reads : PlanStep → Array ReadSite
   | .scan s => (s.baseCaptures ++ s.stepCaptures).filterMap (fun c => match c.source with
       | .external slot => some { term := 0, factor := 0, slot } | .state _ => none)
 
-/-- One destination per state for a scan; the single destination slot for an assignment, a scatter,
-    or a nonlinearity step. -/
+/-- One destination per state for a scan; a local step writes what `BlockStep.destinationSlots`
+    names. -/
 def PlanStep.destinationSlots : PlanStep → Array TensorSlot
-  | .local (.assign a) => #[a.destinationSlot]
-  -- A scatter writes exactly one tensor, and that tensor's slot is the nested compute plan's own
-  -- `destinationSlot` — A-nested carries no second destination field. Only the SHAPE differs from
-  -- an assignment's (`ScatterPlan.destShape`, not `compute.outputShape`); the slot does not.
-  | .local (.scatter s) => #[s.compute.destinationSlot]
+  | .local s => s.destinationSlots
   | .scan s => s.states.map (·.destSlot)
-  | .local (.pointwise p) => #[p.destinationSlot]
-  | .local (.axiswise a) => #[a.destinationSlot]
 
 /-- Evidence that a `RawEvalPlan`'s wiring is sound, generalized to `PlanStep`: every step is
     locally checked (via `checkAssign`/`checkAssignF32`, `checkScanPlan`, and
