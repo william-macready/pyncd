@@ -28,7 +28,7 @@ default-build test module deliberately does not import this experimental library
 
 def idRaw : RawEvalPlan :=
   { tensorSigs := idSigs, inputSlots := #[0]
-  , steps := #[PlanStep.assign idAssign] }
+  , steps := #[PlanStep.local (.assign idAssign)] }
 
 /-- `loweringToAffineTableCandidate` on the identity fixture produces a candidate
     `validateAndConstructKernel` accepts. -/
@@ -168,7 +168,7 @@ def pointwiseStep : RawPointwisePlan :=
 
 def pointwiseRejectRaw : RawEvalPlan :=
   { tensorSigs := rejectSigs, inputSlots := #[0]
-  , steps := #[PlanStep.assign idAssign, PlanStep.pointwise pointwiseStep] }
+  , steps := #[PlanStep.local (.assign idAssign), PlanStep.local (.pointwise pointwiseStep)] }
 
 -- `[assign Y[i]:=X[i] @0, axiswise softmax(X, axis 0)->slot2 @1]`.
 def axiswiseStep : RawAxiswisePlan :=
@@ -176,7 +176,7 @@ def axiswiseStep : RawAxiswisePlan :=
 
 def axiswiseRejectRaw : RawEvalPlan :=
   { tensorSigs := rejectSigs, inputSlots := #[0]
-  , steps := #[PlanStep.assign idAssign, PlanStep.axiswise axiswiseStep] }
+  , steps := #[PlanStep.local (.assign idAssign), PlanStep.local (.axiswise axiswiseStep)] }
 
 /-! A minimal linear self-recurrence scan, geometry copied verbatim from `ScanTest.linearScan`:
 outer slots `0 = S0` (scalar), `1 = X` (`[3]`), `2 = S` (`[3]`). Base `S[iterAt l 0] := S0`; step
@@ -246,7 +246,7 @@ def scanAssign : AssignPlan :=
 
 def scanRejectRaw : RawEvalPlan :=
   { tensorSigs := scanRejectSigs, inputSlots := #[0, 1]
-  , steps := #[PlanStep.assign scanAssign, PlanStep.scan scanPlanStep] }
+  , steps := #[PlanStep.local (.assign scanAssign), PlanStep.scan scanPlanStep] }
 
 /-- Shared assertion: `checkPlan`-accept, `PreparedPlan`-wrap with the given input bindings, then
     `lowerCheckPlanToCandidate` must reject with `unsupportedStep 1`. -/
@@ -297,7 +297,7 @@ def maskedAxiswiseStep : RawAxiswisePlan :=
 
 def maskedAxiswiseRejectRaw : RawEvalPlan :=
   { tensorSigs := rejectSigs, inputSlots := #[0]
-  , steps := #[PlanStep.assign idAssign, PlanStep.axiswise maskedAxiswiseStep] }
+  , steps := #[PlanStep.local (.assign idAssign), PlanStep.local (.axiswise maskedAxiswiseStep)] }
 
 /-- A MASKED `.axiswise` step at index 1 is rejected with the same located error carrying index `1` —
     masking does not create a new emittable JAX path. -/
@@ -329,7 +329,7 @@ the einsum body (`generateNamed .einsumOnly` → `lowerTerm`) rejects it with `.
 
 def idIversonRaw : RawEvalPlan :=
   { tensorSigs := idSigs, inputSlots := #[0]
-  , steps := #[PlanStep.assign idIversonAssign] }
+  , steps := #[PlanStep.local (.assign idIversonAssign)] }
 
 /-- `checkPlan` admits the Iverson-bearing plan (predicate leaf width 1 == `iterationShape.size`). -/
 def testIversonPlanChecks : Bool :=
@@ -417,7 +417,7 @@ def boolSourceSigs : Array TensorSignature :=
   #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .f64 } ]
 
 def boolSourceRaw : RawEvalPlan :=
-  { tensorSigs := boolSourceSigs, inputSlots := #[0], steps := #[PlanStep.assign idAssign] }
+  { tensorSigs := boolSourceSigs, inputSlots := #[0], steps := #[PlanStep.local (.assign idAssign)] }
 
 def boolSourceStore : Array DenseTensor :=
   #[ { shape := [3], data := #[1.0, 0.0, 1.0] }, { shape := [3], data := #[0.0, 0.0, 0.0] } ]
@@ -474,7 +474,7 @@ def unaryAssign : AssignPlan :=
   { idAssign with terms := #[{ idAssign.terms[0]! with factors := #[.read unaryRead] }] }
 
 def unaryRaw : RawEvalPlan :=
-  { tensorSigs := idSigs, inputSlots := #[0], steps := #[PlanStep.assign unaryAssign] }
+  { tensorSigs := idSigs, inputSlots := #[0], steps := #[PlanStep.local (.assign unaryAssign)] }
 
 def unaryPrepared? : Option PreparedPlan :=
   preparedOf unaryRaw #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }]
@@ -492,7 +492,7 @@ def unaryPrepared? : Option PreparedPlan :=
 -- Accept-neighbour: the same plan WITHOUT `unary` still renders, and its record carries no
 -- `"unary"` key at all (non-unary factor records are unchanged).
 def plainPrepared? : Option PreparedPlan :=
-  preparedOf { unaryRaw with steps := #[PlanStep.assign idAssign] }
+  preparedOf { unaryRaw with steps := #[PlanStep.local (.assign idAssign)] }
     #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }]
 
 #guard (match plainPrepared? with
@@ -546,7 +546,7 @@ def mixedBoolDestAssign : AssignPlan :=
 
 def mixedBoolDestRaw : RawEvalPlan :=
   { tensorSigs := mixedBoolDestSigs, inputSlots := #[0]
-  , steps := #[PlanStep.assign idAssign, PlanStep.assign mixedBoolDestAssign] }
+  , steps := #[PlanStep.local (.assign idAssign), PlanStep.local (.assign mixedBoolDestAssign)] }
 
 def mixedBoolDestPrepared? : Option PreparedPlan :=
   preparedOf mixedBoolDestRaw #[{ name := "x", slot := 0 }]
@@ -620,7 +620,7 @@ def step1BoolAssign : AssignPlan :=
 
 def step1BoolRaw : RawEvalPlan :=
   { tensorSigs := step1BoolSigs, inputSlots := #[0, 2]
-  , steps := #[PlanStep.assign idAssign, PlanStep.assign step1BoolAssign] }
+  , steps := #[PlanStep.local (.assign idAssign), PlanStep.local (.assign step1BoolAssign)] }
 
 def step1BoolPrepared? : Option PreparedPlan :=
   preparedOf step1BoolRaw #[{ name := "x", slot := 0 }, { name := "v", slot := 2 }]
@@ -778,7 +778,7 @@ explicitly, so it computes what the checked plan means. -/
 -- …and the plan-level einsum entries inherit it, since every one routes each `.assign` step through
 -- `lowerAssign`. `bit`-for-bit the same located cause, at step 0.
 def padRaw : RawEvalPlan :=
-  { tensorSigs := padSigs 2, inputSlots := #[0], steps := #[PlanStep.assign (padAssign 2)] }
+  { tensorSigs := padSigs 2, inputSlots := #[0], steps := #[PlanStep.local (.assign (padAssign 2))] }
 
 def padPrepared? : Option PreparedPlan :=
   preparedOf padRaw #[{ name := "v", slot := 0 }] #[{ name := "y", slot := 1 }]
@@ -805,7 +805,7 @@ def padPrepared? : Option PreparedPlan :=
              == #["a->a"]))
 
 def padOkRaw : RawEvalPlan :=
-  { tensorSigs := padSigs 3, inputSlots := #[0], steps := #[PlanStep.assign (padAssign 3)] }
+  { tensorSigs := padSigs 3, inputSlots := #[0], steps := #[PlanStep.local (.assign (padAssign 3))] }
 
 def padOkPrepared? : Option PreparedPlan :=
   preparedOf padOkRaw #[{ name := "v", slot := 0 }] #[{ name := "y", slot := 1 }]
@@ -917,14 +917,14 @@ private def ctxError : JaxCodegenError := .unsupportedContext 0 #[2]
 -- Plan level: the contextful assignment cannot even be posed as a top-level step, while the
 -- context-free sibling's plan renders and lowers end to end through the plan-level entries.
 def ctxRaw : RawEvalPlan :=
-  { tensorSigs := ctxSigs, inputSlots := #[0], steps := #[PlanStep.assign ctxAssign] }
+  { tensorSigs := ctxSigs, inputSlots := #[0], steps := #[PlanStep.local (.assign ctxAssign)] }
 
 #guard (match checkPlan ctxRaw with
   | .error e => e == PlanStepError.assign (.topLevelContextNotEmpty 0)
   | .ok _ => false)
 
 def ctxFreeRaw : RawEvalPlan :=
-  { tensorSigs := ctxFreeSigs, inputSlots := #[0], steps := #[PlanStep.assign ctxFreeAssign] }
+  { tensorSigs := ctxFreeSigs, inputSlots := #[0], steps := #[PlanStep.local (.assign ctxFreeAssign)] }
 
 def ctxFreePrepared? : Option PreparedPlan :=
   preparedOf ctxFreeRaw #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }]
@@ -976,7 +976,7 @@ def f32OneNodeAssign : AssignPlan :=
 
 def f32OneNodeRaw : RawEvalPlan :=
   { tensorSigs := f32OneNodeSigs, inputSlots := #[0]
-  , steps := #[PlanStep.assign f32OneNodeAssign] }
+  , steps := #[PlanStep.local (.assign f32OneNodeAssign)] }
 
 def f32NonemptyPrepared? : Option PreparedPlan :=
   preparedOf f32OneNodeRaw #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }]
@@ -1023,7 +1023,7 @@ def f32NonemptyAssign? : Option (Array TensorSignature × CheckedAssignPlan) :=
   match f32NonemptyPrepared? with
   | some p =>
       match p.plan.checkedNodes[0]? with
-      | some (CheckedPlanStepEvidence.assign a) => some (p.plan.raw.tensorSigs, a)
+      | some (CheckedPlanStepEvidence.local (.assign a)) => some (p.plan.raw.tensorSigs, a)
       | _ => none
   | none => none
 
@@ -1073,7 +1073,7 @@ def f32NonemptyAssign? : Option (Array TensorSignature × CheckedAssignPlan) :=
 -- binary32 claim rests entirely on the runtime folding in the inputs' own precision.
 def f64OneNodeRaw : RawEvalPlan :=
   { f32OneNodeRaw with tensorSigs := f32OneNodeSigs.map (fun s => { s with dtype := .f64 })
-                     , steps := #[PlanStep.assign { f32OneNodeAssign with algebra := admittedAlgebra }] }
+                     , steps := #[PlanStep.local (.assign { f32OneNodeAssign with algebra := admittedAlgebra })] }
 
 #guard (match f32NonemptyPrepared?,
               preparedOf f64OneNodeRaw #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }] with
@@ -1158,7 +1158,7 @@ outcome is the donor's own. -/
 def retag32Raw (raw : RawEvalPlan) : RawEvalPlan :=
   { raw with tensorSigs := retag32Sigs raw.tensorSigs
            , steps := raw.steps.map (fun s => match s with
-               | .assign a => .assign (retag32Assign a)
+               | .local (.assign a) => .local (.assign (retag32Assign a))
                | s => s) }
 
 private def f32StorageError : JaxCodegenError := .unsupportedStorageKind .float32
@@ -1236,8 +1236,8 @@ def b5ScatterPrepared : Option PreparedPlan :=
   (prepareEvalPlan b5ScatterScheduled (InputSignature.ofDenseInputs b5ScatterInputs)).toOption
 
 #eval b5ScatterPrepared.map fun p => p.plan.raw.steps.map fun
-  | .scatter _ => "scatter"
-  | .assign _ => "assign"
+  | .local (.scatter _) => "scatter"
+  | .local (.assign _) => "assign"
   | _ => "other"
 -- (einsum refusal pin; since the JAX scatter slice only `einsumOnly` refuses, see section 10.)
 #eval b5ScatterPrepared.map fun p => match lowerPlan p.plan with
@@ -1249,8 +1249,8 @@ def b5ScatterRejectedBeforeEmission : Bool :=
   | none => false
   | some p =>
       let kinds := p.plan.raw.steps.map fun
-        | .scatter _ => "scatter"
-        | .assign _ => "assign"
+        | .local (.scatter _) => "scatter"
+        | .local (.assign _) => "assign"
         | _ => "other"
       kinds == #["scatter", "scatter", "assign"] &&
       match lowerPlan p.plan, generateForward p with
@@ -1273,7 +1273,7 @@ def b5Scatters : Array (Nat × CheckedScatterPlan) :=
   | none => #[]
   | some p => (p.plan.checkedNodes.mapIdx fun ni n => (ni, n)).filterMap fun (ni, n) =>
       match n with
-      | .scatter s => some (ni, s)
+      | .local (.scatter s) => some (ni, s)
       | _ => none
 
 /-- First checked scatter of the donor, with its node index and the plan's signature table. -/
@@ -1338,9 +1338,9 @@ def b5FirstScatter : Option (Nat × CheckedScatterPlan × Array TensorSignature)
   | none => false
   | some p =>
     match p.plan.raw.steps[0]? with
-    | some (PlanStep.scatter s) =>
+    | some (PlanStep.local (.scatter s)) =>
         let tropical : PlanStep :=
-          PlanStep.scatter { s with compute := { s.compute with algebra := admittedAlgebraMax } }
+          PlanStep.local (.scatter { s with compute := { s.compute with algebra := admittedAlgebraMax } })
         let raw : RawEvalPlan := { p.plan.raw with steps := p.plan.raw.steps.set! 0 tropical }
         match checkPlan raw with
         | .ok c => (match renderAffinePlanPositional c with
@@ -1375,7 +1375,7 @@ def ntSigs64 (shape : Array Nat) : Array TensorSignature :=
 /-- Input slot 0, one pointwise relu step 0 -> 1 over `[3]`. -/
 def ntPointwiseRaw : RawEvalPlan :=
   { tensorSigs := ntSigs64 #[3], inputSlots := #[0]
-  , steps := #[PlanStep.pointwise { sourceSlot := 0, destinationSlot := 1, shape := #[3], fn := .relu }] }
+  , steps := #[PlanStep.local (.pointwise { sourceSlot := 0, destinationSlot := 1, shape := #[3], fn := .relu })] }
 
 /-- Causal mask over the local output coordinate `[q, s]`: `s <= q`. -/
 def causalMask : PosBoolExpr :=
@@ -1386,12 +1386,12 @@ def causalStep : RawAxiswisePlan :=
   , mask := some causalMask }
 
 def ntCausalRaw : RawEvalPlan :=
-  { tensorSigs := ntSigs64 #[3, 3], inputSlots := #[0], steps := #[PlanStep.axiswise causalStep] }
+  { tensorSigs := ntSigs64 #[3, 3], inputSlots := #[0], steps := #[PlanStep.local (.axiswise causalStep)] }
 
 def ntPlainRaw : RawEvalPlan :=
   { tensorSigs := ntSigs64 #[2, 3], inputSlots := #[0]
-  , steps := #[PlanStep.axiswise { sourceSlot := 0, destinationSlot := 1, shape := #[2, 3]
-                                  , axisPos := 0, fn := .l2normalize }] }
+  , steps := #[PlanStep.local (.axiswise { sourceSlot := 0, destinationSlot := 1, shape := #[2, 3]
+                                         , axisPos := 0, fn := .l2normalize })] }
 
 def ntRender (raw : RawEvalPlan) : Option String :=
   match checkPlan raw with
@@ -1503,7 +1503,7 @@ def ntScanInputs : Array SlotBinding := #[{ name := "s0", slot := 0 }, { name :=
 -- and the step algebra to max-plus (the checker ties the two). Only rendering opts in.
 def scanTropicalRaw : RawEvalPlan :=
   { scanRejectRaw with
-    steps := #[PlanStep.assign scanAssign
+    steps := #[PlanStep.local (.assign scanAssign)
               , PlanStep.scan
                   { scanPlanStep with
                     states := #[{ scanState with initValue := .negInf }]
@@ -1526,7 +1526,7 @@ run_cmd unless (match checkAssign idSigs { idAssign with algebra := admittedAlge
 -- runtime would run the node as REAL (multiply/add) and start the state at `0`, silently.
 def scanMinRaw : RawEvalPlan :=
   { scanRejectRaw with
-    steps := #[PlanStep.assign scanAssign
+    steps := #[PlanStep.local (.assign scanAssign)
               , PlanStep.scan
                   { scanPlanStep with
                     states := #[{ scanState with initValue := .posInf }]
@@ -1570,7 +1570,7 @@ run_cmd unless (match checkAssign idSigs { idAssign with algebra := admittedAlge
 -- `admittedAlgebraF32`. The record is the binary64 one (dtype is never emitted).
 def scanMinRaw32 : RawEvalPlan :=
   { retag32Raw scanRejectRaw with
-    steps := #[PlanStep.assign (retag32Assign scanAssign)
+    steps := #[PlanStep.local (.assign (retag32Assign scanAssign))
               , PlanStep.scan
                   { scanPlanStep with
                     states := #[{ scanState with initValue := .posInf }]
@@ -1594,7 +1594,7 @@ run_cmd unless scanMinRaw32Renders do
 def scanMixedRaw : RawEvalPlan :=
   { scanRejectRaw with
     tensorSigs := scanRejectSigs.push { shape := #[3], dtype := .f64 }
-    steps := #[PlanStep.assign scanAssign
+    steps := #[PlanStep.local (.assign scanAssign)
               , PlanStep.scan
                   { scanPlanStep with
                     states := #[{ scanState with initValue := .negInf }
@@ -1665,8 +1665,8 @@ run_cmd unless (match checkAssign idSigs minPlusTwoReadAssign with
 -- is attributable to the scan and not to the surrounding plan.
 #guard match ntPreparedNamed
     { scanRejectRaw with
-      steps := #[PlanStep.assign scanAssign
-                , PlanStep.pointwise { sourceSlot := 3, destinationSlot := 2, shape := #[3], fn := .relu }] }
+      steps := #[PlanStep.local (.assign scanAssign)
+                , PlanStep.local (.pointwise { sourceSlot := 3, destinationSlot := 2, shape := #[3], fn := .relu })] }
     ntScanInputs #[2] with
   | some p => (renderAffinePlanNamed p).toOption.isSome
   | none => false
@@ -1807,9 +1807,9 @@ private def widthNarrow : PosBoolExpr := .rel .eq (.affine ⟨#[1, 0], 0⟩) (.a
 -- with the located `unaryFactor`.
 def unaryScatterRaw : RawEvalPlan :=
   { tensorSigs := idSigs, inputSlots := #[0]
-    steps := #[PlanStep.scatter
+    steps := #[PlanStep.local (.scatter
       { compute := { idAssign with terms := #[{ idAssign.terms[0]! with factors := #[.read unaryRead] }] }
-        destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] }] }
+        destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] })] }
 
 #guard (match checkPlan unaryScatterRaw with
   | .error _ => false

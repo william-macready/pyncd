@@ -31,7 +31,7 @@ def pyTensorEntry32 (t : DenseTensor32) : String :=
   String.intercalate ", " (t.data.toList.map fun x => toString x.toBits) ++ "]}"
 
 def countScatters (p : PreparedPlan) : Nat :=
-  p.plan.raw.steps.foldl (fun n st => match st with | .scatter _ => n + 1 | _ => n) 0
+  p.plan.raw.steps.foldl (fun n st => match st with | .local (.scatter _) => n + 1 | _ => n) 0
 
 /-- The assertions every fixture shares; returns the rendered plan data. -/
 def checkAndRender (name : String) (p : PreparedPlan) (minScatters : Nat) : IO String := do

@@ -146,7 +146,7 @@ def topLevelBadAssign : AssignPlan :=
 
 def topLevelBadPlan : RawEvalPlan :=
   { tensorSigs := sigs2, inputSlots := #[0]
-  , steps := #[.assign topLevelBadAssign]
+  , steps := #[.local (.assign topLevelBadAssign)]
    }
 
 def checkPlanErrOf : Except PlanStepError CheckedEvalPlan → Option PlanStepError

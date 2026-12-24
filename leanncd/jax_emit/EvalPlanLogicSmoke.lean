@@ -127,7 +127,7 @@ def checkStructure (f : Fixture) (p : PreparedPlan) (kind : StorageKind) : IO Un
   unless p.plan.storageKind == kind do throw (IO.userError s!"{f.name}: wrong storage kind")
   unless (p.bindings.materializedNames.map (·.name)).toList == f.outputs do
     throw (IO.userError s!"{f.name}: wrong exports: {repr p.bindings.materializedNames}")
-  let #[.scan sc, .assign _] := p.plan.raw.steps
+  let #[.scan sc, .local (.assign _)] := p.plan.raw.steps
     | throw (IO.userError s!"{f.name}: expected a scan then a terminal consumer")
   unless sc.historyExtents == (if f.tropical then #[6] else #[7]) &&
       sc.states.size == 1 && sc.baseWrites.size == 1 && sc.stepWrites.size == 1 do

@@ -116,8 +116,9 @@ one ulp away, in opposite directions.
 
 def pointwisePlan32 : RawEvalPlan :=
   { tensorSigs := oneNodeSigs32, inputSlots := #[0]
-  , steps := #[.assign { idNode 1 0 with algebra := admittedAlgebraF32 }
-              , .pointwise { sourceSlot := 1, destinationSlot := 2, shape := #[2], fn := .sigmoid }]
+  , steps := #[.local (.assign { idNode 1 0 with algebra := admittedAlgebraF32 })
+              , .local (.pointwise { sourceSlot := 1, destinationSlot := 2, shape := #[2]
+                                   , fn := .sigmoid })]
   }
 
 def pointwiseX : Array UInt32 := #[1060320051, 1058161516]
@@ -141,9 +142,9 @@ row grouping there.
 
 def axiswisePlan32 : RawEvalPlan :=
   { tensorSigs := axiswiseSigs32, inputSlots := #[0]
-  , steps := #[.assign { idNode22 1 0 with algebra := admittedAlgebraF32 }
-              , .axiswise { sourceSlot := 1, destinationSlot := 2, shape := #[2,2]
-                          , axisPos := 1, fn := .normalize }]
+  , steps := #[.local (.assign { idNode22 1 0 with algebra := admittedAlgebraF32 })
+              , .local (.axiswise { sourceSlot := 1, destinationSlot := 2, shape := #[2,2]
+                                  , axisPos := 1, fn := .normalize })]
   }
 
 def axiswiseX : Array UInt32 := #[1266679808, 1065353216, 1065353216, 1065353216]

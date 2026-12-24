@@ -3,9 +3,8 @@
 **Status:** Design draft, restructured 2026-12-23. The retyping proposal ([L0–L4](#proposed-design))
 refines D4 of the [architecture assessment](lean_architecture_assessment.md) and was revised against
 the [post-refactor reassessment](lean_architecture_reassessment.md) on 2026-12-20. Option
-[R1](#routing-and-br-options) and [L0](#l0-separate-raw-vocabulary-from-interpretation) are
-implemented; [L1](#l1-share-local-step-validation) is decided (2026-12-23) and not yet
-implemented; L2–L4 remain proposals. The
+[R1](#routing-and-br-options), [L0](#l0-separate-raw-vocabulary-from-interpretation) and
+[L1](#l1-share-local-step-validation) are implemented; L2–L4 remain proposals. The
 [constraints from future uses](#constraints-from-future-uses) and the
 [research sequence](#research-sequence) are design direction, not commitments to an implementation
 or schedule.
@@ -301,7 +300,8 @@ carrier needs ([what the examples do not change](#what-the-examples-do-not-chang
 
 ### L1. Share local-step validation
 
-**Decided 2026-12-23; not yet implemented.** Use a local-or-scan coproduct to share the checker, not
+**Decided and implemented 2026-12-23/24** (the shape below is the shipped one; [what the
+implementation changed](#l1-as-implemented) follows the commit order). Use a local-or-scan coproduct to share the checker, not
 merely to nest constructors. The [comparison of plan shapes](#p1-compare-the-plan-shapes) identifies
 which differences must stay with their own checker.
 
@@ -394,14 +394,56 @@ evidence sums unchanged; (2) unified evidence and the shared local checker, with
 simplified; (3) the read enumeration and the deleted accessors; (4) destination distinctness.
 
 No compatibility constructors (`PlanStep.assign` as a `def` would be a shim): construction sites in
-tests become `.local (.assign a)`. Churn, re-measured 2026-12-23: 86 qualified constructor uses
-(`PlanStep.` or `BlockStep.`) in 12 files, 33 of them in `jax_emit/EvalPlanCodegenTest` and 18 in
-`spikes/`; the unqualified `.assign (` forms add more (the earlier count was about 160 lines in 29
-files, an upper bound since `.assign (` also hits `Stmt.assign`); the two evidence sums are named in
-18 files. The wildcard arms that could hide a step kind are in the JAX tests
-(`EvalPlanCodegenTest`: `:1025`, `:1239-1254`, `:1275`), which the constructor change visits; the
-only production `| _ =>` arms under `Eval/Plan` are two unrelated matches (`Scan.lean`, on a `Nat`;
-`Tables.lean`, on a coefficient list). [V]
+tests become `.local (.assign a)`. The wildcard arms that could hide a step kind are in tests and
+drivers; the only production `| _ =>` arms under `Eval/Plan` are two unrelated matches (`Scan.lean`,
+on a `Nat`; `Tables.lean`, on a coefficient list). [V]
+
+#### L1 as implemented
+
+Eight commits on one branch, each green under the full gates (`full-build.sh`, golden, law mutants
+11/11, live manifests). The shape is the decided one; the implementation differs from the plan above
+in these measured ways:
+
+- **Golden was not EMPTY after commit 1.** The golden baseline stores the derived `Repr` text of
+  plans, and `PlanStep`'s `Repr` changes shape (`PlanStep.local (BlockStep.assign ..)`, re-wrapped),
+  so 3837 of 3907 entries changed, all in the `lean/` entries; the JAX driver hashes did not move,
+  which is the evidence that behavior is unchanged. It is a marked recapture in its own commit
+  (`golden/baseline/` only). A hand-written `Repr PlanStep` that reproduced the old text was
+  rejected as a display shim. Every later commit is EMPTY against the new baseline.
+- **Churn, measured.** 69 qualified constructor uses in 10 files, but 31 files changed in commit 1:
+  the compiler found `RoutePlanDifferentialTest`, `EvalPlan32Test`, `NonlinDense32Test`, and only the
+  drivers step found `EvalPlanScatterSmoke` and `EvalPlanLogicSmoke`. A file list built from
+  `rg PlanStep` misses them; `spikes/AxisABoundaryProbe` is in no library and no gate compiles it.
+  The evidence sums were named in 18 files; commit 2a changed 16.
+- **Commit 2 split in two**: 2a unified the evidence sums (`CheckedLocalEvidence`,
+  `CheckedPlanStepEvidence := local | scan`), 2b added the shared checker.
+- **`ReadSite` and `BlockStep.reads` arrived with 2b**, not 3, because one shared traversal cannot
+  exist without the enumeration. Commit 3 added `PlanStep.reads` (the scan's external captures at
+  `0 0`) and deleted `PlanStep.sourceSlots` and `TermPlan.readSourceSlots`; `PlanStep.reads` has one
+  production caller, the `.scan` arm of `checkPlan`.
+- **One addition the sketch did not name:** `checkReadSites`, the single availability loop
+  (`localNode` calls it over `BlockStep.reads`, `checkPlan`'s `.scan` arm over `PlanStep.reads`).
+  The mutants never target it; a mutant there kills every fixture and proves nothing.
+- **Pins the existing tests lacked.** Disabling the scatter arm of `BlockStep.reads` survived every
+  fixture, and the axiswise arm died only through `soleConsumerMask`. Commit 3 added a refusal and
+  its legal neighbour for scatter and axiswise (top level and block) and for scan captures (top
+  level), and `papers/plan_ir_l1_mutations.json` (live manifest) holds one mutant per arm (R1-R5).
+- **The guard** (`checkStepGraph` refuses a node listing a destination twice, after the node's own
+  `localCheck`, reporting `duplicateDestination dest ni ni`) is unreachable from any real step, so
+  its fixture calls `checkStepGraph` on a hand-built node (`#[0, 0]` refused, `#[0, 1]` accepted); a
+  second fixture runs a scan with duplicate state destinations through `checkPlan` and expects the
+  scan's own `duplicateStateDestSlot`, which fixes the guard's position. R6 removes the guard and R7
+  moves it before `localCheck`; each fails only its fixture.
+- **Mutant labels:** the mutants Q9-Q11 in `papers/f32c_mutations_post.json` now mutate the shared
+  `localNode`, so each also breaks the outer graph.
+- **Whole-branch review** (two lenses, no behavior change found: first-failure order, the block
+  provenance rule, evidence pairings and `emitChain` output were each diffed against the base). Fixed:
+  `PlanStep.destinationSlots` forwards its local arms to `BlockStep.destinationSlots`; a mutant per
+  nonlinear kind for the block provenance rule; a scan base-capture pin. Accepted in writing: the
+  `.local` arm of `PlanStep.reads` is a one-line forwarder with one test caller, kept so that L3's
+  checker reads one enumeration for both step types. Parked: the runner and JAX lowering dispatches
+  still name each local kind separately (see "Not in L1"), and two historical `papers/` notes still
+  mention `PlanStep.sourceSlots`.
 
 ### L2. Separate error causes from locations
 
@@ -761,7 +803,7 @@ meaning or capabilities of the IR.
 | Step | Size | Gate |
 |---|---|---|
 | [L0: Raw vocabulary](#l0-separate-raw-vocabulary-from-interpretation) | S-M | **DONE 2026-12-23.** `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored; the import closure of `Eval/Plan/Graph` excludes `Plan.Carrier` and the dense/nonlinear implementation modules (a one-off measurement, not a new script) |
-| [L1: Coproduct, shared local checker, read enumeration](#l1-share-local-step-validation) | M | `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11, hygiene baseline updated for removed comments; each commit passes the gates; one mutant per kind's read-enumeration arm, not on the shared traversal; the block nonlinear-provenance rule keeps its mutant; the first-failure-order fixtures are unchanged; the import closure of `Eval/Plan/Graph` stays at 5 `Eval` modules; last commit: a hand-built node listing `#[0, 0]` is refused, `#[0, 1]` is accepted, and a mutant removing the guard fails the fixture |
+| [L1: Coproduct, shared local checker, read enumeration](#l1-share-local-step-validation) | M | **DONE 2026-12-24** ([as implemented](#l1-as-implemented); golden EMPTY after one marked recapture in commit 1). Acceptance as written: `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11, hygiene baseline updated for removed comments; each commit passes the gates; one mutant per kind's read-enumeration arm, not on the shared traversal; the block nonlinear-provenance rule keeps its mutant; the first-failure-order fixtures are unchanged; the import closure of `Eval/Plan/Graph` stays at 5 `Eval` modules; last commit: a hand-built node listing `#[0, 0]` is refused, `#[0, 1]` is accepted, and a mutant removing the guard fails the fixture |
 | [L2: `Located` errors](#l2-separate-error-causes-from-locations) | M | same; plus a fixture per `Loc` shape, so a wrong path fails |
 | [L3: `Diagram` (optional)](#l3-consider-a-shared-diagram-type) | S-M | same gates as L1; only if its checker takes `LocalCheckEnv`; unblocked by [P1](#p1-compare-the-plan-shapes) |
 | [L3b: Interface view](#l3b-derive-an-ordered-checked-interface) | S-M | same gates; a fixture per input/output ordering claim, with unchanged public results and full positional store |

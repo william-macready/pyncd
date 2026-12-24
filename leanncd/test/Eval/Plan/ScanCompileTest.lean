@@ -51,7 +51,7 @@ def scanAt (p : PreparedPlan) (i : Nat) : Option RawScanPlan :=
   match p.plan.raw.steps[i]? with | some (.scan s) => some s | _ => none
 
 def assignAt (p : PreparedPlan) (i : Nat) : Option AssignPlan :=
-  match p.plan.raw.steps[i]? with | some (.assign a) => some a | _ => none
+  match p.plan.raw.steps[i]? with | some (.local (.assign a)) => some a | _ => none
 
 def prepared (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
     Option PreparedPlan :=
@@ -613,7 +613,7 @@ run_cmd match multiBaseCheck with | .ok _ => pure () | .error m => throwError m
 /-! ### K/L. More than one scan in an outer schedule, and a later plain statement consuming a history
 
 Two independent scans followed by a plain assignment that reads BOTH complete histories. Exercises
-outer-graph interleaving (`PlanStep.assign` after two `PlanStep.scan`s), per-scan slot allocation,
+outer-graph interleaving (`PlanStep.local (.assign _)` after two `PlanStep.scan`s), per-scan slot allocation,
 and the fact that a state history becomes an ordinary readable outer slot once published. -/
 
 def axP : AxisSpec := ⟨"p", 41⟩
@@ -1075,7 +1075,7 @@ def scatterReadAfterScansCause (k : Int) : Option PlanCompileCause :=
 #guard scatterReadAfterScansCause 2 == none
 #guard (prepared (scatterReadAfterScans 2) rejInputs).bind (fun p =>
     match p.plan.raw.steps[2]? with
-    | some (PlanStep.scatter sp) => some ((sp.compute.terms.getD 0 default).factors.map (·.readOrDefault.sourceSlot))
+    | some (PlanStep.local (.scatter sp)) => some ((sp.compute.terms.getD 0 default).factors.map (·.readOrDefault.sourceSlot))
     | _ => none)
   == some #[3, 1]
 

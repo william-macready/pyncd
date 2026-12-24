@@ -118,7 +118,7 @@ def run64 (p : TLProgram) (inputs : HashMap String DenseTensor) (nm : String) :
 def checkCase (c : OracleCase) : Except String Unit := do
   let (prepared, out) ← (run32 c.scatterProg c.inputs c.outName).mapError (s!"{c.name}: " ++ ·)
   unless prepared.plan.storageKind == .float32 do throw s!"{c.name}: not a binary32 plan"
-  unless prepared.plan.raw.steps.any (fun | .scatter _ => true | _ => false) do
+  unless prepared.plan.raw.steps.any (fun | .local (.scatter _) => true | _ => false) do
     throw s!"{c.name}: compiled without a scatter step"
   let (_, twin) ← (run32 c.twinProg c.inputs c.twinName).mapError (s!"{c.name} twin: " ++ ·)
   let expected ← placeInto twin c.destShape c.place

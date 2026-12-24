@@ -39,17 +39,17 @@ def readSlots (a : AssignPlan) : List Nat :=
 
 def planSteps (rp : RawEvalPlan) : Option (List (Shape × List Nat × List Nat)) :=
   rp.steps.toList.mapM fun
-    | .assign a => do
+    | .local (.assign a) => do
         let sh ← assignShape "assign" a [a.outputShape.size]
         pure (sh, readSlots a, [a.destinationSlot])
-    | .scatter s => do
+    | .local (.scatter s) => do
         let sh ← assignShape "scatter" s.compute [s.destShape.size]
         pure (sh, readSlots s.compute, [s.compute.destinationSlot])
-    | .pointwise p => some
+    | .local (.pointwise p) => some
         ({ cls := "pointwise", degree := p.shape.size
            reads := [(p.shape.size, identMat p.shape.size, List.replicate p.shape.size 0)]
            outs := [p.shape.size] }, [p.sourceSlot], [p.destinationSlot])
-    | .axiswise a => some
+    | .local (.axiswise a) => some
         ({ cls := "axiswise", degree := a.shape.size
            reads := [(a.shape.size, identMat a.shape.size, List.replicate a.shape.size 0)]
            outs := [a.shape.size] }, [a.sourceSlot], [a.destinationSlot])

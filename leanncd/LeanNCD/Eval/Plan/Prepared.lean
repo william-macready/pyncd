@@ -78,7 +78,7 @@ def checkBindings (inputSlots : Array TensorSlot) (bindings : Array SlotBinding)
     source scans, a single coupled scan step publishes one complete history per state — see
     `Compile.lean`'s scan arm, which pushes one binding per `compiled.stateNames` entry, and
     `ScanCompileTest.lean`'s fixture B, where one scan step yields `#[G, H]`). For a top-level
-    statement it is NOT simply "one entry per `PlanStep.assign`" any more (Thread 4): an `.identity`
+    statement it is NOT simply "one entry per `PlanStep.local (.assign _)`" any more (Thread 4): an `.identity`
     statement still publishes its one name off its own `.assign` step, exactly as before, but a
     `.pointwise`/`.axiswise` statement compiles to a `.assign → .pointwise`/`.axiswise` chain whose
     INTERNAL `.assign` publishes no materialized name at all — only the trailing `.pointwise`/
@@ -177,17 +177,17 @@ private def rawMaterializedWith {α : Type} (bindings : Array SlotBinding) (tabl
 private def rawPublicationSlots (raw : RawEvalPlan) : Array TensorSlot :=
   (Array.range raw.steps.size).foldl (fun acc i =>
     match (raw.steps[i]? : Option PlanStep) with
-    | some (PlanStep.assign a) =>
+    | some (PlanStep.local (.assign a)) =>
         match (raw.steps[i + 1]? : Option PlanStep) with
-        | some (PlanStep.pointwise p) =>
+        | some (PlanStep.local (.pointwise p)) =>
             if p.sourceSlot == a.destinationSlot then acc else acc.push a.destinationSlot
-        | some (PlanStep.axiswise p) =>
+        | some (PlanStep.local (.axiswise p)) =>
             if p.sourceSlot == a.destinationSlot then acc else acc.push a.destinationSlot
-        | none | some (PlanStep.assign _) | some (PlanStep.scatter _)
+        | none | some (PlanStep.local (.assign _)) | some (PlanStep.local (.scatter _))
         | some (PlanStep.scan _) => acc.push a.destinationSlot
-    | some (PlanStep.scatter s) => acc.push s.compute.destinationSlot
-    | some (PlanStep.pointwise p) => acc.push p.destinationSlot
-    | some (PlanStep.axiswise p) => acc.push p.destinationSlot
+    | some (PlanStep.local (.scatter s)) => acc.push s.compute.destinationSlot
+    | some (PlanStep.local (.pointwise p)) => acc.push p.destinationSlot
+    | some (PlanStep.local (.axiswise p)) => acc.push p.destinationSlot
     | some (PlanStep.scan s) => acc ++ s.states.map (·.destSlot)
     | none => acc) #[]
 

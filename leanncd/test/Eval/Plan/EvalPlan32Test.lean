@@ -73,7 +73,7 @@ def sumNode : AssignPlan :=
 
 def f32ProductChain : RawEvalPlan :=
   { tensorSigs := chainSigs32, inputSlots := #[0, 1]
-  , steps := #[.assign productNode, .assign sumNode] }
+  , steps := #[.local (.assign productNode), .local (.assign sumNode)] }
 
 /-- Inputs ordered by `inputSlots = #[0, 1]`: `X = 4097`, then `K = -16785408`. -/
 def productChainInputs : Array DenseTensor32 :=
@@ -104,7 +104,7 @@ def reductionGraphSigs32 : Array TensorSignature :=
 
 def f32ReductionGraph : RawEvalPlan :=
   { tensorSigs := reductionGraphSigs32, inputSlots := #[0]
-  , steps := #[.assign KernelDense32Test.f32ReductionRounding] }
+  , steps := #[.local (.assign KernelDense32Test.f32ReductionRounding)] }
 
 def reductionGraphInputs : Array DenseTensor32 :=
   #[ t32 [3] #[1266679808, 1065353216, 3414163456] ]
@@ -129,8 +129,8 @@ def chainSigs64 : Array TensorSignature :=
     other carrier. -/
 def f64ProductChain : RawEvalPlan :=
   { tensorSigs := chainSigs64, inputSlots := #[0, 1]
-  , steps := #[ .assign { productNode with algebra := admittedAlgebra }
-              , .assign { sumNode with algebra := admittedAlgebra } ] }
+  , steps := #[ .local (.assign { productNode with algebra := admittedAlgebra })
+              , .local (.assign { sumNode with algebra := admittedAlgebra }) ] }
 
 def planErr32 (raw : RawEvalPlan) (inputs : Array DenseTensor32) : Option PositionalInputError :=
   match checkPlan raw with

@@ -9,7 +9,7 @@ import LeanNCD.Eval.Nonlin
 # Nonlinearity thread 4: checkers and dense workers
 
 This module checks and runs the `RawNonlin.lean` records `RawPointwisePlan` and `RawAxiswisePlan`
-(the `.pointwise` and `.axiswise` `PlanStep` cases), with a shared geometry-check helper `checkNonlinIO` and checkers built on it
+(the `.pointwise` and `.axiswise` `BlockStep` cases), with a shared geometry-check helper `checkNonlinIO` and checkers built on it
 (Task 1), plus the dense workers `runDensePointwise`/`runDenseAxiswise` (Task 2). These are the
 Plan-layer (UID-free, position-based) counterpart to the AST-layer `Nonlin` cases.
 

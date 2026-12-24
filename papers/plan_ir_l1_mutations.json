@@ -1,0 +1,119 @@
+[
+  {
+    "label": "R1 (BlockStep.reads assign arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/RawStep.lean",
+    "old": "  | .assign a => termReads a.terms",
+    "new": "  | .assign _ => #[]",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "forward read of a not-yet-produced slot should have been rejected",
+      "test/Eval/Plan/GraphCheckTest.lean:108:0"
+    ]
+  },
+  {
+    "label": "R2 (BlockStep.reads scatter arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/RawStep.lean",
+    "old": "  | .scatter s => termReads s.compute.terms",
+    "new": "  | .scatter _ => #[]",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "a scatter forward read should have been rejected",
+      "test/Eval/Plan/GraphCheckTest.lean:203:0"
+    ]
+  },
+  {
+    "label": "R3 (BlockStep.reads pointwise arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/RawStep.lean",
+    "old": "  | .pointwise p => #[{ term := 0, factor := 0, slot := p.sourceSlot }]",
+    "new": "  | .pointwise _ => #[]",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "pointwise forward read: wrong error LeanNCD.Eval.Plan.BlockError.nonlinearSourceNotLocalAssignment 0 1",
+      "test/Eval/Plan/GraphCheckTest.lean:169:0"
+    ]
+  },
+  {
+    "label": "R4 (BlockStep.reads axiswise arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/RawStep.lean",
+    "old": "  | .axiswise a => #[{ term := 0, factor := 0, slot := a.sourceSlot }]",
+    "new": "  | .axiswise _ => #[]",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "axiswise forward read: wrong error LeanNCD.Eval.Plan.BlockError.nonlinearSourceNotLocalAssignment 0 1",
+      "test/Eval/Plan/GraphCheckTest.lean:213:0"
+    ]
+  },
+  {
+    "label": "R5 (PlanStep.reads scan arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
+    "old": "  | .scan s => (s.baseCaptures ++ s.stepCaptures).filterMap (fun c => match c.source with",
+    "new": "  | .scan s => ((s.baseCaptures ++ s.stepCaptures).filter (fun _ => false)).filterMap (fun c => match c.source with",
+    "targets": ["Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/EvalPlanTest.lean:116:0"
+    ]
+  },
+  {
+    "label": "R5b (PlanStep.reads scan arm drops base captures)",
+    "task": "L1-5",
+    "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
+    "old": "  | .scan s => (s.baseCaptures ++ s.stepCaptures).filterMap (fun c => match c.source with",
+    "new": "  | .scan s => s.stepCaptures.filterMap (fun c => match c.source with",
+    "targets": ["Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/EvalPlanTest.lean:270:0"
+    ]
+  },
+  {
+    "label": "R6 (own-duplicate destination guard removed)",
+    "task": "L1-4b",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n",
+    "new": "",
+    "targets": ["Eval.Plan.GraphCheckTest"],
+    "expect": [
+      "test/Eval/Plan/GraphCheckTest.lean:519:0"
+    ]
+  },
+  {
+    "label": "R7 (own-duplicate destination guard before localCheck)",
+    "task": "L1-4b",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "    let c ← node.localCheck\n    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n",
+    "new": "    for h : j in [0 : node.destinationSlots.size] do\n      let dest := node.destinationSlots[j]\n      if (node.destinationSlots.extract 0 j).contains dest then\n        throw (liftWiring (.duplicateDestination dest ni ni))\n    let c ← node.localCheck\n",
+    "targets": ["Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/EvalPlanTest.lean:260:0"
+    ]
+  },
+  {
+    "label": "P1 (block provenance rule disabled for pointwise only)",
+    "task": "L1-5",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "          unless precedingAssignments.contains p.sourceSlot do",
+    "new": "          unless true do",
+    "targets": ["Eval.Plan.BlockTest", "Eval.Plan.ScanTest"],
+    "expect": [
+      "provenance must precede local check: wrong error",
+      "test/Eval/Plan/BlockTest.lean:367:0",
+      "test/Eval/Plan/ScanTest.lean:647:0"
+    ]
+  },
+  {
+    "label": "P2 (block provenance rule disabled for axiswise only)",
+    "task": "L1-5",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "          unless precedingAssignments.contains a.sourceSlot do",
+    "new": "          unless true do",
+    "targets": ["Eval.Plan.BlockTest", "Eval.Plan.ScanTest"],
+    "expect": [
+      "an axiswise step sourcing a pointwise result should have been rejected",
+      "test/Eval/Plan/BlockTest.lean:332:0"
+    ]
+  }
+]

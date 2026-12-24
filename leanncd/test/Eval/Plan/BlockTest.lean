@@ -256,6 +256,52 @@ run_cmd do
   | .error e => unless e == .wiring (.invalidForwardRead 0 0 0 1) do
       throwError s!"pointwise forward read: wrong error {repr e}"
 
+-- Fixture 3b. The same forward read through an `.axiswise` step. Availability is checked before
+-- provenance, so the report is `invalidForwardRead`, not `nonlinearSourceNotLocalAssignment 0 1`.
+def readSiteAxiswise : RawAxiswisePlan :=
+  { sourceSlot := 1, destinationSlot := 2, shape := #[4], axisPos := 0, fn := .normalize }
+
+def unproducedAxiswiseBlock : RawPlanBlock :=
+  { unproducedPointwiseBlock with steps := #[.axiswise readSiteAxiswise, .assign fwdAssignB] }
+
+run_cmd do
+  match checkPlanBlock unproducedAxiswiseBlock with
+  | .ok _ => throwError "an axiswise read of a not-yet-produced slot should have been rejected"
+  | .error e => unless e == .wiring (.invalidForwardRead 0 0 0 1) do
+      throwError s!"axiswise forward read: wrong error {repr e}"
+
+-- Legal neighbour: the producer first.
+run_cmd do
+  match checkPlanBlock { unproducedAxiswiseBlock with
+      steps := #[.assign fwdAssignB, .axiswise readSiteAxiswise] } with
+  | .error e => throwError s!"axiswise neighbour rejected: {repr e}"
+  | .ok _ => pure ()
+
+-- Fixture 3c. A scatter's forward read, inside a block. `forwardReadBlock` with assignment A as an
+-- identity-placement scatter whose compute half gains a second term `X[i] * Y[src][i]`: with
+-- `src = 1` (produced by B, placed after) the read sits at term 1, factor 1.
+def readSiteScatter (src : TensorSlot) : ScatterPlan :=
+  { compute := { fwdAssignA with terms := #[{ fwdAssignA.terms[0]! with
+        factors := #[.read fwdReadSlot0] },
+      { fwdAssignA.terms[0]! with factors := #[.read fwdReadSlot0,
+        .read { fwdReadSlot0 with sourceSlot := src }] }] }
+  , destShape := #[4], outCoeffs := #[#[1]], outBias := #[0] }
+
+def scatterForwardReadBlock (src : TensorSlot) : RawPlanBlock :=
+  { forwardReadBlock with steps := #[.scatter (readSiteScatter src), .assign fwdAssignB] }
+
+run_cmd do
+  match checkPlanBlock (scatterForwardReadBlock 1) with
+  | .ok _ => throwError "a scatter forward read should have been rejected"
+  | .error e => unless e == .wiring (.invalidForwardRead 0 1 1 1) do
+      throwError s!"scatter forward read: wrong error {repr e}"
+
+-- Legal neighbour: the same scatter reading slot 0, a block input.
+run_cmd do
+  match checkPlanBlock (scatterForwardReadBlock 0) with
+  | .error e => throwError s!"scatter neighbour rejected: {repr e}"
+  | .ok _ => pure ()
+
 -- Fixture 4. Source production restored, but a later assignment collides on the pointwise step's
 -- destination — ordinary duplicate-destination wiring, reported against the nonlinear step as the
 -- first producer.

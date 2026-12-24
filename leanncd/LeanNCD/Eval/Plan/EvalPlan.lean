@@ -19,60 +19,33 @@ constraint one layer up, so both types move here too.
 
 namespace LeanNCD.Eval.Plan
 
-/-- One outer step's checked meaning: a local assignment, a scatter (S-A), a scan, or one of the
-    two nonlinearity operations (Thread 4). Replaces `CheckedEvalPlan.checkedNodes`'s previous
-    element type, `CheckedAssignPlan`, now that outer nodes are no longer uniformly
-    assignments. Constructor order mirrors `PlanStep`'s own.
+/-- One outer step's checked meaning: the evidence of a local step (`.local`, one constructor per
+    `BlockStep` kind, the payload of `PlanStep.local`) or of a scan (`.scan`).
 
-    `.scatter` carries a `CheckedScatterPlan` and NOT the `CheckedAssignPlan` `checkScatter`'s own
-    compute-half check produced — that is `CheckedScatterPlan`'s own deliberate omission (see its
-    doc comment), and it is what stops `runDensePlan` below from being able to hand a scatter's
-    compute half to `runDenseAssign` and publish the SOURCE-shaped result under the destination's
-    name. -/
+    A local scatter's `CheckedLocalEvidence.scatter` carries a `CheckedScatterPlan` and NOT the
+    `CheckedAssignPlan` `checkScatter`'s own compute-half check produced — that is
+    `CheckedScatterPlan`'s own deliberate omission (see its doc comment), and it is what stops
+    `runDensePlan` below from being able to hand a scatter's compute half to `runDenseAssign` and
+    publish the SOURCE-shaped result under the destination's name. -/
 inductive CheckedPlanStepEvidence
-  | assign    (c : CheckedAssignPlan)
-  | scatter   (c : CheckedScatterPlan)
-  | scan      (c : CheckedScanPlan)
-  | pointwise (c : CheckedPointwisePlan)
-  | axiswise  (c : CheckedAxiswisePlan)
+  | «local» (c : CheckedLocalEvidence)
+  | scan    (c : CheckedScanPlan)
   deriving Repr
 
-/-- A `PlanStep`'s outer-graph-visible source/destination slots — derived, not stored (proposal
-    §6.6: "These are derived functions, not stored fields"). An assignment reads every factor's
-    source slot (flattened across all its terms) and has one destination; a scan reads every
-    EXTERNAL base/step capture (a state capture is not an outer-graph read — it is satisfied
-    entirely inside the checked scan, from the scan's own persistent state) and has one destination
-    per state; a `.pointwise`/`.axiswise` step (Thread 4) has exactly one source and one
-    destination, its own `sourceSlot`/`destinationSlot` field; a scatter (S-A) reads and writes
-    exactly what its compute half does, because the placement map is arithmetic on the source
-    iteration coordinate and touches no slot. These are general-purpose accessors
-    for any future consumer that needs a step's slots without caring which kind it is (proposal
-    §6.6's own stated purpose); `checkPlan` below does NOT route its own per-`.assign`-step or
-    per-`.scatter`-step forward-read check through `sourceSlots` — that check needs the original
-    per-term/per-factor locators (`ti`, `fi`) for `invalidForwardRead`, which flattening this array
-    away loses. The `.scan`/`.pointwise`/`.axiswise` forward-read check DOES use `sourceSlots`
-    directly (see `checkPlan`'s own comment below). -/
-def PlanStep.sourceSlots : PlanStep → Array TensorSlot
-  | .assign a => a.terms.flatMap TermPlan.readSourceSlots
-  -- Every slot a scatter reads is read by its compute half: `outCoeffs`/`outBias` are integer
-  -- arithmetic on the source iteration coordinate, so the placement map touches no store slot.
-  | .scatter s => s.compute.terms.flatMap TermPlan.readSourceSlots
+/-- Every outer-graph read of a step, derived, not stored. A local step reads what `BlockStep.reads`
+    enumerates, with its term/factor locators. A scan reads every EXTERNAL base/step capture, at
+    `0 0` (a capture has no term/factor structure); a state capture is not an outer-graph read,
+    because the checked scan satisfies it from its own persistent state. -/
+def PlanStep.reads : PlanStep → Array ReadSite
+  | .local s => s.reads
   | .scan s => (s.baseCaptures ++ s.stepCaptures).filterMap (fun c => match c.source with
-      | .external slot => some slot | .state _ => none)
-  | .pointwise p => #[p.sourceSlot]
-  | .axiswise a => #[a.sourceSlot]
+      | .external slot => some { term := 0, factor := 0, slot } | .state _ => none)
 
-/-- One destination per state for a scan; the single destination slot for an assignment, a scatter,
-    or a nonlinearity step. -/
+/-- One destination per state for a scan; a local step writes what `BlockStep.destinationSlots`
+    names. -/
 def PlanStep.destinationSlots : PlanStep → Array TensorSlot
-  | .assign a => #[a.destinationSlot]
-  -- A scatter writes exactly one tensor, and that tensor's slot is the nested compute plan's own
-  -- `destinationSlot` — A-nested carries no second destination field. Only the SHAPE differs from
-  -- an assignment's (`ScatterPlan.destShape`, not `compute.outputShape`); the slot does not.
-  | .scatter s => #[s.compute.destinationSlot]
+  | .local s => s.destinationSlots
   | .scan s => s.states.map (·.destSlot)
-  | .pointwise p => #[p.destinationSlot]
-  | .axiswise a => #[a.destinationSlot]
 
 /-- Evidence that a `RawEvalPlan`'s wiring is sound, generalized to `PlanStep`: every step is
     locally checked (via `checkAssign`/`checkAssignF32`, `checkScanPlan`, and
@@ -154,13 +127,11 @@ inductive PlanStepError
     `checkScanPlan` failure becomes `.scan ni e` directly, and a
     `checkPointwise`/`checkAxiswise` failure becomes
     `.nonlin ni e` directly (no double-wrapping through `nodeError` for either, since
-    `ScanPlanError`/`NonlinPlanError` already carry their own internal locators). The forward-read
-    check for a `.assign` step is a direct per-term/per-factor loop (the same shape the original
-    pre-Wave-F `checkPlan` used), NOT routed through the generic `PlanStep.sourceSlots` accessor:
-    flattening across terms/factors loses the `ti`/`fi` locators `invalidForwardRead` needs to
-    report exactly where a bad read sits. A `.scan`/`.pointwise`/`.axiswise` step's forward-read
-    check DOES use `sourceSlots` (none of these have term/factor structure to preserve — `ti`/`fi`
-    are a genuine `0 0` placeholder there, not a lost locator). -/
+    `ScanPlanError`/`NonlinPlanError` already carry their own internal locators). A `.local` step
+    is a `localNode` (`Block.lean`): the same read enumeration (`BlockStep.reads`, with the
+    `ti`/`fi` locators `invalidForwardRead` reports) and the same local checkers a scan block's
+    steps go through; the per-node order is context, destination, source, local check
+    (`checkStepGraph`). A `.scan` step's reads are its external captures, at `0 0`. -/
 def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
   let n := raw.tensorSigs.size
   -- STORAGE KIND FIRST, from the COMPLETE signature table, before outer graph wiring and before any
@@ -188,92 +159,33 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
       (raw.steps.findSome? fun
         | .scan s => (s.baseBlock.tensorSigs ++ s.stepBlock.tensorSigs).findSome?
             (fun sig => storageConstraintOfDtype sig.dtype)
-        | .assign _ | .scatter _ | .pointwise _ | .axiswise _ => none).getD storageKind
+        | .local (.assign _) | .local (.scatter _) | .local (.pointwise _)
+        | .local (.axiswise _) => none).getD storageKind
     else storageKind
+  -- The graph's own storage kind selects every local checker; a top-level node has no enclosing
+  -- scan context, so an `.axiswise` step is checked at context rank `0`.
+  let env : LocalCheckEnv PlanStepError :=
+    { kind := storageKind, sigs := raw.tensorSigs, contextRank := 0
+    , liftWiring := .assign, liftNonlin := .nonlin }
   let mut nodes : Array (WiringNode PlanStepError CheckedPlanStepEvidence) := #[]
   for h : ni in [0 : raw.steps.size] do
     let step := raw.steps[ni]
-    nodes := nodes.push
-      -- order matches Wave C's original checkPlan exactly for `.assign`: context -> destination ->
-      -- source -> checkAssign, preserved by `checkStepGraph`'s own fixed per-node call order. (An
-      -- earlier draft of this function reordered these during the PlanStep generalization —
-      -- caught by Task 4's own review as a real, if silent, regression; this is the corrected
-      -- order, not the order that first shipped.)
-      { contextCheck := match step with
-          | .assign a =>
-              unless a.contextShape == #[] do throw (.assign (.topLevelContextNotEmpty ni))
-          -- A scatter carries a `contextShape` of its own (its compute half's) and S-A admits a
-          -- scatter only as a TOP-LEVEL step, evaluated at no runtime context coordinate — so the
-          -- obligation is the same one `.assign` discharges, on the nested plan's field. The
-          -- `pure ()` exemption below is NOT transferable: `.scan` owns its blocks' context
-          -- internally, and the nonlinearity steps have no `contextShape` field at all.
-          | .scatter s =>
-              unless s.compute.contextShape == #[] do throw (.assign (.topLevelContextNotEmpty ni))
-          | .scan _ | .pointwise _ | .axiswise _ => pure ()
-      , destinationSlots := step.destinationSlots
-      , sourceCheck := fun available =>
-          -- A scatter's reads are exactly its compute half's read factors, carrying the same
-          -- `ti`/`fi` locators `invalidForwardRead` reports — so it takes this term/factor
-          -- traversal, NOT the flattened `sourceSlots` path below (which is honest only for the
-          -- three step kinds that have no term/factor structure to lose). One traversal, two
-          -- callers, rather than a second copy that could drift.
-          let readCheck (terms : Array TermPlan) : Except PlanStepError Unit := do
-            for h2 : ti in [0 : terms.size] do
-              let t := terms[ti]
-              for (fi, f) in t.readFactorsIndexed do
-                match available[f.sourceSlot]? with
-                | none => throw (.assign (.nodeError ni (.slotOutOfRange f.sourceSlot n)))
-                | some true => pure ()
-                | some false => throw (.assign (.invalidForwardRead ni ti fi f.sourceSlot))
-          match step with
-          | .assign a => readCheck a.terms
-          | .scatter s => readCheck s.compute.terms
-          | .scan _ | .pointwise _ | .axiswise _ => do
-              for src in step.sourceSlots do
-                match available[src]? with
-                | none => throw (.assign (.nodeError ni (.slotOutOfRange src n)))
-                | some true => pure ()
-                | some false => throw (.assign (.invalidForwardRead ni 0 0 src))
-      , localCheck := match step with
-          -- The graph's own storage kind selects the assignment checker. `checkAssignF32` is a
-          -- SIBLING of `checkAssign` through one shared kind-parametric core (`Check.lean`), not a relaxed
-          -- mode of it: it admits `.f32`/`.bool` instead of `.f64`/`.bool`, requires an f32 algebra,
-          -- and stamps `.float32` on the evidence it returns. Every other clause — shape,
-          -- partition, affine, policy, all-factor indices, and (since F32-B Task 2) admission of an
-          -- inline unary read factor — is literally the same code, so the two cannot drift.
-          | .assign a =>
-              match checkAssignCore storageKind raw.tensorSigs a none with
-              | .error e => throw (.assign (.nodeError ni e))
-              | .ok c => pure (.assign c)
-          -- The graph's own storage kind selects the scatter checker, exactly as `.assign` above.
-          -- `checkScatter`/`checkScatterF32` run the compute half through `checkAssign`/`checkAssignF32`
-          -- themselves, under `destSigShape? := some s.destShape` — which is the whole reason this arm
-          -- cannot be `checkAssign raw.tensorSigs s.compute`: the registered destination signature
-          -- carries the DESTINATION extent while `s.compute.outputShape` is the SOURCE iteration
-          -- domain, and the resulting `.assign` evidence would make `runDensePlan` publish the
-          -- source-shaped compute result under the destination slot instead of the scattered tensor.
-          | .scatter s =>
-              match checkScatterCore storageKind raw.tensorSigs s with
-              | .error e => throw (.assign (.nodeError ni e))
-              | .ok c => pure (.scatter c)
-          | .scan s =>
-              match checkScanCore storageKind raw.tensorSigs s with
+    nodes := nodes.push <| match step with
+      -- A step with a `contextShape` (`.assign`, and `.scatter` through its compute half) must have
+      -- an empty one: the outer graph is evaluated at no runtime context coordinate.
+      | .local s =>
+          let node := localNode env ni s (match s.contextShape? with
+            | some shape => unless shape == #[] do throw (.assign (.topLevelContextNotEmpty ni))
+            | none => pure ())
+          { node with localCheck := CheckedPlanStepEvidence.local <$> node.localCheck }
+      -- A scan owns its blocks' context; its outer reads are its external captures, at `0 0`.
+      | .scan s =>
+          { contextCheck := pure ()
+          , destinationSlots := step.destinationSlots
+          , sourceCheck := fun available => checkReadSites .assign n ni available step.reads
+          , localCheck := match checkScanCore storageKind raw.tensorSigs s with
               | .error e => throw (.scan ni e)
-              | .ok c => pure (.scan c)
-          -- The two nonlinearity arms select their checker by the graph's storage kind exactly as
-          -- `.assign` does: `checkPointwiseF32`/`checkAxiswiseF32` are siblings of the binary64
-          -- checkers through one shared kind-parametric core (`Nonlin.lean`), and stamp `.float32` on the
-          -- evidence they return.
-          | .pointwise p =>
-              match checkPointwiseCore storageKind raw.tensorSigs p with
-              | .error e => throw (.nonlin ni e)
-              | .ok c => pure (.pointwise c)
-          -- The `0` is the context rank: a top-level graph node has no enclosing scan context.
-          | .axiswise a =>
-              match checkAxiswiseCore storageKind raw.tensorSigs a 0 with
-              | .error e => throw (.nonlin ni e)
-              | .ok c => pure (.axiswise c)
-      }
+              | .ok c => pure (.scan c) }
   let checkedNodes ← checkStepGraph n raw.inputSlots PlanStepError.assign nodes
   return CheckedEvalPlan.mk raw checkedNodes storageKind
 
@@ -311,12 +223,13 @@ def runDensePlanOf {α : Type} [ops : Carrier α] (c : CheckedEvalPlan)
     store := store.set! slot t
   for node in c.checkedNodes do
     match node with
-    | .assign c => store := store.set! c.plan.destinationSlot (← runDenseAssignOf c store)
-    | .scatter c => store := store.set! c.plan.compute.destinationSlot (← runDenseScatterOf c store)
+    | .local (.assign c) => store := store.set! c.plan.destinationSlot (← runDenseAssignOf c store)
+    | .local (.scatter c) =>
+        store := store.set! c.plan.compute.destinationSlot (← runDenseScatterOf c store)
     | .scan c => store ← runDenseScanOf raw.tensorSigs c store
-    | .pointwise c =>
+    | .local (.pointwise c) =>
         store := store.set! c.raw.destinationSlot (← runDensePointwiseOf c store)
-    | .axiswise c =>
+    | .local (.axiswise c) =>
         store := store.set! c.raw.destinationSlot (← runDenseAxiswiseOf c store)
   return store
 

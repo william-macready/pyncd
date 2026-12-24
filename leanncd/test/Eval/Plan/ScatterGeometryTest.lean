@@ -67,7 +67,7 @@ reference, checked binary64 and checked binary32 must all give the stated cells,
 /-- The `ScatterPlan` of the program's first step, or `none` if that step is not a scatter. -/
 def scatterStepAt (pp : PreparedPlan) (i : Nat) : Option ScatterPlan :=
   match pp.plan.raw.steps[i]? with
-  | some (.scatter s) => some s
+  | some (.local (.scatter s)) => some s
   | _ => none
 
 def scatterPlanOf (p : TLProgram) : Option ScatterPlan :=

@@ -466,19 +466,19 @@ def contractPrepared : Option PreparedPlan := (prepareEvalPlan contractSched con
     rather than silently defaulting or re-projecting a field that no longer exists directly on
     `PlanStep`. -/
 def assignStep : PlanStep → AssignPlan
-  | .assign a => a
+  | .local (.assign a) => a
   | .scan _ => panic! "unreachable: CompileTest fixtures are scan-free by construction"
-  | .scatter _ =>
+  | .local (.scatter _) =>
       panic! "unreachable: CompileTest fixtures declare no scatter statement and no affine LHS slot"
-  | .pointwise _ | .axiswise _ =>
+  | .local (.pointwise _) | .local (.axiswise _) =>
       panic! "unreachable: assignStep is only ever applied to a plan's step 0"
 
 /-- `PlanStep` KIND, for the flipped nonlin fixtures (F32-B Task 4) that need to pin the exact
     `[assign, pointwise]`/`[assign, axiswise]` two-step shape rather than just one step's fields —
     the same helper `NonlinCompileTest.stepKind` defines in its own namespace. -/
 def stepKind : PlanStep → String
-  | .assign _ => "assign" | .scatter _ => "scatter" | .scan _ => "scan"
-  | .pointwise _ => "pointwise" | .axiswise _ => "axiswise"
+  | .local (.assign _) => "assign" | .local (.scatter _) => "scatter" | .scan _ => "scan"
+  | .local (.pointwise _) => "pointwise" | .local (.axiswise _) => "axiswise"
 
 #guard contractPrepared.map (fun p => (assignStep p.plan.raw.steps[0]!).terms[0]!.iterationShape) == some #[2, 3]
 #guard contractPrepared.map (fun p => (assignStep p.plan.raw.steps[0]!).terms[0]!.outputPos) == some #[0]
@@ -798,7 +798,7 @@ def f32IdentityPrepared : Option PreparedPlan :=
 -- ... and `.float32` recorded on the checked evidence, at the plan level and on the step itself.
 #guard f32IdentityPrepared.map (·.plan.storageKind) == some LeanNCD.StorageKind.float32
 #guard f32IdentityPrepared.map (fun p => match p.plan.checkedNodes[0]? with
-  | some (CheckedPlanStepEvidence.assign c) => c.storageKind == LeanNCD.StorageKind.float32
+  | some (CheckedPlanStepEvidence.local (.assign c)) => c.storageKind == LeanNCD.StorageKind.float32
   | _ => false) == some true
 
 -- Controls. The binary32 default means the UNTYPED spelling (`.tensor`, no element type) IS the f32
@@ -1216,7 +1216,7 @@ def f32ScatterProg : ScheduledProgram :=
 
 #guard ((prepareEvalPlan f32ScatterProg f32IdentitySig).toOption.map (fun p =>
     match p.plan.raw.steps with
-    | #[.scatter s] => s.compute.algebra == admittedAlgebraF32
+    | #[.local (.scatter s)] => s.compute.algebra == admittedAlgebraF32
         && s.destShape == #[6] && p.plan.raw.tensorSigs[s.compute.destinationSlot]?.map (·.dtype) == some .f32
     | _ => false))
   == some true
@@ -1232,7 +1232,7 @@ def f32ScatterOverflowFillProg : ScheduledProgram :=
 
 #guard ((prepareEvalPlan f32ScatterOverflowFillProg f32IdentitySig).toOption.map (fun p =>
     match p.plan.raw.steps with
-    | #[.scatter s] => s.compute.algebra == admittedAlgebraF32Max && s.destShape == #[6]
+    | #[.local (.scatter s)] => s.compute.algebra == admittedAlgebraF32Max && s.destShape == #[6]
     | _ => false))
   == some true
 
@@ -1246,7 +1246,7 @@ def f32ScatterMinFillProg : ScheduledProgram :=
 
 #guard ((prepareEvalPlan f32ScatterMinFillProg f32IdentitySig).toOption.map (fun p =>
     match p.plan.raw.steps with
-    | #[.scatter s] => s.compute.algebra == admittedAlgebraF32Min && s.destShape == #[6]
+    | #[.local (.scatter s)] => s.compute.algebra == admittedAlgebraF32Min && s.destShape == #[6]
     | _ => false))
   == some true
 

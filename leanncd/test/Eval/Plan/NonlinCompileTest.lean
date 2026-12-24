@@ -206,8 +206,8 @@ fixtures further down pin what real source text now produces end to end. -/
 /-- `PlanStep` field-access helper for pinning the exact step-kind sequence a nonlin-bearing
     statement compiles to. -/
 def stepKind : PlanStep → String
-  | .assign _ => "assign" | .scatter _ => "scatter" | .scan _ => "scan"
-  | .pointwise _ => "pointwise" | .axiswise _ => "axiswise"
+  | .local (.assign _) => "assign" | .local (.scatter _) => "scatter" | .scan _ => "scan"
+  | .local (.pointwise _) => "pointwise" | .local (.axiswise _) => "axiswise"
 
 -- Task 3's own contribution in isolation (no `splitNonlins` involved): `.identity` allocates
 -- exactly 2 slots (A input, Y destination — no internal slot) and 1 step.
@@ -245,7 +245,7 @@ every one of its three signatures is `.f64`. The pointwise half of this same con
 `CompileTest.lean`'s `f64PointwisePrepared`. -/
 #guard axiswiseIsolatedPrepared.map
     (fun p => match p.plan.raw.steps[0]! with
-      | .assign a => a.algebra
+      | .local (.assign a) => a.algebra
       | _ => admittedAlgebraF32)   -- unreachable: step 0 is always the preactivation `.assign`
   == some admittedAlgebra
 #guard axiswiseIsolatedPrepared.map (fun p => p.plan.raw.tensorSigs.map (·.dtype))

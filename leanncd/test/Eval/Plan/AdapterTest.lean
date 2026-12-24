@@ -719,7 +719,7 @@ def f64OneNodePrepared : Option PreparedPlan :=
   let raw : RawEvalPlan :=
     { tensorSigs := #[ { shape := #[2], dtype := .f64 }, { shape := #[2], dtype := .f64 } ]
     , inputSlots := #[0]
-    , steps := #[.assign (GraphCheckTest.idNode 1 0)] }
+    , steps := #[.local (.assign (GraphCheckTest.idNode 1 0))] }
   match checkPlan raw, checkBindings #[0] #[{ name := "X", slot := 0 }] with
   | .ok plan, .ok requiredInputs =>
       (PreparedPlan.ofParts plan
