@@ -1601,9 +1601,9 @@ private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (decl
   -- preflight AND `compileScan`'s own source-facing validation — if `checkPlan` ever rejects a
   -- compiler-generated plan, that is a bug in the compiler above, not a legitimate rejection.
   -- This is also where every compiled scan meets `checkScanPlan`: `checkPlan` already dispatches
-  -- `.scan` steps to it and reports a failure as `PlanStepError.scan stepIndex cause`, which
-  -- `Except.mapError PlanCompileCause.invalidPlan` tags `invalidPlan` — the internal-bug channel,
-  -- with the step locator already attached. Calling `checkScanPlan` a second time inside
+  -- `.scan` steps to it and reports a failure as `StepCause.scan cause` at path `[node stepIndex]`,
+  -- which `Except.mapError PlanCompileCause.invalidPlan` tags `invalidPlan` — the internal-bug
+  -- channel, with the step locator already attached. Calling `checkScanPlan` a second time inside
   -- `compileScan` would duplicate that check without adding a locator it does not already carry.
   let raw : RawEvalPlan :=
     { tensorSigs := tensorSigsAcc, inputSlots := inputSlotsAcc

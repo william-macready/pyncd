@@ -500,7 +500,7 @@ non-default experimental library. -/
     `.ok (some e)` means it rejected with exactly `e`. -/
 private def jaxOutcome (sigs : Array TensorSignature) (a : AssignPlan)
     (mkCandidate : CheckedAssignPlan → JaxKernelCandidate) :
-    Except PlanError (Option JaxKernelValidationError) :=
+    Except (Located PlanError) (Option JaxKernelValidationError) :=
   match checkAssign sigs a with
   | .error e => .error e
   | .ok checked =>
@@ -514,19 +514,19 @@ def idTable3 : AffineTableReadCandidate :=
 
 private def affineOutcome (sigs : Array TensorSignature) (a : AssignPlan)
     (tables : Array (Array AffineTableReadCandidate)) :
-    Except PlanError (Option JaxKernelValidationError) :=
+    Except (Located PlanError) (Option JaxKernelValidationError) :=
   jaxOutcome sigs a (fun checked => .affineTable { semanticAssignment := checked, tables })
 
 private def einsumOutcome (sigs : Array TensorSignature) (a : AssignPlan)
     (operands : Array (Array Nat)) (outputAxes : Array Nat) :
-    Except PlanError (Option JaxKernelValidationError) :=
+    Except (Located PlanError) (Option JaxKernelValidationError) :=
   jaxOutcome sigs a (fun checked =>
     .einsum { semanticAssignment := checked, destination := a.destinationSlot
             , operands, outputAxes })
 
 /-- The checked backend accepted and the JAX gate rejected with exactly `expected`. -/
 private def rejectedBy (expected : JaxKernelValidationError) :
-    Except PlanError (Option JaxKernelValidationError) → Bool
+    Except (Located PlanError) (Option JaxKernelValidationError) → Bool
   | .ok (some e) => e == expected
   | _ => false
 
@@ -1233,7 +1233,7 @@ def ctxRaw : RawEvalPlan :=
   { tensorSigs := ctxSigs, inputSlots := #[0], steps := #[.local (.assign ctxAssign)] }
 
 #guard (match checkPlan ctxRaw with
-  | .error e => e == PlanStepError.assign (.topLevelContextNotEmpty 0)
+  | .error e => e == Located.mk [.node 0] (StepCause.plan .topLevelContextNotEmpty)
   | .ok _ => false)
 
 def ctxFreeRaw : RawEvalPlan :=
@@ -1305,7 +1305,7 @@ def ctxMismatchedSigs : Array TensorSignature :=
           (.affineTable { semanticAssignment := checked, tables := #[#[ctxTable2]] }) with
       | .error e =>
           e == JaxKernelValidationError.unsupported
-            (.invalidSignatureContext 0 (.sourceShapeMismatch 0 0 #[2] #[4]))
+            (.invalidSignatureContext 0 (Located.mk [.term 0, .factor 0] (.sourceShapeMismatch #[2] #[4])))
       | .ok _ => false)
 
 /-! #### `contextPos`/`contextShape` consistency is `checkAssign`'s job, never conflated with this
@@ -1322,7 +1322,7 @@ def ctxPosWithoutShapeAssign : AssignPlan :=
   { ctxAssign with contextShape := #[] }
 
 #guard (match checkAssign ctxSigs ctxPosWithoutShapeAssign with
-  | .error e => e == PlanError.contextProjectionMismatch 0 #[2] #[]
+  | .error e => e == Located.mk [.term 0] (PlanError.contextProjectionMismatch #[2] #[])
   | .ok _ => false)
 
 -- Malformed direction (b): the assignment declares a context, but its term classifies position 0 as
@@ -1332,7 +1332,7 @@ def ctxShapeWithoutPosAssign : AssignPlan :=
       contextPos := #[], reductionPos := #[0] }] }
 
 #guard (match checkAssign ctxSigs ctxShapeWithoutPosAssign with
-  | .error e => e == PlanError.contextProjectionMismatch 0 #[] #[2]
+  | .error e => e == Located.mk [.term 0] (PlanError.contextProjectionMismatch #[] #[2])
   | .ok _ => false)
 
 /-! ### Whole-branch review round 4 — the prepared BINDINGS must describe the prepared PLAN
@@ -1786,7 +1786,7 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
 -- Contextful scatter: the scatter checker refuses it before the gate (`contextProjectionMismatch`), so
 -- the gate's `contextualAssignment` is behind the checker for a scatter.
 #guard (match checkScatter idSigs { idScatter with compute := { idAssign with contextShape := #[2] } } with
-   | .error (.contextProjectionMismatch 0 #[] #[2]) => true | _ => false)
+   | .error (Located.mk [.term 0] (.contextProjectionMismatch #[] #[2])) => true | _ => false)
 
 /-! ### The same evidence refusal for pointwise and axiswise steps
 
@@ -1961,7 +1961,7 @@ def f32DestAssign : AssignPlan :=
 -- the mode-selected re-check exists to avoid reporting. This is the value fixture 1's required
 -- error must NOT be.
 #guard (match checkAssign f32DestSigs f32DestAssign with
-  | .error e => e == PlanError.dtypeNotAdmitted 2 .f32
+  | .error e => e == Located.here (PlanError.dtypeNotAdmitted 2 .f32)
   | .ok _ => false)
 
 -- F32-JAX re-point: the binary32 assignment is now SUPPORTED by the policy (`jaxRealCarrier`

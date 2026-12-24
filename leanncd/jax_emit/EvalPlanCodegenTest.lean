@@ -590,7 +590,7 @@ def mismatchedShapeSigs : Array TensorSignature :=
   #[ { shape := #[4], dtype := .f64 }, { shape := #[3], dtype := .f64 } ]
 
 private def contextError : JaxCodegenError :=
-  .invalidSignatureContext 0 (.sourceShapeMismatch 0 0 #[3] #[4])
+  .invalidSignatureContext 0 (Located.mk [.term 0, .factor 0] (.sourceShapeMismatch #[3] #[4]))
 
 #guard (match checkAssign idSigs idAssign with
   | .error _ => false
@@ -920,7 +920,7 @@ def ctxRaw : RawEvalPlan :=
   { tensorSigs := ctxSigs, inputSlots := #[0], steps := #[PlanStep.local (.assign ctxAssign)] }
 
 #guard (match checkPlan ctxRaw with
-  | .error e => e == PlanStepError.assign (.topLevelContextNotEmpty 0)
+  | .error e => e == Located.mk [.node 0] (StepCause.plan .topLevelContextNotEmpty)
   | .ok _ => false)
 
 def ctxFreeRaw : RawEvalPlan :=
@@ -1676,13 +1676,13 @@ run_cmd unless (match checkAssign idSigs minPlusTwoReadAssign with
 -- `CheckedEvalPlan` exists for the renderer to see; mixed f64/f32 slots are refused at graph level.
 -- The unchanged plans render (guards above), so each refusal is attributable to the dtype alone.
 #guard (match checkPlan { ntPointwiseRaw with tensorSigs := #[{ shape := #[3], dtype := .bool }, { shape := #[3], dtype := .bool }] } with
-    | .error (.nonlin 0 (.dtypeNotAdmitted 1 .bool)) => true | _ => false) &&
+    | .error (Located.mk [.node 0] (.nonlin (.dtypeNotAdmitted 1 .bool))) => true | _ => false) &&
   (match checkPlan { ntPlainRaw with tensorSigs := #[{ shape := #[2, 3], dtype := .bool }, { shape := #[2, 3], dtype := .bool }] } with
-    | .error (.nonlin 0 (.dtypeNotAdmitted 1 .bool)) => true | _ => false) &&
+    | .error (Located.mk [.node 0] (.nonlin (.dtypeNotAdmitted 1 .bool))) => true | _ => false) &&
   (match checkPlan { ntPointwiseRaw with tensorSigs := #[{ shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f32 }] } with
-    | .error (.assign (.mixedStorageKinds 1 .f64 .f32)) => true | _ => false) &&
+    | .error (Located.mk [] (.plan (.mixedStorageKinds 1 .f64 .f32))) => true | _ => false) &&
   (match checkPlan { ntPlainRaw with tensorSigs := #[{ shape := #[2, 3], dtype := .f64 }, { shape := #[2, 3], dtype := .f32 }] } with
-    | .error (.assign (.mixedStorageKinds 1 .f64 .f32)) => true | _ => false)
+    | .error (Located.mk [] (.plan (.mixedStorageKinds 1 .f64 .f32))) => true | _ => false)
 
 /-! ### Boolean-reach emitter pins — Iverson include tables (`.booleanReach`)
 

@@ -7,8 +7,9 @@ import LeanNCD.Eval.Error
 Owns closed diagnostic families for raw-plan checking, source specialization, signature/binding
 construction and prepared execution. Checkers consume raw positional plans and signature tables;
 the compiler consumes scheduled source; workers and adapters consume checked evidence and tensor
-stores. Failures are typed values with structural or source locators, not an `unsupported String`
-escape hatch. `PlanError` describes invalid raw operations; `CapabilityError`, `ScanCompileError`
+stores. Failures are typed values, not an `unsupported String` escape hatch. Raw-plan causes are
+location-free (`PlanError`) and travel with their structural location (`Loc`, `Located`); source
+refusals carry source locators. `PlanError` describes invalid raw operations; `CapabilityError`, `ScanCompileError`
 and `NonlinCompileError` describe source refusals; signature and binding errors describe boundary
 malformations; `PositionalInputError` and `PlanRunCause` describe runtime failures.
 
@@ -19,19 +20,47 @@ they aggregate.
 
 namespace LeanNCD.Eval.Plan
 
-/-- A raw `AssignPlan` violates a local invariant. Indices identify the offending term/factor so a
-    failure is locatable without re-deriving it. -/
+/-- One step of the path to the place a cause applies, outermost first: the `n`-th step of the
+    graph or block being checked, then the `t`-th term of its assignment, then the `f`-th factor of
+    that term (the ORIGINAL all-factor index, `.iverson` factors counted). -/
+inductive Loc
+  | node   (n : Nat)
+  | term   (t : Nat)
+  | factor (f : Nat)
+  deriving DecidableEq, BEq, Repr, Inhabited
+
+/-- A diagnostic `cause` together with where it applies. `path` is empty when the cause names its
+    own subject (a slot, a signature table) and applies to the whole structure being checked. A
+    checker's path is relative to its own scope; the caller that owns the next scope outward
+    prepends its `Loc` with `Located.under`, so each segment has exactly one producer. -/
+structure Located (C : Type) where
+  path  : List Loc
+  cause : C
+  deriving DecidableEq, BEq, Repr, Inhabited
+
+/-- A cause that applies to the whole structure being checked. -/
+def Located.here {C : Type} (cause : C) : Located C := ⟨[], cause⟩
+
+/-- Place a located cause one scope deeper: `l` becomes the outermost segment of its path. -/
+def Located.under {C : Type} (l : Loc) (e : Located C) : Located C := { e with path := l :: e.path }
+
+/-- Change the cause, keeping the path. -/
+def Located.map {C D : Type} (f : C → D) (e : Located C) : Located D := { e with cause := f e.cause }
+
+/-- A raw plan violates a local invariant. A cause, not a location: where in the checked structure
+    it applies is the `path` of the `Located PlanError` that carries it. What stays in a
+    constructor is data the `Loc` vocabulary cannot name — a slot, a destination dimension, an
+    `inputs` position, the first of two writers. -/
 inductive PlanError
   | slotOutOfRange           (slot : TensorSlot) (tableSize : Nat)
   | dtypeNotAdmitted         (slot : TensorSlot) (dtype : ScalarDType)
   | dtypeMismatch            (destination : ScalarDType) (source : ScalarDType)
-  | affineRankMismatch       (termIndex : Nat) (factorIndex : Nat) (expected : Nat) (actual : Nat)
-  | affineWidthMismatch      (termIndex : Nat) (factorIndex : Nat) (expected : Nat) (actual : Nat)
-  | sourceShapeMismatch      (termIndex : Nat) (factorIndex : Nat)
-                             (declared : Array Nat) (signature : Array Nat)
-  | positionsNotPartition    (termIndex : Nat)
-  | outputProjectionMismatch (termIndex : Nat) (projected : Array Nat) (declared : Array Nat)
-  | contextProjectionMismatch (termIndex : Nat) (projected : Array Nat) (declared : Array Nat)
+  | affineRankMismatch       (expected : Nat) (actual : Nat)
+  | affineWidthMismatch      (expected : Nat) (actual : Nat)
+  | sourceShapeMismatch      (declared : Array Nat) (signature : Array Nat)
+  | positionsNotPartition
+  | outputProjectionMismatch (projected : Array Nat) (declared : Array Nat)
+  | contextProjectionMismatch (projected : Array Nat) (declared : Array Nat)
   | constDtypeMismatch       (dtype : ScalarDType) (const : ScalarConst)
   | algebraNotAdmitted       (algebra : ContractionAlgebra)
   | policyNotAdmitted        (policy : OutOfBoundsPolicy)
@@ -39,16 +68,18 @@ inductive PlanError
       a `.bool` source under a tropical (`+`, `max`/`min`) algebra, or carries the real -> bool
       coerce (`ReadPlan.realToBool`) but is not a bare read of a non-`.bool` source under the bool
       algebra. -/
-  | castNotAdmitted          (termIndex : Nat) (factorIndex : Nat)
+  | castNotAdmitted
   | destinationShapeMismatch (declared : Array Nat) (signature : Array Nat)
   | duplicateInputSlot       (slot : TensorSlot)
   | inputSlotsNotOrdered     (atIndex : Nat)
-  | topLevelContextNotEmpty  (nodeIndex : Nat)
-  | inputSlotOverwritten     (slot : TensorSlot) (nodeIndex : Nat)
-  | duplicateDestination     (slot : TensorSlot) (firstNode : Nat) (secondNode : Nat)
+  | topLevelContextNotEmpty
+  | inputSlotOverwritten     (slot : TensorSlot)
+  /-- `firstNode` is the earlier writer of `slot`; the later writer is the path's `node`. -/
+  | duplicateDestination     (slot : TensorSlot) (firstNode : Nat)
   | missingProduction        (slot : TensorSlot)
-  | invalidForwardRead       (nodeIndex termIndex factorIndex : Nat) (slot : TensorSlot)
-  | nodeError                (nodeIndex : Nat) (cause : PlanError)
+  /-- A step reads `slot` before the step that produces it. The path names the reading step and,
+      for a term read, its term and factor. -/
+  | forwardRead              (slot : TensorSlot)
   /-- A `ScatterPlan`'s placement map does not carry one `outCoeffs` row and one `outBias` entry per
       DESTINATION dimension. Carries all three counts rather than conflating them the way
       `affineRankMismatch` does on the read side: `outCoeffs` and `outBias` are separate fields here,
@@ -85,8 +116,8 @@ inductive PlanError
       skipped entirely (they are an algebra tag over whichever real carrier the table selects), so a
       `[f32, bool]` or `[f64, bool]` table is homogeneous, not mixed.
 
-      Raised by `deriveStorageKind` (`Check.lean`) through `checkPlan` (`EvalPlan.lean`, wrapped as
-      `PlanStepError.assign`) and `checkPlanBlock` (`Block.lean`, wrapped as `BlockError.wiring`).
+      Raised by `deriveStorageKind` (`Check.lean`) through `checkPlan` (`EvalPlan.lean`, carried as
+      `StepCause.plan`) and `checkPlanBlock` (`Block.lean`, carried as `BlockCause.wiring`).
       A mixed table has no meaning to compile: no worker and no algebra in this backend expresses a
       per-tensor precision boundary, and nothing inserts a conversion. -/
   | mixedStorageKinds             (slot : TensorSlot) (first actual : ScalarDType)
@@ -456,7 +487,7 @@ inductive PreparedBindingsError
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /- `PlanCompileCause`/`PlanCompileFailure` belong in `EvalPlan.lean`: `invalidPlan`'s
-   payload is `PlanStepError`, which itself depends on `ScanPlanError`
+   payload is `Located StepCause`, which itself depends on `ScanPlanError`
    (`Scan.lean`) — one layer downstream of where this file sits in the import graph (`Error` is
    imported by `Check`, which is upstream of `Dense → Block → Scan → EvalPlan`). So both types
    are defined in the first module downstream of everything they need to reference. -/

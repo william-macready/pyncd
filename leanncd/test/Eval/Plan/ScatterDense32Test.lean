@@ -26,10 +26,10 @@ def shapeBitsOf : Except String DenseTensor32 → Option (List Nat × Array UInt
   | .ok d => some (d.shape, d.data.map Float32.toBits)
   | .error _ => none
 
-def checkErrOf : Except PlanError CheckedScatterPlan → Option PlanError
+def checkErrOf : Except (Located PlanError) CheckedScatterPlan → Option (Located PlanError)
   | .ok _ => none | .error e => some e
 
-def kindOf : Except PlanError CheckedScatterPlan → Option StorageKind
+def kindOf : Except (Located PlanError) CheckedScatterPlan → Option StorageKind
   | .ok c => some c.storageKind | .error _ => none
 
 /-- `ScatterDenseTest.sigsFor` retagged `f32`. -/
@@ -59,7 +59,7 @@ def store32 : Array DenseTensor32 :=
   == some StorageKind.float64
 -- The binary32 checker refuses a binary64 table at the destination, through the shared core.
 #guard checkErrOf (checkScatterF32 (ScatterDenseTest.sigsFor #[6]) (ScatterDenseTest.placed #[6] #[#[2]] #[0]))
-  == some (.dtypeNotAdmitted 1 .f64)
+  == some (Located.here (.dtypeNotAdmitted 1 .f64))
 
 /-! ## Fixture 1.4 — native rounding in the compute half, with an inline unary factor
 

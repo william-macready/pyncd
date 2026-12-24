@@ -36,64 +36,64 @@ def goodPlan : AssignPlan :=
 -- source slot outside the signature table
 #guard errOf (checkAssign sigs
   { goodPlan with terms := #[{ goodPlan.terms[0]! with
-      factors := #[.read { readA with sourceSlot := 99 }] }] }) == some (.slotOutOfRange 99 3)
+      factors := #[.read { readA with sourceSlot := 99 }] }] }) == some (Located.here (.slotOutOfRange 99 3))
 
 -- destination slot outside the signature table
 #guard errOf (checkAssign sigs { goodPlan with destinationSlot := 99 })
-  == some (.slotOutOfRange 99 3)
+  == some (Located.here (.slotOutOfRange 99 3))
 
 -- coefficient row no longer matches the term-basis width
 #guard errOf (checkAssign sigs
   { goodPlan with terms := #[{ goodPlan.terms[0]! with
       factors := #[.read { readA with map := { coeffs := #[#[1]], bias := #[0] } }] }] })
-  == some (.affineWidthMismatch 0 0 2 1)
+  == some (Located.mk [.term 0, .factor 0] (.affineWidthMismatch 2 1))
 
 -- positions no longer partition the iteration basis
 #guard errOf (checkAssign sigs
   { goodPlan with terms := #[{ goodPlan.terms[0]! with reductionPos := #[] }] })
-  == some (.positionsNotPartition 0)
+  == some (Located.mk [.term 0] .positionsNotPartition)
 
 -- declared source shape disagrees with the signature table
 #guard errOf (checkAssign sigs
   { goodPlan with terms := #[{ goodPlan.terms[0]! with
       factors := #[.read { readA with sourceShape := #[7] }] }] })
-  == some (.sourceShapeMismatch 0 0 #[7] #[4])
+  == some (Located.mk [.term 0, .factor 0] (.sourceShapeMismatch #[7] #[4]))
 
 -- a non-admitted algebra
 #guard errOf (checkAssign sigs
   { goodPlan with algebra := { admittedAlgebra with factorOp := .add } })
-  == some (.algebraNotAdmitted { admittedAlgebra with factorOp := .add })
+  == some (Located.here (.algebraNotAdmitted { admittedAlgebra with factorOp := .add }))
 
 -- destination signature dtype not admitted (f32)
 #guard errOf (checkAssign
   #[ { shape := #[4], dtype := .f64 }, { shape := #[3], dtype := .f64 }
    , { shape := #[4], dtype := .f32 } ] goodPlan)
-  == some (.dtypeNotAdmitted 2 .f32)
+  == some (Located.here (.dtypeNotAdmitted 2 .f32))
 
 -- source factor's signature dtype not admitted (f32), distinct from the destination case above
 #guard errOf (checkAssign
   #[ { shape := #[4], dtype := .f32 }, { shape := #[3], dtype := .f64 }
    , { shape := #[4], dtype := .f64 } ] goodPlan)
-  == some (.dtypeNotAdmitted 0 .f32)
+  == some (Located.here (.dtypeNotAdmitted 0 .f32))
 
 -- destination signature's declared shape disagrees with the AssignPlan's outputShape (not the
 -- term's outputPos projection, which stays consistent with outputShape here)
 #guard errOf (checkAssign
   #[ { shape := #[4], dtype := .f64 }, { shape := #[3], dtype := .f64 }
    , { shape := #[6], dtype := .f64 } ] goodPlan)
-  == some (.destinationShapeMismatch #[4] #[6])
+  == some (Located.here (.destinationShapeMismatch #[4] #[6]))
 
 -- affine map rank does not match source rank (2 coeff rows for a rank-1 source)
 #guard errOf (checkAssign sigs
   { goodPlan with terms := #[{ goodPlan.terms[0]! with
       factors := #[.read { readA with map := { coeffs := #[#[1, 0], #[0, 1]], bias := #[0] } }
                  , .read readB] }] })
-  == some (.affineRankMismatch 0 0 1 2)
+  == some (Located.mk [.term 0, .factor 0] (.affineRankMismatch 1 2))
 
 -- a term's outputPos projects extents that disagree with the declared outputShape
 #guard errOf (checkAssign sigs
   { goodPlan with terms := #[{ goodPlan.terms[0]! with iterationShape := #[5, 3] }] })
-  == some (.outputProjectionMismatch 0 #[5] #[4])
+  == some (Located.mk [.term 0] (.outputProjectionMismatch #[5] #[4]))
 
 /- Fixture 11: `dtypeMismatch` is no longer produced by `checkAssign` AT ALL — assignment checking
    intentionally dropped source/destination dtype equality as an obligation (Task 4.2): the
@@ -127,17 +127,18 @@ def readX2 : ReadPlan :=
   , sourceShape := #[2,3], oobPolicy := .zeroPad }
 
 -- Mutation: declared contextShape (#[3]) disagrees with the term's actual context projection
--- (iterationShape[0] = 2). Verified: checkAssign rejects with contextProjectionMismatch 0 #[2] #[3].
+-- (iterationShape[0] = 2). Verified: checkAssign rejects with contextProjectionMismatch #[2] #[3] at term 0.
 def badContextPlan : AssignPlan :=
   { contextShape := #[3], destinationSlot := 1, outputShape := #[3]
   , terms := #[{ iterationShape := #[2,3], contextPos := #[0], outputPos := #[1], reductionPos := #[]
                , factors := #[.read readX2] }]
   , algebra := admittedAlgebra }
 
-#guard errOf (checkAssign sigs2 badContextPlan) == some (.contextProjectionMismatch 0 #[2] #[3])
+#guard errOf (checkAssign sigs2 badContextPlan)
+  == some (Located.mk [.term 0] (.contextProjectionMismatch #[2] #[3]))
 
 -- Mutation: a top-level RawEvalPlan step with nonempty context. Verified: checkPlan rejects with
--- topLevelContextNotEmpty 0.
+-- topLevelContextNotEmpty at node 0.
 def topLevelBadAssign : AssignPlan :=
   { contextShape := #[2], destinationSlot := 1, outputShape := #[3]
   , terms := #[{ iterationShape := #[2,3], contextPos := #[0], outputPos := #[1]
@@ -149,10 +150,11 @@ def topLevelBadPlan : RawEvalPlan :=
   , steps := #[.local (.assign topLevelBadAssign)]
    }
 
-def checkPlanErrOf : Except PlanStepError CheckedEvalPlan → Option PlanStepError
+def checkPlanErrOf : Except (Located StepCause) CheckedEvalPlan → Option (Located StepCause)
   | .ok _ => none | .error e => some e
 
-#guard checkPlanErrOf (checkPlan topLevelBadPlan) == some (.assign (.topLevelContextNotEmpty 0))
+#guard checkPlanErrOf (checkPlan topLevelBadPlan)
+  == some (Located.mk [.node 0] (.plan .topLevelContextNotEmpty))
 
 /-! ## Task 5.1: positional Iverson factors in the checker
 
@@ -178,19 +180,20 @@ def badWidthPred : PosBoolExpr :=
       factors := #[.read readA, .iverson truePred2, .read readB] }] })
 
 -- Fixture: predicate-width locator. The mis-sized predicate sits at all-factor index 1; the checker
--- reports `affineWidthMismatch 0 1 2 1` — `fi = 1` (all-factor), NOT a filtered-predicate index 0.
+-- reports `affineWidthMismatch 2 1` at term 0, `.factor 1` (all-factor), NOT a filtered-predicate
+-- index 0.
 #guard errOf (checkAssign sigs
   { goodPlan with terms := #[{ goodPlan.terms[0]! with
       factors := #[.read readA, .iverson badWidthPred, .read readB] }] })
-  == some (.affineWidthMismatch 0 1 2 1)
+  == some (Located.mk [.term 0, .factor 1] (.affineWidthMismatch 2 1))
 
 -- Fixture: read-after-predicate locator. Term is `[iverson(ok), read(bad shape)]`; the failing read
--- sits at all-factor index 1, so `sourceShapeMismatch 0 1 #[7] #[4]` reports `fi = 1` (all-factor),
--- NOT filtered-read 0.
+-- sits at all-factor index 1, so `sourceShapeMismatch #[7] #[4]` is reported at term 0, `.factor 1`
+-- (all-factor), NOT filtered-read 0.
 #guard errOf (checkAssign sigs
   { goodPlan with terms := #[{ goodPlan.terms[0]! with
       factors := #[.iverson truePred2, .read { readA with sourceShape := #[7] }] }] })
-  == some (.sourceShapeMismatch 0 1 #[7] #[4])
+  == some (Located.mk [.term 0, .factor 1] (.sourceShapeMismatch #[7] #[4]))
 
 /-! ## Task 4.2: Boolean destinations, mixed source dtypes, and `f32` still rejected
 
@@ -234,11 +237,13 @@ def boolPlan : AssignPlan := { goodPlan with algebra := admittedAlgebraBool }
 
 -- Fixture 4: fixture 1 with the assignment algebra restored to real sum-product. Algebra admission
 -- is destination-specific, so `admittedAlgebra` is NOT admitted at a Boolean destination.
-#guard errOf (checkAssign boolDestSigs goodPlan) == some (.algebraNotAdmitted admittedAlgebra)
+#guard errOf (checkAssign boolDestSigs goodPlan)
+  == some (Located.here (.algebraNotAdmitted admittedAlgebra))
 
 -- Fixture 4b, the other direction: the Boolean algebra is not admitted at an `f64` destination.
 -- Without this, "admit every algebra everywhere" would still pass fixtures 1-4.
-#guard errOf (checkAssign sigs boolPlan) == some (.algebraNotAdmitted admittedAlgebraBool)
+#guard errOf (checkAssign sigs boolPlan)
+  == some (Located.here (.algebraNotAdmitted admittedAlgebraBool))
 
 -- Fixture 5: the two `f32` guards above (destination slot 2, source slot 0) are retained unchanged
 -- with their exact `dtypeNotAdmitted` slot payloads. Here is the third, Boolean-path case: `f32` is
@@ -247,14 +252,14 @@ def boolPlan : AssignPlan := { goodPlan with algebra := admittedAlgebraBool }
 #guard errOf (checkAssign
   #[ { shape := #[4], dtype := .f32 }, { shape := #[3], dtype := .f64 }
    , { shape := #[4], dtype := .bool } ] boolPlan)
-  == some (.dtypeNotAdmitted 0 .f32)
+  == some (Located.here (.dtypeNotAdmitted 0 .f32))
 
 -- ... and at a Boolean-algebra destination itself: `f32` admits no algebra at all, but the earlier
 -- destination-dtype guard is what reports it, naming the slot.
 #guard errOf (checkAssign
   #[ { shape := #[4], dtype := .f64 }, { shape := #[3], dtype := .f64 }
    , { shape := #[4], dtype := .f32 } ] boolPlan)
-  == some (.dtypeNotAdmitted 2 .f32)
+  == some (Located.here (.dtypeNotAdmitted 2 .f32))
 
 /-! ## f32 slice Task 2: `checkAssignF32`, the binary32 sibling of `checkAssign`
 
@@ -273,7 +278,7 @@ def f32Sigs : Array TensorSignature :=
     `goodPlan`'s own, untouched. -/
 def f32Plan : AssignPlan := { goodPlan with algebra := admittedAlgebraF32 }
 
-def storageOf : Except PlanError CheckedAssignPlan → Option LeanNCD.StorageKind
+def storageOf : Except (Located PlanError) CheckedAssignPlan → Option LeanNCD.StorageKind
   | .ok c => some c.storageKind | .error _ => none
 
 -- Fixture 1: the all-f32 reference plan is accepted, and its evidence records `.float32`.
@@ -286,7 +291,8 @@ def storageOf : Except PlanError CheckedAssignPlan → Option LeanNCD.StorageKin
 
 -- Fixture 1 control: the f64 algebra under f32 destinations is NOT admitted. This is what fails if
 -- `algebraForDest`/`admittedAlgebrasForF32` ever hands an f32 destination the binary64 identities.
-#guard errOf (checkAssignF32 f32Sigs goodPlan) == some (.algebraNotAdmitted admittedAlgebra)
+#guard errOf (checkAssignF32 f32Sigs goodPlan)
+  == some (Located.here (.algebraNotAdmitted admittedAlgebra))
 
 -- Fixture 2, forward direction: fixture 1 with ONLY read source slot 0 changed back to f64. The
 -- binary32 checker reports the revived `dtypeMismatch .f32 .f64` — the graph's real carrier against
@@ -294,14 +300,14 @@ def storageOf : Except PlanError CheckedAssignPlan → Option LeanNCD.StorageKin
 #guard errOf (checkAssignF32
   #[ { shape := #[4], dtype := .f64 }, { shape := #[3], dtype := .f32 }
    , { shape := #[4], dtype := .f32 } ] f32Plan)
-  == some (.dtypeMismatch .f32 .f64)
+  == some (Located.here (.dtypeMismatch .f32 .f64))
 
 -- ... and slot 1, the SECOND read, reports the same thing: the rule is about the source dtype, not
 -- about which factor happens to come first.
 #guard errOf (checkAssignF32
   #[ { shape := #[4], dtype := .f32 }, { shape := #[3], dtype := .f64 }
    , { shape := #[4], dtype := .f32 } ] f32Plan)
-  == some (.dtypeMismatch .f32 .f64)
+  == some (Located.here (.dtypeMismatch .f32 .f64))
 
 -- Fixture 2, reversed roles through the ORDINARY checker: an f64 destination reading an f32 source
 -- still reports `dtypeNotAdmitted` at the source slot — the Float-backed checker's own diagnostic,
@@ -310,7 +316,7 @@ def storageOf : Except PlanError CheckedAssignPlan → Option LeanNCD.StorageKin
 #guard errOf (checkAssign
   #[ { shape := #[4], dtype := .f32 }, { shape := #[3], dtype := .f64 }
    , { shape := #[4], dtype := .f64 } ] goodPlan)
-  == some (.dtypeNotAdmitted 0 .f32)
+  == some (Located.here (.dtypeNotAdmitted 0 .f32))
 
 -- Fixture 2 completeness: `.bool` sources ARE admitted in an f32 graph, exactly as in an f64 one —
 -- a Boolean tensor is an algebra tag over the graph's selected real carrier, not a third carrier.
@@ -333,7 +339,7 @@ def f32AlgebraWithF64Id : ContractionAlgebra :=
   { admittedAlgebraF32 with reduceId := .f64 (Float.toBits 0.0) }
 
 #guard errOf (checkAssignF32 f32Sigs { f32Plan with algebra := f32AlgebraWithF64Id })
-  == some (.algebraNotAdmitted f32AlgebraWithF64Id)
+  == some (Located.here (.algebraNotAdmitted f32AlgebraWithF64Id))
 
 /-! ### Fixture 4: inline unary in an f32 graph
 
@@ -382,10 +388,10 @@ The pre-existing `f32` destination guard (`dtypeNotAdmitted 2 .f32`, above) call
 `checkAssign`, on the plan that fixture 1 accepts through `checkAssignF32`. Same signature table,
 same assignment shape — only the entry point differs — so this pins that admitting binary32 through
 a sibling checker did not relax the binary64 one. -/
-#guard errOf (checkAssign f32Sigs f32Plan) == some (.dtypeNotAdmitted 2 .f32)
+#guard errOf (checkAssign f32Sigs f32Plan) == some (Located.here (.dtypeNotAdmitted 2 .f32))
 
 -- ... and with the f64 algebra restored, so the rejection cannot be attributed to the algebra:
 -- the destination-dtype guard runs before the algebra clause and still reports.
-#guard errOf (checkAssign f32Sigs goodPlan) == some (.dtypeNotAdmitted 2 .f32)
+#guard errOf (checkAssign f32Sigs goodPlan) == some (Located.here (.dtypeNotAdmitted 2 .f32))
 
 end LeanNCD.Eval.Plan.KernelCheckTest

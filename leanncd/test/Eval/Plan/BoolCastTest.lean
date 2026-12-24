@@ -251,7 +251,7 @@ def accepted (sigs : Array TensorSignature) (a : AssignPlan) : Bool :=
   match checkAssign sigs a with | .ok _ => true | .error _ => false
 
 def rejectedCast (sigs : Array TensorSignature) (a : AssignPlan) : Bool :=
-  match checkAssign sigs a with | .error (.castNotAdmitted 0 0) => true | _ => false
+  match checkAssign sigs a with | .error (Located.mk [.term 0, .factor 0] .castNotAdmitted) => true | _ => false
 
 -- accept: cast on a bool source, max-plus and min-plus
 #guard accepted boolSigs (castPlan admittedAlgebraMax (castRead true))

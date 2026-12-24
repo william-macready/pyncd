@@ -13,7 +13,7 @@ without a cycle: `Scan.lean` imports `Block.lean` imports `Dense.lean` imports `
 module downstream of `Scan.lean` is the first point where both halves are simultaneously visible.
 
 Also relocates `PlanCompileCause`/`PlanCompileFailure` from `Error.lean`: `invalidPlan`'s payload is
-now `PlanStepError`, which depends on `ScanPlanError` (`Scan.lean`) — the same acyclic-import
+now `Located StepCause`, which depends on `ScanPlanError` (`Scan.lean`) — the same acyclic-import
 constraint one layer up, so both types move here too.
 -/
 
@@ -33,13 +33,13 @@ inductive CheckedPlanStepEvidence
   deriving Repr
 
 /-- Every outer-graph read of a step, derived, not stored. A local step reads what `BlockStep.reads`
-    enumerates, with its term/factor locators. A scan reads every EXTERNAL base/step capture, at
-    `0 0` (a capture has no term/factor structure); a state capture is not an outer-graph read,
+    enumerates, with its term/factor sites. A scan reads every EXTERNAL base/step capture, at
+    `.whole` (a capture has no term/factor structure); a state capture is not an outer-graph read,
     because the checked scan satisfies it from its own persistent state. -/
 def PlanStep.reads : PlanStep → Array ReadSite
   | .local s => s.reads
   | .scan s => (s.baseCaptures ++ s.stepCaptures).filterMap (fun c => match c.source with
-      | .external slot => some { term := 0, factor := 0, slot } | .state _ => none)
+      | .external slot => some { site := .whole, slot } | .state _ => none)
 
 /-- One destination per state for a scan; a local step writes what `BlockStep.destinationSlots`
     names. -/
@@ -72,40 +72,18 @@ structure CheckedEvalPlan where private mk ::
   storageKind  : LeanNCD.StorageKind
   deriving Repr
 
-/-- `checkPlan`'s error type, generalized from bare `PlanError` now that an outer step can fail
-    as a malformed assignment (unchanged `PlanError`, including its existing `nodeError` wrapper),
-    a malformed scan (`ScanPlanError`, not representable inside `PlanError` itself — see this
-    plan's Architecture section for why), or a malformed nonlinearity operation
-    (`NonlinPlanError`, Thread 4 — likewise not a `PlanError`, since it carries
-    `checkPointwise`/`checkAxiswise`'s own
-    geometry-check causes, not a graph-level wiring failure). **`.assign` names the ERROR'S OWN
-    SHAPE, not the failing step's kind:** every graph-level `PlanError` this checker can throw —
-    slot-range, input-ordering, forward-read, overwrite, duplicate-destination, missing-production,
-    and the per-node `checkAssign` failures the `nodeError` wrapper already carried — is a
-    `PlanError` regardless of whether the OFFENDING step is itself a `.assign`, a `.scatter`, a
-    `.scan`, a `.pointwise`, or an `.axiswise` (any of these can just as well overwrite an input
-    slot or collide on a destination via the shared graph-level checks). **A `checkScatter` failure
-    is `.assign (.nodeError ni e)` too, and for exactly that reason, not by oversight:**
-    `checkScatter` returns a plain `PlanError` (its scatter-specific causes —
-    `scatterPlacementRankMismatch`,
-    `scatterPlacementWidthMismatch`, `scatterDestExtentUnknown`, `scatterDestExtentMismatch`, `scatterWriteOutOfRange` — are
-    all `PlanError`
-    constructors), so the error's own shape is the `PlanError` this constructor names, and a
-    scatter's two graph-level obligations (`topLevelContextNotEmpty`, `invalidForwardRead`) already
-    report through here. A dedicated per-kind `scatter` constructor would tag by STEP KIND, which is
-    `.scan`/`.nonlin`'s rule and not this one. `.scan`/`.nonlin`, by contrast,
-    ARE step-kind-specific: a `checkScanPlan` failure always becomes `.scan ni e` and a
-    `checkPointwise`/`checkAxiswise` failure always becomes `.nonlin ni e` — for these two, the
-    failing step's own local checker is genuinely the only source, so the constructor doubles as
-    "which step kind rejected this," unlike `.assign`'s "which checker layer rejected this: the
-    graph-level PlanError checks, or checkAssign itself." Derives the same four classes
-    `PlanError`/`ScanPlanError`/`NonlinPlanError` all already carry (`DecidableEq, BEq, Repr,
-    Inhabited`), not just `Repr`, so downstream types built on top of it (`PlanCompileCause` below)
-    can keep their own existing `DecidableEq`/`BEq`/`Inhabited` derivations. -/
-inductive PlanStepError
-  | assign (cause : PlanError)
-  | scan   (stepIndex : Nat) (cause : ScanPlanError)
-  | nonlin (stepIndex : Nat) (cause : NonlinPlanError)
+/-- Why `checkPlan` rejects a graph; it travels as a `Located StepCause`, whose path names the step
+    (`node ni`) and, for an assignment/scatter read or term, the term/factor. The constructor names
+    the CAUSE's own family, not the failing step's kind: `plan` is every `PlanError` (graph-level
+    wiring faults, the per-node `checkAssign`/`checkScatter` failures, whatever the offending step
+    is), `scan` is a `checkScanPlan` failure (`ScanPlanError`, which `PlanError` cannot hold), and
+    `nonlin` is a `checkPointwise`/`checkAxiswise` failure (`NonlinPlanError`). Derives the same
+    four classes `PlanError`/`ScanPlanError`/`NonlinPlanError` carry, so `PlanCompileCause` below
+    keeps its own `DecidableEq`/`BEq`/`Inhabited` derivations. -/
+inductive StepCause
+  | plan   (cause : PlanError)
+  | scan   (cause : ScanPlanError)
+  | nonlin (cause : NonlinPlanError)
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- Validate an open evaluation graph. Generalizes Wave C's `checkPlan` (previously in `Check.lean`)
@@ -121,27 +99,25 @@ inductive PlanStepError
     (`Check.lean`), whose `CheckedScatterPlan` becomes `.scatter` evidence. That evidence is NOT the
     compute half's `CheckedAssignPlan`, which is what keeps `runDensePlan` below from publishing a
     source-shaped result under the destination's name. Every
-    `PlanError`-shaped failure from the loop below is wrapped as `.assign (...)` — INCLUDING
-    `checkScatter`'s, which is a plain `PlanError` like `checkAssign`'s (see `PlanStepError`'s own
-    doc comment for why that constructor is about the error's shape, not the step's kind); a
-    `checkScanPlan` failure becomes `.scan ni e` directly, and a
-    `checkPointwise`/`checkAxiswise` failure becomes
-    `.nonlin ni e` directly (no double-wrapping through `nodeError` for either, since
-    `ScanPlanError`/`NonlinPlanError` already carry their own internal locators). A `.local` step
+    `PlanError`-shaped failure from the loop below is a `StepCause.plan` — INCLUDING
+    `checkScatter`'s, which is a plain `PlanError` like `checkAssign`'s; a
+    `checkScanPlan` failure is `StepCause.scan` at `[node ni]`, and a
+    `checkPointwise`/`checkAxiswise` failure is `StepCause.nonlin` at `[node ni]`. A `.local` step
     is a `localNode` (`Block.lean`): the same read enumeration (`BlockStep.reads`, with the
-    `ti`/`fi` locators `invalidForwardRead` reports) and the same local checkers a scan block's
+    term/factor sites `forwardRead` is located at) and the same local checkers a scan block's
     steps go through; the per-node order is context, destination, source, local check
-    (`checkStepGraph`). A `.scan` step's reads are its external captures, at `0 0`. -/
-def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
+    (`checkStepGraph`). A `.scan` step's reads are its external captures, at `.whole`
+    (path `[node ni]`). -/
+def checkPlan (raw : RawEvalPlan) : Except (Located StepCause) CheckedEvalPlan := do
   let n := raw.tensorSigs.size
   -- STORAGE KIND FIRST, from the COMPLETE signature table, before outer graph wiring and before any
-  -- per-step local check. A mixed f32/f64 table is `.assign (.mixedStorageKinds slot first actual)`
+  -- per-step local check. A mixed f32/f64 table is `plan (.mixedStorageKinds slot first actual)`
   -- at its first conflicting slot — reported ahead of wiring on purpose, so a table that is BOTH
   -- mixed and wiring-invalid reports the precision conflict rather than a `missingProduction` that
   -- is a consequence of nothing in particular.
   let storageKind ← match deriveStorageKind raw.tensorSigs with
     | .ok k => pure k
-    | .error e => throw (.assign e)
+    | .error e => throw (e.map .plan)
   -- An outer table with no real (non-`bool`) slot constrains no carrier (`deriveStorageKind`'s
   -- `.float64` is only its default), but the graph may still hold real content the outer table
   -- cannot see: a scan's block-local SCRATCH lives only in that scan's own block tables. Such a
@@ -164,10 +140,10 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
     else storageKind
   -- The graph's own storage kind selects every local checker; a top-level node has no enclosing
   -- scan context, so an `.axiswise` step is checked at context rank `0`.
-  let env : LocalCheckEnv PlanStepError :=
+  let env : LocalCheckEnv (Located StepCause) :=
     { kind := storageKind, sigs := raw.tensorSigs, contextRank := 0
-    , liftWiring := .assign, liftNonlin := .nonlin }
-  let mut nodes : Array (WiringNode PlanStepError CheckedPlanStepEvidence) := #[]
+    , liftWiring := Located.map .plan, liftNonlin := Located.map .nonlin }
+  let mut nodes : Array (WiringNode (Located StepCause) CheckedPlanStepEvidence) := #[]
   for h : ni in [0 : raw.steps.size] do
     let step := raw.steps[ni]
     nodes := nodes.push <| match step with
@@ -175,18 +151,19 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
       -- an empty one: the outer graph is evaluated at no runtime context coordinate.
       | .local s =>
           let node := localNode env ni s (match s.contextShape? with
-            | some shape => unless shape == #[] do throw (.assign (.topLevelContextNotEmpty ni))
+            | some shape => unless shape == #[] do throw ⟨[.node ni], .plan .topLevelContextNotEmpty⟩
             | none => pure ())
           { node with localCheck := CheckedPlanStepEvidence.local <$> node.localCheck }
-      -- A scan owns its blocks' context; its outer reads are its external captures, at `0 0`.
+      -- A scan owns its blocks' context; its outer reads are its external captures, at `.whole`.
       | .scan s =>
           { contextCheck := pure ()
           , destinationSlots := step.destinationSlots
-          , sourceCheck := fun available => checkReadSites .assign n ni available step.reads
+          , sourceCheck := fun available =>
+              checkReadSites (Located.map .plan) n ni available step.reads
           , localCheck := match checkScanCore storageKind raw.tensorSigs s with
-              | .error e => throw (.scan ni e)
+              | .error e => throw ⟨[.node ni], .scan e⟩
               | .ok c => pure (.scan c) }
-  let checkedNodes ← checkStepGraph n raw.inputSlots PlanStepError.assign nodes
+  let checkedNodes ← checkStepGraph n raw.inputSlots (Located.map .plan) nodes
   return CheckedEvalPlan.mk raw checkedNodes storageKind
 
 /-- Execute a checked graph over positional Dense inputs of carrier `α` (`Float` is `runDensePlan`,
@@ -231,8 +208,8 @@ def runDensePlan (c : CheckedEvalPlan) (inputs : Array DenseTensor) :
   runDensePlanOf c inputs
 
 /-- §5.5's sketch, verified as-is. Relocated from `Error.lean` (see that file's note): `invalidPlan`'s
-    payload is `PlanStepError`, defined just above, which needs `ScanPlanError` (`Scan.lean`) — one
-    layer downstream of where `Error.lean` sits in the import graph. Does NOT derive `Repr`:
+    payload is `Located StepCause`, defined just above, which needs `ScanPlanError` (`Scan.lean`) —
+    one layer downstream of where `Error.lean` sits in the import graph. Does NOT derive `Repr`:
     `ShapeError` (an existing sibling type) has no `Repr` instance, and `Repr` derivation requires
     every constructor's payload to support it, unlike `DecidableEq`/`Inhabited`. -/
 inductive PlanCompileCause
@@ -240,7 +217,7 @@ inductive PlanCompileCause
   | capability     (cause : CapabilityError)
   | shape          (cause : ShapeError)
   | scan           (cause : ScanCompileError)
-  | invalidPlan    (cause : PlanStepError)
+  | invalidPlan    (cause : Located StepCause)
   | bindings       (cause : BindingsError)
   | preparedBindings (cause : PreparedBindingsError)
   | nonlin         (cause : NonlinCompileError)

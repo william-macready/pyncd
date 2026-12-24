@@ -1937,7 +1937,7 @@ def smBlock (dt : ScalarDType) (rank : Nat) : RawPlanBlock :=
 -- (a) rank mismatch: block context rank 1, mask rank 2 → refused with both ranks; a top-level node
 -- (context rank 0, `checkAxiswise`'s default, the `EvalPlan` caller) refuses rank 1.
 #guard match checkPlanBlock (smBlock .f64 2) with
-  | .error (.nonlin 1 (.maskContextRankMismatch 1 2)) => true
+  | .error (Located.mk [.node 1] (.nonlin (.maskContextRankMismatch 1 2))) => true
   | _ => false
 #guard match checkAxiswise (smSigs .f64) (smAxiswise 1) with
   | .error (.maskContextRankMismatch 0 1) => true
@@ -1954,7 +1954,7 @@ def smMaskless (rank : Nat) : RawPlanBlock :=
   { smBlock .f64 0 with
     steps := #[.assign smAssign, .axiswise { smAxiswise 0 with mask := none, maskContextRank := rank }] }
 #guard match checkPlanBlock (smMaskless 1) with
-  | .error (.nonlin 1 (.maskContextRankMismatch 0 1)) => true
+  | .error (Located.mk [.node 1] (.nonlin (.maskContextRankMismatch 0 1))) => true
   | _ => false
 #guard (checkPlanBlock (smMaskless 0)).toOption.isSome
 

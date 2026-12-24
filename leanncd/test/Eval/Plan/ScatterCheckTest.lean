@@ -49,7 +49,7 @@ def upScatter : ScatterPlan :=
    destination signature (`#[6]`) against the compute half's own `outputShape` (`#[3]`) and rejects —
    this is the trap that makes the parameter load-bearing rather than cosmetic. With `some #[6]` the
    same call succeeds, and every other clause is checked unchanged. -/
-#guard errOf (checkAssign upSigs upCompute) == some (.destinationShapeMismatch #[3] #[6])
+#guard errOf (checkAssign upSigs upCompute) == some (Located.here (.destinationShapeMismatch #[3] #[6]))
 #guard isOk (checkAssign upSigs upCompute (some #[6]))
 
 /- Acceptance 1: the strided upsample. `outExtent` gives `6`, while max-coordinate + 1 and the
@@ -100,7 +100,7 @@ def maxScatter : ScatterPlan :=
 /- Rejection 3 (placement-row width — unchecked on the existing write path). The source iteration
    basis is `#[3]`, width 1; a two-wide row names a source position that does not exist. -/
 #guard errOf (checkScatter upSigs { upScatter with outCoeffs := #[#[2, 0]] })
-  == some (.scatterPlacementWidthMismatch 0 1 2)
+  == some (Located.here (.scatterPlacementWidthMismatch 0 1 2))
 
 /- Rejection 4 (destination extent, via `outExtent`). `destShape := #[5]` is exactly what both
    max-coordinate + 1 and the forbidden tighter bound produce for this placement map, and the
@@ -110,13 +110,13 @@ def maxScatter : ScatterPlan :=
 #guard errOf (checkScatter
   #[ { shape := #[3], dtype := .f64 }, { shape := #[5], dtype := .f64 } ]
   { upScatter with destShape := #[5] })
-  == some (.scatterDestExtentMismatch 0 5 6)
+  == some (Located.here (.scatterDestExtentMismatch 0 5 6))
 
 /- Rejection 5 (placement-map rank). `outBias` carries two entries for a rank-1 destination; all
    three counts are reported because `outCoeffs` and `outBias` are separate fields and a single
    "actual" would hide which one disagrees. -/
 #guard errOf (checkScatter upSigs { upScatter with outBias := #[0, 0] })
-  == some (.scatterPlacementRankMismatch 1 1 2)
+  == some (Located.here (.scatterPlacementRankMismatch 1 1 2))
 
 /- `scatterDestExtentUnknown` is unreachable via `checkScatter` as written: reaching the extent
    derivation requires the width clause above to have already forced `row.size ==
@@ -264,10 +264,10 @@ def boxCompute : AssignPlan :=
 def boxScatter (dest : Nat) (row : Array Int) (bias : Int) : ScatterPlan :=
   { compute := boxCompute, destShape := #[dest], outCoeffs := #[row], outBias := #[bias] }
 
-def boxCheck (row : Array Int) (bias : Int) : Except PlanError CheckedScatterPlan :=
+def boxCheck (row : Array Int) (bias : Int) : Except (Located PlanError) CheckedScatterPlan :=
   match scatterDestExtent #[3, 2] row bias with
   | some e => checkScatter (boxSigs #[e]) (boxScatter e row bias)
-  | none => .error (.scatterDestExtentUnknown 0)
+  | none => .error (Located.here (.scatterDestExtentUnknown 0))
 
 -- The derived extents the cases below rely on (so a change to `outExtent` fails HERE, not obscurely).
 #guard scatterDestExtent #[3, 2] #[3, -1] 1 == some 8
@@ -278,19 +278,19 @@ def boxCheck (row : Array Int) (bias : Int) : Except PlanError CheckedScatterPla
 #guard scatterDestExtent #[3, 2] #[2, -1] 1 == some 6
 
 -- Rejections. Negative bias `Out[i-1]`: image [-1, 1] in extent 2.
-#guard errOf (boxCheck #[1, 0] (-1)) == some (.scatterWriteOutOfRange 0 (-1) 1 2)
+#guard errOf (boxCheck #[1, 0] (-1)) == some (Located.here (.scatterWriteOutOfRange 0 (-1) 1 2))
 -- Negative coefficient `Out[-i]`: extent clamps to 0, image [-2, 0].
-#guard errOf (boxCheck #[-1, 0] 0) == some (.scatterWriteOutOfRange 0 (-2) 0 0)
+#guard errOf (boxCheck #[-1, 0] 0) == some (Located.here (.scatterWriteOutOfRange 0 (-2) 0 0))
 -- Zero coefficient with a bias, `Out[0*i+5]`: extent 5, every write at 5.
-#guard errOf (boxCheck #[0, 0] 5) == some (.scatterWriteOutOfRange 0 5 5 5)
+#guard errOf (boxCheck #[0, 0] 5) == some (Located.here (.scatterWriteOutOfRange 0 5 5 5))
 -- Surface `Out[0*i]`: extent 0, every write at 0.
-#guard errOf (boxCheck #[0, 0] 0) == some (.scatterWriteOutOfRange 0 0 0 0)
+#guard errOf (boxCheck #[0, 0] 0) == some (Located.here (.scatterWriteOutOfRange 0 0 0 0))
 
 -- Corner off-by-one pairs (two-axis row `3a - b + bias`, box `[3,2]`):
 -- ACCEPT: min is exactly 0 AND max is exactly extent-1 (image [0,7] in extent 8).
 #guard isOk (boxCheck #[3, -1] 1)
 -- MIN corner one below: bias 0 makes the min -1 (image [-1,6] in extent 7); max is still in range.
-#guard errOf (boxCheck #[3, -1] 0) == some (.scatterWriteOutOfRange 0 (-1) 6 7)
+#guard errOf (boxCheck #[3, -1] 0) == some (Located.here (.scatterWriteOutOfRange 0 (-1) 6 7))
 -- MAX corner: under M1 a 2-axis row's derived extent is always `max + 1`, so the MAX off-by-one can no
 -- longer be built through `checkScatter` (its extent clause forces `destShape` to the derived value).
 -- `2a - b + 1` (image [0,5]) is now ACCEPTED at its derived extent 6 ...
@@ -304,7 +304,7 @@ def boxCheck (row : Array Int) (bias : Int) : Except PlanError CheckedScatterPla
 
 -- `destShape` one too small is NOT a range error: the extent clause fires first, which pins the order.
 #guard errOf (checkScatter (boxSigs #[7]) (boxScatter 7 #[3, -1] 1))
-  == some (.scatterDestExtentMismatch 0 7 8)
+  == some (Located.here (.scatterDestExtentMismatch 0 7 8))
 
 -- Order across dimensions: dim 0 is out of range (`i-1`, extent 2 correct) while dim 1 has a TOO SMALL
 -- declared extent (1 vs derived 2). Every width/extent clause precedes any range clause, so the
@@ -312,7 +312,7 @@ def boxCheck (row : Array Int) (bias : Int) : Except PlanError CheckedScatterPla
 #guard errOf (checkScatter (boxSigs #[2, 1])
     { compute := boxCompute, destShape := #[2, 1]
     , outCoeffs := #[#[1, 0], #[0, 1]], outBias := #[-1, 0] })
-  == some (.scatterDestExtentMismatch 1 1 2)
+  == some (Located.here (.scatterDestExtentMismatch 1 1 2))
 -- A destination WIDER than the derived extent is admitted (the scan-scratch scatter at its declared
 -- extent; the worker fills it with `reduceId`), and the range clause still runs against that wider extent.
 #guard isOk (checkScatter (boxSigs #[3, 7])
@@ -321,12 +321,12 @@ def boxCheck (row : Array Int) (bias : Int) : Except PlanError CheckedScatterPla
 #guard errOf (checkScatter (boxSigs #[2, 7])
     { compute := boxCompute, destShape := #[2, 7]
     , outCoeffs := #[#[1, 0], #[0, 1]], outBias := #[-1, 0] })
-  == some (.scatterWriteOutOfRange 0 (-1) 1 2)
+  == some (Located.here (.scatterWriteOutOfRange 0 (-1) 1 2))
 -- ... and the same plan with the right dim-1 extent reports the dim-0 range error.
 #guard errOf (checkScatter (boxSigs #[2, 2])
     { compute := boxCompute, destShape := #[2, 2]
     , outCoeffs := #[#[1, 0], #[0, 1]], outBias := #[-1, 0] })
-  == some (.scatterWriteOutOfRange 0 (-1) 1 2)
+  == some (Located.here (.scatterWriteOutOfRange 0 (-1) 1 2))
 
 -- Accept neighbours: identity, stride 2 (`2*i`, derived extent 6, image [0,4]), offset `i+1`
 -- (extent 4, image [1,3]), and a two-axis positive slot `i+j` (extent 4 under M1, image [0,3]).
@@ -371,13 +371,13 @@ def upComputeF32 : AssignPlan := { upCompute with algebra := admittedAlgebraF32 
 def upScatterF32 : ScatterPlan :=
   { upScatter with compute := upComputeF32 }
 
-#guard errOf (checkScatter upSigsF32 upScatterF32) == some (.dtypeNotAdmitted 1 .f32)
+#guard errOf (checkScatter upSigsF32 upScatterF32) == some (Located.here (.dtypeNotAdmitted 1 .f32))
 
 -- The source-side half: destination restored to `f64` (with the f64 algebra it commits to), only the READ source retagged `f32`. Still rejected, now at the source slot — so the
 -- Float-backed checker's f32 refusal covers both ends of a scatter, not just its destination.
 #guard errOf (checkScatter
   #[ { shape := #[3], dtype := .f32 }, { shape := #[6], dtype := .f64 } ] upScatter)
-  == some (.dtypeNotAdmitted 0 .f32)
+  == some (Located.here (.dtypeNotAdmitted 0 .f32))
 
 /- B6 T1b: the range clause lives in the shared core, so `checkScatterF32` has it too. `Out[2*i-1]`
    over `X : [3]` (derived extent `-1 + 6 = 5`, image [-1,3]) is rejected; the unshifted upsample
@@ -385,7 +385,7 @@ def upScatterF32 : ScatterPlan :=
 #guard errOf (checkScatterF32
     #[ { shape := #[3], dtype := .f32 }, { shape := #[5], dtype := .f32 } ]
     { upScatterF32 with destShape := #[5], outBias := #[-1] })
-  == some (.scatterWriteOutOfRange 0 (-1) 3 5)
+  == some (Located.here (.scatterWriteOutOfRange 0 (-1) 3 5))
 #guard isOk (checkScatterF32 upSigsF32 upScatterF32)
 
 end LeanNCD.Eval.Plan.ScatterCheckTest

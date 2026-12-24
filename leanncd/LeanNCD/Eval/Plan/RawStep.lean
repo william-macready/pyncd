@@ -89,29 +89,34 @@ inductive BlockStep
   | scatter (s : ScatterPlan)
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/-- One slot a step reads, with the locator `invalidForwardRead` reports: the term index and the
-    ORIGINAL all-factor index of a `.read` factor (`TermPlan.readFactorsIndexed`). A step with no
-    term/factor structure reports `term = 0`, `factor = 0`. -/
+/-- Where within a step a read sits: a `.read` factor of an assignment term (term index, and the
+    ORIGINAL all-factor index from `TermPlan.readFactorsIndexed`), or the step as a whole when it
+    has no term/factor structure (the two nonlinear kinds read one `sourceSlot`). -/
+inductive ReadAt
+  | factor (term factor : Nat)
+  | whole
+  deriving DecidableEq, BEq, Repr
+
+/-- One slot a step reads, and where in the step it is read. -/
 structure ReadSite where
-  term   : Nat
-  factor : Nat
-  slot   : TensorSlot
+  site : ReadAt
+  slot : TensorSlot
   deriving DecidableEq, BEq, Repr
 
 /-- Every read of this step, in term order and then factor order, `.iverson` factors skipped. The
     one read enumeration of a block step: `localNode` (`Block.lean`) checks each site's availability
-    and reports its `term`/`factor` on failure. `.scatter` reads exactly what its compute half reads
+    and reports its `site` on failure. `.scatter` reads exactly what its compute half reads
     (the placement map is arithmetic on the source iteration coordinate and touches no slot); the
-    two nonlinear kinds read their one `sourceSlot` at `0 0`. -/
+    two nonlinear kinds read their one `sourceSlot`, `.whole`. -/
 def BlockStep.reads : BlockStep → Array ReadSite
   | .assign a => termReads a.terms
   | .scatter s => termReads s.compute.terms
-  | .pointwise p => #[{ term := 0, factor := 0, slot := p.sourceSlot }]
-  | .axiswise a => #[{ term := 0, factor := 0, slot := a.sourceSlot }]
+  | .pointwise p => #[{ site := .whole, slot := p.sourceSlot }]
+  | .axiswise a => #[{ site := .whole, slot := a.sourceSlot }]
 where
   termReads (terms : Array TermPlan) : Array ReadSite :=
     terms.zipIdx.flatMap fun (t, ti) =>
-      (t.readFactorsIndexed.map fun (fi, r) => { term := ti, factor := fi, slot := r.sourceSlot }).toArray
+      (t.readFactorsIndexed.map fun (fi, r) => { site := .factor ti fi, slot := r.sourceSlot }).toArray
 
 /-- Every slot this step reads, in `reads` order. Its caller is `soleConsumerMask` (`Scan.lean`). -/
 def BlockStep.sourceSlots (s : BlockStep) : Array TensorSlot := s.reads.map (·.slot)
