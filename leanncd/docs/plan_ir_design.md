@@ -443,7 +443,9 @@ in these measured ways:
   `.local` arm of `PlanStep.reads` is a one-line forwarder with one test caller, kept so that L3's
   checker reads one enumeration for both step types. Parked: the runner and JAX lowering dispatches
   still name each local kind separately (see "Not in L1"), and two historical `papers/` notes still
-  mention `PlanStep.sourceSlots`.
+  mention `PlanStep.sourceSlots`. The runner dispatch was parked here and is now shared
+  (`runLocalStepOf`, below); the JAX lowering dispatches stay separate, by design (their per-kind
+  refusal arms are the exhaustive guard).
 
 ### L2. Separate error causes from locations
 
@@ -781,7 +783,9 @@ was checked against [design_rules.md](design_rules.md) and the code:
   structure is built until L3b has a consumer.
 - Destination distinctness in `checkStepGraph` is included as the last, independently droppable
   commit, checked after `localCheck`.
-- Converging the direct shape comparisons (X3) and sharing the two runner dispatches are parked.
+- Converging the direct shape comparisons (X3) is parked. The two runner dispatches share one
+  `runLocalStepOf` (`Block.lean`); each runner keeps its own prologue, so guard-first order at the
+  doors is unchanged.
 
 ### Outside the current proposal
 
@@ -790,8 +794,9 @@ was checked against [design_rules.md](design_rules.md) and the code:
 - The front-end items filed under D4 (`Decl` as a record, merging `Stmt.assign`/`Stmt.scatter`, a
   typed binding stage) are separate and not examined here.
 - Parked beside L1 (Rule 14): converging the five direct shape comparisons onto one signature
-  accessor ([X3](#x3)); one runner dispatch shared by `runDenseBlockOf` and `runDensePlanOf`,
-  which the unified evidence makes possible but the register's guard-first order constrains.
+  accessor ([X3](#x3)). The runner dispatch the unified evidence makes possible is shared by
+  `runDenseBlockOf` and `runDensePlanOf` through `runLocalStepOf` (dispatch only; the register's
+  guard-first order keeps each runner's own prologue).
 - Representations for [richer index domains and tensor networks](#extension-points-left-open). The
   design records only the constraints that keep them reachable.
 

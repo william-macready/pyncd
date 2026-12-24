@@ -190,15 +190,11 @@ def checkPlan (raw : RawEvalPlan) : Except PlanStepError CheckedEvalPlan := do
   return CheckedEvalPlan.mk raw checkedNodes storageKind
 
 /-- Execute a checked graph over positional Dense inputs of carrier `α` (`Float` is `runDensePlan`,
-    `Float32` is `runDensePlan32`). Generalizes `runDensePlan` (previously in `Dense.lean`): a
-    `.assign` node uses `runDenseAssignOf`; a `.scan` node uses `runDenseScanOf` and writes every
-    one of its state destinations into the store; a `.pointwise`/`.axiswise` node (Thread 4) uses
-    `runDensePointwiseOf`/`runDenseAxiswiseOf` respectively, reading its one source slot and writing
-    its one destination slot; a `.scatter` node (S-A) uses `runDenseScatterOf` and writes its one
-    destination slot — which is the nested
-    compute plan's own `destinationSlot`, exactly as `PlanStep.destinationSlots` derives it, since
-    A-nesting carries no second destination field. Only the SHAPE of what lands there differs from
-    an assignment's (`ScatterPlan.destShape`, which `runDenseScatter` returns). -/
+    `Float32` is `runDensePlan32`). After its storage-kind, arity and input-fit guards, a `.local`
+    node runs through `runLocalStepOf` at the empty context and its tensor lands at that step's
+    destination slot (the nested compute plan's own `destinationSlot` for a scatter, as
+    `PlanStep.destinationSlots` derives it); a `.scan` node uses `runDenseScanOf` and writes every
+    one of its state destinations into the store. -/
 def runDensePlanOf {α : Type} [ops : Carrier α] (c : CheckedEvalPlan)
     (inputs : Array (DenseTensorOf α)) :
     Except PositionalInputError (Array (DenseTensorOf α)) := do
@@ -223,14 +219,10 @@ def runDensePlanOf {α : Type} [ops : Carrier α] (c : CheckedEvalPlan)
     store := store.set! slot t
   for node in c.checkedNodes do
     match node with
-    | .local (.assign c) => store := store.set! c.plan.destinationSlot (← runDenseAssignOf c store)
-    | .local (.scatter c) =>
-        store := store.set! c.plan.compute.destinationSlot (← runDenseScatterOf c store)
+    | .local e =>
+        let (slot, t) ← runLocalStepOf [] e store
+        store := store.set! slot t
     | .scan c => store ← runDenseScanOf raw.tensorSigs c store
-    | .local (.pointwise c) =>
-        store := store.set! c.raw.destinationSlot (← runDensePointwiseOf c store)
-    | .local (.axiswise c) =>
-        store := store.set! c.raw.destinationSlot (← runDenseAxiswiseOf c store)
   return store
 
 /-- The binary64 graph door, `Float`; the storage-kind guard is the one in `runDensePlanOf`. -/
