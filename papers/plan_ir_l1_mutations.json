@@ -59,6 +59,17 @@
     ]
   },
   {
+    "label": "R5b (PlanStep.reads scan arm drops base captures)",
+    "task": "L1-5",
+    "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
+    "old": "  | .scan s => (s.baseCaptures ++ s.stepCaptures).filterMap (fun c => match c.source with",
+    "new": "  | .scan s => s.stepCaptures.filterMap (fun c => match c.source with",
+    "targets": ["Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/EvalPlanTest.lean:270:0"
+    ]
+  },
+  {
     "label": "R6 (own-duplicate destination guard removed)",
     "task": "L1-4b",
     "file": "LeanNCD/Eval/Plan/Block.lean",
@@ -78,6 +89,31 @@
     "targets": ["Eval.Plan.EvalPlanTest"],
     "expect": [
       "test/Eval/Plan/EvalPlanTest.lean:260:0"
+    ]
+  },
+  {
+    "label": "P1 (block provenance rule disabled for pointwise only)",
+    "task": "L1-5",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "          unless precedingAssignments.contains p.sourceSlot do",
+    "new": "          unless true do",
+    "targets": ["Eval.Plan.BlockTest", "Eval.Plan.ScanTest"],
+    "expect": [
+      "provenance must precede local check: wrong error",
+      "test/Eval/Plan/BlockTest.lean:367:0",
+      "test/Eval/Plan/ScanTest.lean:647:0"
+    ]
+  },
+  {
+    "label": "P2 (block provenance rule disabled for axiswise only)",
+    "task": "L1-5",
+    "file": "LeanNCD/Eval/Plan/Block.lean",
+    "old": "          unless precedingAssignments.contains a.sourceSlot do",
+    "new": "          unless true do",
+    "targets": ["Eval.Plan.BlockTest", "Eval.Plan.ScanTest"],
+    "expect": [
+      "an axiswise step sourcing a pointwise result should have been rejected",
+      "test/Eval/Plan/BlockTest.lean:332:0"
     ]
   }
 ]

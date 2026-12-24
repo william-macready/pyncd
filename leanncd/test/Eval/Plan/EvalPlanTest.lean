@@ -259,4 +259,14 @@ def duplicateStatePlan : RawEvalPlan :=
 
 #guard errOf (checkPlan duplicateStatePlan) == some (.scan 0 (.duplicateStateDestSlot 1 0 2))
 
+/-! ## Mutation: a scan's BASE capture read before it is available
+
+`outerPlan` with `S0` (slot 0) no longer a graph input. `linearScan`'s base block captures `S0`
+externally, so `PlanStep.reads` must enumerate base captures as well as step captures: the
+step-capture fixture above keeps `S0` an input and cannot see a base capture dropped. The legal
+neighbour is `outerPlan` itself, accepted above. -/
+def baseCaptureForwardReadPlan : RawEvalPlan := { outerPlan with inputSlots := #[1] }
+
+#guard errOf (checkPlan baseCaptureForwardReadPlan) == some (.assign (.invalidForwardRead 0 0 0 0))
+
 end LeanNCD.Eval.Plan.EvalPlanTest
