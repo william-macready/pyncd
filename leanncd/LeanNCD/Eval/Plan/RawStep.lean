@@ -89,18 +89,32 @@ inductive BlockStep
   | scatter (s : ScatterPlan)
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/-- Every slot this step reads: `.assign` flattens its per-term factor reads, the two nonlinear
-    kinds read exactly one. Symmetric with `PlanStep.sourceSlots` (`EvalPlan.lean`). Its caller is
-    `soleConsumerMask` (`Scan.lean`). `checkPlanBlock` does NOT route through it, for the same
-    reason `checkPlan` does not for `.assign`: the forward-read check needs the original per-term/
-    per-factor indices to fill `invalidForwardRead`'s payload, and the nonlinear arms read their
-    single `sourceSlot` field directly.
-    -/
-def BlockStep.sourceSlots : BlockStep → Array TensorSlot
-  | .assign a => a.terms.flatMap TermPlan.readSourceSlots
-  | .pointwise p => #[p.sourceSlot]
-  | .axiswise a => #[a.sourceSlot]
-  | .scatter s => s.compute.terms.flatMap TermPlan.readSourceSlots
+/-- One slot a step reads, with the locator `invalidForwardRead` reports: the term index and the
+    ORIGINAL all-factor index of a `.read` factor (`TermPlan.readFactorsIndexed`). A step with no
+    term/factor structure reports `term = 0`, `factor = 0`. -/
+structure ReadSite where
+  term   : Nat
+  factor : Nat
+  slot   : TensorSlot
+  deriving DecidableEq, BEq, Repr, Inhabited
+
+/-- Every read of this step, in term order and then factor order, `.iverson` factors skipped. The
+    one read enumeration of a block step: `localNode` (`Block.lean`) checks each site's availability
+    and reports its `term`/`factor` on failure. `.scatter` reads exactly what its compute half reads
+    (the placement map is arithmetic on the source iteration coordinate and touches no slot); the
+    two nonlinear kinds read their one `sourceSlot` at `0 0`. -/
+def BlockStep.reads : BlockStep → Array ReadSite
+  | .assign a => termReads a.terms
+  | .scatter s => termReads s.compute.terms
+  | .pointwise p => #[{ term := 0, factor := 0, slot := p.sourceSlot }]
+  | .axiswise a => #[{ term := 0, factor := 0, slot := a.sourceSlot }]
+where
+  termReads (terms : Array TermPlan) : Array ReadSite :=
+    terms.zipIdx.flatMap fun (t, ti) =>
+      (t.readFactorsIndexed.map fun (fi, r) => { term := ti, factor := fi, slot := r.sourceSlot }).toArray
+
+/-- Every slot this step reads, in `reads` order. Its caller is `soleConsumerMask` (`Scan.lean`). -/
+def BlockStep.sourceSlots (s : BlockStep) : Array TensorSlot := s.reads.map (·.slot)
 
 /-- Every slot this step writes. All three kinds write exactly one, but the array shape is what
     `WiringNode.destinationSlots` takes, so `checkStepGraph` consumes every step kind uniformly. -/

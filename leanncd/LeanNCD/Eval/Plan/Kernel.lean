@@ -127,17 +127,16 @@ structure TermPlan where
 /-- This term's `.read` factors only, paired with each one's original all-factor index (`fi`) —
     never a reindexed read-only index — dropping `.iverson` factors (they read no store slot,
     capture no scan state, and have no source slot to check). This is the ONE shared derivation
-    behind every "skip predicate factors, check the rest" site: `Block.lean`/`EvalPlan.lean`'s
-    forward-read checks, `Scan.lean`/`Compile.lean`'s causality checks, and `Dense.lean`'s runtime
+    behind every "skip predicate factors, check the rest" site: `BlockStep.reads` (the forward-read
+    checks), `Scan.lean`/`Compile.lean`'s causality checks, and `Dense.lean`'s runtime
     store validation — each still iterates the result with its own ordinary `for`, so it keeps
     throwing its own error type with no monad-genericity indirection. -/
 def TermPlan.readFactorsIndexed (t : TermPlan) : List (Nat × ReadPlan) :=
   t.factors.toList.zipIdx.filterMap (fun (f, fi) => match f with
     | .read r => some (fi, r) | .iverson _ => none)
 
-/-- Every `.read` factor's source slot, in source order, dropping `.iverson` factors. Shared by
-    `PlanStep.sourceSlots`/`BlockStep.sourceSlots`'s `.assign` arm — both flatten the same shape
-    over the same `TermPlan`, so it lives once here. -/
+/-- Every `.read` factor's source slot, in source order, dropping `.iverson` factors. Used by
+    `PlanStep.sourceSlots`'s `.assign` and `.scatter` arms. -/
 def TermPlan.readSourceSlots (t : TermPlan) : Array TensorSlot :=
   t.factors.filterMap (fun f => match f with
     | .read r => some r.sourceSlot | .iverson _ => none)

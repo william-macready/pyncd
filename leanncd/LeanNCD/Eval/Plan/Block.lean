@@ -146,12 +146,63 @@ def checkStepGraph {E C : Type} (n : Nat) (inputs : Array TensorSlot) (liftWirin
     unless available[i]! do throw (liftWiring (.missingProduction i))
   return checkedNodes
 
-/-- Validate one local block graph. Reuses `checkAssign`/`checkPointwise`/`checkAxiswise` per step
-    and the identical availability/production-order discipline `checkPlan` (`EvalPlan.lean`)
-    already applies to the outer graph — both delegate their wiring loop to the shared
-    `checkStepGraph` above, parameterized by this block's own `tensorSigs`/`inputs` instead of
-    `RawEvalPlan`'s `tensorSigs`/`inputSlots`, plus the two block-specific obligations `checkPlan`
-    has no analogue for.
+/-- What a checker supplies to `localNode`: the storage kind its local checkers run under, its
+    signature table, the context rank an `.axiswise` step is checked against (`0` for the outer
+    graph, the block's context size inside a block), and how a `PlanError` (wiring or an
+    assignment/scatter checker failure) and a `NonlinPlanError` (a pointwise/axiswise checker
+    failure at node `ni`) embed into its own error type. -/
+structure LocalCheckEnv (E : Type) where
+  kind        : LeanNCD.StorageKind
+  sigs        : Array TensorSignature
+  contextRank : Nat
+  liftWiring  : PlanError → E
+  liftNonlin  : Nat → NonlinPlanError → E
+
+/-- Read availability for node `ni`, in `reads` order: a slot outside the `n`-slot table is
+    `nodeError ni (slotOutOfRange ..)`, a slot not yet available is `invalidForwardRead` at the
+    site's own `term`/`factor`. -/
+def checkReadSites {E : Type} (liftWiring : PlanError → E) (n ni : Nat) (available : Array Bool)
+    (reads : Array ReadSite) : Except E Unit := do
+  for r in reads do
+    match available[r.slot]? with
+    | none => throw (liftWiring (.nodeError ni (.slotOutOfRange r.slot n)))
+    | some true => pure ()
+    | some false => throw (liftWiring (.invalidForwardRead ni r.term r.factor r.slot))
+
+/-- The `WiringNode` of one `BlockStep` at node `ni`, shared by `checkPlan` (`EvalPlan.lean`) and
+    `checkPlanBlockCore` below: the caller's `contextCheck`, the step's `destinationSlots`, read
+    availability over `BlockStep.reads` (`checkReadSites`), and the step's own local checker under
+    `env`. The caller keeps what differs between the two graphs: the context rule it passes in, and
+    any extra source rule, which it adds by wrapping `sourceCheck`. -/
+def localNode {E : Type} (env : LocalCheckEnv E) (ni : Nat) (step : BlockStep)
+    (contextCheck : Except E Unit) : WiringNode E CheckedLocalEvidence :=
+  { contextCheck
+  , destinationSlots := step.destinationSlots
+  , sourceCheck := fun available => checkReadSites env.liftWiring env.sigs.size ni available step.reads
+  , localCheck := match step with
+      -- `checkScatterCore` runs the compute half through `checkAssignCore` under the destination's
+      -- own extent, and returns `.scatter` evidence, never the compute half's `.assign` evidence.
+      | .assign a =>
+          match checkAssignCore env.kind env.sigs a none with
+          | .error e => throw (env.liftWiring (.nodeError ni e))
+          | .ok c => pure (.assign c)
+      | .scatter s =>
+          match checkScatterCore env.kind env.sigs s with
+          | .error e => throw (env.liftWiring (.nodeError ni e))
+          | .ok c => pure (.scatter c)
+      | .pointwise p =>
+          match checkPointwiseCore env.kind env.sigs p with
+          | .error e => throw (env.liftNonlin ni e)
+          | .ok c => pure (.pointwise c)
+      | .axiswise a =>
+          match checkAxiswiseCore env.kind env.sigs a env.contextRank with
+          | .error e => throw (env.liftNonlin ni e)
+          | .ok c => pure (.axiswise c) }
+
+/-- Validate one local block graph. Each step is a `localNode` under this block's own storage kind,
+    `tensorSigs` and context rank, the same per-step reads and local checkers `checkPlan`
+    (`EvalPlan.lean`) applies to the outer graph, and both run the shared `checkStepGraph` above
+    over their own inputs, plus the two block-specific obligations `checkPlan` has no analogue for.
 
     First, every `.assign` step's `contextShape` must equal the block's declared `contextShape`
     (`checkPlan` instead requires empty context, via `topLevelContextNotEmpty`); the nonlinearity
@@ -159,12 +210,11 @@ def checkStepGraph {E C : Type} (n : Nat) (inputs : Array TensorSlot) (liftWirin
     obligation is vacuous for them rather than silently compared against a default.
 
     Second, a `.pointwise`/`.axiswise` step's source must be the destination of a PRECEDING
-    `.assign` step in this same block — enforced in `sourceCheck`, after the ordinary
-    range/availability check and before the step's own local checker runs, against a snapshot
+    `.assign` step in this same block — enforced by wrapping the node's `sourceCheck`, after the
+    shared read-availability check and before the step's own local checker runs, against a snapshot
     taken before this node's destinations are marked produced (so a nonlinear step can never
-    source its own result). Note the `ti`/`fi` in a nonlinear step's `invalidForwardRead` are a
-    deliberate `0 0` placeholder, not a lost locator: these steps have no term/factor structure to
-    point into. `checkPlan` uses and documents the same convention.
+    source its own result). A nonlinear step's `invalidForwardRead` carries `0 0`, its `ReadSite`
+    (`RawStep.lean`): these steps have no term/factor structure to point into.
 
     **This obligation is one of FOUR guards that together keep assignment-only scan causality
     complete. Do not read it as sufficient on its own** — the conclusion "a nonlinear step can
@@ -229,66 +279,30 @@ def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
   unless (block.outputs.toList).Nodup do
     throw (.duplicateOutputSlot
       ((firstDuplicateSlot block.outputs.toList).getD 0))
+  let env : LocalCheckEnv BlockError :=
+    { kind, sigs := block.tensorSigs, contextRank := block.contextShape.size
+    , liftWiring := .wiring, liftNonlin := .nonlin }
   let mut nodes : Array (WiringNode BlockError CheckedLocalEvidence) := #[]
   let mut precedingAssignmentDestinations : Array TensorSlot := #[]
   for h : ni in [0 : block.steps.size] do
     let step := block.steps[ni]
     let precedingAssignments := precedingAssignmentDestinations
-    nodes := nodes.push
-      { contextCheck := match step.contextShape? with
-          | some actual =>
-              unless actual == block.contextShape do
-                throw (.blockContextMismatch ni block.contextShape actual)
-          | none => pure ()
-      , destinationSlots := step.destinationSlots
-      , sourceCheck := fun available => match step with
-          | .assign a => do
-              for h2 : ti in [0 : a.terms.size] do
-                let t := a.terms[ti]
-                for (fi, f) in t.readFactorsIndexed do
-                  match available[f.sourceSlot]? with
-                  | none => throw (.wiring (.nodeError ni (.slotOutOfRange f.sourceSlot n)))
-                  | some true => pure ()
-                  | some false => throw (.wiring (.invalidForwardRead ni ti fi f.sourceSlot))
-          | .scatter s => do
-              for h2 : ti in [0 : s.compute.terms.size] do
-                let t := s.compute.terms[ti]
-                for (fi, f) in t.readFactorsIndexed do
-                  match available[f.sourceSlot]? with
-                  | none => throw (.wiring (.nodeError ni (.slotOutOfRange f.sourceSlot n)))
-                  | some true => pure ()
-                  | some false => throw (.wiring (.invalidForwardRead ni ti fi f.sourceSlot))
-          | .pointwise p => do
-              match available[p.sourceSlot]? with
-              | none => throw (.wiring (.nodeError ni (.slotOutOfRange p.sourceSlot n)))
-              | some false => throw (.wiring (.invalidForwardRead ni 0 0 p.sourceSlot))
-              | some true => pure ()
-              unless precedingAssignments.contains p.sourceSlot do
-                throw (.nonlinearSourceNotLocalAssignment ni p.sourceSlot)
-          | .axiswise a => do
-              match available[a.sourceSlot]? with
-              | none => throw (.wiring (.nodeError ni (.slotOutOfRange a.sourceSlot n)))
-              | some false => throw (.wiring (.invalidForwardRead ni 0 0 a.sourceSlot))
-              | some true => pure ()
-              unless precedingAssignments.contains a.sourceSlot do
-                throw (.nonlinearSourceNotLocalAssignment ni a.sourceSlot)
-      , localCheck := match step with
-          | .assign a =>
-              match checkAssignCore kind block.tensorSigs a none with
-              | .error e => throw (.wiring (.nodeError ni e))
-              | .ok c => pure (.assign c)
-          | .scatter s =>
-              match checkScatterCore kind block.tensorSigs s with
-              | .error e => throw (.wiring (.nodeError ni e))
-              | .ok c => pure (.scatter c)
-          | .pointwise p =>
-              match checkPointwiseCore kind block.tensorSigs p with
-              | .error e => throw (.nonlin ni e)
-              | .ok c => pure (.pointwise c)
-          | .axiswise a =>
-              match checkAxiswiseCore kind block.tensorSigs a block.contextShape.size with
-              | .error e => throw (.nonlin ni e)
-              | .ok c => pure (.axiswise c) }
+    let node := localNode env ni step (match step.contextShape? with
+      | some actual =>
+          unless actual == block.contextShape do
+            throw (.blockContextMismatch ni block.contextShape actual)
+      | none => pure ())
+    -- Nonlinear-source provenance, after read availability and before the local check.
+    nodes := nodes.push { node with sourceCheck := fun available => do
+      node.sourceCheck available
+      match step with
+      | .pointwise p =>
+          unless precedingAssignments.contains p.sourceSlot do
+            throw (.nonlinearSourceNotLocalAssignment ni p.sourceSlot)
+      | .axiswise a =>
+          unless precedingAssignments.contains a.sourceSlot do
+            throw (.nonlinearSourceNotLocalAssignment ni a.sourceSlot)
+      | .assign _ | .scatter _ => pure () }
     match step with
     | .assign a => precedingAssignmentDestinations :=
         precedingAssignmentDestinations.push a.destinationSlot

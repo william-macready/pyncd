@@ -22,7 +22,7 @@ process-marker LeanNCD/Eval/Plan/Block.lean 1
 process-marker LeanNCD/Eval/Plan/Check.lean 9
 process-marker LeanNCD/Eval/Plan/Dense.lean 9
 process-marker LeanNCD/Eval/Plan/Dense32.lean 2
-process-marker LeanNCD/Eval/Plan/EvalPlan.lean 3
+process-marker LeanNCD/Eval/Plan/EvalPlan.lean 1
 process-marker LeanNCD/Eval/Plan/Kernel.lean 2
 process-marker LeanNCD/Eval/Plan/Nonlin.lean 3
 process-marker LeanNCD/Eval/Plan/Prepared.lean 3

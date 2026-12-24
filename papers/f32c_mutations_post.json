@@ -111,8 +111,8 @@
     "label": "Q9 (f32 block assignment checked as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "match checkAssignCore kind block.tensorSigs a none with",
-    "new": "match checkAssignCore .float64 block.tensorSigs a none with",
+    "old": "match checkAssignCore env.kind env.sigs a none with",
+    "new": "match checkAssignCore .float64 env.sigs a none with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -125,8 +125,8 @@
     "label": "Q10 (f32 block pointwise checked as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "match checkPointwiseCore kind block.tensorSigs p with",
-    "new": "match checkPointwiseCore .float64 block.tensorSigs p with",
+    "old": "match checkPointwiseCore env.kind env.sigs p with",
+    "new": "match checkPointwiseCore .float64 env.sigs p with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -139,8 +139,8 @@
     "label": "Q11 (f32 block axiswise checked as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "match checkAxiswiseCore kind block.tensorSigs a block.contextShape.size with",
-    "new": "match checkAxiswiseCore .float64 block.tensorSigs a block.contextShape.size with",
+    "old": "match checkAxiswiseCore env.kind env.sigs a env.contextRank with",
+    "new": "match checkAxiswiseCore .float64 env.sigs a env.contextRank with",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -195,8 +195,8 @@
     "label": "Q15 (pointwise chain result slot back to .f64; one shared emitter for base and step)",
     "task": "3",
     "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "      let resSlot := sigs.size\n      ( sigs.push { shape := outputShape, dtype := destDtype }\n      , #[ mkAssign plan\n         , mkPointwise",
-    "new": "      let resSlot := sigs.size\n      ( sigs.push { shape := outputShape, dtype := .f64 }\n      , #[ mkAssign plan\n         , mkPointwise",
+    "old": "      let resSlot := sigs.size\n      ( sigs.push { shape := outputShape, dtype := destDtype }\n      , #[ .assign plan\n         , .pointwise",
+    "new": "      let resSlot := sigs.size\n      ( sigs.push { shape := outputShape, dtype := .f64 }\n      , #[ .assign plan\n         , .pointwise",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
@@ -210,8 +210,8 @@
     "label": "Q16 (axiswise chain result slot back to .f64; one shared emitter for base and step)",
     "task": "3",
     "file": "LeanNCD/Eval/Plan/Compile.lean",
-    "old": "      ( sigs.push { shape := outputShape, dtype := destDtype }\n      , #[ mkAssign plan\n         , mkAxiswise",
-    "new": "      ( sigs.push { shape := outputShape, dtype := .f64 }\n      , #[ mkAssign plan\n         , mkAxiswise",
+    "old": "      ( sigs.push { shape := outputShape, dtype := destDtype }\n      , #[ .assign plan\n         , .axiswise",
+    "new": "      ( sigs.push { shape := outputShape, dtype := .f64 }\n      , #[ .assign plan\n         , .axiswise",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],

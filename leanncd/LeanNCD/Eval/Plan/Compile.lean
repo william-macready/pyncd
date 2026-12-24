@@ -995,27 +995,25 @@ def analyzeScan (sizes : HashMap UID Nat) (declEnv : DeclEnv) (n : ScanNode) :
     preactivation slot `sigs.size` (the destination of `plan`), then, for a nonlinearity, a result slot, and emit
     `.assign` followed by the `.pointwise`/`.axiswise` step reading the preactivation. Returns the new signature
     table, the steps in order, and the PUBLISHED slot (the result slot, or the preactivation for `.identity`).
-    The step type is the caller's (`PlanStep` or `BlockStep`): the caller passes the three constructors,
-    each wrapped in `.local` for `PlanStep`.
+    The steps are `BlockStep`s; the top-level caller wraps each in `PlanStep.local`.
 
     The destination's own declaration (`destDtype`, never a source factor's) types both slots. `axisPos?` is
     `resolveNonlinAxis`'s answer, remapped by `retainedAxisPos` (the identity on a top-level, all-free slot list).
     Mask policy: the basis is `outputUids` (the statement's local retained axes) and the mask is step-aware, with
     context `ctxUids` and `maskContextRank := ctxUids.length`, only when it mentions an iteration axis of the scan;
     top level and base blocks pass `ctxUids = []`, so their masks keep rank 0. -/
-private def emitChain {σ : Type} (mkAssign : AssignPlan → σ) (mkPointwise : RawPointwisePlan → σ)
-    (mkAxiswise : RawAxiswisePlan → σ) (sigs : Array TensorSignature) (plan : AssignPlan) (nonlin : Nonlin)
+private def emitChain (sigs : Array TensorSignature) (plan : AssignPlan) (nonlin : Nonlin)
     (slots : List LHSSlot) (axisPos? : Option Nat) (outputShape : Array Nat) (destDtype : ScalarDType)
-    (outputUids ctxUids : List UID) : Array TensorSignature × Array σ × TensorSlot :=
+    (outputUids ctxUids : List UID) : Array TensorSignature × Array BlockStep × TensorSlot :=
   let preSlot := sigs.size
   let sigs := sigs.push { shape := outputShape, dtype := destDtype }
   match nonlin with
-  | .identity => (sigs, #[mkAssign plan], preSlot)
+  | .identity => (sigs, #[.assign plan], preSlot)
   | .pointwise pf =>
       let resSlot := sigs.size
       ( sigs.push { shape := outputShape, dtype := destDtype }
-      , #[ mkAssign plan
-         , mkPointwise { sourceSlot := preSlot, destinationSlot := resSlot, shape := outputShape, fn := pf } ]
+      , #[ .assign plan
+         , .pointwise { sourceSlot := preSlot, destinationSlot := resSlot, shape := outputShape, fn := pf } ]
       , resSlot )
   | .axiswise fn m =>
       let resSlot := sigs.size
@@ -1028,10 +1026,10 @@ private def emitChain {σ : Type} (mkAssign : AssignPlan → σ) (mkPointwise : 
           (fun a => ctxUids.contains a.uid))
       let maskCtx := if stepAware then ctxUids else []
       ( sigs.push { shape := outputShape, dtype := destDtype }
-      , #[ mkAssign plan
-         , mkAxiswise { sourceSlot := preSlot, destinationSlot := resSlot, shape := outputShape, axisPos, fn
-                      , mask := m.map (fun e => lowerMaskPredicate outputUids e maskCtx)
-                      , maskContextRank := maskCtx.length } ]
+      , #[ .assign plan
+         , .axiswise { sourceSlot := preSlot, destinationSlot := resSlot, shape := outputShape, axisPos, fn
+                     , mask := m.map (fun e => lowerMaskPredicate outputUids e maskCtx)
+                     , maskContextRank := maskCtx.length } ]
       , resSlot )
 
 /-- The placement tail shared by the top-level scatter and the scan-scratch scatter: place the compute half's source
@@ -1121,7 +1119,7 @@ private def emitBase (sizes : HashMap UID Nat) (declEnv : DeclEnv) (outerSigs : 
     -- the chain (`emitChain`): the preactivation slot is `preSlot`; only the published result slot is ever
     -- written to a state. Base masks use the local non-seeded output basis (`outputUids`; the seeded `.iterAt`
     -- scan axis is absent) and no scan context.
-    let (sigs', chain, resultSlot) := emitChain BlockStep.assign BlockStep.pointwise BlockStep.axiswise baseSigs plan
+    let (sigs', chain, resultSlot) := emitChain baseSigs plan
       rhs.nonlin slots axisPos? outputShape destDtype outputUids []
     baseSigs := sigs'
     baseSteps := baseSteps ++ chain
@@ -1264,7 +1262,7 @@ private def emitStep (declEnv : DeclEnv) (outerSigs : Array TensorSignature)
       resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
       { slot := preSlot, shape := outputShape, dtype := destDtype } rhs
     -- the chain (`emitChain`), with the scan's iteration axes as the mask context
-    let (sigs', chain, resultSlot) := emitChain BlockStep.assign BlockStep.pointwise BlockStep.axiswise stepSigs plan
+    let (sigs', chain, resultSlot) := emitChain stepSigs plan
       rhs.nonlin slots axisPos? outputShape destDtype outputUids ctxUids
     stepSigs := sigs'
     stepSteps := stepSteps ++ chain
@@ -1571,12 +1569,10 @@ private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (decl
         -- (`checkPredicateOutput`), so a nonlinear chain's `destDtype` is never `.bool`. A top-level
         -- statement has no seeded scan axes, so its mask basis is exactly its output axes (`retainedUids`)
         -- and its mask context is empty.
-        let (sigs', chain, publishedSlot) := emitChain (fun a => PlanStep.local (.assign a))
-          (fun p => PlanStep.local (.pointwise p)) (fun a => PlanStep.local (.axiswise a))
-          tensorSigsAcc assignPlan rhs.nonlin slots axisPos? outputShape (dtypeOfDecl (declEnv[nm]?))
-          retainedUids []
+        let (sigs', chain, publishedSlot) := emitChain tensorSigsAcc assignPlan rhs.nonlin slots axisPos?
+          outputShape (dtypeOfDecl (declEnv[nm]?)) retainedUids []
         tensorSigsAcc := sigs'
-        stepsAcc := stepsAcc ++ chain
+        stepsAcc := stepsAcc ++ chain.map PlanStep.local
         materializedAcc := materializedAcc.push { name := nm, slot := publishedSlot }
         slotOf := slotOf.insert nm publishedSlot
     | .node n =>
