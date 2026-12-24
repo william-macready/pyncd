@@ -1,0 +1,61 @@
+[
+  {
+    "label": "R1 (BlockStep.reads assign arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/RawStep.lean",
+    "old": "  | .assign a => termReads a.terms",
+    "new": "  | .assign _ => #[]",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "forward read of a not-yet-produced slot should have been rejected",
+      "test/Eval/Plan/GraphCheckTest.lean:108:0"
+    ]
+  },
+  {
+    "label": "R2 (BlockStep.reads scatter arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/RawStep.lean",
+    "old": "  | .scatter s => termReads s.compute.terms",
+    "new": "  | .scatter _ => #[]",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "a scatter forward read should have been rejected",
+      "test/Eval/Plan/GraphCheckTest.lean:203:0"
+    ]
+  },
+  {
+    "label": "R3 (BlockStep.reads pointwise arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/RawStep.lean",
+    "old": "  | .pointwise p => #[{ term := 0, factor := 0, slot := p.sourceSlot }]",
+    "new": "  | .pointwise _ => #[]",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "pointwise forward read: wrong error LeanNCD.Eval.Plan.BlockError.nonlinearSourceNotLocalAssignment 0 1",
+      "test/Eval/Plan/GraphCheckTest.lean:169:0"
+    ]
+  },
+  {
+    "label": "R4 (BlockStep.reads axiswise arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/RawStep.lean",
+    "old": "  | .axiswise a => #[{ term := 0, factor := 0, slot := a.sourceSlot }]",
+    "new": "  | .axiswise _ => #[]",
+    "targets": ["Eval.Plan.GraphCheckTest", "Eval.Plan.BlockTest"],
+    "expect": [
+      "axiswise forward read: wrong error LeanNCD.Eval.Plan.BlockError.nonlinearSourceNotLocalAssignment 0 1",
+      "test/Eval/Plan/GraphCheckTest.lean:213:0"
+    ]
+  },
+  {
+    "label": "R5 (PlanStep.reads scan arm empty)",
+    "task": "L1-3b",
+    "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
+    "old": "  | .scan s => (s.baseCaptures ++ s.stepCaptures).filterMap (fun c => match c.source with",
+    "new": "  | .scan s => ((s.baseCaptures ++ s.stepCaptures).filter (fun _ => false)).filterMap (fun c => match c.source with",
+    "targets": ["Eval.Plan.EvalPlanTest"],
+    "expect": [
+      "test/Eval/Plan/EvalPlanTest.lean:116:0"
+    ]
+  }
+]

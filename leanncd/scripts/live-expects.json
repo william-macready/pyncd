@@ -144,6 +144,13 @@
     "H-c (termCausalityGuards: an opposite-infinity history certifies any reader) @ ScanIversonRefusalTest.lean:240:0": "#guard refusalCause realOverMin == some (.scan (.stateReadNotCausal \"H\" \"H\" 1 0 0))",
     "H-d (checkSortCasts: only a max-plus statement rejects a tropical cast of another direction) @ ScanIversonRefusalTest.lean:243:0": "#guard (match refusalCause minOverMax with | some (.sourceInvariant _) => true | _ => false)"
   },
+  "papers/plan_ir_l1_mutations.json": {
+    "R1 (BlockStep.reads assign arm empty) @ test/Eval/Plan/GraphCheckTest.lean:108:0": "#guard errOf (checkPlan",
+    "R2 (BlockStep.reads scatter arm empty) @ test/Eval/Plan/GraphCheckTest.lean:203:0": "#guard errOf (checkPlan (readSiteScatterPlan 3)) == some (.assign (.invalidForwardRead 2 1 1 3))",
+    "R3 (BlockStep.reads pointwise arm empty) @ test/Eval/Plan/GraphCheckTest.lean:169:0": "#guard errOf (checkPlan neverProducedSelfAliasPlan) == some (.assign (.invalidForwardRead 0 0 0 1))",
+    "R4 (BlockStep.reads axiswise arm empty) @ test/Eval/Plan/GraphCheckTest.lean:213:0": "#guard errOf (checkPlan { chainPlan with",
+    "R5 (PlanStep.reads scan arm empty) @ test/Eval/Plan/EvalPlanTest.lean:116:0": "#guard errOf (checkPlan captureForwardReadPlan) == some (.assign (.invalidForwardRead 0 0 0 1))"
+  },
   "papers/ref_align_mutations.json": {
     "C10-DIM (the coefficient rule applies to every dimension of a state read, not only its advancing ones) @ RejectTest.lean:173:0": "#guard compiles (tlprog!{ iter l = 3",
     "C10-DIM (the coefficient rule applies to every dimension of a state read, not only its advancing ones) @ ScatterSurfaceTest.lean:1580:0": "#guard compErr nonAdvScaled == none && refErr nonAdvScaled rankIn1 == none && planErr64 nonAdvScaled rankIn1 == some none",

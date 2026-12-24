@@ -181,6 +181,44 @@ def duplicateSelfAliasPlan : RawEvalPlan :=
 #guard errOf (checkPlan duplicateSelfAliasPlan) == some (.assign (.duplicateDestination 1 0 1))
 
 /-!
+## Read sites per step kind: scatter and axiswise forward reads
+
+`checkPlan` checks each local step's reads through `BlockStep.reads`; each kind's refusal below sits
+beside its legal neighbour, which differs in the one read slot (or the step order).
+-/
+
+/-- `nodeC` scattered through the identity placement into slot 3, with a second read factor
+    `Y[src]` in its SECOND term: `C[i] := A[i] + B[i] * Y[i]`. -/
+def readSiteScatter (src : TensorSlot) : ScatterPlan :=
+  { compute := { nodeC with terms := #[nodeC.terms[0]!,
+      { nodeC.terms[1]! with factors := #[.read (idRead 2), .read (idRead src)] }] }
+  , destShape := #[2], outCoeffs := #[#[1]], outBias := #[0] }
+
+def readSiteScatterPlan (src : TensorSlot) : RawEvalPlan :=
+  { diamondPlan with steps := #[.local (.assign (idNode 1 0)), .local (.assign (idNode 2 0)),
+      .local (.scatter (readSiteScatter src))] }
+
+-- Scatter forward read: the compute half reads slot 3 (its own not-yet-produced destination) at
+-- term 1, factor 1. A flattened slot list would place it at term 0 (factor 2 or 0).
+#guard errOf (checkPlan (readSiteScatterPlan 3)) == some (.assign (.invalidForwardRead 2 1 1 3))
+
+-- Legal neighbour: the same scatter reading slot 1, produced by node 0.
+#guard isOk (checkPlan (readSiteScatterPlan 1))
+
+/-- `chainPlan`'s second node as an axiswise softmax, `Z := softmax(Y)`. -/
+def readSiteAxiswise : RawAxiswisePlan :=
+  { sourceSlot := 1, destinationSlot := 2, shape := #[2], axisPos := 0, fn := .softmax }
+
+-- Axiswise forward read at `0 0`: the axiswise node placed before the producer of its source.
+#guard errOf (checkPlan { chainPlan with
+    steps := #[.local (.axiswise readSiteAxiswise), .local (.assign (idNode 1 0))] })
+  == some (.assign (.invalidForwardRead 0 0 0 1))
+
+-- Legal neighbour: producer first.
+#guard isOk (checkPlan { chainPlan with
+    steps := #[.local (.assign (idNode 1 0)), .local (.axiswise readSiteAxiswise)] })
+
+/-!
 ## `checkPointwise` failure surfacing as `PlanStepError.nonlin` (review finding, Important #2)
 
 Mirrors `EvalPlanTest.lean`'s `scanFailPlan`/`.scan` fixture for the sibling `.nonlin`

@@ -106,6 +106,15 @@ def scanFailPlan : RawEvalPlan :=
 
 #guard errOf (checkPlan scanFailPlan) == some (.scan 0 (.zeroExtent 0))
 
+/-! ## Mutation: a scan's external capture read before it is available
+
+`outerPlan` with `X` (slot 1) no longer a graph input. `linearScan`'s step block captures `X`
+externally, so the scan node reads an unavailable slot; `PlanStep.reads` reports a capture at `0 0`.
+The legal neighbour is `outerPlan` itself, accepted above. -/
+def captureForwardReadPlan : RawEvalPlan := { outerPlan with inputSlots := #[0] }
+
+#guard errOf (checkPlan captureForwardReadPlan) == some (.assign (.invalidForwardRead 0 0 0 1))
+
 /-! ## Fix-wave addition: a `.assign` step's bad forward read at term index ≥ 1
 
 A flat slot list would lose the per-term/per-factor locators that `PlanStep.reads` keeps, and every
