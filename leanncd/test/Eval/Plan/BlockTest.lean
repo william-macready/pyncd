@@ -577,3 +577,35 @@ open LeanNCD.Eval.Plan
 #guard checkTensorFits 3 #[2, 3] [2, 3] 5 matches .error (.storageMismatch 3 [2, 3] 5)
 
 end CheckTensorFitsPins
+
+/-! Payload pin for the axiswise nonlinear-source rule, twin of `pointwiseInputSourceBlock`. The
+axiswise step sources slot 3, a block INPUT (available, shape [3], not a preceding assignment's
+destination), and writes slot 4 at node 1: source slot, destination slot and node are pairwise
+different, and none is the 2 that `nonlinearChainBlock` pins, so a cause naming any of them or a
+constant fails here. -/
+section AxiswiseSourcePayloadPin
+open LeanNCD.Eval.Plan LeanNCD.Eval.Plan.BlockTest
+
+def axiswiseInputSourceBlock (source : TensorSlot) : RawPlanBlock :=
+  { contextShape := #[2]
+  , tensorSigs := blockSigs ++ #[{ shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 },
+                                 { shape := #[3], dtype := .f64 }]
+  , inputs := #[0, 2, 3]
+  , steps := #[.assign blockAssign,
+      .axiswise { sourceSlot := source, destinationSlot := 4, shape := #[3]
+                , axisPos := 0, fn := .normalize }]
+  , outputs := #[4] }
+
+run_cmd do
+  match checkPlanBlock (axiswiseInputSourceBlock 3) with
+  | .ok _ => throwError "an axiswise step sourcing a block input should have been rejected"
+  | .error e => unless e == Located.mk [.node 1] (.nonlinearSourceNotLocalAssignment 3) do
+      throwError s!"axiswise provenance payload: wrong error {repr e}"
+
+-- Legal neighbour: the same block with the axiswise step sourcing the assignment's destination.
+run_cmd do
+  match checkPlanBlock (axiswiseInputSourceBlock 1) with
+  | .error e => throwError s!"axiswise provenance neighbour rejected: {repr e}"
+  | .ok _ => pure ()
+
+end AxiswiseSourcePayloadPin
