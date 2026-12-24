@@ -285,8 +285,8 @@ in-range placements of the same family.
 
 NOTE the channel: the rejection reaches the caller as
 `PlanCompileCause.shape (.scatterImageOutOfRange tensor dimension minImage maxImage extent)`, raised
-by `prepareEvalPlan`'s source-facing range check (`scatterRangeOrFail`) before Step E. It USED to
-surface as `invalidPlan (.assign (.nodeError 0 (.scatterWriteOutOfRange ..)))`, the compiler-bug
+by `prepareEvalPlan`'s source-facing range check (`scatterRangeOrFail`) before Step E. It is not
+`invalidPlan (Located.mk [.node 0] (.plan (.scatterWriteOutOfRange ..)))`, the compiler-bug
 channel, which a surface `Out[0*i]` (a user error) does not belong in; `checkScatterCore` still
 holds the same rule as an unreachable safety net (`ScatterCheckTest` pins it directly). -/
 

@@ -380,7 +380,7 @@ Constraints on the shared check:
 - **Destination distinctness, as the last commit of L1 and independently droppable.**
   `checkStepGraph` refuses a node that lists a destination twice. The check runs after the node's
   own `localCheck`, so `.scan ni duplicateStateDestSlot` still wins for a scan, and it reuses
-  `duplicateDestination dest ni ni`, so no constructor is added. Production steps already satisfy
+  `duplicateDestination dest ni` at `[node ni]`, so no constructor is added. Production steps already satisfy
   it, so behavior is unchanged. It closes the `#[0, 0]` gap ([problem 2](#problems-to-solve))
   before any multi-output step exists ([X1](#x1)) and turns an L4 premise into a checked fact.
   Pin it with a hand-built node listing `#[0, 0]`, its legal neighbour `#[0, 1]`, and a mutant that
@@ -431,7 +431,7 @@ in these measured ways:
   its legal neighbour for scatter and axiswise (top level and block) and for scan captures (top
   level), and `papers/plan_ir_l1_mutations.json` (live manifest) holds one mutant per arm (R1-R5).
 - **The guard** (`checkStepGraph` refuses a node listing a destination twice, after the node's own
-  `localCheck`, reporting `duplicateDestination dest ni ni`) is unreachable from any real step, so
+  `localCheck`, reporting `duplicateDestination dest ni` at `[node ni]`) is unreachable from any real step, so
   its fixture calls `checkStepGraph` on a hand-built node (`#[0, 0]` refused, `#[0, 1]` accepted); a
   second fixture runs a scan with duplicate state destinations through `checkPlan` and expects the
   scan's own `duplicateStateDestSlot`, which fixes the guard's position. R6 removes the guard and R7

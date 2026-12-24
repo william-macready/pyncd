@@ -264,7 +264,7 @@ run_cmd do
       unless e == .stepBlockContextMismatch #[2] #[9] do
         throwError s!"stepBlockContextMismatch: wrong error {repr e}"
 
--- baseBlockError (propagated BlockError from checkPlanBlock, e.g. a duplicate output slot)
+-- baseBlockError (propagated Located BlockCause from checkPlanBlock, e.g. a duplicate output slot)
 def brokenBaseBlock : RawPlanBlock := { baseBlock with outputs := #[0, 0] }
 
 run_cmd do
@@ -274,7 +274,7 @@ run_cmd do
       unless e == .baseBlockError (Located.mk [] (.duplicateOutputSlot 0)) do
         throwError s!"baseBlockError: wrong error {repr e}"
 
--- stepBlockError (propagated BlockError from checkPlanBlock, e.g. a duplicate output slot)
+-- stepBlockError (propagated Located BlockCause from checkPlanBlock, e.g. a duplicate output slot)
 def brokenStepBlock : RawPlanBlock := { stepBlock with outputs := #[2, 2] }
 
 run_cmd do

@@ -31,8 +31,8 @@ inductive Loc
 
 /-- A diagnostic `cause` together with where it applies. `path` is empty when the cause names its
     own subject (a slot, a signature table) and applies to the whole structure being checked. A
-    checker's path is relative to its own scope; the caller that owns the next scope outward
-    prepends its `Loc` with `Located.under`, so each segment has exactly one producer. -/
+    checker's path is relative to its own scope; the caller owning the next scope outward prepends
+    its `Loc` (`Located.under`): `node` only in `underNode`, `term`/`factor` where each is known. -/
 structure Located (C : Type) where
   path  : List Loc
   cause : C

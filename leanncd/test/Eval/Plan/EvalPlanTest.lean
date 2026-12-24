@@ -17,10 +17,10 @@ Y`) — proving multi-output outer-graph wiring: the scan's single state destina
 marked produced ATOMICALLY by `checkPlan`, then the plain node reads it.
 
 Four cases: the accept case (checked + run end-to-end, against Task 3's own verified numbers), a
-plain step reading the scan's state destination BEFORE the scan step runs (`invalidForwardRead`),
+plain step reading the scan's state destination BEFORE the scan step runs (`forwardRead`),
 two steps (a `.scan` and an `.assign`) targeting the same outer slot (`duplicateDestination`), and a
-scan step whose own `checkScanPlan` fails, confirming it surfaces as `PlanStepError.scan` (not
-double-wrapped through `.assign`/`nodeError`).
+scan step whose own `checkScanPlan` fails, confirming it surfaces as `StepCause.scan` at path
+`[node n]` (not a `StepCause.plan`, and not wrapped a second time).
 -/
 
 namespace LeanNCD.Eval.Plan.EvalPlanTest
@@ -54,7 +54,7 @@ def outerInputs : Array DenseTensor :=
   #[ { shape := [], data := #[1.0] }, { shape := [3], data := #[10.0, 20.0, 30.0] } ]
 
 -- Accept: `checkPlan` dispatches the scan node to `checkScanPlan`, marks its one state destination
--- (slot 2) available, then checks the plain node's read of it — no `invalidForwardRead`, no
+-- (slot 2) available, then checks the plain node's read of it — no `forwardRead`, no
 -- `duplicateDestination`. `runDensePlan` then dispatches to `runDenseScan` for the scan node and
 -- `runDenseAssign` for the plain node. Reuses Task 3's own verified numbers (`ScanTest` Fixture 1):
 -- S0=1, X=[10,20,30] ⇒ S=[1,11,31]; Y is an identity copy of S, so Y=[1,11,31] too.

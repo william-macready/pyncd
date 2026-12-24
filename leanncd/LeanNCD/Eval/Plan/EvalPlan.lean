@@ -12,9 +12,9 @@ local-kernel checker/worker (`Check.lean`/`Dense.lean`) and the scan checker/wor
 without a cycle: `Scan.lean` imports `Block.lean` imports `Dense.lean` imports `Check.lean`, so a
 module downstream of `Scan.lean` is the first point where both halves are simultaneously visible.
 
-Also relocates `PlanCompileCause`/`PlanCompileFailure` from `Error.lean`: `invalidPlan`'s payload is
-now `Located StepCause`, which depends on `ScanPlanError` (`Scan.lean`) — the same acyclic-import
-constraint one layer up, so both types move here too.
+Also defines `PlanCompileCause`/`PlanCompileFailure` (not in `Error.lean`): `invalidPlan`'s payload is
+`Located StepCause`, which depends on `ScanPlanError` (`Scan.lean`) — the same acyclic-import
+constraint one layer up, so both types live here too.
 -/
 
 namespace LeanNCD.Eval.Plan
