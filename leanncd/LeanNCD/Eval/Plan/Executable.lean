@@ -170,23 +170,23 @@ evidence would report the graph's own, correct carrier as a caller table defect 
 
 /-- Every located way the experimental JAX backend refuses an otherwise-checked assignment.
 
-    Locators are the ones actually available at each rejection: the outer step index everywhere, the
-    ORIGINAL all-factor term/factor indices for a per-factor rejection (never a reindexed
-    read-only index), and the slot for the destination rejection. A source rejection carries its
+    Locators are the ones actually available at each rejection: the outer step index (`some` for a
+    plan step, `none` for a standalone candidate), the ORIGINAL all-factor term/factor indices for a
+    per-factor rejection (never reindexed), and the destination slot. A source rejection carries its
     dtype rather than its slot — the slot is recoverable from the term/factor locator, and the
     4-tuple `nodeIndex termIndex factorIndex dtype` is what the fixtures pin exactly. -/
 inductive JaxSupportError
-  | destinationDType       (nodeIndex : Nat) (slot : TensorSlot) (dtype : ScalarDType)
-  | unsupportedAlgebra     (nodeIndex : Nat) (algebra : ContractionAlgebra)
+  | destinationDType       (nodeIndex : Option Nat) (slot : TensorSlot) (dtype : ScalarDType)
+  | unsupportedAlgebra     (nodeIndex : Option Nat) (algebra : ContractionAlgebra)
   -- The assignment is evaluated at a runtime context coordinate
   -- (`AssignPlan.contextShape` non-empty, every term binding it at its own `contextPos`), which
   -- this backend's kernels have no parameter for at all. Assignment-level, like
   -- `unsupportedAlgebra`: the outer step index is the only locator available, and the rejected
   -- `contextShape` is carried for the same reason that constructor carries its algebra.
-  | contextualAssignment   (nodeIndex : Nat) (contextShape : Array Nat)
-  | sourceDType            (nodeIndex termIndex factorIndex : Nat) (dtype : ScalarDType)
-  | unaryFactor            (nodeIndex termIndex factorIndex : Nat)
-  | invalidSignatureContext (nodeIndex : Nat) (cause : Located PlanError) -- path relative to the assignment
+  | contextualAssignment   (nodeIndex : Option Nat) (contextShape : Array Nat)
+  | sourceDType            (nodeIndex : Option Nat) (termIndex factorIndex : Nat) (dtype : ScalarDType)
+  | unaryFactor            (nodeIndex : Option Nat) (termIndex factorIndex : Nat)
+  | invalidSignatureContext (nodeIndex : Option Nat) (cause : Located PlanError) -- path relative to the assignment
   -- A scan state whose cells start at an `initValue` the active profile does not admit: `.zero` is
   -- always admitted, and a tropical init only under the `.maxPlus` profile and its superset
   -- `.booleanReach` and only when some `TropicalDir` starts its states there (`TropicalDir.initValue`:
@@ -334,7 +334,7 @@ private def JaxRenderProfile.admitsStateInit (profile : JaxRenderProfile) (init 
     `checkJaxScanSupport` below passes `true`, for the assignments of a scan's two blocks (the step
     block's assignments are contextful by construction; the scan runtime binds the step axis). Every
     other caller keeps the located `contextualAssignment` refusal. -/
-private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Nat)
+private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Option Nat)
     (kind : LeanNCD.StorageKind) (a : AssignPlan) (allowUnary : Bool := false)
     (allowContext : Bool := false) (profile : JaxRenderProfile := .realOnly) :
     Except JaxSupportError Unit := do
@@ -371,7 +371,7 @@ private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Nat)
 /-- The one body behind `checkJaxAssignSupport` (`allowContext := false`) and `checkJaxScanSupport`
     (`allowContext := true`): re-run the mode-appropriate assignment checker under `sigs`, then the
     private support policy. PRIVATE so the context opt-in is reachable only from the scan gate. -/
-private def checkJaxAssignSupportCtx (sigs : Array TensorSignature) (nodeIndex : Nat)
+private def checkJaxAssignSupportCtx (sigs : Array TensorSignature) (nodeIndex : Option Nat)
     (checked : CheckedAssignPlan) (allowUnary allowContext : Bool)
     (profile : JaxRenderProfile := .realOnly) : Except JaxSupportError Unit := do
   let recheck := checkAssignCore checked.storageKind sigs checked.plan none
@@ -404,7 +404,7 @@ private def checkJaxAssignSupportCtx (sigs : Array TensorSignature) (nodeIndex :
     This is the one helper both the production validators here and the experimental renderers /
     candidate conversions in `jax_emit/EvalPlanCodegen.lean` call; the latter maps its
     result into that module's own `JaxCodegenError` vocabulary. -/
-def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
+def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Option Nat)
     (checked : CheckedAssignPlan) (allowUnary : Bool := false)
     (profile : JaxRenderProfile := .realOnly) : Except JaxSupportError Unit :=
   checkJaxAssignSupportCtx sigs nodeIndex checked allowUnary false profile
@@ -423,7 +423,7 @@ def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     DESTINATION: the graph's real carrier under every profile, or a Boolean destination under a
     Boolean-capable profile with the Boolean algebra (the Lean compile path admits such a scatter, and
     `.booleanReach` renders it; a real source into it stays refused as `sourceDType`). -/
-def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
+def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Option Nat)
     (checked : CheckedScatterPlan) (profile : JaxRenderProfile := .realOnly)
     (allowContext : Bool := false) :
     Except JaxSupportError Unit := do
@@ -462,14 +462,14 @@ def checkJaxScanSupport (nodeIndex : Nat) (checked : CheckedScanPlan)
   for (block, evidence) in [(raw.baseBlock, checked.checkedBase), (raw.stepBlock, checked.checkedStep)] do
     for e in evidence.checkedNodes do
       match e with
-      | .assign a => checkJaxAssignSupportCtx block.tensorSigs nodeIndex a true true profile
+      | .assign a => checkJaxAssignSupportCtx block.tensorSigs (some nodeIndex) a true true profile
       | .pointwise _ | .axiswise _ => pure ()
       -- a scratch scatter: the top-level scatter gate under the block's table, contextful.
-      | .scatter s => checkJaxScatterSupport block.tensorSigs nodeIndex s profile (allowContext := true)
+      | .scatter s => checkJaxScatterSupport block.tensorSigs (some nodeIndex) s profile (allowContext := true)
 
 /-- `Bool` view of the support gate, for the `Bool`-valued validators below. -/
 private def jaxSupportOk (sigs : Array TensorSignature) (checked : CheckedAssignPlan) : Bool :=
-  match checkJaxAssignSupport sigs 0 checked with
+  match checkJaxAssignSupport sigs none checked with
   | .ok _ => true
   | .error _ => false
 
@@ -792,7 +792,7 @@ inductive JaxKernelValidationError
 -/
 def validateAndConstructKernel (sigs : Array TensorSignature) (candidate : JaxKernelCandidate) :
     Except JaxKernelValidationError SomeJaxKernel := do
-  match checkJaxAssignSupport sigs 0 (candidateAssignment candidate) with
+  match checkJaxAssignSupport sigs none (candidateAssignment candidate) with
   | .error e => throw (.unsupported e)
   | .ok _ => pure ()
   -- `if h : ... then ... else throw`, not `unless decide ... do throw` + a separate `trivial`

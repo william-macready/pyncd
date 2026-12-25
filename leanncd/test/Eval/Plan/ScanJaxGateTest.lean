@@ -88,12 +88,12 @@ def reachVerdict (f32 : Bool) (profile : JaxRenderProfile) : Option JaxSupportEr
 -- Accept under the new profile (the base block's Boolean destination is slot 0 of its own table);
 -- refused, located at that destination, by `.realOnly` and `.maxPlus` (observed).
 #guard reachVerdict false .booleanReach == none
-#guard reachVerdict false .realOnly == some (.destinationDType 5 0 .bool)
-#guard reachVerdict false .maxPlus == some (.destinationDType 5 0 .bool)
+#guard reachVerdict false .realOnly == some (.destinationDType (some 5) 0 .bool)
+#guard reachVerdict false .maxPlus == some (.destinationDType (some 5) 0 .bool)
 -- Pin 7: the binary32 retag of the same program (Boolean algebra constants are unchanged; `Closed`
 -- becomes f32 under `admittedAlgebraF32`).
 #guard reachVerdict true .booleanReach == none
-#guard reachVerdict true .realOnly == some (.destinationDType 5 0 .bool)
-#guard reachVerdict true .maxPlus == some (.destinationDType 5 0 .bool)
+#guard reachVerdict true .realOnly == some (.destinationDType (some 5) 0 .bool)
+#guard reachVerdict true .maxPlus == some (.destinationDType (some 5) 0 .bool)
 
 end LeanNCD.Eval.Plan.ScanJaxGateTest

@@ -581,9 +581,9 @@ def boolDestRaw : RawEvalPlan :=
 #guard (match checkAssign boolDestSigs boolDestAssign with | .ok _ => true | .error _ => false)
 #guard (match checkPlan boolDestRaw with | .ok _ => true | .error _ => false)
 
-#guard rejectedBy (.unsupported (.destinationDType 0 1 .bool))
+#guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
   (affineOutcome boolDestSigs boolDestAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.destinationDType 0 1 .bool))
+#guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
   (einsumOutcome boolDestSigs boolDestAssign #[#[0, 0]] #[0])
 
 /-- Executable construction: no kernel can be validated for the Boolean-destination step at all, so
@@ -599,7 +599,7 @@ def testBoolDestExecutableRejected : Bool :=
 
 /-! ### Fixture 2 (validator/executable half) — only the SOURCE signature becomes Boolean. The
 checked plan accepts it (a `bool` source may feed an `f64` destination; the destination selects the
-algebra), and the JAX gate rejects it with the exact located `.sourceDType 0 0 0 .bool`. -/
+algebra), and the JAX gate rejects it with the exact `.sourceDType none 0 0 .bool` (no node). -/
 
 def boolSourceSigs : Array TensorSignature :=
   #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .f64 } ]
@@ -614,13 +614,13 @@ def boolSourceRaw : RawEvalPlan :=
 #guard (match checkAssign boolSourceSigs idAssign with
   | .error _ => false
   | .ok checked =>
-      match checkJaxAssignSupport boolSourceSigs 0 checked with
-      | .error e => e == JaxSupportError.sourceDType 0 0 0 .bool
+      match checkJaxAssignSupport boolSourceSigs (some 0) checked with
+      | .error e => e == JaxSupportError.sourceDType (some 0) 0 0 .bool
       | .ok _ => false)
 
-#guard rejectedBy (.unsupported (.sourceDType 0 0 0 .bool))
+#guard rejectedBy (.unsupported (.sourceDType none 0 0 .bool))
   (affineOutcome boolSourceSigs idAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.sourceDType 0 0 0 .bool))
+#guard rejectedBy (.unsupported (.sourceDType none 0 0 .bool))
   (einsumOutcome boolSourceSigs idAssign #[#[0, 0]] #[0])
 
 -- The Bool-valued validators and the contextual proposition agree with the constructor gate.
@@ -659,13 +659,13 @@ def minAlgebraAssign : AssignPlan := { idAssign with algebra := admittedAlgebraM
 #guard (match checkAssign idSigs maxAlgebraAssign with | .ok _ => true | .error _ => false)
 #guard (match checkAssign idSigs minAlgebraAssign with | .ok _ => true | .error _ => false)
 
-#guard rejectedBy (.unsupported (.unsupportedAlgebra 0 admittedAlgebraMax))
+#guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMax))
   (affineOutcome idSigs maxAlgebraAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.unsupportedAlgebra 0 admittedAlgebraMax))
+#guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMax))
   (einsumOutcome idSigs maxAlgebraAssign #[#[0, 0]] #[0])
-#guard rejectedBy (.unsupported (.unsupportedAlgebra 0 admittedAlgebraMin))
+#guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMin))
   (affineOutcome idSigs minAlgebraAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.unsupportedAlgebra 0 admittedAlgebraMin))
+#guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMin))
   (einsumOutcome idSigs minAlgebraAssign #[#[0, 0]] #[0])
 
 /-! ### Fixture 4 (validator half) — an inline unary read (`ReadPlan.unary`) is a located rejection.
@@ -679,9 +679,9 @@ def unaryAssign : AssignPlan :=
 
 #guard (match checkAssign idSigs unaryAssign with | .ok _ => true | .error _ => false)
 
-#guard rejectedBy (.unsupported (.unaryFactor 0 0 0))
+#guard rejectedBy (.unsupported (.unaryFactor none 0 0))
   (affineOutcome idSigs unaryAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.unaryFactor 0 0 0))
+#guard rejectedBy (.unsupported (.unaryFactor none 0 0))
   (einsumOutcome idSigs unaryAssign #[#[0, 0]] #[0])
 
 -- The shared gate's opt-in: the default refuses (as above), `allowUnary := true` admits the same
@@ -689,10 +689,10 @@ def unaryAssign : AssignPlan :=
 #guard (match checkAssign idSigs unaryAssign with
   | .error _ => false
   | .ok checked =>
-      (match checkJaxAssignSupport idSigs 0 checked with
-        | .error e => e == .unaryFactor 0 0 0
+      (match checkJaxAssignSupport idSigs (some 0) checked with
+        | .error e => e == .unaryFactor (some 0) 0 0
         | .ok _ => false) &&
-      (match checkJaxAssignSupport idSigs 0 checked (allowUnary := true) with
+      (match checkJaxAssignSupport idSigs (some 0) checked (allowUnary := true) with
         | .ok _ => true
         | .error _ => false))
 
@@ -706,9 +706,9 @@ def boolBothSigs : Array TensorSignature :=
 
 #guard (match checkAssign boolBothSigs boolDestAssign with | .ok _ => true | .error _ => false)
 
-#guard rejectedBy (.unsupported (.destinationDType 0 1 .bool))
+#guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
   (affineOutcome boolBothSigs boolDestAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.destinationDType 0 1 .bool))
+#guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
   (einsumOutcome boolBothSigs boolDestAssign #[#[0, 0]] #[0])
 
 /-! ### Fixture 11 — plan authority attacks (executable half)
@@ -762,7 +762,7 @@ def step1BoolRaw : RawEvalPlan :=
 -- Step 0 is supported under the plan's own table; step 1 is not, and names its own factor.
 #guard (match affineOutcome step1BoolSigs idAssign #[#[idTable3]] with
   | .ok none => true | _ => false)
-#guard rejectedBy (.unsupported (.sourceDType 0 0 0 .bool))
+#guard rejectedBy (.unsupported (.sourceDType none 0 0 .bool))
   (affineOutcome step1BoolSigs step1BoolAssign #[#[{ idTable3 with source := 2 }]])
 
 /-- The cached step-0 kernel, validated under the two-step plan's OWN table (so the context tie
@@ -1166,8 +1166,8 @@ def ctxDenseAt (c : Int) : Option (List Nat × Array Float) :=
 #guard (match checkAssign ctxSigs ctxAssign with
   | .error _ => false
   | .ok checked =>
-      match checkJaxAssignSupport ctxSigs 0 checked with
-      | .error e => e == JaxSupportError.contextualAssignment 0 #[2]
+      match checkJaxAssignSupport ctxSigs (some 0) checked with
+      | .error e => e == JaxSupportError.contextualAssignment (some 0) #[2]
       | .ok _ => false)
 
 /-- The one correct affine table for a `#[2]`-wide identity read of slot 0 — shared by the
@@ -1177,9 +1177,9 @@ def ctxDenseAt (c : Int) : Option (List Nat × Array Float) :=
 def ctxTable2 : AffineTableReadCandidate :=
   { source := 0, safeIndex := #[0, 1], validMask := #[true, true] }
 
-#guard rejectedBy (.unsupported (.contextualAssignment 0 #[2]))
+#guard rejectedBy (.unsupported (.contextualAssignment none #[2]))
   (affineOutcome ctxSigs ctxAssign #[#[ctxTable2]])
-#guard rejectedBy (.unsupported (.contextualAssignment 0 #[2]))
+#guard rejectedBy (.unsupported (.contextualAssignment none #[2]))
   (einsumOutcome ctxSigs ctxAssign #[#[0, 0]] #[])
 
 -- The `Bool`/`Prop` validators agree with the constructor gate, for both candidate kinds.
@@ -1263,14 +1263,14 @@ def ctxBoolDestSigs : Array TensorSignature :=
 def ctxBoolDestAssign : AssignPlan := { ctxAssign with algebra := admittedAlgebraBool }
 
 #guard (match checkAssign ctxBoolDestSigs ctxBoolDestAssign with | .ok _ => true | .error _ => false)
-#guard rejectedBy (.unsupported (.destinationDType 0 1 .bool))
+#guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
   (affineOutcome ctxBoolDestSigs ctxBoolDestAssign #[#[ctxTable2]])
 
 -- Algebra precedes: a contextful assignment under the tropical max algebra reports the ALGEBRA.
 def ctxMaxAssign : AssignPlan := { ctxAssign with algebra := admittedAlgebraMax }
 
 #guard (match checkAssign ctxSigs ctxMaxAssign with | .ok _ => true | .error _ => false)
-#guard rejectedBy (.unsupported (.unsupportedAlgebra 0 admittedAlgebraMax))
+#guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMax))
   (affineOutcome ctxSigs ctxMaxAssign #[#[ctxTable2]])
 
 -- Source dtype FOLLOWS: a contextful assignment reading a Boolean source reports the CONTEXT.
@@ -1278,7 +1278,7 @@ def ctxBoolSourceSigs : Array TensorSignature :=
   #[ { shape := #[2], dtype := .bool }, { shape := #[], dtype := .f64 } ]
 
 #guard (match checkAssign ctxBoolSourceSigs ctxAssign with | .ok _ => true | .error _ => false)
-#guard rejectedBy (.unsupported (.contextualAssignment 0 #[2]))
+#guard rejectedBy (.unsupported (.contextualAssignment none #[2]))
   (affineOutcome ctxBoolSourceSigs ctxAssign #[#[ctxTable2]])
 
 -- The unary factor check FOLLOWS too: a contextful assignment with an inline unary read reports the
@@ -1288,7 +1288,7 @@ def ctxUnaryAssign : AssignPlan :=
       factors := #[.read { ctxRead with unary := some .exp }] }] }
 
 #guard (match checkAssign ctxSigs ctxUnaryAssign with | .ok _ => true | .error _ => false)
-#guard rejectedBy (.unsupported (.contextualAssignment 0 #[2]))
+#guard rejectedBy (.unsupported (.contextualAssignment none #[2]))
   (affineOutcome ctxSigs ctxUnaryAssign #[#[ctxTable2]])
 
 -- The `checkAssign` RE-RUN precedes the whole policy: a contextful assignment handed a standalone
@@ -1305,7 +1305,7 @@ def ctxMismatchedSigs : Array TensorSignature :=
           (.affineTable { semanticAssignment := checked, tables := #[#[ctxTable2]] }) with
       | .error e =>
           e == JaxKernelValidationError.unsupported
-            (.invalidSignatureContext 0 (Located.mk [.term 0, .factor 0] (.sourceShapeMismatch #[2] #[4])))
+            (.invalidSignatureContext none (Located.mk [.term 0, .factor 0] (.sourceShapeMismatch #[2] #[4])))
       | .ok _ => false)
 
 /-! #### `contextPos`/`contextShape` consistency is `checkAssign`'s job, never conflated with this
@@ -1691,19 +1691,19 @@ def idStepCandidate (raw : RawEvalPlan) : Option JaxExecutableCandidate :=
 -- only (max-plus) and it is refused as `unsupportedAlgebra`, exactly what `checkJaxAssignSupport`
 -- says of the same assignment.
 #guard match checkScatter idSigs idScatter with
-  | .ok c => (match checkJaxScatterSupport idSigs 0 c with | .ok _ => true | .error _ => false)
+  | .ok c => (match checkJaxScatterSupport idSigs (some 0) c with | .ok _ => true | .error _ => false)
   | .error _ => false
 #guard match checkScatter idSigs { idScatter with compute := { idAssign with algebra := admittedAlgebraMax } } with
-  | .ok c => (match checkJaxScatterSupport idSigs 0 c with
-              | .error (.unsupportedAlgebra 0 _) => true | _ => false)
+  | .ok c => (match checkJaxScatterSupport idSigs (some 0) c with
+              | .error (.unsupportedAlgebra (some 0) _) => true | _ => false)
   | .error _ => false
 -- A scatter's compute half with an inline unary read stays refused: `allowUnary` is the
 -- `affineReference` ASSIGNMENT renderer's opt-in only, and `checkJaxScatterSupport` keeps the default.
 -- Clone `idScatter`, change the compute half to `unaryAssign` (fixture 4); the `.ok c` arm of
 -- `checkScatter` is what keeps this from passing on a checker rejection.
 #guard match checkScatter idSigs { idScatter with compute := unaryAssign } with
-  | .ok c => (match checkJaxScatterSupport idSigs 0 c with
-              | .error (.unaryFactor 0 0 0) => true | _ => false)
+  | .ok c => (match checkJaxScatterSupport idSigs (some 0) c with
+              | .error (.unaryFactor (some 0) 0 0) => true | _ => false)
   | .error _ => false
 
 /-! ### The scatter gate under each `JaxRenderProfile`
@@ -1732,7 +1732,7 @@ def boolSrcScatter (alg : ContractionAlgebra) (flag : Bool) : ScatterPlan :=
 def scatterGate (sigs : Array TensorSignature) (sp : ScatterPlan) (profile : JaxRenderProfile) :
     Option (Except JaxSupportError Unit) :=
   match checkScatter sigs sp with
-  | .ok c => some (checkJaxScatterSupport sigs 0 c profile)
+  | .ok c => some (checkJaxScatterSupport sigs (some 0) c profile)
   | .error _ => none
 
 def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
@@ -1745,9 +1745,9 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
 #guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMin true) .maxPlus)
 #guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMin true) .booleanReach)
 #guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMax true) .realOnly with
-        | some (.error (.unsupportedAlgebra 0 _)) => true | _ => false)
+        | some (.error (.unsupportedAlgebra (some 0) _)) => true | _ => false)
 #guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMin true) .realOnly with
-        | some (.error (.unsupportedAlgebra 0 _)) => true | _ => false)
+        | some (.error (.unsupportedAlgebra (some 0) _)) => true | _ => false)
 -- Real-source tropical scatter (the clones of `idScatter` above): same split, both directions.
 #guard gateAccepts (scatterGate idSigs { idScatter with compute := { idAssign with algebra := admittedAlgebraMax } } .booleanReach)
 #guard gateAccepts (scatterGate idSigs { idScatter with compute := { idAssign with algebra := admittedAlgebraMin } } .booleanReach)
@@ -1756,9 +1756,9 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
 -- by `.booleanReach` only; `.realOnly` and `.maxPlus` refuse the source.
 #guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebra false) .booleanReach)
 #guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebra false) .maxPlus with
-        | some (.error (.sourceDType 0 0 0 .bool)) => true | _ => false)
+        | some (.error (.sourceDType (some 0) 0 0 .bool)) => true | _ => false)
 #guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebra false) .realOnly with
-        | some (.error (.sourceDType 0 0 0 .bool)) => true | _ => false)
+        | some (.error (.sourceDType (some 0) 0 0 .bool)) => true | _ => false)
 -- Accept neighbour: the real scatter is admitted under every profile, as before.
 #guard gateAccepts (scatterGate idSigs idScatter .realOnly)
 #guard gateAccepts (scatterGate idSigs idScatter .maxPlus)
@@ -1766,10 +1766,10 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
 -- STILL REFUSED, under every profile. Unary read (real and tropical statement): `unaryFactor`.
 #guard [JaxRenderProfile.realOnly, .maxPlus, .booleanReach].all fun pf =>
   (match scatterGate idSigs { idScatter with compute := unaryAssign } pf with
-   | some (.error (.unaryFactor 0 0 0)) => true | _ => false)
+   | some (.error (.unaryFactor (some 0) 0 0)) => true | _ => false)
 #guard [JaxRenderProfile.maxPlus, .booleanReach].all fun pf =>
   (match scatterGate boolSrcSigs { idScatter with compute := { unaryAssign with algebra := admittedAlgebraMax } } pf with
-   | some (.error (.unaryFactor 0 0 0)) => true | _ => false)
+   | some (.error (.unaryFactor (some 0) 0 0)) => true | _ => false)
 -- Boolean DESTINATION. The Lean compile path admits it (`BoolDestScatterTest`) and `.booleanReach` renders it
 -- (accepted, and the real-source case refused, in the section "Boolean-destination scatter" at the end of
 -- this file). Without a Boolean-capable profile the destination is still the policy's `destinationDType`
@@ -1777,12 +1777,12 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
 #guard [JaxRenderProfile.realOnly, .maxPlus].all fun pf =>
   (match scatterGate #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .bool } ]
       (boolSrcScatter admittedAlgebraBool false) pf with
-   | some (.error (.destinationDType 0 1 .bool)) => true | _ => false)
+   | some (.error (.destinationDType (some 0) 1 .bool)) => true | _ => false)
 -- A REAL source into a Boolean destination: `destinationDType` under `.realOnly`/`.maxPlus`; under
 -- `.booleanReach` the SOURCE is what the policy refuses (a `realToBool` read stays refused).
 #guard (match scatterGate #[ { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .bool } ]
       { idScatter with compute := { idAssign with algebra := admittedAlgebraBool } } .booleanReach with
-   | some (.error (.sourceDType 0 0 0 .f64)) => true | _ => false)
+   | some (.error (.sourceDType (some 0) 0 0 .f64)) => true | _ => false)
 -- Contextful scatter: the scatter checker refuses it before the gate (`contextProjectionMismatch`), so
 -- the gate's `contextualAssignment` is behind the checker for a scatter.
 #guard (match checkScatter idSigs { idScatter with compute := { idAssign with contextShape := #[2] } } with
@@ -1969,7 +1969,7 @@ def f32DestAssign : AssignPlan :=
 #guard (match checkAssignF32 f32DestSigs f32DestAssign with
   | .error _ => false
   | .ok checked =>
-      match checkJaxAssignSupport f32DestSigs 7 checked with
+      match checkJaxAssignSupport f32DestSigs (some 7) checked with
       | .ok _ => true
       | .error _ => false)
 
@@ -2024,8 +2024,8 @@ def f32BoolDestAssign : AssignPlan :=
 #guard (match checkAssignF32 f32BoolDestSigs f32BoolDestAssign with
   | .error _ => false
   | .ok checked =>
-      match checkJaxAssignSupport f32BoolDestSigs 7 checked with
-      | .error e => e == JaxSupportError.destinationDType 7 2 .bool
+      match checkJaxAssignSupport f32BoolDestSigs (some 7) checked with
+      | .error e => e == JaxSupportError.destinationDType (some 7) 2 .bool
       | .ok _ => false)
 
 -- Tropical binary32 max-plus over the same all-f32 table: refused as the located algebra, so
@@ -2033,8 +2033,8 @@ def f32BoolDestAssign : AssignPlan :=
 #guard (match checkAssignF32 f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Max } with
   | .error _ => false
   | .ok checked =>
-      match checkJaxAssignSupport f32DestSigs 7 checked with
-      | .error e => e == JaxSupportError.unsupportedAlgebra 7 admittedAlgebraF32Max
+      match checkJaxAssignSupport f32DestSigs (some 7) checked with
+      | .error e => e == JaxSupportError.unsupportedAlgebra (some 7) admittedAlgebraF32Max
       | .ok _ => false)
 
 -- A unary read under binary32: refused at its original term/factor locator.
@@ -2043,8 +2043,8 @@ def f32BoolDestAssign : AssignPlan :=
         factors := #[.read { idRead with unary := some .exp }] }] } with
   | .error _ => false
   | .ok checked =>
-      match checkJaxAssignSupport f32DestSigs 7 checked with
-      | .error e => e == JaxSupportError.unaryFactor 7 0 0
+      match checkJaxAssignSupport f32DestSigs (some 7) checked with
+      | .error e => e == JaxSupportError.unaryFactor (some 7) 0 0
       | .ok _ => false)
 
 /-! ### `checkJaxScanSupport` — the scan gate
@@ -2070,8 +2070,8 @@ open LeanNCD.Eval.Plan.ScanTest
 #guard scanVerdict outerSigs linearScan == none
 #guard (match checkScanPlan outerSigs linearScan with
   | .ok c => match c.checkedStep.checkedNodes[0]? with
-    | some (CheckedLocalEvidence.assign a) => (match checkJaxAssignSupport c.raw.stepBlock.tensorSigs 5 a with
-        | .error e => e == .contextualAssignment 5 #[2]
+    | some (CheckedLocalEvidence.assign a) => (match checkJaxAssignSupport c.raw.stepBlock.tensorSigs (some 5) a with
+        | .error e => e == .contextualAssignment (some 5) #[2]
         | .ok _ => false)
     | _ => false
   | .error _ => false)
@@ -2106,7 +2106,7 @@ def tropicalScan : RawScanPlan :=
 -- Refusal 2 (assignment gate, BASE block): the accepted Boolean scan's base assignment writes a
 -- Boolean slot, refused at the outer step index, slot 1 (the base block's own signature table).
 #guard scanChecks outerSigsBool linearScanBool
-#guard scanVerdict outerSigsBool linearScanBool == some (.destinationDType 5 1 .bool)
+#guard scanVerdict outerSigsBool linearScanBool == some (.destinationDType (some 5) 1 .bool)
 
 /-! ### The `.booleanReach` render profile — scan gate (hand-built donors)
 
@@ -2124,9 +2124,9 @@ def scanVerdictP (profile : JaxRenderProfile) (sigs : Array TensorSignature) (ra
 -- statement. The new profile admits the Boolean destinations but refuses that real read (located at
 -- term 0, factor 0 of the step block's assignment); `.realOnly`/`.maxPlus` refuse the base block's
 -- Boolean destination first.
-#guard scanVerdictP .booleanReach outerSigsBool linearScanBool == some (.sourceDType 5 0 0 .f64)
-#guard scanVerdictP .maxPlus outerSigsBool linearScanBool == some (.destinationDType 5 1 .bool)
-#guard scanVerdictP .realOnly outerSigsBool linearScanBool == some (.destinationDType 5 1 .bool)
+#guard scanVerdictP .booleanReach outerSigsBool linearScanBool == some (.sourceDType (some 5) 0 0 .f64)
+#guard scanVerdictP .maxPlus outerSigsBool linearScanBool == some (.destinationDType (some 5) 1 .bool)
+#guard scanVerdictP .realOnly outerSigsBool linearScanBool == some (.destinationDType (some 5) 1 .bool)
 
 -- The tropical half of the superset: `tropicalScan` (`.negInf` state, max-plus step) and its
 -- min-plus twin `minPlusScan` (`.posInf` state, min-plus step) are admitted by `.maxPlus` and
@@ -2168,7 +2168,7 @@ def profVerdict (profile : JaxRenderProfile) (f32 : Bool) (sigs : Array TensorSi
     (a : AssignPlan) : Option JaxSupportError :=
   match (if f32 then checkAssignF32 sigs a else checkAssign sigs a) with
   | .error _ => some (.scanMultiAxis 999)
-  | .ok c => match checkJaxAssignSupport sigs 7 c (profile := profile) with
+  | .ok c => match checkJaxAssignSupport sigs (some 7) c (profile := profile) with
     | .ok _ => none
     | .error e => some e
 
@@ -2181,15 +2181,15 @@ def boolBoolSigs : Array TensorSignature :=
   #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .bool } ]
 #guard profChecks false boolBoolSigs boolDestAssign
 #guard profVerdict .booleanReach false boolBoolSigs boolDestAssign == none
-#guard profVerdict .realOnly false boolBoolSigs boolDestAssign == some (.destinationDType 7 1 .bool)
-#guard profVerdict .maxPlus false boolBoolSigs boolDestAssign == some (.destinationDType 7 1 .bool)
+#guard profVerdict .realOnly false boolBoolSigs boolDestAssign == some (.destinationDType (some 7) 1 .bool)
+#guard profVerdict .maxPlus false boolBoolSigs boolDestAssign == some (.destinationDType (some 7) 1 .bool)
 
 -- Pin 2 (the `Closed` shape: Boolean SOURCE under the real sum-product algebra, real destination).
 -- Donor `idAssign` under `boolSourceSigs`: admitted by the new profile ONLY.
 #guard profChecks false boolSourceSigs idAssign
 #guard profVerdict .booleanReach false boolSourceSigs idAssign == none
-#guard profVerdict .realOnly false boolSourceSigs idAssign == some (.sourceDType 7 0 0 .bool)
-#guard profVerdict .maxPlus false boolSourceSigs idAssign == some (.sourceDType 7 0 0 .bool)
+#guard profVerdict .realOnly false boolSourceSigs idAssign == some (.sourceDType (some 7) 0 0 .bool)
+#guard profVerdict .maxPlus false boolSourceSigs idAssign == some (.sourceDType (some 7) 0 0 .bool)
 
 -- Pin 3 (the `Reach[i,k,h]·Edge[k,j]` shape: two Boolean reads conjoined under the Boolean algebra,
 -- Boolean destination). Donor `boolDestAssign` with its term's factor list doubled.
@@ -2198,7 +2198,7 @@ def boolConjAssign : AssignPlan :=
       factors := #[.read idRead, .read idRead] }] }
 #guard profChecks false boolBoolSigs boolConjAssign
 #guard profVerdict .booleanReach false boolBoolSigs boolConjAssign == none
-#guard profVerdict .realOnly false boolBoolSigs boolConjAssign == some (.destinationDType 7 1 .bool)
+#guard profVerdict .realOnly false boolBoolSigs boolConjAssign == some (.destinationDType (some 7) 1 .bool)
 -- ... and ONE real source among the Boolean factors is refused (located at its own factor 1).
 def boolConjRealSigs : Array TensorSignature :=
   #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .bool }
@@ -2207,7 +2207,7 @@ def boolConjMixedAssign : AssignPlan :=
   { boolConjAssign with terms := #[{ boolConjAssign.terms[0]! with
       factors := #[.read idRead, .read { idRead with sourceSlot := 2 }] }] }
 #guard profChecks false boolConjRealSigs boolConjMixedAssign
-#guard profVerdict .booleanReach false boolConjRealSigs boolConjMixedAssign == some (.sourceDType 7 0 1 .f64)
+#guard profVerdict .booleanReach false boolConjRealSigs boolConjMixedAssign == some (.sourceDType (some 7) 0 1 .f64)
 
 -- Pin 4 (the `realToBool` cast flag stays refused). Donor `boolDestAssign` over the REAL source
 -- `boolDestSigs`, whose read gains `realToBool := true`: the checker admits it (S3b-ii D1) but the
@@ -2217,15 +2217,15 @@ def boolCastAssign : AssignPlan :=
   { boolDestAssign with terms := #[{ boolDestAssign.terms[0]! with
       factors := #[.read { idRead with realToBool := true }] }] }
 #guard profChecks false boolDestSigs boolCastAssign
-#guard profVerdict .booleanReach false boolDestSigs boolCastAssign == some (.sourceDType 7 0 0 .f64)
-#guard profVerdict .realOnly false boolDestSigs boolCastAssign == some (.destinationDType 7 1 .bool)
-#guard profVerdict .maxPlus false boolDestSigs boolCastAssign == some (.destinationDType 7 1 .bool)
+#guard profVerdict .booleanReach false boolDestSigs boolCastAssign == some (.sourceDType (some 7) 0 0 .f64)
+#guard profVerdict .realOnly false boolDestSigs boolCastAssign == some (.destinationDType (some 7) 1 .bool)
+#guard profVerdict .maxPlus false boolDestSigs boolCastAssign == some (.destinationDType (some 7) 1 .bool)
 
 -- Pin 5 (a REAL source in a Boolean statement, no flag): donor `boolDestAssign` over `boolDestSigs`
 -- (Fixture 1). Refused by the new profile at the source; the accept neighbour is pin 1.
 #guard profChecks false boolDestSigs boolDestAssign
-#guard profVerdict .booleanReach false boolDestSigs boolDestAssign == some (.sourceDType 7 0 0 .f64)
-#guard profVerdict .realOnly false boolDestSigs boolDestAssign == some (.destinationDType 7 1 .bool)
+#guard profVerdict .booleanReach false boolDestSigs boolDestAssign == some (.sourceDType (some 7) 0 0 .f64)
+#guard profVerdict .realOnly false boolDestSigs boolDestAssign == some (.destinationDType (some 7) 1 .bool)
 -- A Boolean destination under a non-Boolean algebra never reaches the gate: the checker re-run
 -- refuses it as `invalidSignatureContext`, under every profile.
 #guard !profChecks false boolBoolSigs { boolDestAssign with algebra := admittedAlgebraMax }
@@ -2238,22 +2238,22 @@ def boolCastAssign : AssignPlan :=
 #guard profVerdict .maxPlus false boolSourceSigs { idAssign with algebra := admittedAlgebraMax } == none
 #guard profVerdict .booleanReach false boolSourceSigs { idAssign with algebra := admittedAlgebraMax } == none
 #guard profVerdict .realOnly false boolSourceSigs { idAssign with algebra := admittedAlgebraMax }
-  == some (.unsupportedAlgebra 7 admittedAlgebraMax)
+  == some (.unsupportedAlgebra (some 7) admittedAlgebraMax)
 #guard profVerdict .maxPlus false idSigs { idAssign with algebra := admittedAlgebraMin } == none
 #guard profVerdict .booleanReach false idSigs { idAssign with algebra := admittedAlgebraMin } == none
 #guard profVerdict .realOnly false idSigs { idAssign with algebra := admittedAlgebraMin }
-  == some (.unsupportedAlgebra 7 admittedAlgebraMin)
+  == some (.unsupportedAlgebra (some 7) admittedAlgebraMin)
 #guard profChecks false boolSourceSigs { idAssign with algebra := admittedAlgebraMin }
 #guard profVerdict .maxPlus false boolSourceSigs { idAssign with algebra := admittedAlgebraMin } == none
 #guard profVerdict .booleanReach false boolSourceSigs { idAssign with algebra := admittedAlgebraMin } == none
 #guard profVerdict .realOnly false boolSourceSigs { idAssign with algebra := admittedAlgebraMin }
-  == some (.unsupportedAlgebra 7 admittedAlgebraMin)
+  == some (.unsupportedAlgebra (some 7) admittedAlgebraMin)
 -- Binary32 min-plus: the profile compares against `admittedAlgebraF32Min` (`TropicalDir.algebra .min .float32`),
 -- over a real source here and over a Boolean source in Pin 7 below.
 #guard profChecks true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min }
 #guard profVerdict .maxPlus true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min } == none
 #guard profVerdict .realOnly true f32DestSigs { f32DestAssign with algebra := admittedAlgebraF32Min }
-  == some (.unsupportedAlgebra 7 admittedAlgebraF32Min)
+  == some (.unsupportedAlgebra (some 7) admittedAlgebraF32Min)
 -- A real source under real sum-product keeps being admitted by every profile (the unchanged control).
 #guard profVerdict .realOnly false idSigs idAssign == none
 #guard profVerdict .maxPlus false idSigs idAssign == none
@@ -2268,19 +2268,19 @@ def boolDestSigs32 : Array TensorSignature :=
 def closedAssign32 : AssignPlan := { idAssign with algebra := admittedAlgebraF32 }
 #guard profChecks true boolBoolSigs boolDestAssign
 #guard profVerdict .booleanReach true boolBoolSigs boolDestAssign == none
-#guard profVerdict .realOnly true boolBoolSigs boolDestAssign == some (.destinationDType 7 1 .bool)
-#guard profVerdict .maxPlus true boolBoolSigs boolDestAssign == some (.destinationDType 7 1 .bool)
+#guard profVerdict .realOnly true boolBoolSigs boolDestAssign == some (.destinationDType (some 7) 1 .bool)
+#guard profVerdict .maxPlus true boolBoolSigs boolDestAssign == some (.destinationDType (some 7) 1 .bool)
 #guard profChecks true boolSourceSigs32 closedAssign32
 #guard profVerdict .booleanReach true boolSourceSigs32 closedAssign32 == none
-#guard profVerdict .realOnly true boolSourceSigs32 closedAssign32 == some (.sourceDType 7 0 0 .bool)
-#guard profVerdict .maxPlus true boolSourceSigs32 closedAssign32 == some (.sourceDType 7 0 0 .bool)
+#guard profVerdict .realOnly true boolSourceSigs32 closedAssign32 == some (.sourceDType (some 7) 0 0 .bool)
+#guard profVerdict .maxPlus true boolSourceSigs32 closedAssign32 == some (.sourceDType (some 7) 0 0 .bool)
 -- The same Boolean source read by a binary32 MIN-plus statement is admitted (`boolToTropical`).
 #guard profChecks true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebraF32Min }
 #guard profVerdict .maxPlus true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebraF32Min }
   == none
 -- A binary32 real source in a Boolean statement is refused; an f64 source in the binary32 graph is a
 -- checker-level mismatch (never the gate's), and the binary64 sum-product algebra is not the binary32 one.
-#guard profVerdict .booleanReach true boolDestSigs32 boolDestAssign == some (.sourceDType 7 0 0 .f32)
+#guard profVerdict .booleanReach true boolDestSigs32 boolDestAssign == some (.sourceDType (some 7) 0 0 .f32)
 #guard !profChecks true boolDestSigs boolDestAssign
 #guard profVerdict .booleanReach true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebra }
   == some (.scanMultiAxis 999)
@@ -2304,5 +2304,22 @@ so a Boolean destination reading Boolean sources under the Boolean algebra is AD
 Boolean destination is still refused as `sourceDType` (a `realToBool` read has no JAX form; pinned above). -/
 
 #guard gateAccepts (scatterGate boolBoolSigs (boolSrcScatter admittedAlgebraBool false) .booleanReach)
+
+/-! ### Location contract: the same refusal through both doors
+
+One candidate (`boolDestAssign` under `boolDestSigs`, refused for its Boolean destination) is judged twice. The
+standalone door `validateAndConstructKernel` sees a candidate with no graph, so its refusal names no node
+(`none`); the plan-level gate `checkJaxAssignSupport` is handed the real step index and its refusal carries
+exactly that index (3: neither 0 nor the 7 used elsewhere, so a substituted constant or a defaulted 0 fails). -/
+
+#guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
+  (affineOutcome boolDestSigs boolDestAssign #[#[idTable3]])
+
+#guard (match checkAssign boolDestSigs boolDestAssign with
+  | .error _ => false
+  | .ok checked =>
+      match checkJaxAssignSupport boolDestSigs (some 3) checked with
+      | .error e => e == JaxSupportError.destinationDType (some 3) 1 .bool
+      | .ok _ => false)
 
 end LeanNCD.Eval.Plan.ExecutableTest
