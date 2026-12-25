@@ -4,8 +4,8 @@ import LeanNCD.Eval.Plan.RawStep
 # Wave C raw evaluation-plan graph (C3)
 
 `RawEvalPlan` is the public, unchecked graph record accepted from a compiler or codec: the
-positional signature table, the ordered set of input slots, an ordered sequence of local
-operations, and the numeric convention. No graph scheduling logic lives here — this module owns
+positional signature table, the ordered set of input slots, and an ordered sequence of plan
+steps (local operations and scans). No graph scheduling logic lives here — this module owns
 only the open presentation; `checkPlan` (`EvalPlan.lean`) is what turns a `RawEvalPlan` into evidence
 that its wiring is sound.
 -/
