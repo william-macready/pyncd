@@ -331,4 +331,29 @@ def baseCaptureForwardReadPlan : RawEvalPlan := { outerPlan with inputSlots := #
 
 #guard errOf (checkPlan baseCaptureForwardReadPlan) == some (Located.mk [.node 0] (.plan (.forwardRead 0)))
 
+/-! ## An out-of-range external capture is refused by the graph before the scan checker runs
+
+`embedPlan`'s scan (node 2, after two assignments) with its base capture sourced from outer slot 99,
+past the 5-slot table. The graph's own read check (`checkReadSites` over the scan's external
+captures) runs before the scan check, so `checkPlan` reports `StepCause.plan (slotOutOfRange 99 5)`
+at `[node 2]`; the same plan through `checkScanPlan` reaches `captureExternalSlotOutOfRange` at
+`[block true]`. The neighbours: the in-range capture is accepted, and an in-range capture of the
+wrong signature passes the graph's read check and is refused by the scan checker
+(`StepCause.scan`), so the verdict above is the graph's and not the scan's. -/
+def outOfRangeCaptureScan : RawScanPlan :=
+  { linearScan with baseCaptures := #[{ baseCaptureS0 with source := .external 99 }] }
+
+#guard errOf (checkPlan (embedPlan outOfRangeCaptureScan))
+  == some (Located.mk [.node 2] (.plan (.slotOutOfRange 99 5)))
+
+#guard errOf (checkScanPlan embedSigs outOfRangeCaptureScan)
+  == some (Located.mk [Loc.block true] (.captureExternalSlotOutOfRange 0 99 5))
+
+#guard isOk (checkPlan (embedPlan linearScan))
+
+#guard errOf (checkPlan (embedPlan
+    { linearScan with baseCaptures := #[{ baseCaptureS0 with source := .external 1 }] }))
+  == some (Located.mk [.node 2, .block true] (.scan (.captureSignatureMismatch 0
+      { shape := #[3], dtype := .f64 } { shape := #[], dtype := .f64 })))
+
 end LeanNCD.Eval.Plan.EvalPlanTest
