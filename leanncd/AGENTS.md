@@ -126,7 +126,7 @@ Proof gaps belong to nondefault libraries; use the generated sorry ledger, not n
 | Routed payload audit (historical snapshot) | `../papers/semantic_payload_audit.md` |
 | Source compilation / checked execution / reference | `LeanNCD/DSL/Compile.lean`; `LeanNCD/Eval/Plan/Compile.lean` (`prepareEvalPlan`), `LeanNCD/Eval/Plan/Adapter.lean`; `LeanNCD/Eval/Entry.lean` |
 | Shared test fixtures | `test/Common/` (`Axes.ax`, `Tensors.tensorOf/negInf/pinf`, `Except.isOk/errOf`); `import Common.X`, `open TestCommon`; differently typed/single-use helpers stay local |
-| Full gate (all libraries, quarantine boundaries/targets, drivers, coverage, live manifests (anchors and free-text expects), hygiene, sorry ledger, sort fence) | `bash leanncd/scripts/full-build.sh <leanncd-dir>` |
+| Full gate (all libraries, quarantine boundaries/targets, drivers, coverage, live manifests (anchors and free-text expects), hygiene, sorry ledger, sort and construction fences) | `bash leanncd/scripts/full-build.sh <leanncd-dir>` |
 | Semantics specification and independent oracle (nondefault) | `bash leanncd/scripts/lake-build.sh <leanncd-dir> SemanticsSpec SemanticsSpecTests`; both full/fast gates run them |
 | Coverage / hygiene / sorry census | `python3 -I leanncd/scripts/check-build-coverage.py <leanncd-dir>`; `python3 -I leanncd/scripts/check-hygiene.py <leanncd-dir>`; `python3 -I leanncd/scripts/check-sorry-ledger.py <leanncd-dir>` |
 | Golden identity / deliberate behaviour change | `bash leanncd/golden/golden.sh check`; `capture` only for a marked intentional change |

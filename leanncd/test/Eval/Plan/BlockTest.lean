@@ -378,8 +378,8 @@ Pins that `checkPlanBlock` is the only way to obtain a `CheckedPlanBlock`, match
 `private mk ::`, so anonymous-constructor notation (`⟨...⟩`) cannot be used to smuggle an
 unchecked `RawPlanBlock` past `checkPlanBlock` from outside `LeanNCD.Eval.Plan`.
 
-As in `CheckedPrivacyTest.lean`, the negative half of this check is NOT an automated `#guard` — it
-is a documented manual verification. The line below is deliberately commented out; it must never be
+As in `CheckedPrivacyTest.lean`, the negative half is automated: the construction fence
+(`scripts/check-sort-fence.py`) requires this refusal. The line below stays commented out; it must never be
 uncommented in committed code, because it must NOT compile:
 
 ```

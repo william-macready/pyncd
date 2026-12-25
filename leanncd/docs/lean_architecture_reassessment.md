@@ -247,6 +247,13 @@ The repository now has a working counterexample to the old claim that there is n
 [check-sort-fence.py](../scripts/check-sort-fence.py#L1) executes negative snippets against the real type,
 requires the intended refusal, and includes positive controls.
 
+**Status (2026-12-25): done.** `check-sort-fence.py` has a second probe group. Each of the 14
+`private mk ::` structures (the checked plans, `PreparedPlan`, the JAX kernel/executable,
+`CheckedScheduledProgram`, `PhysicalRouteProgram`) must refuse a structure update with a "private"
+error beside an identity neighbour, and a new `private mk ::` structure that is not probed fails the
+script. Making each of the 14 constructors public flipped its probe to FAIL. The comments in
+the four test files now point at the fence; the commented-out lines stay commented out.
+
 Extend that existing mechanism to the checked construction boundaries, including PreparedPlan. Do not create
 a second framework. Require a deliberate removal of each privacy restriction to fail the corresponding probe.
 For the raw-only evidence records this guards against an actual unchecked-construction door; for records also
