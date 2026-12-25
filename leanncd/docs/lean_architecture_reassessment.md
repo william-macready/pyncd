@@ -222,6 +222,11 @@ Do not call that documented dtype convention an undiscovered precision bug. It i
 contract, and one that is unsuitable if exported plans are to be dependable reusable executables.
 Likewise, accepting unrelated extra *named* inputs may be intentional; positional truncation is a separate issue.
 
+**Status (2026-12-25): the arity half is done.** `run_plan_positional` now refuses a wrong input count
+before binding, and `evalplan_affine_smoke.py` pins missing and extra inputs on a graph plan and on a
+zero-node plan. The signature and carrier contract is parked, with its trigger, in
+[`refactor_program.md`](refactor_program.md#7-parked-register-not-part-of-the-stages-until-the-owner-says-so).
+
 **Smallest next step:** pin positional arity failure, including zero-step plans, and validate before binding.
 Then decide whether exported plans are checked specializations or caller-parametric programs.
 For checked specializations, retain an explicit input signature and carrier contract in the export and enforce it

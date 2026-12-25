@@ -748,8 +748,13 @@ def run_plan_positional(
 ) -> list[jax.Array]:
     """Execute a positional `CheckedEvalPlan` over positional inputs (in `input_slots` order),
     returning the full positional slot store after every node has run in checked graph order.
-    `scatter_mode` selects the scatter fold only: `"ordered"` (default, bit-exact) or `"fast"`."""
+    `scatter_mode` selects the scatter fold only: `"ordered"` (default, bit-exact) or `"fast"`.
+    The input count must equal `len(plan["input_slots"])`: a missing input would leave its slot
+    `None` and an extra one would be dropped, so either is refused before any binding."""
     _require_scatter_mode(scatter_mode)
+    if len(inputs) != len(plan["input_slots"]):
+        raise ValueError(
+            f"positional plan takes {len(plan['input_slots'])} inputs, got {len(inputs)}")
     num_slots = plan["num_slots"]
     store: list[Any] = [None] * num_slots
     _require_dtype(dtype, inputs)
