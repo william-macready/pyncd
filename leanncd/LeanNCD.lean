@@ -48,9 +48,9 @@ compare, and embed them at elaboration time.
   DSL/Syntax, DSL/Elab             grammar, and value-returning elaborators (`tlprog!{…}`)
   DSL/Target                       the `*P` PRESENTATION types (`AxisP`/`StMatP`/`BrBaseP`/
                                    `ThreadedComposed`) — computable mirrors of the math tower
-  DSL/Pipeline/*, DSL/Compile      `TLProgram.compile`: seven transformation phases (+ two
-                                   validation passes, `checkReadRanks`/`checkDtypes`) threaded
-                                   in `FreshM`, taking source → `ThreadedComposed`
+  DSL/Pipeline/*, DSL/Compile      `TLProgram.compile`: the phases named in `DSL/Compile.lean`
+                                   (`toChecked`, `toFinalized`, `toScan`, `schedule`, `route`)
+                                   threaded in `FreshM`, taking source → `ThreadedComposed`
   Eval/*                           a `Float` reference interpreter (`TLProgram.eval` →
                                     `Except EvalFailure EvalReport`); `Eval/Plan/*` adds a checked,
                                     positional plan IR with its own source compiler and Dense
@@ -87,7 +87,7 @@ The same conceptual object has three representations, one per concern. They shar
 
   tlprog!{ … }                              -- surface syntax (§12.1)
     ── parse (DSL/Elab) ──▶  TLProgram      -- typed AST
-    ── compile (8 phases) ─▶  ThreadedComposed   -- the routed presentation DAG (the artifact)
+    ── compile (Compile.lean) ▶  ThreadedComposed   -- the routed presentation DAG (the artifact)
          ├─ realize ─────────────▶ BrMorph        -- math tower; §8 agreement   [body deferred]
          ├─ fromThreadedComposed ─▶ SBrInstance ─▶ CSV   -- Python interop       [extraction deferred]
          └─ TLProgram.eval ──────▶ EvalReport / EvalFailure  -- Float outcome + warnings

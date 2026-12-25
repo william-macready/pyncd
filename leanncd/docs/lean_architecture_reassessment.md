@@ -319,6 +319,10 @@ It checks live mutation anchors and locations, not current mutant kills.
 Golden preservation is a separate command, not part of that script.
 These distinctions are acknowledged in records, but "ALL GREEN" can still be interpreted too broadly.
 
+**Status (2026-12-25): done.** `full-build.sh` ends every run with a scope block (native build and static
+checks only; golden, JAX execution and mutant kills are named as not covered, and whether the lean drivers ran),
+and `golden/README.md` states that `plan32` is structure while values run through the binary64 path.
+
 The parked register already notes the missing JAX environment. The additional architectural recommendation is
 to make the distinction durable: report native-build, emitted-byte, and target-execution results separately.
 When the target runtime is touched, require a small numerical target gate covering both precisions and the
