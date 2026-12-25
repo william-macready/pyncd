@@ -45,8 +45,10 @@ after changing test imports. Anchor validation is not proof of a kill: upstream 
 Located Lean `expect` source lines and columns are pinned in `scripts/live-expects.json`.
 After reviewing re-anchors and rerunning affected mutants, refresh with
 `python3 leanncd/scripts/check-live-manifests.py --update-expects`. Identical lines still need runtime checks.
-Every other (free-text) Lean `expect` must occur whole in a tracked `.lean` or be listed with a class
-(`diagnostic`/`rendered`) and reason in `scripts/live-expect-text.allow`; a dead allow entry fails.
+Every other (free-text) Lean `expect` must occur whole in a tracked `.lean` under `leanncd/test`, `LeanNCD`,
+`jax_emit` or `experiments` (>= 12 characters, <= 20 occurrences) or be listed with a class
+(`diagnostic`/`rendered`/`token`) and reason in `scripts/live-expect-text.allow`; a `token` (short or common
+string) must occur in a `.lean` its reason names; a dead allow entry fails.
 Keep test modules independent; run mutation shells in the main session (subagent permissions can be stale).
 Law mutants use `laws-mutants.py`, not `mutation-manifest.sh`; update a law when its contract changes.
 `python3 leanncd/scripts/buffer-fixture-probes.py <leanncd-dir> <evidence-dir>` checks isolated copied fixtures/consumers,
@@ -124,11 +126,11 @@ Proof gaps belong to nondefault libraries; use the generated sorry ledger, not n
 | Routed payload audit (historical snapshot) | `../papers/semantic_payload_audit.md` |
 | Source compilation / checked execution / reference | `LeanNCD/DSL/Compile.lean`; `LeanNCD/Eval/Plan/Compile.lean` (`prepareEvalPlan`), `LeanNCD/Eval/Plan/Adapter.lean`; `LeanNCD/Eval/Entry.lean` |
 | Shared test fixtures | `test/Common/` (`Axes.ax`, `Tensors.tensorOf/negInf/pinf`, `Except.isOk/errOf`); `import Common.X`, `open TestCommon`; differently typed/single-use helpers stay local |
-| Full gate (all libraries, quarantine boundaries/targets, drivers, coverage, live anchors, hygiene, sorry ledger, sort fence) | `bash leanncd/scripts/full-build.sh <leanncd-dir>` |
+| Full gate (all libraries, quarantine boundaries/targets, drivers, coverage, live manifests (anchors and free-text expects), hygiene, sorry ledger, sort fence) | `bash leanncd/scripts/full-build.sh <leanncd-dir>` |
 | Semantics specification and independent oracle (nondefault) | `bash leanncd/scripts/lake-build.sh <leanncd-dir> SemanticsSpec SemanticsSpecTests`; both full/fast gates run them |
 | Coverage / hygiene / sorry census | `python3 -I leanncd/scripts/check-build-coverage.py <leanncd-dir>`; `python3 -I leanncd/scripts/check-hygiene.py <leanncd-dir>`; `python3 -I leanncd/scripts/check-sorry-ledger.py <leanncd-dir>` |
 | Golden identity / deliberate behaviour change | `bash leanncd/golden/golden.sh check`; `capture` only for a marked intentional change |
-| Live anchors (run from repo root) / law mutants | `python3 leanncd/scripts/check-live-manifests.py`; `python3 -I leanncd/scripts/laws-mutants.py` |
+| Live manifests: anchors, pins and free-text expects (run from repo root) / law mutants | `python3 leanncd/scripts/check-live-manifests.py`; `python3 -I leanncd/scripts/laws-mutants.py` |
 | Driver runtime rejections (not caught by Lake) | `bash leanncd/jax_emit/check-lean-drivers.sh` |
 | Contracts / history | child nodes; `docs/superpowers/plans/`, `docs/superpowers/specs/`, `../papers/` records |
 

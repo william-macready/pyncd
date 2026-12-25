@@ -114,8 +114,8 @@ killed). *Check:* review; the Direct-path recipe in `slice-plan` section 0.
 captured deliberately, with the changed hashes named in the commit. *Check:* `golden/golden.sh`.
 
 **E3. A green `Tests` build is not proof.** The first green run has hidden a pinned-semantics regression. Run golden and the law mutants (`laws-mutants.py`, 11/11) before saying a refactor is behaviour-preserving, and run
-`check-live-manifests.py` when an anchor line moved. A free-text mutant `expect` must occur whole in a tracked `.lean` or be listed in `scripts/live-expect-text.allow` (class `diagnostic` or
-`rendered`, with a reason); a quoted test expression once went stale unseen (GC14: its `expect` quoted a rewritten test expression until the mutant was next run). *Check:* `full-build.sh`, `golden.sh`, `check-live-manifests.py`, `laws-mutants.py`.
+`check-live-manifests.py` when an anchor line moved. A free-text mutant `expect` must occur whole in a tracked `.lean` under `test/`, `LeanNCD/`, `jax_emit/` or `experiments/` (at least 12 characters, at most 20 occurrences there) or be listed in
+`scripts/live-expect-text.allow` (class `diagnostic`, `rendered` or `token`, with a reason; a `token` is a short or common string whose reason names the `.lean` file it occurs in); a quoted test expression once went stale unseen (GC14: its `expect` quoted a rewritten test expression until the mutant was next run). *Check:* `full-build.sh`, `golden.sh`, `check-live-manifests.py`, `laws-mutants.py`.
 
 **E4. Measure the premise before building on it.** State what the change assumes, then grep or run it. Several Stage D slices (D1, D3, D4, D6) recorded a corrected premise when it was measured; "looks orthogonal" is
 dangerous. *Check:* convention; the plan records "premise corrected" when it happens.

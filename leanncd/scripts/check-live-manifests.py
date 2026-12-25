@@ -6,13 +6,18 @@ Python manifests (`*_python.json`, run by jax_emit/mutation_python_manifest.py, 
 check mode): the same file/`old`-exactly-once test, done here. Lean manifests' located `expect` strings
 (`File.lean:LINE:COL`, with or without `: Kind`) are checked against source-line pins, including
 nonzero columns. Every other (free-text) Lean-manifest `expect` string must occur whole, as an exact
-substring, in a git-tracked `.lean` file under leanncd/, or be listed in `live-expect-text.allow`
+substring, in a git-tracked `.lean` file under leanncd/test, leanncd/LeanNCD, leanncd/jax_emit or
+leanncd/experiments (not spikes or golden), and must be at least 12 characters long and occur at most
+20 times there; otherwise it must be listed in `live-expect-text.allow`
 (manifest | entry id | string | class | reason) with class `diagnostic` (text emitted by Lean or a
-test harness) or `rendered` (a pretty-printed or interpolated form of source that exists only in
-pieces). An allow entry that matches no manifest entry string is a failure. Measured motivation: an
-`expect` that quoted a test expression went stale when the test was rewritten and nothing noticed
-until the mutant was next run. Python manifests' `expect` strings are not examined. History manifests
-(every other `papers/**/*mutations*.json`) are not examined. Exit 1 on any failure.
+test harness), `rendered` (a pretty-printed or interpolated form of source that exists only in
+pieces) or `token` (a short or common string that is vacuous to search for: its reason must name the
+tracked `.lean` file(s) it comes from, and the string must occur in one of them). An allow entry that
+matches no manifest entry string is a failure. Measured motivation: an `expect` that quoted a test
+expression went stale when the test was rewritten and nothing noticed until the mutant was next run.
+Python manifests' `expect` strings are not examined. History manifests (every other
+`papers/**/*mutations*.json`) are not examined. Exit 1 when a manifest, pin or allow entry fails;
+exit 2 when the registry, the pins file or the allow file is missing or malformed.
 
 Usage: check-live-manifests.py [--update-expects] [repo-root]
 Refresh pins only after reviewing changed locators and rerunning affected mutants.
@@ -45,10 +50,31 @@ def check_python(repo: Path, manifest: Path) -> list[str]:
 LOCATED = re.compile(r"([A-Za-z0-9_./]+\.lean):(\d+):(\d+)(?:: (\S+))?")
 PINS = "leanncd/scripts/live-expects.json"
 ALLOW = "leanncd/scripts/live-expect-text.allow"
-ALLOW_CLASSES = ("diagnostic", "rendered")
+ALLOW_CLASSES = ("diagnostic", "rendered", "token")
+# Free-text expects are searched for in these tracked sources only (not spikes or golden); a string
+# shorter than MIN_TEXT or occurring more than MAX_HITS times there anchors nothing and must be a `token`.
+SEARCHED = ("leanncd/test/", "leanncd/LeanNCD/", "leanncd/jax_emit/", "leanncd/experiments/")
+MIN_TEXT = 12
+MAX_HITS = 20
+LEAN_FILE = re.compile(r"[A-Za-z0-9_./]+\.lean")
 
-# (manifest basename, entry id, string) -> class
-Allow = dict[tuple[str, str, str], str]
+# (manifest basename, entry id, string) -> (class, reason)
+Allow = dict[tuple[str, str, str], tuple[str, str]]
+
+
+class Sources:
+    """The tracked `.lean` files: all of them for locators, the SEARCHED ones (text read once) for free text."""
+
+    def __init__(self, repo: Path, tracked: list[str]):
+        self.repo = repo
+        self.tracked = tracked
+        self.text = {t: (repo / t).read_text() for t in tracked if t.startswith(SEARCHED)}
+        self.blob = "\n".join(self.text.values())
+
+    def named(self, reason: str) -> list[str]:
+        """Searched files that a reason names (`Dir/File.lean` or `File.lean`)."""
+        names = LEAN_FILE.findall(reason)
+        return [t for t in self.text if any(t == n or t.endswith("/" + n) for n in names)]
 
 
 def load_allow(repo: Path) -> Allow | str:
@@ -68,11 +94,11 @@ def load_allow(repo: Path) -> Allow | str:
         key = (fields[0], fields[1], fields[2])
         if key in allow:
             return f"{ALLOW}:{n}: duplicate entry for {key}"
-        allow[key] = fields[3]
+        allow[key] = (fields[3], fields[4])
     return allow
 
 
-def check_expects(repo: Path, manifest: Path, pins: dict[str, str] | None,
+def check_expects(src: Sources, manifest: Path, pins: dict[str, str] | None,
                   observed: dict[str, str], allow: Allow | None = None,
                   used: set[tuple[str, str, str]] | None = None) -> list[str]:
     """Validate locations and pin their original lines, not merely command-shaped neighbours.
@@ -80,14 +106,11 @@ def check_expects(repo: Path, manifest: Path, pins: dict[str, str] | None,
     Columns count Unicode characters, with end-of-line positions permitted. Pins are scoped by
     entry label and locator; a new locator requires explicit refresh. Identical source lines,
     prose expectations and line movement caused by the mutation itself still require mutant runs.
-    An `expect` string with no locator must be listed in `allow` or occur whole in a tracked `.lean`;
+    An `expect` string with no locator must be listed in `allow` or occur whole in a searched `.lean`
+    (and be neither too short nor too common); a `token` entry must occur in a `.lean` its reason names.
     `used` collects the allow entries that matched, so the caller can reject dead ones.
     """
-    ls = subprocess.run(["git", "-C", str(repo), "ls-files", "leanncd/*.lean"], capture_output=True, text=True)
-    if ls.returncode != 0:
-        return [f"cannot list tracked sources: {ls.stderr.strip()}"]
-    tracked = ls.stdout.split()
-    sources: list[str] = []  # tracked text, read on the first free-text string only
+    repo, tracked = src.repo, src.tracked
     errs = []
     for i, e in enumerate(json.loads(manifest.read_text())):
         for x in e.get("expect", []):
@@ -96,11 +119,17 @@ def check_expects(repo: Path, manifest: Path, pins: dict[str, str] | None,
                 if allow is not None and key in allow:
                     if used is not None:
                         used.add(key)
-                    continue
-                if not sources:
-                    sources.append("\n".join((repo / t).read_text() for t in tracked))
-                if x not in sources[0]:
-                    errs.append(f"entry {i} ({e['label']}): free-text expect {x!r} occurs in no tracked "
+                    cls, reason = allow[key]
+                    if cls == "token" and not any(x in src.text[t] for t in src.named(reason)):
+                        errs.append(f"entry {i} ({e['label']}): free-text expect {x!r} (class token) occurs in "
+                                    f"no searched .lean named in its {ALLOW} reason")
+                elif len(x) < MIN_TEXT or src.blob.count(x) > MAX_HITS:
+                    errs.append(f"entry {i} ({e['label']}): free-text expect {x!r} is shorter than {MIN_TEXT} "
+                                f"characters or occurs more than {MAX_HITS} times, so finding it anchors nothing; "
+                                f"quote more text, pin a File:L:C location, or allow-list it in {ALLOW} as "
+                                "`token` with a reason naming the .lean file it comes from")
+                elif x not in src.blob:
+                    errs.append(f"entry {i} ({e['label']}): free-text expect {x!r} occurs in no searched "
                                 f".lean and is not in {ALLOW}; quote text that exists, pin a File:L:C "
                                 "location, or allow-list it with a reason")
             for f, line, col, kind in LOCATED.findall(x):
@@ -168,6 +197,11 @@ def main() -> int:
     if isinstance(allow, str):
         print(allow, file=sys.stderr)
         return 2
+    ls = subprocess.run(["git", "-C", str(repo), "ls-files", "leanncd/*.lean"], capture_output=True, text=True)
+    if ls.returncode != 0:
+        print(f"cannot list tracked sources: {ls.stderr.strip()}", file=sys.stderr)
+        return 2
+    src = Sources(repo, ls.stdout.split())
     used: set[tuple[str, str, str]] = set()
     observed: dict[str, dict[str, str]] = {}
     failures = 0
@@ -189,7 +223,7 @@ def main() -> int:
                                capture_output=True, text=True)
             errs = [] if r.returncode == 0 else (r.stdout + r.stderr).strip().splitlines()
             observed[path] = {}
-            errs += check_expects(repo, m, None if args.update_expects else pins.get(path, {}),
+            errs += check_expects(src, m, None if args.update_expects else pins.get(path, {}),
                                   observed[path], allow, used)
         if m.is_file():
             for e in errs:

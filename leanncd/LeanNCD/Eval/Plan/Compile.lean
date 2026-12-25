@@ -1408,7 +1408,7 @@ private def assembleScan (outerSigs : Array TensorSignature) (slotOf : HashMap S
   -- Guarded causality, over the plan just assembled: the checker's own loop
   -- (`stepCausalityViolation`), run here only to attach SOURCE locators. It reports the offending
   -- BLOCK step; each recurrence statement emits exactly one `.assign`/`.scatter`, so the
-  -- recurrence index is the number of such steps before it; a `si` outside `states` is left to `checkPlan`.
+  -- recurrence index is the number of such steps before it; a `si` outside `states` is left to `checkPlan` (`checkCaptures` refuses it first, `captureStateIndexOutOfRange`; `causalityFailure` is the backstop).
   if let some (si, ai, ti, fi) := stepCausalityViolation raw then
     let ri := (stepSteps.extract 0 ai).foldl (fun n s => match s with
       | .assign _ | .scatter _ => n + 1

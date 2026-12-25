@@ -495,6 +495,9 @@ with tempfile.TemporaryDirectory(prefix="live-expects-selftest-") as tmp:
     source = repo / "leanncd/Pin.lean"
     original = "#guard true\n#guard false\nexample (n : Nat) : n ∈ [n] := by simp\n"
     source.write_text(original)
+    searched = repo / "leanncd/test/Quoted.lean"  # free-text expects are searched under leanncd/test, not leanncd/
+    searched.parent.mkdir()
+    searched.write_text("-- nothing quoted\n")
     located = repo / "papers/live_mutations.json"
     column = original.splitlines()[2].index("by")
     entry = dict(label="pin", file="Pin.lean", old="#guard true", new="#guard false",
@@ -560,11 +563,54 @@ with tempfile.TemporaryDirectory(prefix="live-expects-selftest-") as tmp:
     live_check("an allow entry with an unknown class is refused", 2, "class in")
     allow_file.write_text(allow_line.replace("selftest reason", ""))
     live_check("an allow entry without a reason is refused", 2, "expected `manifest")
-    allow_file.write_text("# empty free-text allow-list\n")
+    empty_allow = "# empty free-text allow-list\n"
+    allow_file.write_text(empty_allow)
     source.write_text(original + f"-- {quoted}\n")
-    live_check("the same text present in a tracked .lean passes", 0, "1 green, 0 failing")
-    source.write_text(original + f"-- {quoted.replace('algebra', 'other')}\n")
-    live_check("a near-miss of the quoted text in a tracked .lean still fails", 1, "free-text expect")
+    live_check("the same text only in a tracked .lean outside the searched directories fails", 1,
+               "free-text expect")
+    source.write_text(original)
+    searched.write_text(f"-- {quoted}\n")
+    live_check("the same text present in a searched .lean passes", 0, "1 green, 0 failing")
+    searched.write_text(f"-- {quoted.replace('algebra', 'other')}\n")
+    live_check("a near-miss of the quoted text in a searched .lean still fails", 1, "free-text expect")
+    searched.write_text("-- nothing quoted\n")
+
+    # An allow entry is keyed by manifest, entry id and exact string; a malformed allow file is a usage error.
+    allow_file.write_text(allow_line)
+    live_check("the allow entry keyed to this manifest, entry and string exempts", 0, "1 green, 0 failing")
+    allow_file.write_text(allow_line.replace("| pin |", "| other |"))
+    live_check("an allow entry under another entry id does not exempt", 1, "free-text expect")
+    allow_file.write_text(allow_line.replace("live_mutations.json", "other_mutations.json"))
+    live_check("an allow entry under another manifest does not exempt", 1, "free-text expect")
+    allow_file.write_text(allow_line + allow_line)
+    live_check("a duplicate allow entry is refused", 2, "duplicate entry")
+    allow_file.unlink()
+    live_check("a missing allow file is refused", 2, "live-expect-text.allow")
+
+    # A short or common string anchors nothing by search: it needs a `token` entry naming its source file.
+    short = "[2, 3]"
+    located.write_text(json.dumps([{**entry, "expect": [*entry["expect"], short]}]))
+    allow_file.write_text(empty_allow)
+    searched.write_text(f"-- {short}\n")
+    live_check("a short string present in a searched .lean fails without a token entry", 1,
+               "shorter than 12 characters")
+    token_line = f"live_mutations.json | pin | {short} | token | the case in Quoted.lean\n"
+    allow_file.write_text(token_line)
+    live_check("the same string as a token naming the .lean it occurs in passes", 0, "1 green, 0 failing")
+    searched.write_text("-- nothing quoted\n")
+    live_check("a token absent from the .lean its reason names fails", 1, "class token")
+    allow_file.write_text(token_line.replace("Quoted.lean", "the test"))
+    searched.write_text(f"-- {short}\n")
+    live_check("a token whose reason names no .lean file fails", 1, "class token")
+    long_common = "a-string-of-some-length"
+    located.write_text(json.dumps([{**entry, "expect": [*entry["expect"], long_common]}]))
+    allow_file.write_text(empty_allow)
+    searched.write_text(f"-- {long_common}\n" * 20)
+    live_check("a long string occurring 20 times passes", 0, "1 green, 0 failing")
+    searched.write_text(f"-- {long_common}\n" * 21)
+    live_check("the same string occurring 21 times fails as common", 1, "occurs more than 20 times")
+    searched.write_text("-- nothing quoted\n")
+    located.write_text(json.dumps([entry]))
     source.write_text(original)
 
 print(f"mutation-manifest selftest: {checks} checks passed")
