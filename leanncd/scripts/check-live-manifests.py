@@ -5,8 +5,14 @@ Lean manifests: `mutation-manifest.sh --check` (schema, files, every `old` occur
 Python manifests (`*_python.json`, run by jax_emit/mutation_python_manifest.py, which has no
 check mode): the same file/`old`-exactly-once test, done here. Lean manifests' located `expect` strings
 (`File.lean:LINE:COL`, with or without `: Kind`) are checked against source-line pins, including
-nonzero columns. History manifests (every other
-`papers/**/*mutations*.json`) are not examined. Exit 1 on any failure.
+nonzero columns. Every other (free-text) Lean-manifest `expect` string must occur whole, as an exact
+substring, in a git-tracked `.lean` file under leanncd/, or be listed in `live-expect-text.allow`
+(manifest | entry id | string | class | reason) with class `diagnostic` (text emitted by Lean or a
+test harness) or `rendered` (a pretty-printed or interpolated form of source that exists only in
+pieces). An allow entry that matches no manifest entry string is a failure. Measured motivation: an
+`expect` that quoted a test expression went stale when the test was rewritten and nothing noticed
+until the mutant was next run. Python manifests' `expect` strings are not examined. History manifests
+(every other `papers/**/*mutations*.json`) are not examined. Exit 1 on any failure.
 
 Usage: check-live-manifests.py [--update-expects] [repo-root]
 Refresh pins only after reviewing changed locators and rerunning affected mutants.
@@ -38,23 +44,65 @@ def check_python(repo: Path, manifest: Path) -> list[str]:
 
 LOCATED = re.compile(r"([A-Za-z0-9_./]+\.lean):(\d+):(\d+)(?:: (\S+))?")
 PINS = "leanncd/scripts/live-expects.json"
+ALLOW = "leanncd/scripts/live-expect-text.allow"
+ALLOW_CLASSES = ("diagnostic", "rendered")
+
+# (manifest basename, entry id, string) -> class
+Allow = dict[tuple[str, str, str], str]
+
+
+def load_allow(repo: Path) -> Allow | str:
+    """Parse the free-text allow-list; return an error message when it is unreadable or malformed."""
+    try:
+        lines = (repo / ALLOW).read_text().splitlines()
+    except (OSError, UnicodeError) as error:
+        return f"{ALLOW}: {error}"
+    allow: Allow = {}
+    for n, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split(" | ", 4)
+        if len(fields) != 5 or not all(fields) or fields[3] not in ALLOW_CLASSES:
+            return (f"{ALLOW}:{n}: expected `manifest | entry id | string | class | reason` "
+                    f"with class in {ALLOW_CLASSES}")
+        key = (fields[0], fields[1], fields[2])
+        if key in allow:
+            return f"{ALLOW}:{n}: duplicate entry for {key}"
+        allow[key] = fields[3]
+    return allow
 
 
 def check_expects(repo: Path, manifest: Path, pins: dict[str, str] | None,
-                  observed: dict[str, str]) -> list[str]:
+                  observed: dict[str, str], allow: Allow | None = None,
+                  used: set[tuple[str, str, str]] | None = None) -> list[str]:
     """Validate locations and pin their original lines, not merely command-shaped neighbours.
 
     Columns count Unicode characters, with end-of-line positions permitted. Pins are scoped by
     entry label and locator; a new locator requires explicit refresh. Identical source lines,
     prose expectations and line movement caused by the mutation itself still require mutant runs.
+    An `expect` string with no locator must be listed in `allow` or occur whole in a tracked `.lean`;
+    `used` collects the allow entries that matched, so the caller can reject dead ones.
     """
     ls = subprocess.run(["git", "-C", str(repo), "ls-files", "leanncd/*.lean"], capture_output=True, text=True)
     if ls.returncode != 0:
         return [f"cannot list tracked sources: {ls.stderr.strip()}"]
     tracked = ls.stdout.split()
+    sources: list[str] = []  # tracked text, read on the first free-text string only
     errs = []
     for i, e in enumerate(json.loads(manifest.read_text())):
         for x in e.get("expect", []):
+            if not LOCATED.search(x):
+                key = (manifest.name, e["label"].split(" ")[0], x)
+                if allow is not None and key in allow:
+                    if used is not None:
+                        used.add(key)
+                    continue
+                if not sources:
+                    sources.append("\n".join((repo / t).read_text() for t in tracked))
+                if x not in sources[0]:
+                    errs.append(f"entry {i} ({e['label']}): free-text expect {x!r} occurs in no tracked "
+                                f".lean and is not in {ALLOW}; quote text that exists, pin a File:L:C "
+                                "location, or allow-list it with a reason")
             for f, line, col, kind in LOCATED.findall(x):
                 hits = [t for t in tracked if t == f or t.endswith("/" + f)]
                 if len(hits) != 1:
@@ -116,6 +164,11 @@ def main() -> int:
         ):
             print(f"{PINS}: expected manifest paths mapped to string/string source pins", file=sys.stderr)
             return 2
+    allow = load_allow(repo)
+    if isinstance(allow, str):
+        print(allow, file=sys.stderr)
+        return 2
+    used: set[tuple[str, str, str]] = set()
     observed: dict[str, dict[str, str]] = {}
     failures = 0
     seen = set()
@@ -137,7 +190,7 @@ def main() -> int:
             errs = [] if r.returncode == 0 else (r.stdout + r.stderr).strip().splitlines()
             observed[path] = {}
             errs += check_expects(repo, m, None if args.update_expects else pins.get(path, {}),
-                                  observed[path])
+                                  observed[path], allow, used)
         if m.is_file():
             for e in errs:
                 print(f"FAIL {path}: {e}")
@@ -146,7 +199,11 @@ def main() -> int:
     stale = pins.keys() - observed.keys()
     for path in sorted(stale):
         print(f"FAIL {PINS}: stale manifest pins for {path}")
-    if stale:
+    dead = sorted(allow.keys() - used)
+    for manifest_name, entry_id, text in dead:
+        print(f"FAIL {ALLOW}: dead allow entry (no such manifest entry string): "
+              f"{manifest_name} | {entry_id} | {text}")
+    if stale or dead:
         return 1
     if args.update_expects and not failures:
         try:

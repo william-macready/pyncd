@@ -504,6 +504,8 @@ with tempfile.TemporaryDirectory(prefix="live-expects-selftest-") as tmp:
     subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
     subprocess.run(["git", "-C", str(repo), "add", "leanncd", "papers"], check=True)
     gate = script.parent / "check-live-manifests.py"
+    allow_file = scripts / "live-expect-text.allow"
+    allow_file.write_text("# empty free-text allow-list\n")
 
     def live_check(name, status, message, *args):
         global checks
@@ -542,6 +544,28 @@ with tempfile.TemporaryDirectory(prefix="live-expects-selftest-") as tmp:
     live_check("bad old anchor refuses pin refresh", 1, "old-string occurs 0",
                "--update-expects")
     require(baseline.read_bytes() == pinned, "invalid manifest update overwrote source pins")
+
+    # Free-text `expect`: occurs whole in a tracked .lean, or is allow-listed, or the gate fails.
+    source.write_text(original)
+    quoted = "gcCheck gcInitSigs (gcInitScan algebra) == some (ScanPlanError.causalityFailure 1 1 0 0)"
+    located.write_text(json.dumps([{**entry, "expect": [*entry["expect"], quoted]}]))
+    live_check("free-text expect quoting an expression found nowhere fails", 1,
+               f"free-text expect {quoted!r}")
+    allow_line = f"live_mutations.json | pin | {quoted} | diagnostic | selftest reason\n"
+    allow_file.write_text(allow_line)
+    live_check("the same text allow-listed with a class and reason passes", 0, "1 green, 0 failing")
+    allow_file.write_text(allow_line + "live_mutations.json | pin | gone text | rendered | selftest reason\n")
+    live_check("an allow entry matching no manifest string fails", 1, "dead allow entry")
+    allow_file.write_text(allow_line.replace("diagnostic", "whatever"))
+    live_check("an allow entry with an unknown class is refused", 2, "class in")
+    allow_file.write_text(allow_line.replace("selftest reason", ""))
+    live_check("an allow entry without a reason is refused", 2, "expected `manifest")
+    allow_file.write_text("# empty free-text allow-list\n")
+    source.write_text(original + f"-- {quoted}\n")
+    live_check("the same text present in a tracked .lean passes", 0, "1 green, 0 failing")
+    source.write_text(original + f"-- {quoted.replace('algebra', 'other')}\n")
+    live_check("a near-miss of the quoted text in a tracked .lean still fails", 1, "free-text expect")
+    source.write_text(original)
 
 print(f"mutation-manifest selftest: {checks} checks passed")
 PY

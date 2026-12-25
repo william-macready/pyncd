@@ -45,6 +45,8 @@ after changing test imports. Anchor validation is not proof of a kill: upstream 
 Located Lean `expect` source lines and columns are pinned in `scripts/live-expects.json`.
 After reviewing re-anchors and rerunning affected mutants, refresh with
 `python3 leanncd/scripts/check-live-manifests.py --update-expects`. Identical lines still need runtime checks.
+Every other (free-text) Lean `expect` must occur whole in a tracked `.lean` or be listed with a class
+(`diagnostic`/`rendered`) and reason in `scripts/live-expect-text.allow`; a dead allow entry fails.
 Keep test modules independent; run mutation shells in the main session (subagent permissions can be stale).
 Law mutants use `laws-mutants.py`, not `mutation-manifest.sh`; update a law when its contract changes.
 `python3 leanncd/scripts/buffer-fixture-probes.py <leanncd-dir> <evidence-dir>` checks isolated copied fixtures/consumers,
