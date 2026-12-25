@@ -15,6 +15,7 @@ papers/explicit_empty_base_mutations_post.json | scan
 papers/explicit_empty_base_mutations_python.json | scan
 papers/plan_ir_l1_mutations.json | plan
 papers/plan_ir_l2_mutations.json | plan
+papers/scanplan_located_mutations.json | scan
 papers/f32_jax_mutations_post.json | jax
 papers/jax_iverson_lift_mutations_post.json | jax
 papers/jax_iverson_lift_mutations_python.json | jax
