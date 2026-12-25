@@ -165,7 +165,7 @@
       "Eval.Plan.ScanTest"
     ],
     "expect": [
-      "gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) == some (ScanPlanError.causalityFailure 1 1 0 0)"
+      "test/Eval/Plan/ScanTest.lean:3282:0", "test/Eval/Plan/ScanTest.lean:3285:0"
     ]
   }
 ]

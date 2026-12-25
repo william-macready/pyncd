@@ -445,7 +445,7 @@ inductive ScanPlanError
       (`f32`). Distinct from `captureSignatureMismatch`, which is a DISAGREEMENT between two
       signatures that are each individually executable: this one fires when both sides agree on a
       dtype the backend cannot execute at all, which agreement-checking alone can never catch. -/
-  | captureDtypeNotAdmitted       (captureIndex : Nat) (inputSlot : TensorSlot)
+  | captureDtypeNotAdmitted       (captureIndex : Nat) (inputSlot : TensorSlot) -- backstop: unreachable while the block storage gate refuses first
                                   (dtype : ScalarDType)
   | captureSignatureMismatch      (captureIndex : Nat)
                                   (expected actual : TensorSignature)
@@ -467,10 +467,10 @@ inductive ScanPlanError
   | writePinnedLiteralOutOfRange  (writeIndex stateIndex : Nat)
                                   (stateShape : Array Nat)
   | baseWritesOverlap             (stateIndex firstWriteIndex secondWriteIndex : Nat)
-  | iterationOrderNotAdmitted     (order : ScanIterationOrder)
-  | boundaryPolicyNotAdmitted     (policy : ScanBoundaryPolicy)
-  | snapshotPolicyNotAdmitted     (policy : ScanSnapshotPolicy)
-  | materializationPolicyNotAdmitted (stateIndex : Nat) (policy : MaterializationPolicy)
+  | iterationOrderNotAdmitted     (order : ScanIterationOrder) -- unreachable: closed single-valued policy, checkScanCore guards fail-closed
+  | boundaryPolicyNotAdmitted     (policy : ScanBoundaryPolicy) -- unreachable: closed single-valued policy, checkScanCore guards fail-closed
+  | snapshotPolicyNotAdmitted     (policy : ScanSnapshotPolicy) -- unreachable: closed single-valued policy, checkScanCore guards fail-closed
+  | materializationPolicyNotAdmitted (stateIndex : Nat) (policy : MaterializationPolicy) -- unreachable: closed single-valued policy, checkScanCore guards fail-closed
   | stateInitNotAdmitted          (stateIndex : Nat) (init : StateInit) (dtype : ScalarDType)
   | stateInitAlgebraMismatch      (stateIndex : Nat) (init expected : StateInit)
   /-- A step-block read of state `stateIndex` is not certified causal; the step, term and factor of
@@ -776,7 +776,7 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
     fixtures pinning legs (1) and (2), and the scan-level fixture pinning that block checking runs
     before this loop at all, are in `test/Eval/Plan/ScanTest.lean` and `BlockTest.lean`.
 
-    The loop enumerates the UNFILTERED `steps` array, so `causalityFailure`'s `blockStepIndex` is a
+    The loop enumerates the UNFILTERED `steps` array, so the `node` segment under `block false` is a
     position in `stepBlock.steps` — NOT a position in a filtered assignment sublist. The two
     coincide in any block whose steps are all assignments, which is why every pre-existing fixture
     passes either way; `ScanTest.lean`'s `stepBlockNonlinBetweenAssignsG` is the one that pins the

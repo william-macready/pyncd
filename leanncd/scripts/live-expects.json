@@ -93,7 +93,10 @@
     "Q9 (f32 local assignment checked as binary64: shared localNode, block and outer graph) @ GraphCheckTest.lean:279:0": "#guard isOk (checkPlan f32OneNodePlan)",
     "Q9 (f32 local assignment checked as binary64: shared localNode, block and outer graph) @ ScanDense32Test.lean:54:0": "#guard c32.map (·.storageKind) == some LeanNCD.StorageKind.float32"
   },
-  "papers/guarded_causality_mutations_post.json": {},
+  "papers/guarded_causality_mutations_post.json": {
+    "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3282:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==",
+    "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3285:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) =="
+  },
   "papers/jax_iverson_lift_mutations_post.json": {},
   "papers/jax_step_mask_mutations_post.json": {},
   "papers/min_plus_jax_mutations_post.json": {

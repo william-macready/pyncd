@@ -595,14 +595,14 @@ run_cmd do
   | .error e => unless e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) do
       throwError s!"causalityFailure (look-ahead read): wrong error {repr e}"
 
--- Reject, discriminating `causalityFailure`'s `blockStepIndex` field: a step block with TWO
+-- Reject, discriminating the `node` segment of the causality path: a step block with TWO
 -- assignments, where assignment 0 (`stepAssignG`, unchanged) is an ordinary valid causal
 -- computation and assignment 1 is a scratch computation (never a declared block output — Wave F's
 -- block-local-scratch construct, so it needs no state write) carrying `constReadG`'s non-causal
--- constant read. Both fixtures above give every field of `causalityFailure`'s payload the value
--- `0`, so they cannot tell a correctly-wired `blockStepIndex` from a swapped-argument or
+-- constant read. Both fixtures above give every segment of the causality path the index
+-- `0`, so they cannot tell a correctly-wired `node` segment from a swapped-argument or
 -- hardcoded-zero one; this fixture's bad read sits at index 1, not 0, so a correct implementation
--- must report `blockStepIndex = 1`.
+-- must report `.node 1` under `block false`.
 --
 -- What this fixture does NOT discriminate: both its steps are `.assign`, so its block-step index
 -- and its filtered-assignment index coincide. `stepBlockNonlinBetweenAssignsG` below is the
@@ -634,7 +634,7 @@ Two properties are at stake, and they pull in opposite directions:
   genuinely causal scan that must still be accepted with a nonlinear step present; fixture 9 is a
   genuinely non-causal one that must still be rejected.
 
-`stepBlockNonlinBetweenAssignsG` then pins what `blockStepIndex` actually indexes. -/
+`stepBlockNonlinBetweenAssignsG` then pins what the `node` segment actually indexes. -/
 
 -- Fixture 5. A `.pointwise` step sourcing the captured state slot (input 0) DIRECTLY. Block
 -- checking rejects it on provenance grounds before `checkScanPlan` ever reaches causality — the
@@ -702,7 +702,7 @@ run_cmd do
   | .error e => unless e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) do
       throwError s!"causalityFailure (look-ahead then pointwise): wrong error {repr e}"
 
--- Fixture 10. What `blockStepIndex` indexes, pinned. Three steps, with a nonlinear step BETWEEN two
+-- Fixture 10. What the `node` segment indexes, pinned. Three steps, with a nonlinear step BETWEEN two
 -- assignments: `.assign stepAssignG` (valid, causal) at 0, `.pointwise` reading its destination at
 -- 1, and the non-causal constant-read scratch assignment at 2. Slots 2 and 3 are block-local
 -- scratch, never declared outputs, so no state write is needed for either.
@@ -733,12 +733,12 @@ run_cmd do
       { deepHistoryScan with stepBlock := stepBlockNonlinBetweenAssignsG } with
   | .ok _ => throwError "the third step's constant state read should have been rejected"
   | .error e => unless e == Located.mk [Loc.block false, .node 2, .term 0, .factor 0] (.causalityFailure 0) do
-      throwError s!"causalityFailure blockStepIndex: expected block-step index 2, got {repr e}"
+      throwError s!"causalityFailure node segment: expected block-step index 2, got {repr e}"
 
 -- Task 5.1: checked-scan causality DOUBLE locator. The noncausal scratch assignment's term becomes
 -- `[iverson, read(noncausal state)]` (termG iteration basis `#[4]`, size 1, so leaf width 1). The
--- causality walk skips the predicate but keeps the all-factor index, so `causalityFailure si ai ti
--- fi` reports the all-block-step `ai = 2` AND the all-factor `fi = 1` — both diverge from their
+-- causality walk skips the predicate but keeps the all-factor index, so the causality path
+-- reports the all-block-step `.node 2` AND the all-factor `.factor 1` — both diverge from their
 -- filtered indexings simultaneously (block step 2 is filtered-assignment 1; the read is filtered-read
 -- 0). A migration that reindexed EITHER would miss this.
 def scanDoublePred : PosBoolExpr :=
