@@ -276,6 +276,7 @@
     "SL-12 (causality failure reported under the base block) @ test/Eval/Plan/ScanTest.lean:760:0": "run_cmd do",
     "SL-13 (checkPlan scan lift drops the leading path segment of the scan failure) @ test/Eval/Plan/EvalPlanTest.lean:163:0": "#guard errOf (checkPlan (embedPlan { linearScan with stepBlock := embedStepBlock 2 }))",
     "SL-13 (checkPlan scan lift drops the leading path segment of the scan failure) @ test/Eval/Plan/EvalPlanTest.lean:167:0": "#guard errOf (checkPlan (embedPlan { linearScan with baseBlock := embedBaseBlock 1 }))",
+    "SL-14 (causality path hard-codes the first term) @ test/Eval/Plan/ScanTest.lean:3364:0": "run_cmd do",
     "SL-2 (step block-check failure reported under the base block) @ test/Eval/Plan/ScanTest.lean:280:0": "run_cmd do",
     "SL-2 (step block-check failure reported under the base block) @ test/Eval/Plan/ScanTest.lean:785:0": "run_cmd do",
     "SL-3 (base capture failure reported under the step block) @ test/Eval/Plan/ScanTest.lean:288:0": "run_cmd do",

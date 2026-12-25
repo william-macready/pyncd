@@ -553,10 +553,10 @@ A follow-up on its own branch converted `ScanPlanError` (44 constructors, 18 of 
   locates; the state read stays cause data.
 - **Churn, measured.** Five test files migrated (`ScanTest`, `ScanCompileTest`, `ScanDense32Test`,
   `EvalPlanTest`, `ExecutableTest`; about 100 rewritten lines, most in `ScanTest`), every assertion
-  comparing the whole `Located`; golden was EMPTY. `papers/scanplan_located_mutations.json` (live) has 13 mutants,
-  SL-1 to SL-13: base/step flag flips at each of the six per-side sites and the two context sites,
-  causality unplaced, swapped (node/term, term/factor) or under the wrong side, and the `checkPlan`
-  lift dropping the leading segment. Q7, L2-15 and L2-16 were re-anchored on the new text (the last two
+  comparing the whole `Located`; golden was EMPTY. `papers/scanplan_located_mutations.json` (live) has 14 mutants,
+  SL-1 to SL-14: base/step flag flips at each of the six per-side sites and the two context sites,
+  causality unplaced, swapped (node/term, term/factor), under the wrong side or with the term index
+  hard-coded, and the `checkPlan` lift dropping the leading segment. Q7, L2-15 and L2-16 were re-anchored on the new text (the last two
   now drop `underBlock` at one block-check site, a different arm from SL-1 and SL-2).
 
 ### L3. Consider a shared diagram type

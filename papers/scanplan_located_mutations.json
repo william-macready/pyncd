@@ -115,5 +115,14 @@
     "new": "| .error e => throw ⟨e.path.drop 1, .scan e.cause⟩",
     "targets": ["Eval.Plan.EvalPlanTest"],
     "expect": ["test/Eval/Plan/EvalPlanTest.lean:163:0", "test/Eval/Plan/EvalPlanTest.lean:167:0"]
+  },
+  {
+    "label": "SL-14 (causality path hard-codes the first term)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩",
+    "new": "throw ⟨[.node ai, .term 0, .factor fi], .causalityFailure si⟩",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:3364:0"]
   }
 ]

@@ -3343,4 +3343,35 @@ def noCtxReadScan (si : Nat) : RawScanPlan :=
 #guard stepCausalityViolation (noCtxReadScan 0) == some (0, 0, 0, 0)
 #guard stepCausalityViolation deepHistoryScan == none
 
+-- The `term` segment of the causality path, pinned at a nonzero index. Every pin above has its bad
+-- read in term 0, so a path that hard-codes `.term 0` would pass them. Here the third step (block
+-- node 2) is a two-term assignment: term 0 is `termG` (causal), term 1 is `[read, iverson, read]`
+-- whose LAST factor is the non-causal constant read. Node 2, term 1 and factor 2 are all nonzero;
+-- the legal neighbour makes that last read the causal `stepReadG` and is accepted.
+def termTwoOffendingG : TermPlan :=
+  { termG with factors := #[.read stepReadG, .iverson scanDoublePred, .read constReadG] }
+
+def termTwoCausalG : TermPlan :=
+  { termG with factors := #[.read stepReadG, .iverson scanDoublePred, .read stepReadG] }
+
+def stepBlockSecondTermG (second : TermPlan) : RawPlanBlock :=
+  { stepBlockG with
+    tensorSigs := stepNonlinBetweenAssignsSigsG
+    steps := #[ .assign stepAssignG
+              , .pointwise { sourceSlot := 1, destinationSlot := 2, shape := #[], fn := .relu }
+              , .assign { stepAssignG with destinationSlot := 3, terms := #[termG, second] } ] }
+
+run_cmd do
+  match checkScanPlan outerSigsDeepHistory
+      { deepHistoryScan with stepBlock := stepBlockSecondTermG termTwoOffendingG } with
+  | .ok _ => throwError "a non-causal read in the second term should have been rejected"
+  | .error e => unless e == Located.mk [Loc.block false, .node 2, .term 1, .factor 2] (.causalityFailure 0) do
+      throwError s!"causalityFailure (second term): wrong error {repr e}"
+
+run_cmd do
+  match checkScanPlan outerSigsDeepHistory
+      { deepHistoryScan with stepBlock := stepBlockSecondTermG termTwoCausalG } with
+  | .error e => throwError s!"the all-causal two-term neighbour was rejected: {repr e}"
+  | .ok _ => pure ()
+
 end LeanNCD.Eval.Plan.ScanTest
