@@ -5,7 +5,8 @@ refines D4 of the [architecture assessment](lean_architecture_assessment.md) and
 the [post-refactor reassessment](lean_architecture_reassessment.md) on 2026-12-20. Option
 [R1](#routing-and-br-options), [L0](#l0-separate-raw-vocabulary-from-interpretation) and
 [L1](#l1-share-local-step-validation) and [L2](#l2-separate-error-causes-from-locations) are
-implemented; L3–L4 remain proposals. The
+implemented; [L3 is decided not needed](#l3-decision-2026-12-25) for now; L3b and L4 remain
+proposals, deferred until a formal result is wanted. The
 [constraints from future uses](#constraints-from-future-uses) and the
 [research sequence](#research-sequence) are design direction, not commitments to an implementation
 or schedule.
@@ -37,7 +38,8 @@ vocabulary from its implementations ([L0](#l0-separate-raw-vocabulary-from-inter
 local-step validation between the outer graph and scan blocks
 ([L1](#l1-share-local-step-validation)), and separate error causes from their locations
 ([L2](#l2-separate-error-causes-from-locations)). A shared diagram type
-([L3](#l3-consider-a-shared-diagram-type)) is conditional on how much policy L1 really shares. The
+([L3](#l3-consider-a-shared-diagram-type)) was conditional on how much policy L1 really shares; it
+shares nearly all of it already, so [L3 is not needed](#l3-decision-2026-12-25). The
 ordered interface ([L3b](#l3b-derive-an-ordered-checked-interface)) and the wiring theorem
 ([L4](#l4-semantics-and-categorical-foundation)) wait until a formal result is wanted.
 
@@ -593,7 +595,37 @@ extent depends on an earlier step's output ([X4](#x4)), a signature can no longe
 the steps. Checkers should read signatures through one `sigOf`-style accessor and the context
 through one accessor, so the table can later be replaced without touching every checker.
 
-Not designed further now. Decide after L1 shows how much of the policy is really shared.
+#### L3 decision (2026-12-25)
+
+**L3 is not needed now.** L1 and L2 landed, so the question this section left open was measured on
+the code (read-only census, main at `44c891d39`):
+
+- **Rules shared.** `checkPlan` and `checkPlanBlockCore` both call `checkStepGraph` (its only two
+  callers) and already share `localNode`, `checkReadSites`, `LocalCheckEnv` and `contextShape?`. No
+  checker rule is duplicated between them. They differ by design in six places: the storage-kind
+  post-rule, the context rule, the outputs range/uniqueness check (block only), the nonlinear
+  provenance rule (block only), the scan arm (outer only) and the environment values. A
+  `checkDiagram` would absorb about one to three lines per checker.
+- **Step kinds.** A new step kind is already one constructor, because `BlockStep` is shared by both
+  graphs. The JAX emitter already has the `Diagram` shape downstream (`PlanRec.Block`).
+- **Demand.** No consumer needs a nested scan or a generator-parametric checker.
+  `papers/semantics/jax_grid_scan_scope.md` rates a true nested scan "4 to 8 dispatches on Lean
+  alone", with "no use case here", "not recommended". A nested body as `Diagram PlanStep` would
+  not remove that cost: captures, writes and causality across levels are the work.
+- **Cost.** About 83 `inputSlots :=` literals in built code plus the field projections. Golden
+  hashes `repr pp.plan.raw`, so reshaping `RawEvalPlan` or `RawPlanBlock` fields likely forces a
+  marked recapture of nearly every plan entry, as L1 commit 1 did. This was not compiled.
+- **Accessors only.** Reading signatures through one accessor over the static table decouples
+  nothing. The real [X4](#x4) change, a signature bound by an earlier step, threads checker state
+  through the checker cores and so changes their signatures anyway; its shape belongs to the first
+  index-domain slice, not to now.
+
+**Revisit L3 when** a third graph shape appears (a nested scan body, or a fiber block from the
+index-domain work), or when [L3b](#l3b-derive-an-ordered-checked-interface) adds explicit outputs to
+the raw outer plan, so that "outer plan = block with empty context" becomes a real unification.
+**L3 and L3b are independent**: L3b reads `CheckedPreparedBindings`, `privateSlots` and the adjacency
+publication rule, none of which is in the proposed core. If both are ever done, L3b goes first,
+because it is the only one that could change what the core contains.
 
 ### L3b. Derive an ordered checked interface
 
@@ -865,6 +897,14 @@ above tensor-network extensions. The paragraphs marked *revised 2026-12-23* in L
 proposals that follow from those constraints. They are not separately decided; confirm them when
 each step is planned.
 
+On 2026-12-25, with L0-L2 landed, the owner decided that no formal proof is wanted now. L3 is
+recorded as [not needed](#l3-decision-2026-12-25), with revisit triggers. L3b and L4 stay deferred
+until a formal result or a consumer exists. Items found by the census and parked (Rule 14): the
+two runner prologues (`runDenseBlockOf`, `runDensePlanOf`) remain a line-for-line copy kept on
+purpose; about 11 invented signature defaults outside `Compile.lean` (design rule B4); a tests-only
+`PreparedPlan.materializedSignatures` with no input-side analogue. The stale `RawEvalPlan` module
+doc line was fixed.
+
 Later on 2026-12-23 the owner approved the shape of [L1](#l1-share-local-step-validation) after it
 was checked against [design_rules.md](design_rules.md) and the code:
 
@@ -904,9 +944,9 @@ meaning or capabilities of the IR.
 | [L0: Raw vocabulary](#l0-separate-raw-vocabulary-from-interpretation) | S-M | **DONE 2026-12-23.** `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored; the import closure of `Eval/Plan/Graph` excludes `Plan.Carrier` and the dense/nonlinear implementation modules (a one-off measurement, not a new script) |
 | [L1: Coproduct, shared local checker, read enumeration](#l1-share-local-step-validation) | M | **DONE 2026-12-24** ([as implemented](#l1-as-implemented); golden EMPTY after one marked recapture in commit 1). Acceptance as written: `full-build.sh` ALL GREEN, golden EMPTY, live manifests re-anchored (many target `Eval/Plan/*`), law mutants 11/11, hygiene baseline updated for removed comments; each commit passes the gates; one mutant per kind's read-enumeration arm, not on the shared traversal; the block nonlinear-provenance rule keeps its mutant; the first-failure-order fixtures are unchanged; the import closure of `Eval/Plan/Graph` stays at 5 `Eval` modules; last commit: a hand-built node listing `#[0, 0]` is refused, `#[0, 1]` is accepted, and a mutant removing the guard fails the fixture |
 | [L2: `Located` errors](#l2-separate-error-causes-from-locations) | M | **DONE 2026-12-24** ([as implemented](#l2-as-implemented); golden EMPTY, no recapture). Acceptance as written: same gates; a fixture per `Loc` shape (26 pins with legal neighbours) and `papers/plan_ir_l2_mutations.json` (live) so a wrong path fails |
-| [L3: `Diagram` (optional)](#l3-consider-a-shared-diagram-type) | S-M | same gates as L1; only if its checker takes `LocalCheckEnv`; unblocked by [P1](#p1-compare-the-plan-shapes) |
+| [L3: `Diagram` (optional)](#l3-consider-a-shared-diagram-type) | S-M | **NOT NEEDED 2026-12-25** ([decision](#l3-decision-2026-12-25); revisit triggers listed there). If revisited: same gates as L1; only if its checker takes `LocalCheckEnv`; unblocked by [P1](#p1-compare-the-plan-shapes) |
 | [L3b: Interface view](#l3b-derive-an-ordered-checked-interface) | S-M | same gates; a fixture per input/output ordering claim, with unchanged public results and full positional store |
-| [L4: Semantics and categorical foundation](#l4-semantics-and-categorical-foundation) | see [routing options](#routing-and-br-options) for `Br` work | the wiring theorem needs L3b and explicit per-node premises; it does not depend on `Br` |
+| [L4: Semantics and categorical foundation](#l4-semantics-and-categorical-foundation) | see [routing options](#routing-and-br-options) for `Br` work | deferred until a formal result is wanted (owner, 2026-12-25). The wiring-validity statement and its soundness theorem for `checkStepGraph` need neither L3 nor L3b, only explicit per-node premises (both are checked facts since L1); an outputs or composition clause needs L3b. It does not depend on `Br` |
 
 ## Appendix A. Evidence from probes
 
