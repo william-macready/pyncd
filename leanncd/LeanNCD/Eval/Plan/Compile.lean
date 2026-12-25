@@ -1048,7 +1048,7 @@ private def scatterPlanOf (nm : String) (computePlan : AssignPlan) (srcUids : Li
     count is their number), its tensor signatures, steps, result slots (one per base statement) and one
     `StateWriteMap` per base statement. -/
 private structure BaseEmission where
-  capNames    : Array String
+  capNames    : Array (String × TensorSlot)
   sigs        : Array TensorSignature
   steps       : Array BlockStep
   resultSlots : Array TensorSlot
@@ -1071,7 +1071,7 @@ private def emitBase (sizes : HashMap UID Nat) (declEnv : DeclEnv) (outerSigs : 
   -- therefore no block-local production to read: base reads from persistent state are rejected,
   -- and everything else must already be
   -- an outer name.
-  let mut baseCapNames : Array String := #[]
+  let mut baseCapNames : Array (String × TensorSlot) := #[]
   for h : bi in [0 : baseParts.size] do
     let (_, _, rhs, _) := baseParts[bi]
     for (rn, _) in rhs.readFactors do
@@ -1079,18 +1079,18 @@ private def emitBase (sizes : HashMap UID Nat) (declEnv : DeclEnv) (outerSigs : 
         throw (PlanCompileCause.scan (.stateReadInBaseBlock scanName bi rn))
       match slotOf[rn]? with
       | none => throw (PlanCompileCause.scan (.blockReadNotAvailable scanName true bi rn .unknownName))
-      | some _ => unless baseCapNames.contains rn do baseCapNames := baseCapNames.push rn
+      | some outer => unless (baseCapNames.map Prod.fst).contains rn do baseCapNames := baseCapNames.push (rn, outer)
   let baseInputCount := baseCapNames.size
-  let baseLocalOf : HashMap String TensorSlot := (Array.range baseInputCount).foldl
-    (fun m i => m.insert (baseCapNames.getD i "") i) {}
-  let mut baseSigs : Array TensorSignature := baseCapNames.map (fun rn =>
-    outerSigs.getD (slotOf.getD rn 0) { shape := #[], dtype := .f64 })
+  let baseLocalOf : HashMap String TensorSlot := baseCapNames.zipIdx.foldl
+    (fun m ((rn, _), i) => m.insert rn i) {}
+  let mut baseSigs : Array TensorSignature := baseCapNames.map (fun (_, outer) =>
+    outerSigs.getD outer { shape := #[], dtype := .f64 })
   let mut baseSteps : Array BlockStep := #[]
   let mut baseResultSlots : Array TensorSlot := #[]
   let mut baseWrites : Array StateWriteMap := #[]
   for h : bi in [0 : baseParts.size] do
     let (nm, slots, rhs, _) := baseParts[bi]
-    let si := (stateNames.findIdx? (· == nm)).getD 0
+    let si := stateNames.findIdx (· == nm) -- absent: `size`, out of range, refused downstream
     -- A `·`-marked axis is a real output axis, so `.freeNorm` joins `.free` in the
     -- output-tensor basis exactly as the top-level `freeUidOrFail` does.
     let outputUids := scanOutputUids slots
@@ -1182,8 +1182,8 @@ private def emitStep (declEnv : DeclEnv) (outerSigs : Array TensorSignature)
                   unless (stepCapNames.map Prod.fst).contains rn do
                     stepCapNames := stepCapNames.push (rn, .external outerSlot)
   let stepInputCount := stepCapNames.size
-  let stepCaptureOf : HashMap String TensorSlot := (Array.range stepInputCount).foldl
-    (fun m i => m.insert (stepCapNames.getD i ("", .state 0)).1 i) {}
+  let stepCaptureOf : HashMap String TensorSlot := stepCapNames.zipIdx.foldl
+    (fun m ((rn, _), i) => m.insert rn i) {}
   let mut stepSigs : Array TensorSignature := stepCapNames.map (fun (_, src) => match src with
     -- A captured STATE's dtype comes from the shared per-state derivation (Phase 2's
     -- `StateInfo.dtype`), not a hardcoded `.f64` — a Boolean state's pre-step snapshot must itself
@@ -1359,7 +1359,7 @@ private def checkScanWrites (a : ScanSourceAnalysis) (b : BaseEmission) (s : Ste
 
 /-- Phase 6 of `compileScan`: assemble the `RawScanPlan` from the analysis and the two blocks, then run the checker's
     own causality loop over it to attach source locators. -/
-private def assembleScan (outerSigs : Array TensorSignature) (slotOf : HashMap String TensorSlot)
+private def assembleScan (outerSigs : Array TensorSignature)
     (a : ScanSourceAnalysis) (b : BaseEmission) (s : StepEmission) : Except PlanCompileCause CompiledScan := do
   let scanName := a.scanName
   let stateNames := a.stateNames
@@ -1391,15 +1391,15 @@ private def assembleScan (outerSigs : Array TensorSignature) (slotOf : HashMap S
         { contextShape := #[], tensorSigs := baseSigs, inputs := Array.range baseInputCount
         , steps := baseSteps
         , outputs := baseResultSlots }
-    , baseCaptures := (Array.range baseInputCount).map (fun i =>
-        { inputSlot := i, source := .external (slotOf.getD (baseCapNames.getD i "") 0) })
+    , baseCaptures := baseCapNames.zipIdx.map (fun ((_, outer), i) =>
+        { inputSlot := i, source := .external outer })
     , baseWrites
     , stepBlock :=
         { contextShape := stepExtents, tensorSigs := stepSigs
         , inputs := Array.range stepInputCount
         , steps := stepSteps, outputs := stepOutputs }
-    , stepCaptures := (Array.range stepInputCount).map (fun i =>
-        { inputSlot := i, source := (stepCapNames.getD i ("", .state 0)).2 })
+    , stepCaptures := stepCapNames.zipIdx.map (fun ((_, src), i) =>
+        { inputSlot := i, source := src })
     , stepWrites
     , historyExtents
     , iterationOrder := .axisZeroFastest
@@ -1426,7 +1426,7 @@ private def compileScan (sizes : HashMap UID Nat) (declEnv : DeclEnv) (n : ScanN
   let b ← emitBase sizes declEnv outerSigs slotOf a
   let s ← emitStep declEnv outerSigs slotOf a
   checkScanWrites a b s
-  assembleScan outerSigs slotOf a b s
+  assembleScan outerSigs a b s
 
 /-- Steps D-F of `prepareEvalPlan`: slot allocation, per-statement compilation, `checkPlan`, bindings.
     Everything here fails with a bare `PlanCompileCause`; `prepareEvalPlan` attaches the shape-inference
