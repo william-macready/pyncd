@@ -646,8 +646,9 @@ def DeclEnv.declAlgebra (env : DeclEnv) (nm : String) : SortAlgebra :=
   | none | some (.tensor ..) | some (.typedTensor ..) | some (.linear ..)
   | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) => .real
 
-/-- Statement sort `S(stmt)`: `bool` if the destination is declared `predicate`; else the sort
-    of the statement's own `agg` annotation. -/
+/-- Statement sort `S(stmt)`, by the one priority `SortAlgebra.select`: the statement's `agg` annotation
+    chooses (`max`/`min` select their tropical sort even into a `predicate` destination); under `sum`
+    a `predicate` destination is `bool`, any other is `real`. -/
 def Stmt.algebra (env : DeclEnv) : Stmt → SortAlgebra
   | .assign nm _ r | .scatter nm _ r =>
       SortAlgebra.select (env.declAlgebra nm).isPredicate r.agg
@@ -684,13 +685,10 @@ def Stmt.isSortNeutral : Stmt → Bool
       | _ => false
 
 /-- A statement's own sort, or `none` for a sort-neutral writer (`Stmt.isSortNeutral`: nothing to
-    combine, so no annotation of its own). A `predicate` destination is `bool` whatever the shape. -/
+    combine, so no annotation of its own). The sort is `Stmt.algebra` (annotation first); a statement into a
+    `predicate` destination always votes, whatever its shape. -/
 def Stmt.ownAlgebra? (env : DeclEnv) (s : Stmt) : Option SortAlgebra :=
-  match env[s.lhsName]? with
-  | some (.predicate _ _) => some .bool
-  | none | some (.tensor ..) | some (.typedTensor ..) | some (.linear ..)
-  | some (.typedLinear ..) | some (.axis ..) | some (.iter ..) =>
-      if s.isSortNeutral then none else some (s.algebra env)
+  if (env.declAlgebra s.lhsName).isPredicate || !s.isSortNeutral then some (s.algebra env) else none
 
 /-- The writer-vote rule (S3b-ii design section 4), the one list both the scan-state consumer
     (`scanStateSorts`) and the top-level writer group consume. Every NON-neutral writer votes its own

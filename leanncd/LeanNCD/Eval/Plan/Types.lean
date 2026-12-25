@@ -125,9 +125,9 @@ def factorConst : ScalarDType → LeanNCD.FactorId → ScalarConst
   | .bool, .zero => .bool false
   | .bool, .one  => .bool true
 
-/-- The reduce identity (`0_K`) in a dtype's constant form. A predicate sort's `0_K` is `zero`; the two
-    infinities have no Boolean form and are mapped to `false` only so the function is total (a law test
-    pins that no predicate-class sort uses them). -/
+/-- The reduce identity (`0_K`) in a dtype's constant form. A predicate sort's `0_K` is `zero`; the infinities
+    have no Boolean form, and `.bool` with one is reached only by `algebraForDest` on the pair `checkPredicateOutput`
+    refuses (`forDtype` never offers it): accepted as the total fallback, a law test pins that no predicate sort uses them. -/
 def reduceConst : ScalarDType → LeanNCD.ZeroKind → ScalarConst
   | .f64,  .zero   => .f64 (Float.toBits 0.0)
   | .f64,  .negInf => .f64 (Float.toBits (-1.0 / 0.0))

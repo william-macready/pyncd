@@ -136,4 +136,51 @@ private def dtypesOf (s : SortAlgebra) : List ScalarDType :=
 #guard SortAlgebra.all.map (· != AggOp.sum.algebra) == [false, true, true, true]
 #guard AggOp.algebra .sum == SortAlgebra.real && AggOp.algebra .max == SortAlgebra.maxPlus && AggOp.algebra .min == SortAlgebra.minPlus
 
+/-! ## Semiring axioms, independent of the owner table
+
+The plan and reference layers both derive from `SortAlgebra.ops.contraction`, so a differential between them cannot
+notice a wrong sort -> (⊗, ⊕, `1_K`, `0_K`) choice, and the literal pins above are the only other check. These
+laws are a second one that does not copy the table: whatever the owner says, each sort's reference `Combine` must
+satisfy the semiring axioms on exact (dyadic) values. -/
+private def lawGrid (s : SortAlgebra) : List Float :=
+  if s.isPredicate then [0.0, 1.0] else [0.0, 1.0, -1.0, 2.0, 0.5, -3.5]
+
+private def semiringLaws (c : Combine) (g : List Float) : Bool :=
+  g.all fun x =>
+    c.combine c.unit0 x == x && c.combine x c.unit0 == x &&
+    c.mul c.unit1 x == x && c.mul x c.unit1 == x &&
+    c.mul c.unit0 x == c.unit0 && c.mul x c.unit0 == c.unit0 &&
+    g.all fun y =>
+      c.combine x y == c.combine y x &&
+      g.all fun z =>
+        c.combine (c.combine x y) z == c.combine x (c.combine y z) &&
+        c.mul x (c.combine y z) == c.combine (c.mul x y) (c.mul x z) &&
+        c.mul (c.combine y z) x == c.combine (c.mul y x) (c.mul z x)
+
+#guard SortAlgebra.all.all fun s => semiringLaws (Combine.ofContraction s.ops.contraction) (lawGrid s)
+-- the check can fail: a wrong `0_K` (real with `1`), a wrong `1_K` (max-plus with `1`), a wrong ⊕ (real with ⊗ for ⊕)
+#guard !semiringLaws { Combine.real with unit0 := 1.0 } (lawGrid .real)
+#guard !semiringLaws { Combine.max with unit1 := 1.0 } (lawGrid .maxPlus)
+#guard !semiringLaws { Combine.real with combine := Combine.real.mul } (lawGrid .real)
+
+/-! ## A statement's writer vote is its statement sort
+
+`Stmt.ownAlgebra?` reads `Stmt.algebra` (annotation first), so the vote and the statement sort cannot disagree, on
+the pair `checkPredicateOutput` refuses (a `max` copy into a predicate) included. A sort-neutral copy abstains
+unless its destination is a predicate. -/
+private def voteAxis : AxisSpec := ⟨"j", 9201⟩
+private def copyInto (dst : String) (agg : AggOp) : Stmt :=
+  .assign dst [.free voteAxis]
+    { body := { terms := [{ factors := [.read "X" [.axis voteAxis]] }] }, nonlin := .identity, agg := agg }
+private def voteEnv : DeclEnv := Std.HashMap.ofList [("P", Decl.predicate "P" [])]
+
+#guard (copyInto "Y" .sum).isSortNeutral
+#guard (copyInto "Y" .sum).ownAlgebra? voteEnv == none
+#guard (copyInto "P" .sum).ownAlgebra? voteEnv == some SortAlgebra.bool
+#guard (copyInto "P" .max).ownAlgebra? voteEnv == some SortAlgebra.maxPlus
+#guard ["P", "Y"].all fun d => [AggOp.sum, .max, .min].all fun a =>
+  match (copyInto d a).ownAlgebra? voteEnv with
+  | some x => x == (copyInto d a).algebra voteEnv
+  | none => (copyInto d a).isSortNeutral && !(voteEnv.declAlgebra d).isPredicate
+
 end LeanNCD.Laws.ContractionOwner
