@@ -12,13 +12,15 @@
 #   5. hygiene          ratcheted lint (check-hygiene.py): process markers, library checks, sort comparisons,
 #                       escape hatches and exact wildcard arms
 #   6. sorry-ledger     every sorry/admit token is on scripts/sorry.ledger, exactly (check-sorry-ledger.py)
+#   8. axiom-audit-coverage   every theorem-bearing test/Semantics module is imported by AxiomAuditTests and its
+#                       namespace is under an `#audit_axioms` line (check-axiom-audit-coverage.py)
 #   7. sort-fence       negative probes: the `SortAlgebra` ownership fence still refuses a rogue match, constructor,
 #                       update, tag access and a `decide` about a sort, and an `Ops` missing a field; and the
 #                       construction fence: every `private mk ::` checked-evidence type still refuses a
 #                       structure update as private (check-sort-fence.py; needs `Plan.Executable` built)
 #
 # Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
-# --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4, 5, 6 and 7 plus `lake build` of the DEFAULT
+# --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4, 5, 6, 7 and 8 plus `lake build` of the DEFAULT
 # targets (LeanNCD, Tests) plus the quarantined SemanticsSpec and CategoricalSpec libraries (they import live DSL code).
 # Without it this is the stage-boundary gate (all eight libraries + drivers).
 
@@ -63,6 +65,8 @@ step live-manifests python3 "$HERE/check-live-manifests.py" "$ROOT/.."
 step hygiene python3 "$HERE/check-hygiene.py" "$ROOT"
 step sorry-ledger-selftest python3 "$HERE/check-sorry-ledger.py" --selftest
 step sorry-ledger python3 "$HERE/check-sorry-ledger.py" "$ROOT"
+step audit-coverage-selftest python3 "$HERE/check-axiom-audit-coverage.py" --selftest
+step audit-coverage python3 "$HERE/check-axiom-audit-coverage.py" "$ROOT"
 if [[ $FAST -eq 1 ]]; then
   step lake-build build_targets LeanNCD Tests SemanticsSpec SemanticsSpecTests CategoricalSpec CategoricalSpecTests
 else
