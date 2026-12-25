@@ -177,22 +177,22 @@
     ]
   },
   {
-    "label": "L2-15 (base-block failure reported as a step-block failure)",
+    "label": "L2-15 (base-block failure carries no block segment)",
     "task": "L2",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "(checkPlanBlockCore kind raw.baseBlock).mapError .baseBlockError",
-    "new": "(checkPlanBlockCore kind raw.baseBlock).mapError .stepBlockError",
+    "old": "underBlock true ((checkPlanBlockCore kind raw.baseBlock).mapError (Located.map .block))",
+    "new": "((checkPlanBlockCore kind raw.baseBlock).mapError (Located.map .block))",
     "targets": ["Eval.Plan.ScanTest"],
     "expect": [
       "test/Eval/Plan/ScanTest.lean:270:0"
     ]
   },
   {
-    "label": "L2-16 (step-block failure reported as a base-block failure)",
+    "label": "L2-16 (step-block failure carries no block segment)",
     "task": "L2",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "(checkPlanBlockCore kind raw.stepBlock).mapError .stepBlockError",
-    "new": "(checkPlanBlockCore kind raw.stepBlock).mapError .baseBlockError",
+    "old": "underBlock false ((checkPlanBlockCore kind raw.stepBlock).mapError (Located.map .block))",
+    "new": "((checkPlanBlockCore kind raw.stepBlock).mapError (Located.map .block))",
     "targets": ["Eval.Plan.ScanTest"],
     "expect": [
       "test/Eval/Plan/ScanTest.lean:280:0"

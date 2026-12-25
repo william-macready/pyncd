@@ -83,8 +83,8 @@
     "label": "Q7 (f32 scan checks its blocks as binary64)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "  let checkedBase ← (checkPlanBlockCore kind raw.baseBlock).mapError .baseBlockError\n  let checkedStep ← (checkPlanBlockCore kind raw.stepBlock).mapError .stepBlockError\n",
-    "new": "  let checkedBase ← (checkPlanBlockCore .float64 raw.baseBlock).mapError .baseBlockError\n  let checkedStep ← (checkPlanBlockCore .float64 raw.stepBlock).mapError .stepBlockError\n",
+    "old": "  let checkedBase ← underBlock true ((checkPlanBlockCore kind raw.baseBlock).mapError (Located.map .block))\n  let checkedStep ← underBlock false ((checkPlanBlockCore kind raw.stepBlock).mapError (Located.map .block))\n",
+    "new": "  let checkedBase ← underBlock true ((checkPlanBlockCore .float64 raw.baseBlock).mapError (Located.map .block))\n  let checkedStep ← underBlock false ((checkPlanBlockCore .float64 raw.stepBlock).mapError (Located.map .block))\n",
     "targets": [
       "Eval.Plan.ScanDense32Test"
     ],
