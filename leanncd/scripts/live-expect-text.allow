@@ -1,0 +1,43 @@
+# Free-text `expect` strings of live Lean mutation manifests that cannot be anchored by searching tracked sources.
+# check-live-manifests.py requires every non-position `expect` string to occur whole in a tracked .lean under
+# leanncd/test, LeanNCD, jax_emit or experiments (at least 12 characters, at most 20 occurrences) or be listed here;
+# it fails on an entry here that matches no manifest entry/string (manifest, entry id, string).
+# Format: manifest basename | entry id (the label up to its first space) | exact string | class | reason
+# Classes: `diagnostic` = text emitted by Lean or a test harness, not written in any source file;
+#          `rendered`   = a pretty-printed or interpolated form of source text that exists only in pieces;
+#          `token`      = a short or common string that a search cannot anchor; the reason must name the tracked
+#                         .lean file(s) it comes from (`Dir/File.lean` or `File.lean`), and the gate fails when the
+#                         string occurs in none of them.
+# Fields are separated by ` | ` (space, bar, space); the reason may itself contain it.
+step_mask_mutations_post.json | M3 | T5.3 seededAxisZero: got | rendered | `t4run` (ScanCompileTest.lean) interpolates `{name}: got ...` with name `T5.3 seededAxisZero` passed in `seededAxisZeroCheck`; the prefix and the suffix never meet in source
+step_mask_mutations_post.json | M4 | T5.3 seededAxisZero: SOURCE got | rendered | `t4diff` (ScanCompileTest.lean) interpolates `{name}: SOURCE got ...` with name `T5.3 seededAxisZero` passed in `seededAxisZeroCheck`
+ref_align_mutations.json | RA-S6b | both produce the scratch S | rendered | the mutant makes the state-scatter `S` count as scratch, so ScanTest's `shape 6 scatter` case receives `duplicateScratchProducer "S" "S" 0 1`, whose Error.lean text is `... both produce the scratch {name}`
+jax_boolean_reach_mutations_post.json | BR-T1-REAL-SRC-IN-BOOLEAN | profVerdict JaxRenderProfile.booleanReach false boolDestSigs boolDestAssign == | rendered | Lean echoes the failing ExecutableTest `#guard profVerdict .booleanReach false boolDestSigs boolDestAssign == ...` with the argument elaborated to `JaxRenderProfile.booleanReach`
+jax_boolean_reach_mutations_post.json | BR-T1-BOOL-SRC-LEAKS-REALONLY | profVerdict JaxRenderProfile.realOnly false boolSourceSigs idAssign == | rendered | Lean echoes the failing ExecutableTest `#guard profVerdict .realOnly false boolSourceSigs idAssign == ...` with the argument elaborated to `JaxRenderProfile.realOnly`
+jax_boolean_reach_mutations_post.json | BR-T1-MAXPLUS-ADMITS-BOOLEAN | profVerdict JaxRenderProfile.maxPlus false boolBoolSigs boolDestAssign == | rendered | Lean echoes the failing ExecutableTest `#guard profVerdict .maxPlus false boolBoolSigs boolDestAssign == ...` with the argument elaborated to `JaxRenderProfile.maxPlus`
+explicit_empty_base_mutations_post.json | EB3 | LeanNCD.baseLast' uses 'sorry' | diagnostic | Lean's message for the private test def `baseLast` (EmptyMarkerTest.lean, namespace LeanNCD) whose `tlprog!` body fails to elaborate under the mutant
+explicit_empty_base_mutations_post.json | EB4 | LeanNCD.baseLast' uses 'sorry' | diagnostic | Lean's message for the private test def `baseLast` (EmptyMarkerTest.lean, namespace LeanNCD) whose `tlprog!` body fails to elaborate under the mutant
+jax_iverson_lift_mutations_post.json | I1 | did not evaluate to `true` | diagnostic | Lean's own `#guard` failure text, emitted for a failing `#guard` in EvalPlanCodegenTest
+jax_iverson_lift_mutations_post.json | I2 | did not evaluate to `true` | diagnostic | Lean's own `#guard` failure text, emitted for a failing `#guard` in EvalPlanCodegenTest
+a4_laws_mutations_post.json | A4-L1 | LAW L1 alpha-compile VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L1 alpha-compile` is its first argument
+a4_laws_mutations_post.json | A4-L2a | LAW L2 propagateStepMasks idempotent VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L2 propagateStepMasks idempotent`
+a4_laws_mutations_post.json | A4-L2b | LAW L2 desugarStateScatter idempotent VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L2 desugarStateScatter idempotent`
+a4_laws_mutations_post.json | A4-L3 | LAW L3 axis order (admitted multi-axis scans) VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L3 axis order (admitted multi-axis scans)`
+a4_laws_mutations_post.json | A4-L3b | LAW L3 axis order (admitted multi-axis scans) VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L3 axis order (admitted multi-axis scans)`
+a4_laws_mutations_post.json | A4-L4 | LAW L4 admission (non-causal state reads are refused) VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L4 admission (non-causal state reads are refused)`
+a4_laws_mutations_post.json | A4-L5 | LAW L5 batch lift VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L5 batch lift`
+a4_laws_mutations_post.json | A4-L6 | LAW L6 scan split VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L6 scan split`
+a4_laws_mutations_post.json | A4-L6b | LAW L6 scan split VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L6 scan split`
+a4_laws_mutations_post.json | A4-L6c | LAW L6 scan split VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L6 scan split`
+a4_laws_mutations_post.json | A4-L6d | LAW L6 scan split VIOLATED | diagnostic | LawsTest.lean `requireLaw` throws `LAW {law} VIOLATED on ...`; law `L6 scan split`
+guarded_causality_mutations_post.json | GC1 | gcBruteSafe | token | test def `gcBruteSafe` in Eval/Plan/ScanTest.lean (the brute-force oracle the mutant's guard disagrees with)
+guarded_causality_mutations_post.json | GC2 | gcBruteSafe | token | test def `gcBruteSafe` in Eval/Plan/ScanTest.lean (the brute-force oracle the mutant's guard disagrees with)
+guarded_causality_mutations_post.json | GC3 | gcBad | token | test def `gcBad` (the unsafe guard fixture) in Eval/Plan/ScanTest.lean
+guarded_causality_mutations_post.json | GC4 | gcBad | token | test def `gcBad` (the unsafe guard fixture) in Eval/Plan/ScanTest.lean
+guarded_causality_mutations_post.json | GC6 | mhScan | token | test def `mhScan` (builds the raw scan plan of the mask-hoist `#guard`s) in Eval/Plan/ScanTest.lean
+guarded_causality_mutations_post.json | GC8 | UnaryOp.log | token | the `#guard` in Eval/Plan/ScanTest.lean with `{ mhRead with unary := some .log }` is echoed by Lean as `UnaryOp.log`, the constructor declared in Elab.lean
+guarded_causality_mutations_post.json | GC10 | outputs | token | the `#guard` in Eval/Plan/ScanTest.lean over `{ mhBlock mhRead mhAx with outputs := #[2, 1] }`; `outputs` is the block field it overrides
+ref_align_mutations.json | RA-S7a | [2, 3] | token | Eval/ScanTest.lean's accepted-rejection message `expected a rejection, but the scan was accepted: {... t.shape ...}` prints the accepted output shape
+ref_align_mutations.json | RA-S7b | [2, 3] | token | Eval/ScanTest.lean's accepted-rejection message `expected a rejection, but the scan was accepted: {... t.shape ...}` prints the accepted output shape
+ref_align_mutations.json | RA-S8a | [6, 3] | token | Eval/ScanTest.lean's accepted-rejection message `expected a rejection, but the scan was accepted: {... t.shape ...}` prints the accepted output shape
+jax_iverson_lift_mutations_post.json | I2 | gridPin | token | the `gridPin` guards of EvalPlanCodegenTest.lean (a failing one is echoed with its name)

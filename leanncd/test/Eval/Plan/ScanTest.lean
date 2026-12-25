@@ -1415,7 +1415,7 @@ def runDenseScanReversedOrder (sigs : Array TensorSignature) (c : CheckedScanPla
     { shape := sig.shape.toList, data := Array.replicate (sig.shape.toList.foldl (· * ·) 1) 0.0 })
   let baseExternalInputs ← raw.baseCaptures.mapM (fun cap => match cap.source with
     | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
-    | .state _ => throw (PositionalInputError.arityMismatch 0 0))
+    | .state _ => throw (PositionalInputError.missingSlot cap.inputSlot raw.baseCaptures.size))
   let baseStore ← runDenseBlock c.checkedBase [] baseExternalInputs
   for w in raw.baseWrites do
     let target := states.getD w.stateIndex { shape := [], data := #[] }
@@ -1477,7 +1477,7 @@ def runDenseScanBadStepBias (sigs : Array TensorSignature) (c : CheckedScanPlan)
     { shape := sig.shape.toList, data := Array.replicate (sig.shape.toList.foldl (· * ·) 1) 0.0 })
   let baseExternalInputs ← raw.baseCaptures.mapM (fun cap => match cap.source with
     | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
-    | .state _ => throw (PositionalInputError.arityMismatch 0 0))
+    | .state _ => throw (PositionalInputError.missingSlot cap.inputSlot raw.baseCaptures.size))
   let baseStore ← runDenseBlock c.checkedBase [] baseExternalInputs
   for w in raw.baseWrites do
     let target := states.getD w.stateIndex { shape := [], data := #[] }
@@ -1539,7 +1539,7 @@ def runDenseScanStaleCapture (sigs : Array TensorSignature) (c : CheckedScanPlan
     { shape := sig.shape.toList, data := Array.replicate (sig.shape.toList.foldl (· * ·) 1) 0.0 })
   let baseExternalInputs ← raw.baseCaptures.mapM (fun cap => match cap.source with
     | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
-    | .state _ => throw (PositionalInputError.arityMismatch 0 0))
+    | .state _ => throw (PositionalInputError.missingSlot cap.inputSlot raw.baseCaptures.size))
   let baseStore ← runDenseBlock c.checkedBase [] baseExternalInputs
   for w in raw.baseWrites do
     let target := states.getD w.stateIndex { shape := [], data := #[] }
@@ -1692,7 +1692,7 @@ def runDenseScanOldCaptureOrder (sigs : Array TensorSignature) (c : CheckedScanP
   -- order.
   let baseExternalInputs ← raw.baseCaptures.mapM (fun cap => match cap.source with
     | .external slot => pure (outerStore.getD slot { shape := [], data := #[] })
-    | .state _ => throw (PositionalInputError.arityMismatch 0 0))  -- unreachable: checked
+    | .state _ => throw (PositionalInputError.missingSlot cap.inputSlot raw.baseCaptures.size))  -- unreachable: checked
   let baseStore ← runDenseBlock c.checkedBase [] baseExternalInputs
   for w in raw.baseWrites do
     let target := states.getD w.stateIndex { shape := [], data := #[] }
