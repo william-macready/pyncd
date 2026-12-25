@@ -2130,7 +2130,7 @@ def fixture18Check : Except String Unit :=
             let bad := { raw with
               stepWrites := raw.stepWrites.set! 0 { w0 with outputSlot := preSlot } }
             match checkScanPlan p.plan.raw.tensorSigs bad with
-            | .error (.writeSourceNotBlockOutput false 0 s) =>
+            | .error (Located.mk [Loc.block false] (.writeSourceNotBlockOutput 0 s)) =>
                 if s == preSlot then .ok ()
                 else .error s!"T4.18: rejected slot {s}, expected preactivation {preSlot}"
             | other => .error s!"T4.18: expected writeSourceNotBlockOutput, got {repr other}"
@@ -2537,7 +2537,7 @@ def initAccepted (sigs : Array TensorSignature) (i : StateInit) : Bool :=
 
 def initRejected (sigs : Array TensorSignature) (i : StateInit) : Bool :=
   match checkScanPlan sigs (withInit i) with
-  | .error (.stateInitNotAdmitted 0 j .bool) => j == i
+  | .error (Located.mk [] (.stateInitNotAdmitted 0 j .bool)) => j == i
   | _ => false
 
 /-- T6 (e), donor `scratchPredicateSched`: the block-local scratch `T` is a genuine max-plus
@@ -2602,7 +2602,7 @@ def asF32Raw (r : RawScanPlan) : RawScanPlan :=
          , stepBlock := { r.stepBlock with tensorSigs := asF32Sigs r.stepBlock.tensorSigs } }
 
 def tieRaw (alg : ContractionAlgebra) (blocks : Bool × Bool) (i : StateInit) (f32 : Bool) :
-    Except ScanPlanError CheckedScanPlan :=
+    Except (Located ScanPlanError) CheckedScanPlan :=
   let r := withAlg alg blocks (withInit i)
   if f32 then checkScanPlanF32 (asF32Sigs sigsF64State) (asF32Raw r)
   else checkScanPlan sigsF64State r
@@ -2614,7 +2614,7 @@ def tieAccepted (alg : ContractionAlgebra) (blocks : Bool × Bool) (i : StateIni
 def tieRejected (alg : ContractionAlgebra) (blocks : Bool × Bool) (i expected : StateInit)
     (f32 : Bool) : Bool :=
   match tieRaw alg blocks i f32 with
-  | .error (.stateInitAlgebraMismatch 0 j e) => j == i && e == expected
+  | .error (Located.mk [] (.stateInitAlgebraMismatch 0 j e)) => j == i && e == expected
   | _ => false
 
 -- binary64. accept: each algebra with its own `0_K`

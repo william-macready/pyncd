@@ -148,7 +148,7 @@ run_cmd do
 run_cmd do
   match checkScanPlan outerSigs { linearScan with historyExtents := #[0] } with
   | .ok _ => throwError "zero-extent history should have been rejected"
-  | .error e => unless e == .zeroExtent 0 do throwError s!"zeroExtent: wrong error {repr e}"
+  | .error e => unless e == Located.mk [] (.zeroExtent 0) do throwError s!"zeroExtent: wrong error {repr e}"
 
 -- Mutation (plan-verified): step write bias 1 -> 2 (look-ahead-shaped) -> writeGeometryNotAdmitted.
 def lookAheadStepWrite : StateWriteMap := { stepWriteS with map := { stepWriteS.map with bias := #[2] } }
@@ -157,7 +157,7 @@ run_cmd do
   match checkScanPlan outerSigs { linearScan with stepWrites := #[lookAheadStepWrite] } with
   | .ok _ => throwError "look-ahead-shaped step write should have been rejected"
   | .error e =>
-      unless e == .writeGeometryNotAdmitted false 0 do
+      unless e == Located.mk [Loc.block false] (.writeGeometryNotAdmitted 0) do
         throwError s!"writeGeometryNotAdmitted: wrong error {repr e}"
 
 /-! ## Part 3: exhaustive mutation matrix — one fixture per remaining reachable `ScanPlanError`
@@ -173,14 +173,14 @@ def emptyBlock : RawPlanBlock :=
 run_cmd do
   match checkScanPlan outerSigs { linearScan with states := #[] } with
   | .ok _ => throwError "empty states should have been rejected"
-  | .error e => unless e == .noStates do throwError s!"noStates: wrong error {repr e}"
+  | .error e => unless e == Located.mk [] (.noStates) do throwError s!"noStates: wrong error {repr e}"
 
 -- noAdvancingAxes (reachable but not in the brief's enumerated list; added for completeness per
 -- the slice's own "every reachable branch" gate).
 run_cmd do
   match checkScanPlan outerSigs { linearScan with historyExtents := #[] } with
   | .ok _ => throwError "empty historyExtents should have been rejected"
-  | .error e => unless e == .noAdvancingAxes do throwError s!"noAdvancingAxes: wrong error {repr e}"
+  | .error e => unless e == Located.mk [] (.noAdvancingAxes) do throwError s!"noAdvancingAxes: wrong error {repr e}"
 
 -- stateDestSlotOutOfRange
 def badDestState : StateSlot := { destSlot := 99, advancingDims := #[0], materialization := .completeHistory }
@@ -190,7 +190,7 @@ run_cmd do
       { linearScan with states := #[badDestState], baseBlock := emptyBlock, stepBlock := emptyBlock } with
   | .ok _ => throwError "out-of-range state destSlot should have been rejected"
   | .error e =>
-      unless e == .stateDestSlotOutOfRange 0 99 3 do
+      unless e == Located.mk [] (.stateDestSlotOutOfRange 0 99 3) do
         throwError s!"stateDestSlotOutOfRange: wrong error {repr e}"
 
 -- duplicateStateDestSlot
@@ -199,7 +199,7 @@ run_cmd do
       { linearScan with states := #[stateS, stateS], baseBlock := emptyBlock, stepBlock := emptyBlock } with
   | .ok _ => throwError "duplicate state destSlot should have been rejected"
   | .error e =>
-      unless e == .duplicateStateDestSlot 1 0 2 do
+      unless e == Located.mk [] (.duplicateStateDestSlot 1 0 2) do
         throwError s!"duplicateStateDestSlot: wrong error {repr e}"
 
 -- advancingDimOutOfRange
@@ -210,7 +210,7 @@ run_cmd do
       { linearScan with states := #[outOfRangeDimState], baseBlock := emptyBlock, stepBlock := emptyBlock } with
   | .ok _ => throwError "out-of-range advancing dim should have been rejected"
   | .error e =>
-      unless e == .advancingDimOutOfRange 0 5 1 do
+      unless e == Located.mk [] (.advancingDimOutOfRange 0 5 1) do
         throwError s!"advancingDimOutOfRange: wrong error {repr e}"
 
 -- duplicateAdvancingDim (needs a 2-axis scan so a 2-entry advancingDims array can repeat a dim)
@@ -223,7 +223,7 @@ run_cmd do
   match checkScanPlan outerSigs dupDimScan with
   | .ok _ => throwError "duplicate advancing dim should have been rejected"
   | .error e =>
-      unless e == .duplicateAdvancingDim 0 0 do
+      unless e == Located.mk [] (.duplicateAdvancingDim 0 0) do
         throwError s!"duplicateAdvancingDim: wrong error {repr e}"
 
 -- advancingDimCountMismatch
@@ -234,7 +234,7 @@ run_cmd do
       { linearScan with states := #[wrongCountState], baseBlock := emptyBlock, stepBlock := emptyBlock } with
   | .ok _ => throwError "advancing-dim count mismatch should have been rejected"
   | .error e =>
-      unless e == .advancingDimCountMismatch 0 1 2 do
+      unless e == Located.mk [] (.advancingDimCountMismatch 0 1 2) do
         throwError s!"advancingDimCountMismatch: wrong error {repr e}"
 
 -- advancingSizeMismatch
@@ -243,7 +243,7 @@ run_cmd do
       { linearScan with historyExtents := #[5], baseBlock := emptyBlock, stepBlock := emptyBlock } with
   | .ok _ => throwError "advancing-size mismatch should have been rejected"
   | .error e =>
-      unless e == .advancingSizeMismatch 0 0 5 3 do
+      unless e == Located.mk [] (.advancingSizeMismatch 0 0 5 3) do
         throwError s!"advancingSizeMismatch: wrong error {repr e}"
 
 -- baseBlockContextNotEmpty
@@ -252,7 +252,7 @@ run_cmd do
       { linearScan with baseBlock := { emptyBlock with contextShape := #[1] }, stepBlock := emptyBlock } with
   | .ok _ => throwError "nonempty base-block context should have been rejected"
   | .error e =>
-      unless e == .baseBlockContextNotEmpty #[1] do
+      unless e == Located.mk [Loc.block true] (.baseBlockContextNotEmpty #[1]) do
         throwError s!"baseBlockContextNotEmpty: wrong error {repr e}"
 
 -- stepBlockContextMismatch
@@ -261,28 +261,28 @@ run_cmd do
       { linearScan with baseBlock := emptyBlock, stepBlock := { emptyBlock with contextShape := #[9] } } with
   | .ok _ => throwError "mismatched step-block context should have been rejected"
   | .error e =>
-      unless e == .stepBlockContextMismatch #[2] #[9] do
+      unless e == Located.mk [Loc.block false] (.stepBlockContextMismatch #[2] #[9]) do
         throwError s!"stepBlockContextMismatch: wrong error {repr e}"
 
--- baseBlockError (propagated Located BlockCause from checkPlanBlock, e.g. a duplicate output slot)
+-- block at `Loc.block true` (propagated Located BlockCause from checkPlanBlock, e.g. a duplicate output slot)
 def brokenBaseBlock : RawPlanBlock := { baseBlock with outputs := #[0, 0] }
 
 run_cmd do
   match checkScanPlan outerSigs { linearScan with baseBlock := brokenBaseBlock } with
   | .ok _ => throwError "a checkPlanBlock-invalid base block should have been rejected"
   | .error e =>
-      unless e == .baseBlockError (Located.mk [] (.duplicateOutputSlot 0)) do
-        throwError s!"baseBlockError: wrong error {repr e}"
+      unless e == Located.mk [Loc.block true] (.block (.duplicateOutputSlot 0)) do
+        throwError s!"block (base): wrong error {repr e}"
 
--- stepBlockError (propagated Located BlockCause from checkPlanBlock, e.g. a duplicate output slot)
+-- block at `Loc.block false` (propagated Located BlockCause from checkPlanBlock, e.g. a duplicate output slot)
 def brokenStepBlock : RawPlanBlock := { stepBlock with outputs := #[2, 2] }
 
 run_cmd do
   match checkScanPlan outerSigs { linearScan with stepBlock := brokenStepBlock } with
   | .ok _ => throwError "a checkPlanBlock-invalid step block should have been rejected"
   | .error e =>
-      unless e == .stepBlockError (Located.mk [] (.duplicateOutputSlot 2)) do
-        throwError s!"stepBlockError: wrong error {repr e}"
+      unless e == Located.mk [Loc.block false] (.block (.duplicateOutputSlot 2)) do
+        throwError s!"block (step): wrong error {repr e}"
 
 -- captureInputSlotOutOfRange
 run_cmd do
@@ -290,7 +290,7 @@ run_cmd do
       { linearScan with baseCaptures := #[{ baseCaptureS0 with inputSlot := 99 }] } with
   | .ok _ => throwError "out-of-range capture input slot should have been rejected"
   | .error e =>
-      unless e == .captureInputSlotOutOfRange true 0 99 do
+      unless e == Located.mk [Loc.block true] (.captureInputSlotOutOfRange 0 99) do
         throwError s!"captureInputSlotOutOfRange: wrong error {repr e}"
 
 -- duplicateCaptureInput
@@ -298,7 +298,7 @@ run_cmd do
   match checkScanPlan outerSigs { linearScan with baseCaptures := #[baseCaptureS0, baseCaptureS0] } with
   | .ok _ => throwError "duplicate capture input should have been rejected"
   | .error e =>
-      unless e == .duplicateCaptureInput true 0 do
+      unless e == Located.mk [Loc.block true] (.duplicateCaptureInput 0) do
         throwError s!"duplicateCaptureInput: wrong error {repr e}"
 
 -- blockInputNotCaptured
@@ -306,7 +306,7 @@ run_cmd do
   match checkScanPlan outerSigs { linearScan with baseCaptures := #[] } with
   | .ok _ => throwError "an uncaptured block input should have been rejected"
   | .error e =>
-      unless e == .blockInputNotCaptured true 0 do
+      unless e == Located.mk [Loc.block true] (.blockInputNotCaptured 0) do
         throwError s!"blockInputNotCaptured: wrong error {repr e}"
 
 -- stateCaptureInBaseBlock
@@ -315,7 +315,7 @@ run_cmd do
       { linearScan with baseCaptures := #[{ baseCaptureS0 with source := .state 0 }] } with
   | .ok _ => throwError "a state capture in the base block should have been rejected"
   | .error e =>
-      unless e == .stateCaptureInBaseBlock 0 do
+      unless e == Located.mk [Loc.block true] (.stateCaptureInBaseBlock 0) do
         throwError s!"stateCaptureInBaseBlock: wrong error {repr e}"
 
 -- captureStateIndexOutOfRange
@@ -324,7 +324,7 @@ run_cmd do
       { linearScan with stepCaptures := #[stepCaptureX, { stepCaptureS with source := .state 99 }] } with
   | .ok _ => throwError "out-of-range capture state index should have been rejected"
   | .error e =>
-      unless e == .captureStateIndexOutOfRange false 1 99 1 do
+      unless e == Located.mk [Loc.block false] (.captureStateIndexOutOfRange 1 99 1) do
         throwError s!"captureStateIndexOutOfRange: wrong error {repr e}"
 
 -- captureExternalSlotOutOfRange
@@ -333,7 +333,7 @@ run_cmd do
       { linearScan with baseCaptures := #[{ baseCaptureS0 with source := .external 99 }] } with
   | .ok _ => throwError "out-of-range capture external slot should have been rejected"
   | .error e =>
-      unless e == .captureExternalSlotOutOfRange true 0 99 3 do
+      unless e == Located.mk [Loc.block true] (.captureExternalSlotOutOfRange 0 99 3) do
         throwError s!"captureExternalSlotOutOfRange: wrong error {repr e}"
 
 -- captureSignatureMismatch
@@ -342,8 +342,8 @@ run_cmd do
       { linearScan with baseCaptures := #[{ baseCaptureS0 with source := .external 1 }] } with
   | .ok _ => throwError "a mismatched capture signature should have been rejected"
   | .error e =>
-      unless e == .captureSignatureMismatch true 0
-          { shape := #[3], dtype := .f64 } { shape := #[], dtype := .f64 } do
+      unless e == Located.mk [Loc.block true] (.captureSignatureMismatch 0
+          { shape := #[3], dtype := .f64 } { shape := #[], dtype := .f64 }) do
         throwError s!"captureSignatureMismatch: wrong error {repr e}"
 
 -- writeStateIndexOutOfRange
@@ -351,7 +351,7 @@ run_cmd do
   match checkScanPlan outerSigs { linearScan with baseWrites := #[{ baseWriteS with stateIndex := 99 }] } with
   | .ok _ => throwError "out-of-range write state index should have been rejected"
   | .error e =>
-      unless e == .writeStateIndexOutOfRange true 0 99 1 do
+      unless e == Located.mk [Loc.block true] (.writeStateIndexOutOfRange 0 99 1) do
         throwError s!"writeStateIndexOutOfRange: wrong error {repr e}"
 
 -- writeSourceNotBlockOutput
@@ -359,7 +359,7 @@ run_cmd do
   match checkScanPlan outerSigs { linearScan with baseWrites := #[{ baseWriteS with outputSlot := 5 }] } with
   | .ok _ => throwError "a write from a non-output slot should have been rejected"
   | .error e =>
-      unless e == .writeSourceNotBlockOutput true 0 5 do
+      unless e == Located.mk [Loc.block true] (.writeSourceNotBlockOutput 0 5) do
         throwError s!"writeSourceNotBlockOutput: wrong error {repr e}"
 
 -- blockOutputNotWritten
@@ -367,7 +367,7 @@ run_cmd do
   match checkScanPlan outerSigs { linearScan with baseWrites := #[] } with
   | .ok _ => throwError "an unwritten block output should have been rejected"
   | .error e =>
-      unless e == .blockOutputNotWritten true 0 do
+      unless e == Located.mk [Loc.block true] (.blockOutputNotWritten 0) do
         throwError s!"blockOutputNotWritten: wrong error {repr e}"
 
 -- duplicateWriteForOutput
@@ -375,7 +375,7 @@ run_cmd do
   match checkScanPlan outerSigs { linearScan with baseWrites := #[baseWriteS, baseWriteS] } with
   | .ok _ => throwError "two writes to the same output should have been rejected"
   | .error e =>
-      unless e == .duplicateWriteForOutput true 0 0 1 do
+      unless e == Located.mk [Loc.block true] (.duplicateWriteForOutput 0 0 1) do
         throwError s!"duplicateWriteForOutput: wrong error {repr e}"
 
 /-! ### A second base output, for `baseWritesOverlap`
@@ -409,7 +409,7 @@ run_cmd do
       { linearScan with baseBlock := baseBlockExtra, baseWrites := #[baseWriteS, overlapWrite1] } with
   | .ok _ => throwError "two overlapping base writes to the same state should have been rejected"
   | .error e =>
-      unless e == .baseWritesOverlap 0 0 1 do
+      unless e == Located.mk [Loc.block true] (.baseWritesOverlap 0 0 1) do
         throwError s!"baseWritesOverlap: wrong error {repr e}"
 
 -- captureTargetsNonInput (a valid, non-input slot of `baseBlockExtra` wrongly captured)
@@ -421,7 +421,7 @@ run_cmd do
   match checkScanPlan outerSigs nonInputCaptureScan with
   | .ok _ => throwError "a capture targeting a non-input slot should have been rejected"
   | .error e =>
-      unless e == .captureTargetsNonInput true 1 do
+      unless e == Located.mk [Loc.block true] (.captureTargetsNonInput 1) do
         throwError s!"captureTargetsNonInput: wrong error {repr e}"
 
 /-! ### A second persistent state, for `noBaseWriteForState`/`noStepWriteForState`
@@ -438,7 +438,7 @@ run_cmd do
   match checkScanPlan outerSigsTwoStates { linearScan with states := #[stateS, stateU] } with
   | .ok _ => throwError "a state with no base write should have been rejected"
   | .error e =>
-      unless e == .noBaseWriteForState 1 do
+      unless e == Located.mk [] (.noBaseWriteForState 1) do
         throwError s!"noBaseWriteForState: wrong error {repr e}"
 
 def stateUBaseWrite : StateWriteMap :=
@@ -452,7 +452,7 @@ run_cmd do
   match checkScanPlan outerSigsTwoStates noStepWriteScan with
   | .ok _ => throwError "a state with no step write should have been rejected"
   | .error e =>
-      unless e == .noStepWriteForState 1 do
+      unless e == Located.mk [] (.noStepWriteForState 1) do
         throwError s!"noStepWriteForState: wrong error {repr e}"
 
 /-! ### A second step output, for `multipleStepWritesForState`
@@ -479,7 +479,7 @@ run_cmd do
       { linearScan with stepBlock := stepBlockExtra, stepWrites := #[stepWriteS, stepWriteExtra] } with
   | .ok _ => throwError "two step writes to the same state should have been rejected"
   | .error e =>
-      unless e == .multipleStepWritesForState 0 0 1 do
+      unless e == Located.mk [] (.multipleStepWritesForState 0 0 1) do
         throwError s!"multipleStepWritesForState: wrong error {repr e}"
 
 /-! ## Part 4: Task 2 — causality certificate
@@ -551,17 +551,17 @@ def winScan (coeffs : Array Int) (bias : Int) (w : Nat) : RawScanPlan :=
 #guard (match checkScanPlan outerSigsDeepHistory (winScan #[1, 1] (-1) 2) with
   | .ok _ => true | .error _ => false)
 #guard (match checkScanPlan outerSigsDeepHistory (winScan #[1, 1] 0 2) with
-  | .error e => e == .causalityFailure 0 0 0 0 | .ok _ => false)
+  | .error e => e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) | .ok _ => false)
 #guard (match checkScanPlan outerSigsDeepHistory (winScan #[1, -1] 0 2) with
   | .ok _ => true | .error _ => false)
 #guard (match checkScanPlan outerSigsDeepHistory (winScan #[1, 2] (-2) 2) with
   | .ok _ => true | .error _ => false)
 #guard (match checkScanPlan outerSigsDeepHistory (winScan #[1, 2] (-1) 2) with
-  | .error e => e == .causalityFailure 0 0 0 0 | .ok _ => false)
+  | .error e => e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) | .ok _ => false)
 #guard (match checkScanPlan outerSigsDeepHistory (winScan #[2, 1] (-3) 2) with
-  | .error e => e == .causalityFailure 0 0 0 0 | .ok _ => false)
+  | .error e => e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) | .ok _ => false)
 #guard (match checkScanPlan outerSigsDeepHistory (winScan #[0, 1] 0 2) with
-  | .error e => e == .causalityFailure 0 0 0 0 | .ok _ => false)
+  | .error e => e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) | .ok _ => false)
 #guard (match checkScanPlan outerSigsDeepHistory deepHistoryScan with
   | .ok _ => true | .error _ => false)
 
@@ -578,7 +578,7 @@ def stepBlockConstG : RawPlanBlock := { stepBlockG with steps := #[.assign stepA
 run_cmd do
   match checkScanPlan outerSigsDeepHistory { deepHistoryScan with stepBlock := stepBlockConstG } with
   | .ok _ => throwError "a constant (Jacobi-style unsafe) state read should have been rejected"
-  | .error e => unless e == .causalityFailure 0 0 0 0 do
+  | .error e => unless e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) do
       throwError s!"causalityFailure (constant read): wrong error {repr e}"
 
 -- Reject: a look-ahead-shaped read, coeffs=#[1] bias=#[1] (reads G[l+1] instead of G[l-2] or
@@ -592,7 +592,7 @@ def stepBlockLookAheadG : RawPlanBlock := { stepBlockG with steps := #[.assign s
 run_cmd do
   match checkScanPlan outerSigsDeepHistory { deepHistoryScan with stepBlock := stepBlockLookAheadG } with
   | .ok _ => throwError "a look-ahead-shaped state read should have been rejected"
-  | .error e => unless e == .causalityFailure 0 0 0 0 do
+  | .error e => unless e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) do
       throwError s!"causalityFailure (look-ahead read): wrong error {repr e}"
 
 -- Reject, discriminating `causalityFailure`'s `blockStepIndex` field: a step block with TWO
@@ -618,7 +618,7 @@ def stepBlockTwoAssignConstG : RawPlanBlock :=
 run_cmd do
   match checkScanPlan outerSigsDeepHistory { deepHistoryScan with stepBlock := stepBlockTwoAssignConstG } with
   | .ok _ => throwError "a second assignment's constant (Jacobi-style unsafe) state read should have been rejected"
-  | .error e => unless e == .causalityFailure 0 1 0 0 do
+  | .error e => unless e == Located.mk [Loc.block false, .node 1, .term 0, .factor 0] (.causalityFailure 0) do
       throwError s!"causalityFailure (second-assignment constant read): wrong error {repr e}"
 
 /-! ### Nonlinear block steps inside a scan's step block (Task 3)
@@ -699,7 +699,7 @@ run_cmd do
   match checkScanPlan outerSigsDeepHistory
       { deepHistoryScan with stepBlock := lookAheadThenPointwiseBlockG } with
   | .ok _ => throwError "a look-ahead read followed by a pointwise step should have been rejected"
-  | .error e => unless e == .causalityFailure 0 0 0 0 do
+  | .error e => unless e == Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0) do
       throwError s!"causalityFailure (look-ahead then pointwise): wrong error {repr e}"
 
 -- Fixture 10. What `blockStepIndex` indexes, pinned. Three steps, with a nonlinear step BETWEEN two
@@ -732,7 +732,7 @@ run_cmd do
   match checkScanPlan outerSigsDeepHistory
       { deepHistoryScan with stepBlock := stepBlockNonlinBetweenAssignsG } with
   | .ok _ => throwError "the third step's constant state read should have been rejected"
-  | .error e => unless e == .causalityFailure 0 2 0 0 do
+  | .error e => unless e == Located.mk [Loc.block false, .node 2, .term 0, .factor 0] (.causalityFailure 0) do
       throwError s!"causalityFailure blockStepIndex: expected block-step index 2, got {repr e}"
 
 -- Task 5.1: checked-scan causality DOUBLE locator. The noncausal scratch assignment's term becomes
@@ -764,7 +764,7 @@ run_cmd do
   match checkScanPlan outerSigsDeepHistory
       { deepHistoryScan with stepBlock := stepBlockNonlinBetweenAssignsGIverson } with
   | .ok _ => throwError "the third step's constant state read (behind an Iverson factor) should have been rejected"
-  | .error e => unless e == .causalityFailure 0 2 0 1 do
+  | .error e => unless e == Located.mk [Loc.block false, .node 2, .term 0, .factor 1] (.causalityFailure 0) do
       throwError s!"causalityFailure double locator: expected (0 2 0 1), got {repr e}"
 
 /-! ### The causality-completeness argument, pinned at the scan level
@@ -779,13 +779,13 @@ Between them they pin legs 1-3 of the four-guard argument in `checkScanPlan`'s d
 (`duplicateDestination`) is already pinned by `BlockTest.lean`'s fixture 4. -/
 
 -- Leg 1, at the SCAN level: the laundering block must be rejected by `checkScanPlan`, wrapped as a
--- `.stepBlockError`. Without this, block checking could be moved after (or out of) the causality
+-- `.block` at `Loc.block false`. Without this, block checking could be moved after (or out of) the causality
 -- walk and no fixture would notice — its causality walk is vacuous, since the laundered read
 -- targets a scratch slot that is not a capture.
 run_cmd do
   match checkScanPlan outerSigsDeepHistory { deepHistoryScan with stepBlock := launderingBlockG } with
   | .ok _ => throwError "checkScanPlan admitted a block that launders a state read through a pointwise step"
-  | .error e => unless e == .stepBlockError (Located.mk [.node 0] (.nonlinearSourceNotLocalAssignment 0)) do
+  | .error e => unless e == Located.mk [Loc.block false, .node 0] (.block (.nonlinearSourceNotLocalAssignment 0)) do
       throwError s!"scan-level laundering rejection: wrong error {repr e}"
 
 -- Leg 2: an assignment may never write a slot that is a declared block input. This is what makes
@@ -1242,7 +1242,7 @@ run_cmd do
       throwError "a base write whose free face is WIDER than the state's own dimension should have \
 been rejected — this is the final-review Critical finding"
   | .error e =>
-      unless e == .writeFreeExtentMismatch true 0 0 #[2,2] #[5] do
+      unless e == Located.mk [Loc.block true] (.writeFreeExtentMismatch 0 0 #[2,2] #[5]) do
         throwError s!"writeFreeExtentMismatch: wrong error {repr e}"
 
 /-! #### `writePinnedLiteralOutOfRange`: a base write PINNED outside the state's own dimension
@@ -1288,7 +1288,7 @@ run_cmd do
       throwError "a base write PINNED outside the state's own dimension should have been rejected \
 — this is the sibling of the final-review Critical free-extent finding"
   | .error e =>
-      unless e == .writePinnedLiteralOutOfRange true 1 0 #[2,2] do
+      unless e == Located.mk [Loc.block true] (.writePinnedLiteralOutOfRange 1 0 #[2,2]) do
         throwError s!"writePinnedLiteralOutOfRange: wrong error {repr e}"
 
 -- Fixture 5: face-plus-point-override multi-base-write. Verified: dp = [0,1,1,1] (row-major [2,2]).
@@ -1625,7 +1625,7 @@ run_cmd do
   | .ok _ =>
       throwError "a write with fewer coefficient rows than the state's rank should have been rejected"
   | .error e =>
-      unless e == .writeCoeffRankMismatch true 0 0 2 1 do
+      unless e == Located.mk [Loc.block true] (.writeCoeffRankMismatch 0 0 2 1) do
         throwError s!"writeCoeffRankMismatch (short): wrong error {repr e}"
 
 -- writeCoeffRankMismatch: more coefficient rows than `dp`'s rank.
@@ -1635,7 +1635,7 @@ run_cmd do
   | .ok _ =>
       throwError "a write with more coefficient rows than the state's rank should have been rejected"
   | .error e =>
-      unless e == .writeCoeffRankMismatch true 0 0 2 3 do
+      unless e == Located.mk [Loc.block true] (.writeCoeffRankMismatch 0 0 2 3) do
         throwError s!"writeCoeffRankMismatch (long): wrong error {repr e}"
 
 -- writeBiasRankMismatch: fewer bias entries than `dp`'s rank.
@@ -1645,7 +1645,7 @@ run_cmd do
   | .ok _ =>
       throwError "a write with fewer bias entries than the state's rank should have been rejected"
   | .error e =>
-      unless e == .writeBiasRankMismatch true 0 0 2 1 do
+      unless e == Located.mk [Loc.block true] (.writeBiasRankMismatch 0 0 2 1) do
         throwError s!"writeBiasRankMismatch (short): wrong error {repr e}"
 
 -- writeBiasRankMismatch: more bias entries than `dp`'s rank.
@@ -1655,10 +1655,10 @@ run_cmd do
   | .ok _ =>
       throwError "a write with more bias entries than the state's rank should have been rejected"
   | .error e =>
-      unless e == .writeBiasRankMismatch true 0 0 2 3 do
+      unless e == Located.mk [Loc.block true] (.writeBiasRankMismatch 0 0 2 3) do
         throwError s!"writeBiasRankMismatch (long): wrong error {repr e}"
 
--- The same check applies to a STEP write (`isBase = false`), confirming the rank obligation is not
+-- The same check applies to a STEP write (`Loc.block false`), confirming the rank obligation is not
 -- accidentally base-only: `stepWriteDpMulti` (Part 5) with one coefficient row dropped.
 def shortCoeffsStepWrite : StateWriteMap :=
   { stepWriteDpMulti with map := { stepWriteDpMulti.map with coeffs := #[#[1, 0]] } }
@@ -1669,7 +1669,7 @@ run_cmd do
       throwError
         "a step write with fewer coefficient rows than the state's rank should have been rejected"
   | .error e =>
-      unless e == .writeCoeffRankMismatch false 0 0 2 1 do
+      unless e == Located.mk [Loc.block false] (.writeCoeffRankMismatch 0 0 2 1) do
         throwError s!"writeCoeffRankMismatch (step): wrong error {repr e}"
 
 /-! ### Gap 2: capture-array-order resolution
@@ -2017,7 +2017,7 @@ run_cmd do
 have been rejected — it is unbounded at `commitWrite`, which aliases onto an unrelated in-bounds \
 cell with no diagnostic and then panics in `Array.set!`"
   | .error e =>
-      unless e == .writeGeometryNotAdmitted false 0 do
+      unless e == Located.mk [Loc.block false] (.writeGeometryNotAdmitted 0) do
         throwError s!"advancing-at-non-advancing-dim: wrong error {repr e}"
 
 /-! ### Rejection 2 — `.pinned` at a non-advancing dimension (memory-safe, still wrong geometry)
@@ -2041,7 +2041,7 @@ run_cmd do
 been rejected — it is in range but not the canonical all-axis `+1` face, and leaves a slice of the \
 state silently unwritten"
   | .error e =>
-      unless e == .writeGeometryNotAdmitted false 0 do
+      unless e == Located.mk [Loc.block false] (.writeGeometryNotAdmitted 0) do
         throwError s!"pinned-at-non-advancing-dim: wrong error {repr e}"
 
 /-!
@@ -2174,7 +2174,7 @@ run_cmd do
   match checkScanPlan outerSigsBool { linearScanBool with baseBlock := baseBlockDtypeMismatch } with
   | .ok _ => throwError "F4.4 fixture 5: base write/state dtype mismatch should have been rejected"
   | .error e =>
-      unless e == .writeDtypeMismatch true 0 0 .bool .f64 do
+      unless e == Located.mk [Loc.block true] (.writeDtypeMismatch 0 0 .bool .f64) do
         throwError s!"F4.4 fixture 5: wrong error {repr e}"
 
 -- Fixture 6: the SAME paired change, only in the step block.
@@ -2188,7 +2188,7 @@ run_cmd do
   match checkScanPlan outerSigsBool { linearScanBool with stepBlock := stepBlockDtypeMismatch } with
   | .ok _ => throwError "F4.4 fixture 6: step write/state dtype mismatch should have been rejected"
   | .error e =>
-      unless e == .writeDtypeMismatch false 0 0 .bool .f64 do
+      unless e == Located.mk [Loc.block false] (.writeDtypeMismatch 0 0 .bool .f64) do
         throwError s!"F4.4 fixture 6: wrong error {repr e}"
 
 -- Fixture 7: fixture 5's base dtype/algebra corruption, ADDITIONALLY with a corrupted write-map
@@ -2203,7 +2203,7 @@ run_cmd do
       { linearScanBool with baseBlock := baseBlockDtypeMismatch, baseWrites := #[baseWriteBoolBadRank] } with
   | .ok _ => throwError "F4.4 fixture 7: dtype+rank corruption should have been rejected"
   | .error e =>
-      unless e == .writeDtypeMismatch true 0 0 .bool .f64 do
+      unless e == Located.mk [Loc.block true] (.writeDtypeMismatch 0 0 .bool .f64) do
         throwError s!"F4.4 fixture 7: wrong error (expected dtype to precede rank): {repr e}"
 
 /-! ## Task 4 whole-branch review — unsupported dtypes on the scan path, and the signature-context tie
@@ -2225,7 +2225,7 @@ run_cmd do
   match checkScanPlan outerSigsF32State linearScanBool with
   | .ok _ => throwError "review fixture 8: an f32 state destination should have been rejected"
   | .error e =>
-      unless e == .stateDtypeNotAdmitted 0 2 .f32 do
+      unless e == Located.mk [] (.stateDtypeNotAdmitted 0 2 .f32) do
         throwError s!"review fixture 8: wrong error {repr e}"
 
 -- Fixture 9: an `f32` CAPTURE that no step ever reads. The base block gains a second input slot
@@ -2260,7 +2260,7 @@ run_cmd do
                           , baseCaptures := #[baseCaptureS0, f32CaptureExtra] } with
   | .ok _ => throwError "review fixture 9: an f32 capture should have been rejected"
   | .error e =>
-      unless e == .baseBlockError (Located.mk [] (.storageKindNotAdmitted .float32)) do
+      unless e == Located.mk [Loc.block true] (.block (.storageKindNotAdmitted .float32)) do
         throwError s!"review fixture 9: wrong error {repr e}"
 
 /- `captureDtypeNotAdmitted` has no producer left: `dtypeAdmitted` rejects only `.f32`, and any
@@ -2268,8 +2268,8 @@ run_cmd do
    `mixedStorageKinds`) at `checkPlanBlock`, which `checkScanPlan` runs first. Retained on
    `ScanPlanError` for the same reason every other shipped closed-family constructor is, and named
    directly here so the payload shape stays exercised. -/
-#guard (ScanPlanError.captureDtypeNotAdmitted true 1 2 .f32)
-  == ScanPlanError.captureDtypeNotAdmitted true 1 2 .f32
+#guard (ScanPlanError.captureDtypeNotAdmitted 1 2 .f32)
+  == ScanPlanError.captureDtypeNotAdmitted 1 2 .f32
 
 -- Fixture 10: the acceptance sibling — the SAME extra unread input, `f64` instead of `f32`. One
 -- dtype is all that separates it from fixture 9, so the rejection is about the dtype and not about
@@ -2448,13 +2448,13 @@ run_cmd do
 
 Every pre-existing `#guard` on `baseWriteRowsOk`/`stepWriteRowsOk` in this file is a positive
 acceptance, and all three pre-existing plan-level `writeGeometryNotAdmitted` assertions carry
-`isBase = false`. So until this Part, any single clause of either predicate could be weakened to
+`Loc.block false`. So until this Part, any single clause of either predicate could be weakened to
 `true` and the whole suite still passed, and no base-phase geometry rejection was pinned anywhere —
 including against a `checkWrites` that reported the constant `false` in place of its own `isBase`
 argument. This Part closes both halves: one negated predicate-level guard per clause, each isolated
 so exactly ONE clause fails — with the single exception of `stepWriteRowsOk`'s clause 1, which no
 rows array can violate alone, explained immediately below — plus three plan-level base-phase
-rejections that pin the `isBase = true` locator through `checkScanPlan`.
+rejections that pin the `Loc.block true` locator through `checkScanPlan`.
 
 **The one clause no fixture can isolate, and why that is redundancy rather than a hole.**
 `stepWriteRowsOk`'s first clause (`rows.all Option.isSome`) is implied by its second and third:
@@ -2676,9 +2676,9 @@ def offsetFreeStepRows : Array (Option WriteRowKind) := writeRowKinds 2 1 offset
 #guard offsetFreeStepRows == #[some (.advancing 0), some (.free 1)]
 #guard stepWriteRowsOk #[0] 1 offsetFreeStepRows == false
 
-/-! ### Plan-level: `writeGeometryNotAdmitted` with `isBase = true`
+/-! ### Plan-level: `writeGeometryNotAdmitted` with `Loc.block true`
 
-All three pre-existing `writeGeometryNotAdmitted` assertions carry `isBase = false`, so a
+All three pre-existing `writeGeometryNotAdmitted` assertions carry `Loc.block false`, so a
 `checkWrites` reporting the constant `false` in place of its own `isBase` argument passed the whole
 suite. These three pin the base leg of that locator, one per clause of `baseWriteRowsOk`, each
 reached through `checkScanPlan` rather than the predicate directly. All three clauses turn out to be
@@ -2698,7 +2698,7 @@ run_cmd do
       throwError "a base write pinning its advancing dimension off the lower boundary should have \
 been rejected"
   | .error e =>
-      unless e == .writeGeometryNotAdmitted true 0 do
+      unless e == Located.mk [Loc.block true] (.writeGeometryNotAdmitted 0) do
         throwError s!"base-phase clause-3 geometry rejection: wrong error {repr e}"
 
 -- Clause 2, on Fixture 5's `multiBaseScan`: `faceWrite` is replaced by `offsetFaceWrite`, whose
@@ -2710,19 +2710,19 @@ run_cmd do
       throwError "a base write whose free position does not cover the block output should have been \
 rejected"
   | .error e =>
-      unless e == .writeGeometryNotAdmitted true 0 do
+      unless e == Located.mk [Loc.block true] (.writeGeometryNotAdmitted 0) do
         throwError s!"base-phase clause-2 geometry rejection: wrong error {repr e}"
 
 -- Clause 1, on the same donor, with `pointWrite` replaced by `unrecognizedPointWrite`. `faceWrite`
 -- at index 0 is admitted first, so the locator is base write index 1 — the other half of the
--- `isBase`/`wi` pair, which no assertion in this file previously pinned at base phase.
+-- `Loc.block`/`wi` pair, which no assertion in this file previously pinned at base phase.
 run_cmd do
   match checkScanPlan outerSigsMultiBase
       { multiBaseScan with baseWrites := #[faceWrite, unrecognizedPointWrite] } with
   | .ok _ =>
       throwError "a base write with an unrecognized affine row should have been rejected"
   | .error e =>
-      unless e == .writeGeometryNotAdmitted true 1 do
+      unless e == Located.mk [Loc.block true] (.writeGeometryNotAdmitted 1) do
         throwError s!"base-phase clause-1 geometry rejection: wrong error {repr e}"
 
 /-! ## Part 10: S-B Task 2 — positive strided scan-write geometry
@@ -2867,7 +2867,7 @@ run_cmd do
   match checkScanPlan outerSigsStridedBaseMismatch stridedScan with
   | .ok _ => throwError "a strided base write with the wrong destination extent was accepted"
   | .error e =>
-      unless e == .writeFreeExtentMismatch true 0 0 #[4, 5] #[3] do
+      unless e == Located.mk [Loc.block true] (.writeFreeExtentMismatch 0 0 #[4, 5] #[3]) do
         throwError s!"strided base extent mismatch: wrong error {repr e}"
 
 def outerSigsStridedStepMismatch : Array TensorSignature :=
@@ -2894,7 +2894,7 @@ run_cmd do
   match checkScanPlan outerSigsStridedStepMismatch stridedStepExtentMismatchScan with
   | .ok _ => throwError "a strided step write with the wrong destination extent was accepted"
   | .error e =>
-      unless e == .writeFreeExtentMismatch false 0 0 #[4, 6] #[2] do
+      unless e == Located.mk [Loc.block false] (.writeFreeExtentMismatch 0 0 #[4, 6] #[2]) do
         throwError s!"strided step extent mismatch: wrong error {repr e}"
 
 -- Equal-scale different residues are disjoint; all other new pairings stay conservative.
@@ -2958,7 +2958,7 @@ run_cmd do
   match checkScanPlan outerSigsF32 linearScanF32 with
   | .ok _ => throwError "f32 fixture 10: an all-f32 scan should have been rejected"
   | .error e =>
-      unless e == .stateDtypeNotAdmitted 0 2 .f32 do
+      unless e == Located.mk [] (.stateDtypeNotAdmitted 0 2 .f32) do
         throwError s!"f32 fixture 10: wrong error {repr e}"
 
 /-! ## Extent-aware causality oracle -/
@@ -3073,13 +3073,13 @@ def gcLeaf (g : PosAffine) : PosBoolExpr :=
 -- (4b) A read that already moves with `t` (own coefficient 1) is never certified by a guard (λ = 2).
 #guard gcCases.all fun (sh, r, b, g) => r.getD 0 0 == 0 || !guardCertifiesRow sh #[0] r b 0 g
 
-/-! ## Guarded causality: raw-plan pins (`checkScanPlan`, `causalityFailure si ai ti fi`)
+/-! ## Guarded causality: raw-plan pins (`checkScanPlan`, `causalityFailure si` at `[block false, node ai, term ti, factor fi]`)
 
 Every refusal below has a valid accepting neighbour, so it cannot pass by refusing everything.
 Mask neighbours may change both `mask` and `maskContextRank` to remain well-formed. -/
 
 /-- `Some e` when `checkScanPlan` refuses, `none` when it accepts. -/
-def gcCheck (sigs : Array TensorSignature) (p : RawScanPlan) : Option ScanPlanError :=
+def gcCheck (sigs : Array TensorSignature) (p : RawScanPlan) : Option (Located ScanPlanError) :=
   match checkScanPlan sigs p with
   | .ok _ => none
   | .error e => some e
@@ -3098,14 +3098,14 @@ def ivZeroLeT : PosBoolExpr := .rel .le (.affine ⟨#[0], 0⟩) (.affine ⟨#[1]
 -- step, which step 0 has not written; the factor `[1 <= t]` zeroes the term exactly there.
 #guard gcCheck outerSigsDeepHistory (ivScan constReadG ivOneLeT) == none
 -- REFUSE: a constant-true guard (no `t` coefficient) removes nothing, so slot 1 at `t = 0` leaks.
-#guard gcCheck outerSigsDeepHistory (ivScan constReadG scanDoublePred) == some (.causalityFailure 0 0 0 1)
+#guard gcCheck outerSigsDeepHistory (ivScan constReadG scanDoublePred) == some (Located.mk [Loc.block false, .node 0, .term 0, .factor 1] (.causalityFailure 0))
 -- REFUSE: `[0 <= t]` still admits `t = 0`; the guard's BIAS is part of the bound.
-#guard gcCheck outerSigsDeepHistory (ivScan constReadG ivZeroLeT) == some (.causalityFailure 0 0 0 1)
+#guard gcCheck outerSigsDeepHistory (ivScan constReadG ivZeroLeT) == some (Located.mk [Loc.block false, .node 0, .term 0, .factor 1] (.causalityFailure 0))
 -- (viii) REFUSE: the same certified read carrying an inline unary. Annihilation needs the guarded
 -- read's init value to be absorbed, and a unary maps it first (max-plus `sin(-inf) = NaN`, so the
 -- guard-false term is NaN, not `-inf`; probed in stage 1b-i). The Iverson adapter certifies bare reads only.
 #guard gcCheck outerSigsDeepHistory (ivScan { constReadG with unary := some .log } ivOneLeT) ==
-  some (.causalityFailure 0 0 0 1)
+  some (Located.mk [Loc.block false, .node 0, .term 0, .factor 1] (.causalityFailure 0))
 
 /-! Masked axiswise sole consumer, on the non-advancing scan `Gj[j, l]` (extent 3, two steps):
 `Pa[s] := Gj[0, s]` (own-context coefficient 0), `Y[s.] := softmax(where s <= t)(Pa[s])`,
@@ -3152,30 +3152,30 @@ def mhBlockTwoReaders (src : TensorSlot) : RawPlanBlock :=
 -- (vi) REFUSE: `t >= s` but the read `Gj[0, t + s]` already moves with `t` (λ would be 2).
 #guard gcCheck outerSigsGj (mhScan (mhBlock
     { mhRead with map := { coeffs := #[#[0, 0], #[1, 1]], bias := #[0, 0] } } { mhAx with mask := some mhMaskGe })) ==
-  some (.causalityFailure 0 0 0 0)
+  some (Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0))
 -- (i) REFUSE: a second reader of `Pa` sees the guard-false cells unmasked. Neighbour: the same
 -- second step reading `Y` instead is accepted.
-#guard gcCheck outerSigsGj (mhScan (mhBlockTwoReaders 1)) == some (.causalityFailure 0 0 0 0)
+#guard gcCheck outerSigsGj (mhScan (mhBlockTwoReaders 1)) == some (Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0))
 #guard gcCheck outerSigsGj (mhScan (mhBlockTwoReaders 2)) == none
 -- (ii) `Pa` as a block output would escape the mask, but a raw plan refuses it EARLIER (every block
 -- output must be written to a state), so the output clause is pinned at function level too.
 #guard gcCheck outerSigsGj (mhScan { mhBlock mhRead mhAx with outputs := #[2, 1] }) ==
-  some (.blockOutputNotWritten false 1)
+  some (Located.mk [Loc.block false] (.blockOutputNotWritten 1))
 #guard (soleConsumerMask { mhBlock mhRead mhAx with outputs := #[2, 1] } #[] 1).isNone
 #guard (soleConsumerMask (mhBlock mhRead mhAx) #[] 1).isSome
 -- (iii) A state write from `Pa` is refused EARLIER (a write source must be a block output), so
 -- `soleConsumerMask`'s write clause is pinned at function level: a write from the slot loses the mask.
 #guard gcCheck outerSigsGj { mhScan (mhBlock mhRead mhAx) with stepWrites := #[{ stepWriteGj with outputSlot := 1 }] } ==
-  some (.writeSourceNotBlockOutput false 0 1)
+  some (Located.mk [Loc.block false] (.writeSourceNotBlockOutput 0 1))
 #guard (soleConsumerMask (mhBlock mhRead mhAx) #[{ stepWriteGj with outputSlot := 1 }] 1).isNone
 #guard (soleConsumerMask (mhBlock mhRead mhAx) #[{ stepWriteGj with outputSlot := 2 }] 1).isSome
 -- (iv) REFUSE: an unmasked axiswise step excludes nothing (no mask means rank 0 too).
 #guard gcCheck outerSigsGj (mhScan (mhBlock mhRead { mhAx with mask := none, maskContextRank := 0 })) ==
-  some (.causalityFailure 0 0 0 0)
+  some (Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0))
 -- (v) REFUSE: a rank-0 mask (`s <= 0`, tensor coordinates only) has no step coordinate.
 #guard gcCheck outerSigsGj (mhScan (mhBlock mhRead
     { mhAx with mask := some (.rel .le (.affine ⟨#[1], 0⟩) (.affine ⟨#[0], 0⟩)), maskContextRank := 0 })) ==
-  some (.causalityFailure 0 0 0 0)
+  some (Located.mk [Loc.block false, .node 0, .term 0, .factor 0] (.causalityFailure 0))
 -- Leaf width: a mask leaf not `outRank + ctxRank` wide must not certify (its extra coefficient would
 -- otherwise be folded onto some iteration position).
 #guard (maskGuardOnTerm 1 termGj (.rel .le (.affine ⟨#[1, 0, 0], 0⟩) (.affine ⟨#[0, 1, 0], 0⟩)) 1).isNone
@@ -3280,10 +3280,10 @@ def gcInitScan (historyAlg readerAlg : ContractionAlgebra) : RawScanPlan :=
                     { outputSlot := 3, stateIndex := 0, map := { coeffs := #[#[1]], bias := #[1] } }] }
 
 #guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==
-  some (.causalityFailure 1 1 0 0)
+  some (Located.mk [Loc.block false, .node 1, .term 0, .factor 0] (.causalityFailure 1))
 #guard gcCheck gcInitSigs (gcInitScan admittedAlgebra admittedAlgebra) == none
 #guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) ==
-  some (.causalityFailure 1 1 0 0)
+  some (Located.mk [Loc.block false, .node 1, .term 0, .factor 0] (.causalityFailure 1))
 #guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMax admittedAlgebraMax) == none
 
 -- These admitted neighbours execute the same wiring, not merely a weakened checker predicate.

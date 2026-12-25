@@ -107,8 +107,8 @@ structure WiringNode (K C : Type) where
   sourceCheck      : Array Bool → Except (Located K) Unit
   localCheck       : Except (Located K) C
 
-/-- Place a failure of node `ni` under that node: the one construction of `Loc.node` in the plan
-    checkers. -/
+/-- Place a failure of node `ni` under that node: the construction of the OUTER `Loc.node` of a
+    graph or block-step node. -/
 private def underNode {K α : Type} (ni : Nat) (r : Except (Located K) α) : Except (Located K) α :=
   r.mapError (·.under (.node ni))
 
@@ -124,10 +124,11 @@ private def underNode {K α : Type} (ni : Nat) (r : Except (Located K) α) : Exc
     checker (a scan's `duplicateStateDestSlot`) reports a repeated destination before the graph
     does; a node past the first failure is never reached by the `for` loop.
 
-    This is the only place a node segment is attached: a failure of node `ni` — one of its four
-    callbacks, or a destination fault found here (the later writer of a `duplicateDestination`,
-    whose cause names the first) — leaves under `[node ni]` followed by the callback's own relative
-    path (`underNode`). The input table and `missingProduction` are not a node's: path `[]`. -/
+    This is the only place a graph or block-step node is attached (a scan's causality check builds
+    the node of a read it locates itself): a failure of node `ni` — one of its four callbacks, or a
+    destination fault found here (the later writer of a `duplicateDestination`, whose cause names
+    the first) — leaves under `[node ni]` then the callback's relative path (`underNode`). The input
+    table and `missingProduction` are not a node's: path `[]`. -/
 def checkStepGraph {K C : Type} (n : Nat) (inputs : Array TensorSlot)
     (liftWiring : PlanError → K) (nodes : Array (WiringNode K C)) :
     Except (Located K) (Array C) := do

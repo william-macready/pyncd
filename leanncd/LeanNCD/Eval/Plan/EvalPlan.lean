@@ -101,7 +101,7 @@ inductive StepCause
     source-shaped result under the destination's name. Every
     `PlanError`-shaped failure from the loop below is a `StepCause.plan` — INCLUDING
     `checkScatter`'s, which is a plain `PlanError` like `checkAssign`'s; a
-    `checkScanPlan` failure is `StepCause.scan` at `[node ni]`, and a
+    `checkScanPlan` failure is `StepCause.scan` at `[node ni, block isBase, ..]` or `[node ni]`, and a
     `checkPointwise`/`checkAxiswise` failure is `StepCause.nonlin` at `[node ni]`. A `.local` step
     is a `localNode` (`Block.lean`): the same read enumeration (`BlockStep.reads`, with the
     term/factor sites `forwardRead` is located at) and the same local checkers a scan block's
@@ -161,7 +161,7 @@ def checkPlan (raw : RawEvalPlan) : Except (Located StepCause) CheckedEvalPlan :
           , sourceCheck := fun available =>
               checkReadSites StepCause.plan n available step.reads
           , localCheck := match checkScanCore storageKind raw.tensorSigs s with
-              | .error e => throw (.here (.scan e))
+              | .error e => throw (e.map .scan)
               | .ok c => pure (.scan c) }
   let checkedNodes ← checkStepGraph n raw.inputSlots StepCause.plan nodes
   return CheckedEvalPlan.mk raw checkedNodes storageKind

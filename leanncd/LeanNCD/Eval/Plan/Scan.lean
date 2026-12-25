@@ -432,39 +432,39 @@ inductive ScanPlanError
   | advancingSizeMismatch         (stateIndex axisIndex expected actual : Nat)
   | baseBlockContextNotEmpty      (actual : Array Nat)
   | stepBlockContextMismatch      (expected actual : Array Nat)
-  | baseBlockError                (cause : Located BlockCause)
-  | stepBlockError                (cause : Located BlockCause)
-  | captureInputSlotOutOfRange    (isBase : Bool) (captureIndex : Nat) (slot : TensorSlot)
-  | duplicateCaptureInput         (isBase : Bool) (slot : TensorSlot)
-  | captureTargetsNonInput        (isBase : Bool) (slot : TensorSlot)
-  | blockInputNotCaptured         (isBase : Bool) (slot : TensorSlot)
+  /-- The block checker refused the base or the step block; which one is the `Loc.block` segment. -/
+  | block                         (cause : BlockCause)
+  | captureInputSlotOutOfRange    (captureIndex : Nat) (slot : TensorSlot)
+  | duplicateCaptureInput         (slot : TensorSlot)
+  | captureTargetsNonInput        (slot : TensorSlot)
+  | blockInputNotCaptured         (slot : TensorSlot)
   | stateCaptureInBaseBlock       (captureIndex : Nat)
-  | captureStateIndexOutOfRange   (isBase : Bool) (captureIndex stateIndex numStates : Nat)
-  | captureExternalSlotOutOfRange (isBase : Bool) (captureIndex : Nat) (slot tableSize : Nat)
+  | captureStateIndexOutOfRange   (captureIndex stateIndex numStates : Nat)
+  | captureExternalSlotOutOfRange (captureIndex : Nat) (slot tableSize : Nat)
   /-- A capture binds a block input whose own signature names a dtype no worker implements
       (`f32`). Distinct from `captureSignatureMismatch`, which is a DISAGREEMENT between two
       signatures that are each individually executable: this one fires when both sides agree on a
       dtype the backend cannot execute at all, which agreement-checking alone can never catch. -/
-  | captureDtypeNotAdmitted       (isBase : Bool) (captureIndex : Nat) (inputSlot : TensorSlot)
+  | captureDtypeNotAdmitted       (captureIndex : Nat) (inputSlot : TensorSlot)
                                   (dtype : ScalarDType)
-  | captureSignatureMismatch      (isBase : Bool) (captureIndex : Nat)
+  | captureSignatureMismatch      (captureIndex : Nat)
                                   (expected actual : TensorSignature)
   | noBaseWriteForState           (stateIndex : Nat)
   | noStepWriteForState           (stateIndex : Nat)
   | multipleStepWritesForState    (stateIndex firstWriteIndex secondWriteIndex : Nat)
-  | writeStateIndexOutOfRange     (isBase : Bool) (writeIndex stateIndex numStates : Nat)
-  | writeSourceNotBlockOutput     (isBase : Bool) (writeIndex : Nat) (slot : TensorSlot)
-  | blockOutputNotWritten         (isBase : Bool) (outputSlot : TensorSlot)
-  | duplicateWriteForOutput       (isBase : Bool) (outputSlot : TensorSlot)
+  | writeStateIndexOutOfRange     (writeIndex stateIndex numStates : Nat)
+  | writeSourceNotBlockOutput     (writeIndex : Nat) (slot : TensorSlot)
+  | blockOutputNotWritten         (outputSlot : TensorSlot)
+  | duplicateWriteForOutput       (outputSlot : TensorSlot)
                                   (firstWriteIndex secondWriteIndex : Nat)
-  | writeDtypeMismatch            (isBase : Bool) (writeIndex stateIndex : Nat)
+  | writeDtypeMismatch            (writeIndex stateIndex : Nat)
                                   (expected actual : ScalarDType)
-  | writeCoeffRankMismatch        (isBase : Bool) (writeIndex stateIndex expected actual : Nat)
-  | writeBiasRankMismatch         (isBase : Bool) (writeIndex stateIndex expected actual : Nat)
-  | writeGeometryNotAdmitted      (isBase : Bool) (writeIndex : Nat)
-  | writeFreeExtentMismatch       (isBase : Bool) (writeIndex stateIndex : Nat)
+  | writeCoeffRankMismatch        (writeIndex stateIndex expected actual : Nat)
+  | writeBiasRankMismatch         (writeIndex stateIndex expected actual : Nat)
+  | writeGeometryNotAdmitted      (writeIndex : Nat)
+  | writeFreeExtentMismatch       (writeIndex stateIndex : Nat)
                                   (stateShape outputShape : Array Nat)
-  | writePinnedLiteralOutOfRange  (isBase : Bool) (writeIndex stateIndex : Nat)
+  | writePinnedLiteralOutOfRange  (writeIndex stateIndex : Nat)
                                   (stateShape : Array Nat)
   | baseWritesOverlap             (stateIndex firstWriteIndex secondWriteIndex : Nat)
   | iterationOrderNotAdmitted     (order : ScanIterationOrder)
@@ -473,7 +473,9 @@ inductive ScanPlanError
   | materializationPolicyNotAdmitted (stateIndex : Nat) (policy : MaterializationPolicy)
   | stateInitNotAdmitted          (stateIndex : Nat) (init : StateInit) (dtype : ScalarDType)
   | stateInitAlgebraMismatch      (stateIndex : Nat) (init expected : StateInit)
-  | causalityFailure             (stateIndex blockStepIndex termIndex factorIndex : Nat)  -- F3 Task 2
+  /-- A step-block read of state `stateIndex` is not certified causal; the step, term and factor of
+      the read are the path's `node`/`term`/`factor` segments under `block false`. -/
+  | causalityFailure              (stateIndex : Nat)
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- One scan write the checker accepted, with its geometry PARSED: `rows[d]` is the recognised kind of state dimension
@@ -564,7 +566,7 @@ private def scanDtypeAdmitted (kind : LeanNCD.StorageKind) (dt : ScalarDType) : 
     (`checkPlanBlockCore kind`) on BOTH blocks before it
     calls this function. Any block table containing a real slot of the OTHER carrier's dtype
     (`f32` under binary64, `f64` under binary32) therefore derives that other kind (or, mixed,
-    `mixedStorageKinds`) and is refused first, as `baseBlockError`/`stepBlockError`. Since each
+    `mixedStorageKinds`) and is refused first, as `ScanPlanError.block` under `Loc.block`. Since each
     carrier's predicate rejects exactly the other carrier's real dtype (`dtypeAdmitted` only
     `.f32`, `dtypeAdmittedF32` only `.f64`), nothing reaches the throw below any more.
 
@@ -574,7 +576,7 @@ private def scanDtypeAdmitted (kind : LeanNCD.StorageKind) (dt : ScalarDType) : 
     read, or serving as the block's own output through the input-is-output shortcut) and so
     reaches no per-step assignment check. `ScanTest.lean`'s review fixture 9 pins that stronger
     verdict (for binary64), and names `captureDtypeNotAdmitted` directly so the payload shape stays
-    exercised; the constructor is kept on `ScanPlanError` as a placeholder for a future carrier.
+    exercised; the constructor is a backstop with a throw site, unreachable while that gate refuses first.
 
     **Do not relax or relocate the block checker's storage gate on the belief that this clause
     still catches unread wrong-carrier captures — it does not.** If that gate ever moves, restore a
@@ -586,29 +588,29 @@ private def checkCaptures (kind : LeanNCD.StorageKind) (sigs : Array TensorSigna
   for h : i in [0 : captures.size] do
     let c := captures[i]
     unless c.inputSlot < block.tensorSigs.size do
-      throw (.captureInputSlotOutOfRange isBase i c.inputSlot)
+      throw (.captureInputSlotOutOfRange i c.inputSlot)
     unless block.inputs.contains c.inputSlot do
-      throw (.captureTargetsNonInput isBase c.inputSlot)
-    if boundInputs.getD c.inputSlot false then throw (.duplicateCaptureInput isBase c.inputSlot)
+      throw (.captureTargetsNonInput c.inputSlot)
+    if boundInputs.getD c.inputSlot false then throw (.duplicateCaptureInput c.inputSlot)
     boundInputs := boundInputs.set! c.inputSlot true
     let actual := block.tensorSigs.getD c.inputSlot { shape := #[], dtype := .f64 }
     unless scanDtypeAdmitted kind actual.dtype do
-      throw (.captureDtypeNotAdmitted isBase i c.inputSlot actual.dtype)
+      throw (.captureDtypeNotAdmitted i c.inputSlot actual.dtype)
     match c.source with
     | .external outerSlot =>
         unless outerSlot < sigs.size do
-          throw (.captureExternalSlotOutOfRange isBase i outerSlot sigs.size)
+          throw (.captureExternalSlotOutOfRange i outerSlot sigs.size)
         let expected := sigs.getD outerSlot { shape := #[], dtype := .f64 }
-        unless expected == actual do throw (.captureSignatureMismatch isBase i expected actual)
+        unless expected == actual do throw (.captureSignatureMismatch i expected actual)
     | .state stateIndex =>
         if isBase then throw (.stateCaptureInBaseBlock i)
         unless stateIndex < numStates do
-          throw (.captureStateIndexOutOfRange isBase i stateIndex numStates)
+          throw (.captureStateIndexOutOfRange i stateIndex numStates)
         let st := states.getD stateIndex default
         let expected := sigs.getD st.destSlot { shape := #[], dtype := .f64 }
-        unless expected == actual do throw (.captureSignatureMismatch isBase i expected actual)
+        unless expected == actual do throw (.captureSignatureMismatch i expected actual)
   for inputSlot in block.inputs do
-    unless boundInputs.getD inputSlot false do throw (.blockInputNotCaptured isBase inputSlot)
+    unless boundInputs.getD inputSlot false do throw (.blockInputNotCaptured inputSlot)
 
 /-- Validate one block's writes against its own declared `outputs` and against `states`: every
     write's `stateIndex` is in range, every write's `outputSlot` is a declared block output, every
@@ -659,39 +661,39 @@ private def checkWrites (sigs : Array TensorSignature) (block : RawPlanBlock)
   for h : wi in [0 : writes.size] do
     let w := writes[wi]
     unless w.stateIndex < states.size do
-      throw (.writeStateIndexOutOfRange isBase wi w.stateIndex states.size)
+      throw (.writeStateIndexOutOfRange wi w.stateIndex states.size)
     unless block.outputs.contains w.outputSlot do
-      throw (.writeSourceNotBlockOutput isBase wi w.outputSlot)
+      throw (.writeSourceNotBlockOutput wi w.outputSlot)
     match writtenOutputs.getD w.outputSlot none with
-    | some firstWi => throw (.duplicateWriteForOutput isBase w.outputSlot firstWi wi)
+    | some firstWi => throw (.duplicateWriteForOutput w.outputSlot firstWi wi)
     | none => writtenOutputs := writtenOutputs.set! w.outputSlot (some wi)
     let st := states.getD w.stateIndex default
     let stateSig := sigs.getD st.destSlot { shape := #[], dtype := .f64 }
     let stateShape := stateSig.shape
     let outputDtype := (block.tensorSigs.getD w.outputSlot { shape := #[], dtype := .f64 }).dtype
     unless stateSig.dtype == outputDtype do
-      throw (.writeDtypeMismatch isBase wi w.stateIndex stateSig.dtype outputDtype)
+      throw (.writeDtypeMismatch wi w.stateIndex stateSig.dtype outputDtype)
     let contextWidth := if isBase then 0 else st.advancingDims.size
     unless w.map.coeffs.size == stateShape.size do
-      throw (.writeCoeffRankMismatch isBase wi w.stateIndex stateShape.size w.map.coeffs.size)
+      throw (.writeCoeffRankMismatch wi w.stateIndex stateShape.size w.map.coeffs.size)
     unless w.map.bias.size == stateShape.size do
-      throw (.writeBiasRankMismatch isBase wi w.stateIndex stateShape.size w.map.bias.size)
+      throw (.writeBiasRankMismatch wi w.stateIndex stateShape.size w.map.bias.size)
     let rows := writeRowKinds stateShape.size contextWidth w
     let outputShape := (block.tensorSigs.getD w.outputSlot { shape := #[], dtype := .f64 }).shape
     let admitted := if isBase then baseWriteRowsOk st.advancingDims outputShape.size rows
                     else stepWriteRowsOk st.advancingDims outputShape.size rows
-    unless admitted do throw (.writeGeometryNotAdmitted isBase wi)
+    unless admitted do throw (.writeGeometryNotAdmitted wi)
     unless outputRowExtentsAgree stateShape outputShape rows do
-      throw (.writeFreeExtentMismatch isBase wi w.stateIndex stateShape outputShape)
+      throw (.writeFreeExtentMismatch wi w.stateIndex stateShape outputShape)
     unless pinnedLiteralsInRange stateShape rows do
-      throw (.writePinnedLiteralOutOfRange isBase wi w.stateIndex stateShape)
+      throw (.writePinnedLiteralOutOfRange wi w.stateIndex stateShape)
     -- admission already required every row recognised (`rows.all Option.isSome`), so the parse cannot fail here
-    let some parsed := rows.mapM id | throw (.writeGeometryNotAdmitted isBase wi)
+    let some parsed := rows.mapM id | throw (.writeGeometryNotAdmitted wi)
     checked := checked.push { stateIndex := w.stateIndex, outputSlot := w.outputSlot, rows := parsed }
     rowsByState := rowsByState.set! w.stateIndex (rowsByState.getD w.stateIndex #[] |>.push (wi, rows))
   for outputSlot in block.outputs do
     unless writtenOutputs.getD outputSlot none |>.isSome do
-      throw (.blockOutputNotWritten isBase outputSlot)
+      throw (.blockOutputNotWritten outputSlot)
   -- pairwise disjointness across each state's FULL base-write list (proposal §7.3: not just
   -- checked between an arbitrarily chosen pair; index into each state's own accumulated write
   -- list, not the raw `writes` array — deliberately per-state-local indices `a`/`b`, not the
@@ -781,23 +783,23 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
     difference, by putting a nonlinear step between two assignments so the offending assignment sits
     at block-step index 2 and filtered index 1. -/
 def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
-    (raw : RawScanPlan) : Except ScanPlanError CheckedScanPlan := do
-  if raw.states.isEmpty then throw .noStates else pure ()
-  if raw.historyExtents.isEmpty then throw .noAdvancingAxes else pure ()
+    (raw : RawScanPlan) : Except (Located ScanPlanError) CheckedScanPlan := do
+  if raw.states.isEmpty then throw (.here .noStates) else pure ()
+  if raw.historyExtents.isEmpty then throw (.here .noAdvancingAxes) else pure ()
   for h : i in [0 : raw.historyExtents.size] do
-    if raw.historyExtents[i] == 0 then throw (.zeroExtent i) else pure ()
+    if raw.historyExtents[i] == 0 then throw (.here (.zeroExtent i)) else pure ()
   let stepExtents : Array Nat := raw.historyExtents.map (· - 1)
   let numAxes := raw.historyExtents.size
   let mut destSeen : Array (Option Nat) := Array.replicate sigs.size none
   for h : si in [0 : raw.states.size] do
     let st := raw.states[si]
     unless st.destSlot < sigs.size do
-      throw (.stateDestSlotOutOfRange si st.destSlot sigs.size)
+      throw (.here (.stateDestSlotOutOfRange si st.destSlot sigs.size))
     match destSeen.getD st.destSlot none with
-    | some firstSi => throw (.duplicateStateDestSlot si firstSi st.destSlot)
+    | some firstSi => throw (.here (.duplicateStateDestSlot si firstSi st.destSlot))
     | none => destSeen := destSeen.set! st.destSlot (some si)
     unless st.advancingDims.size == numAxes do
-      throw (.advancingDimCountMismatch si numAxes st.advancingDims.size)
+      throw (.here (.advancingDimCountMismatch si numAxes st.advancingDims.size))
     let stateSig := sigs.getD st.destSlot { shape := #[], dtype := .f64 }
     -- The state's own dtype must be one the scan's carrier (`kind`) implements, checked HERE —
     -- before any write or capture obligation compares against it. `checkWrites`'
@@ -812,59 +814,62 @@ def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     -- write-side check would be unreachable, so it is documented rather than coded (see
     -- `checkWrites`).
     unless scanDtypeAdmitted kind stateSig.dtype do
-      throw (.stateDtypeNotAdmitted si st.destSlot stateSig.dtype)
+      throw (.here (.stateDtypeNotAdmitted si st.destSlot stateSig.dtype))
     let mut dimSeen : Array Bool := Array.replicate stateSig.shape.size false
     for h2 : i in [0 : st.advancingDims.size] do
       let d := st.advancingDims[i]
-      unless d < stateSig.shape.size do throw (.advancingDimOutOfRange si d stateSig.shape.size)
-      if dimSeen.getD d false then throw (.duplicateAdvancingDim si d)
+      unless d < stateSig.shape.size do
+        throw (.here (.advancingDimOutOfRange si d stateSig.shape.size))
+      if dimSeen.getD d false then throw (.here (.duplicateAdvancingDim si d))
       dimSeen := dimSeen.set! d true
       unless stateSig.shape.getD d 0 == raw.historyExtents.getD i 0 do
-        throw (.advancingSizeMismatch si i (raw.historyExtents.getD i 0) (stateSig.shape.getD d 0))
+        throw (.here (.advancingSizeMismatch si i (raw.historyExtents.getD i 0) (stateSig.shape.getD d 0)))
     unless st.materialization == .completeHistory do
-      throw (.materializationPolicyNotAdmitted si st.materialization)
+      throw (.here (.materializationPolicyNotAdmitted si st.materialization))
     -- A tropical `0_K` (`±∞`) is a float value: a Boolean state holds `{0,1}` and cannot start at it.
     -- (`scanDtypeAdmitted` above already admits only the carrier's own float dtype or `bool`.)
     unless st.initValue == .zero || stateSig.dtype != .bool do
-      throw (.stateInitNotAdmitted si st.initValue stateSig.dtype)
+      throw (.here (.stateInitNotAdmitted si st.initValue stateSig.dtype))
   unless raw.iterationOrder == .axisZeroFastest do
-    throw (.iterationOrderNotAdmitted raw.iterationOrder)
+    throw (.here (.iterationOrderNotAdmitted raw.iterationOrder))
   unless raw.boundaryPolicy == .zeroThenBaseOverlay do
-    throw (.boundaryPolicyNotAdmitted raw.boundaryPolicy)
+    throw (.here (.boundaryPolicyNotAdmitted raw.boundaryPolicy))
   unless raw.snapshotPolicy == .immutablePreStep do
-    throw (.snapshotPolicyNotAdmitted raw.snapshotPolicy)
-  unless raw.baseBlock.contextShape == #[] do throw (.baseBlockContextNotEmpty raw.baseBlock.contextShape)
+    throw (.here (.snapshotPolicyNotAdmitted raw.snapshotPolicy))
+  unless raw.baseBlock.contextShape == #[] do
+    underBlock true (throw (.here (.baseBlockContextNotEmpty raw.baseBlock.contextShape)))
   unless raw.stepBlock.contextShape == stepExtents do
-    throw (.stepBlockContextMismatch stepExtents raw.stepBlock.contextShape)
-  let checkedBase ← (checkPlanBlockCore kind raw.baseBlock).mapError .baseBlockError
-  let checkedStep ← (checkPlanBlockCore kind raw.stepBlock).mapError .stepBlockError
-  checkCaptures kind sigs raw.baseBlock raw.baseCaptures raw.states.size raw.states true
-  checkCaptures kind sigs raw.stepBlock raw.stepCaptures raw.states.size raw.states false
-  let (baseRowsByState, baseChecked) ← checkWrites sigs raw.baseBlock raw.baseWrites raw.states true
-  let (stepRowsByState, stepChecked) ← checkWrites sigs raw.stepBlock raw.stepWrites raw.states false
-  checkStateInitTie raw
+    underBlock false (throw (.here (.stepBlockContextMismatch stepExtents raw.stepBlock.contextShape)))
+  let checkedBase ← underBlock true ((checkPlanBlockCore kind raw.baseBlock).mapError (Located.map .block))
+  let checkedStep ← underBlock false ((checkPlanBlockCore kind raw.stepBlock).mapError (Located.map .block))
+  underBlock true ((checkCaptures kind sigs raw.baseBlock raw.baseCaptures raw.states.size raw.states true).mapError Located.here)
+  underBlock false ((checkCaptures kind sigs raw.stepBlock raw.stepCaptures raw.states.size raw.states false).mapError Located.here)
+  let (baseRowsByState, baseChecked) ← underBlock true ((checkWrites sigs raw.baseBlock raw.baseWrites raw.states true).mapError Located.here)
+  let (stepRowsByState, stepChecked) ← underBlock false ((checkWrites sigs raw.stepBlock raw.stepWrites raw.states false).mapError Located.here)
+  (checkStateInitTie raw).mapError Located.here
   for h : si in [0 : raw.states.size] do
-    if (baseRowsByState.getD si #[]).size == 0 then throw (.noBaseWriteForState si) else pure ()
+    if (baseRowsByState.getD si #[]).size == 0 then throw (.here (.noBaseWriteForState si)) else pure ()
     let stateStepWrites := stepRowsByState.getD si #[]
     match stateStepWrites.size with
-    | 0 => throw (.noStepWriteForState si)
+    | 0 => throw (.here (.noStepWriteForState si))
     | 1 => pure ()
     | _ =>
-        throw (.multipleStepWritesForState si (stateStepWrites.getD 0 (0, #[])).1
-          (stateStepWrites.getD 1 (0, #[])).1)
+        throw (.here (.multipleStepWritesForState si (stateStepWrites.getD 0 (0, #[])).1
+          (stateStepWrites.getD 1 (0, #[])).1))
   match stepCausalityViolation raw with
-  | some (si, ai, ti, fi) => throw (.causalityFailure si ai ti fi)
+  | some (si, ai, ti, fi) =>
+      underBlock false (throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩)
   | none => pure ()
   return CheckedScanPlan.mk raw sigs checkedBase checkedStep stepExtents baseChecked stepChecked kind
 
 /-- Check a scan for the binary64 carrier. -/
 def checkScanPlan (sigs : Array TensorSignature) (raw : RawScanPlan) :
-    Except ScanPlanError CheckedScanPlan :=
+    Except (Located ScanPlanError) CheckedScanPlan :=
   checkScanCore .float64 sigs raw
 
 /-- Check a scan for the binary32 carrier: the same core, under `.float32`. -/
 def checkScanPlanF32 (sigs : Array TensorSignature) (raw : RawScanPlan) :
-    Except ScanPlanError CheckedScanPlan :=
+    Except (Located ScanPlanError) CheckedScanPlan :=
   checkScanCore .float32 sigs raw
 
 /-- Decode a scan coordinate with axis `0` fastest-varying, matching

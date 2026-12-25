@@ -116,10 +116,10 @@ def captureForwardReadPlan : RawEvalPlan := { outerPlan with inputSlots := #[0] 
 
 #guard errOf (checkPlan captureForwardReadPlan) == some (Located.mk [.node 0] (.plan (.forwardRead 1)))
 
-/-! ## A block failure inside a scan keeps both paths
+/-! ## A block failure inside a scan names the outer node, the block side and the inner node
 
-A scan at outer node 2 whose step (or base) block fails at its inner node 1: the outer path is
-`[node 2]` and the scan cause carries the inner `Located` path `[node 1]`, so neither index can
+A scan at outer node 2 whose step (or base) block fails at its inner node 1: the path is
+`[node 2, block false, node 1]` (`block true` for the base block), so neither node index can
 stand in for the other. The block's node 0 is a legal assignment; node 1 writes the slot node 0
 already wrote in the failing variant, and a fresh slot in the legal neighbour. -/
 
@@ -161,12 +161,12 @@ def embedBaseBlock (secondDest : TensorSlot) : RawPlanBlock :=
 #guard isOk (checkPlan (embedPlan { linearScan with baseBlock := embedBaseBlock 2 }))
 
 #guard errOf (checkPlan (embedPlan { linearScan with stepBlock := embedStepBlock 2 }))
-  == some (Located.mk [.node 2]
-      (.scan (.stepBlockError (Located.mk [.node 1] (.wiring (.duplicateDestination 2 0))))))
+  == some (Located.mk [.node 2, .block false, .node 1]
+      (.scan (.block (.wiring (.duplicateDestination 2 0)))))
 
 #guard errOf (checkPlan (embedPlan { linearScan with baseBlock := embedBaseBlock 1 }))
-  == some (Located.mk [.node 2]
-      (.scan (.baseBlockError (Located.mk [.node 1] (.wiring (.duplicateDestination 1 0))))))
+  == some (Located.mk [.node 2, .block true, .node 1]
+      (.scan (.block (.wiring (.duplicateDestination 1 0)))))
 
 /-! ## A scan failure at an outer node past the first
 
