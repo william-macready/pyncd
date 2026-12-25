@@ -27,7 +27,7 @@ process-marker LeanNCD/Eval/Plan/Kernel.lean 2
 process-marker LeanNCD/Eval/Plan/Nonlin.lean 3
 process-marker LeanNCD/Eval/Plan/Prepared.lean 3
 process-marker LeanNCD/Eval/Plan/RawStep.lean 1
-process-marker LeanNCD/Eval/Plan/Scan.lean 3
+process-marker LeanNCD/Eval/Plan/Scan.lean 2
 process-marker LeanNCD/Eval/Plan/Signature.lean 4
 process-marker LeanNCD/Eval/Plan/Types.lean 2
 process-marker LeanNCD/Eval/Report.lean 2

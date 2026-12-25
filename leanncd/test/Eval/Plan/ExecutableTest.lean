@@ -2150,9 +2150,9 @@ def minPlusScan : RawScanPlan :=
 #guard !scanChecks outerSigsBool { linearScanBool with states := #[{ stateS with initValue := .negInf }] }
 #guard !scanChecks outerSigsBool { linearScanBool with states := #[{ stateS with initValue := .posInf }] }
 #guard (match checkScanPlan outerSigsBool { linearScanBool with states := #[{ stateS with initValue := .negInf }] } with
-  | .error e => e == .stateInitNotAdmitted 0 .negInf .bool | .ok _ => false)
+  | .error e => e == Located.mk [] (.stateInitNotAdmitted 0 .negInf .bool) | .ok _ => false)
 #guard (match checkScanPlan outerSigsBool { linearScanBool with states := #[{ stateS with initValue := .posInf }] } with
-  | .error e => e == .stateInitNotAdmitted 0 .posInf .bool | .ok _ => false)
+  | .error e => e == Located.mk [] (.stateInitNotAdmitted 0 .posInf .bool) | .ok _ => false)
 
 /-! ### The `.booleanReach` render profile — assignment gate
 

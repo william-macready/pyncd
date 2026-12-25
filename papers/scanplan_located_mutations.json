@@ -1,0 +1,128 @@
+[
+  {
+    "label": "SL-1 (base block-check failure reported under the step block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock true ((checkPlanBlockCore kind raw.baseBlock)",
+    "new": "underBlock false ((checkPlanBlockCore kind raw.baseBlock)",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:270:0", "test/Eval/Plan/ScanTest.lean:2257:0"]
+  },
+  {
+    "label": "SL-2 (step block-check failure reported under the base block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock false ((checkPlanBlockCore kind raw.stepBlock)",
+    "new": "underBlock true ((checkPlanBlockCore kind raw.stepBlock)",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:280:0", "test/Eval/Plan/ScanTest.lean:785:0"]
+  },
+  {
+    "label": "SL-3 (base capture failure reported under the step block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock true ((checkCaptures kind sigs raw.baseBlock",
+    "new": "underBlock false ((checkCaptures kind sigs raw.baseBlock",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:288:0", "test/Eval/Plan/ScanTest.lean:297:0", "test/Eval/Plan/ScanTest.lean:305:0"]
+  },
+  {
+    "label": "SL-4 (step capture failure reported under the base block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock false ((checkCaptures kind sigs raw.stepBlock",
+    "new": "underBlock true ((checkCaptures kind sigs raw.stepBlock",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:322:0"]
+  },
+  {
+    "label": "SL-5 (base write failure reported under the step block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock true ((checkWrites sigs raw.baseBlock",
+    "new": "underBlock false ((checkWrites sigs raw.baseBlock",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:350:0", "test/Eval/Plan/ScanTest.lean:358:0", "test/Eval/Plan/ScanTest.lean:366:0"]
+  },
+  {
+    "label": "SL-6 (step write failure reported under the base block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock false ((checkWrites sigs raw.stepBlock",
+    "new": "underBlock true ((checkWrites sigs raw.stepBlock",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:156:0", "test/Eval/Plan/ScanTest.lean:1666:0", "test/Eval/Plan/ScanTest.lean:2893:0"]
+  },
+  {
+    "label": "SL-7 (base block context failure reported under the step block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock true (throw (.here (.baseBlockContextNotEmpty",
+    "new": "underBlock false (throw (.here (.baseBlockContextNotEmpty",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:250:0"]
+  },
+  {
+    "label": "SL-8 (step block context failure reported under the base block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock false (throw (.here (.stepBlockContextMismatch",
+    "new": "underBlock true (throw (.here (.stepBlockContextMismatch",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:259:0"]
+  },
+  {
+    "label": "SL-9 (causality failure not placed under the step block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock false (throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩)",
+    "new": "throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:578:0", "test/Eval/Plan/ScanTest.lean:727:0", "test/Eval/Plan/ScanTest.lean:760:0"]
+  },
+  {
+    "label": "SL-10 (causality path swaps the node and term positions)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩",
+    "new": "throw ⟨[.term ti, .node ai, .factor fi], .causalityFailure si⟩",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:578:0", "test/Eval/Plan/ScanTest.lean:727:0", "test/Eval/Plan/ScanTest.lean:760:0"]
+  },
+  {
+    "label": "SL-11 (causality path swaps the term and factor positions)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩",
+    "new": "throw ⟨[.node ai, .factor fi, .term ti], .causalityFailure si⟩",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:578:0", "test/Eval/Plan/ScanTest.lean:727:0", "test/Eval/Plan/ScanTest.lean:760:0"]
+  },
+  {
+    "label": "SL-12 (causality failure reported under the base block)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "underBlock false (throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩)",
+    "new": "underBlock true (throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩)",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:578:0", "test/Eval/Plan/ScanTest.lean:727:0", "test/Eval/Plan/ScanTest.lean:760:0"]
+  },
+  {
+    "label": "SL-13 (checkPlan scan lift drops the leading path segment of the scan failure)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/EvalPlan.lean",
+    "old": "| .error e => throw (e.map .scan)",
+    "new": "| .error e => throw ⟨e.path.drop 1, .scan e.cause⟩",
+    "targets": ["Eval.Plan.EvalPlanTest"],
+    "expect": ["test/Eval/Plan/EvalPlanTest.lean:163:0", "test/Eval/Plan/EvalPlanTest.lean:167:0"]
+  },
+  {
+    "label": "SL-14 (causality path hard-codes the first term)",
+    "task": "SL",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩",
+    "new": "throw ⟨[.node ai, .term 0, .factor fi], .causalityFailure si⟩",
+    "targets": ["Eval.Plan.ScanTest"],
+    "expect": ["test/Eval/Plan/ScanTest.lean:3364:0"]
+  }
+]

@@ -70,10 +70,10 @@ def c64 : Option CheckedScanPlan := (checkScanPlan outerSigs linearScan).toOptio
   == some (.storageKindMismatch .float64 .float32)
 -- A4: the binary32 checker refuses binary64 evidence at the state and at a block
 #guard (match checkScanPlanF32 outerSigs linearScan with | .error e => some e | .ok _ => none)
-  == some (.stateDtypeNotAdmitted 0 2 .f64)
+  == some (Located.mk [] (.stateDtypeNotAdmitted 0 2 .f64))
 #guard (match checkScanPlanF32 outerSigsF32 { linearScanF32 with baseBlock := baseBlock } with
         | .error e => some e | .ok _ => none)
-  == some (.baseBlockError (Located.mk [] (.storageKindNotAdmitted .float64)))
+  == some (Located.mk [.block true] (.block (.storageKindNotAdmitted .float64)))
 -- A5: block level
 def b32 : Option CheckedPlanBlock := (checkPlanBlockF32 stepBlockF32).toOption
 def b64 : Option CheckedPlanBlock := (checkPlanBlock stepBlock).toOption
@@ -314,14 +314,14 @@ def f64Sig : TensorSignature := { shape := #[], dtype := .f64 }
 -- f32 scratch is refused by its own block's gate rather than overriding the outer table
 #guard checkErr { scratchRaw with
     tensorSigs := scratchRaw.tensorSigs.push f64Sig, inputSlots := scratchRaw.inputSlots.push 2 }
-  == some (Located.mk [.node 0] (.scan (.stepBlockError (Located.mk [] (.storageKindNotAdmitted .float32)))))
+  == some (Located.mk [.node 0, .block false] (.scan (.block (.storageKindNotAdmitted .float32))))
 -- (c) bool-only outer table, blocks that disagree: the FIRST real block slot (an f64 base-block
 -- input) sets the kind, and the f32 step block is refused
 #guard checkErr { scratchRaw with steps := scratchRaw.steps.map fun
     | .scan s => .scan { s with baseBlock := { s.baseBlock with
         tensorSigs := s.baseBlock.tensorSigs.push f64Sig, inputs := s.baseBlock.inputs.push 2 } }
     | st => st }
-  == some (Located.mk [.node 0] (.scan (.stepBlockError (Located.mk [] (.storageKindNotAdmitted .float32)))))
+  == some (Located.mk [.node 0, .block false] (.scan (.block (.storageKindNotAdmitted .float32))))
 -- (e) SOURCE-UNREACHABLE (pins the boundary): ONE block whose real slots mix `.f32` and `.f64`. The
 -- scratch's own step block gets an extra `f64` input beside its `f32` scratch; the outer table is
 -- bool-only, so the kind comes from the blocks. The block's own table is refused at wiring
@@ -330,7 +330,7 @@ def f64Sig : TensorSignature := { shape := #[], dtype := .f64 }
     | .scan s => .scan { s with stepBlock := { s.stepBlock with
         tensorSigs := s.stepBlock.tensorSigs.push f64Sig, inputs := s.stepBlock.inputs.push 2 } }
     | st => st }
-  == some (Located.mk [.node 0] (.scan (.stepBlockError (Located.mk [] (.wiring (.mixedStorageKinds 3 .f32 .f64))))))
+  == some (Located.mk [.node 0, .block false] (.scan (.block (.wiring (.mixedStorageKinds 3 .f32 .f64)))))
 -- (d) at the source level, the same scratch beside an f64 outer tensor is a mixed schedule,
 -- refused at Step 0b as a typed capability error (naming `T`, the first name disagreeing with `Y`)
 #guard (let p0 := scratchProg (.typedTensor .f32 "T" [])

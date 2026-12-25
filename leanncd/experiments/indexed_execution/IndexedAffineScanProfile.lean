@@ -97,7 +97,7 @@ structure Profile (d n : Nat) where
   fields : profileOk checked d n = true
 
 inductive ProfileError
-  | checker (error : ScanPlanError)
+  | checker (error : Located ScanPlanError)
   | unsupported
   deriving Repr
 

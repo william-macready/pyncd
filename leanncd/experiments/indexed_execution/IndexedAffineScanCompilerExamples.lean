@@ -436,7 +436,7 @@ def checkDeepFamily : Except String Unit := do
       (some "scan: LeanNCD.Eval.Plan.ScanCompileError.stateReadNotCausal \"S\" \"S\" 0 0 0")
   for (row, offset) in [(#[1, 0], 1), (#[2, 0], 0), (#[0, 1], 0)] do
     expectEq "profile refusal must be the unchanged checker failure"
-      (← checkerRejection row offset) "LeanNCD.Eval.Plan.ScanPlanError.causalityFailure 0 0 0 0"
+      (← checkerRejection row offset) "{ path := [LeanNCD.Eval.Plan.Loc.block false,\n           LeanNCD.Eval.Plan.Loc.node 0,\n           LeanNCD.Eval.Plan.Loc.term 0,\n           LeanNCD.Eval.Plan.Loc.factor 0],\n  cause := LeanNCD.Eval.Plan.ScanPlanError.causalityFailure 0 }"
   expectEq "deep dense history" (← historyObservation e vectorInputs)
     ([4, 4], #[2.0, 2.0, 2.0, 4.0, 3.0, 3.0, 3.0, 6.0,
       5.0, 5.0, 5.0, 10.0, 7.0, 7.0, 7.0, 14.0])

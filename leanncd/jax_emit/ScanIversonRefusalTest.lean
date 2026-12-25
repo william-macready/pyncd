@@ -181,7 +181,7 @@ def rendersIverson (p : TLProgram) (ins : HashMap String DenseTensor := xInputs)
 must match its WRITING algebra (`stateInitAlgebraMismatch`). The raw `causalityFailure` for a CONSISTENT
 min-plus history read by a real or max-plus reader needs hand-built min-plus writers and is pinned in the
 library (`ScanTest.lean`, `gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==
-some (ScanPlanError.causalityFailure 1 1 0 0)`); no JAX-level fixture reaches it. -/
+some (Located.mk [Loc.block false, .node 1, .term 0, .factor 0] (.causalityFailure 1))`); no JAX fixture reaches it. -/
 def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
   (prepared? p).map fun pp =>
     let raw := pp.plan.raw

@@ -8,8 +8,9 @@ Owns closed diagnostic families for raw-plan checking, source specialization, si
 construction and prepared execution. Checkers consume raw positional plans and signature tables;
 the compiler consumes scheduled source; workers and adapters consume checked evidence and tensor
 stores. Failures are typed values, not an `unsupported String` escape hatch. Raw-plan causes are
-location-free (`PlanError`) and travel with their structural location (`Loc`, `Located`); source
-refusals carry source locators. `PlanError` describes invalid raw operations; `CapabilityError`, `ScanCompileError`
+location-free (`PlanError`, `ScanPlanError`) and travel with their structural location (`Loc`,
+`Located`; a scan's failures inside a block go through `Loc.block`); source refusals carry source
+locators, so `Loc` has no statement segment. `PlanError` describes invalid raw operations; `CapabilityError`, `ScanCompileError`
 and `NonlinCompileError` describe source refusals; signature and binding errors describe boundary
 malformations; `PositionalInputError` and `PlanRunCause` describe runtime failures.
 
@@ -22,9 +23,13 @@ namespace LeanNCD.Eval.Plan
 
 /-- One step of the path to the place a cause applies, outermost first: the `n`-th step of the
     graph or block being checked, then the `t`-th term of its assignment, then the `f`-th factor of
-    that term (the ORIGINAL all-factor index, `.iverson` factors counted). -/
+    that term (the ORIGINAL all-factor index, `.iverson` factors counted). A scan node's failure
+    inside one of its two blocks goes through `block`: the base block (`isBase`) or the step block,
+    after which `node`/`term`/`factor` are relative to that block's own steps. There is no
+    statement segment: no raw-plan check names a source statement. -/
 inductive Loc
   | node   (n : Nat)
+  | block  (isBase : Bool)
   | term   (t : Nat)
   | factor (f : Nat)
   deriving DecidableEq, BEq, Repr, Inhabited
@@ -32,7 +37,9 @@ inductive Loc
 /-- A diagnostic `cause` together with where it applies. `path` is empty when the cause names its
     own subject (a slot, a signature table) and applies to the whole structure being checked. A
     checker's path is relative to its own scope; the caller owning the next scope outward prepends
-    its `Loc` (`Located.under`): `node` only in `underNode`, `term`/`factor` where each is known. -/
+    its `Loc` (`Located.under`): the graph's `node` in `checkStepGraph`'s `underNode` (the scan
+    causality check builds the block-relative step node of a read it locates itself), `block` in
+    `underBlock`, `term`/`factor` where each is known. -/
 structure Located (C : Type) where
   path  : List Loc
   cause : C
@@ -46,6 +53,11 @@ def Located.under {C : Type} (l : Loc) (e : Located C) : Located C := { e with p
 
 /-- Change the cause, keeping the path. -/
 def Located.map {C D : Type} (f : C → D) (e : Located C) : Located D := { e with cause := f e.cause }
+
+/-- Place a failure inside a scan's base (`isBase`) or step block under that block: the one
+    construction of `Loc.block`. -/
+def underBlock {K α : Type} (isBase : Bool) (r : Except (Located K) α) : Except (Located K) α :=
+  r.mapError (·.under (.block isBase))
 
 /-- A raw plan violates a local invariant. A cause, not a location: where in the checked structure
     it applies is the `path` of the `Located PlanError` that carries it. What stays in a

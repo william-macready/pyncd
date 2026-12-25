@@ -461,7 +461,8 @@ structure Located (C : Type) where (path : List Loc) (cause : C)
 `Located [node ni] ...` with no `0 0` placeholder. `nodeError` and the `assign` misnomer disappear.
 Done after [L1](#l1-share-local-step-validation). The decided sketch above names `block` and `stmt`
 locations and put the D4 phase-5 item (`checkScanWrites` behind one parser with a typed reason) in
-this step; [as implemented](#l2-as-implemented) it has neither, and records the measured cost.
+this step; [as implemented](#l2-as-implemented) it defines `block` (with producers in the scan check)
+but not `stmt`, leaves `checkScanWrites` out, and records the measured cost.
 
 `Loc` is a closed inductive. Later locations, such as an output port of a multi-output step or a
 fiber of a dependent domain, are new constructors, and every exhaustive match then fails to compile
@@ -474,8 +475,10 @@ hygiene gate; golden was EMPTY over 3907 hashes where it was run (the type commi
 refactor): no error type appears in a plan's `Repr`, so unlike L1 no recapture was needed. The shape is
 the decided one, with these measured differences:
 
-- **`Loc = node | term | factor`.** `block` and `stmt` are not defined: with `ScanPlanError` kept as
-  is, neither would have a producer (design rule B5). They arrive with that conversion.
+- **`Loc = node | block (isBase) | term | factor`.** `block` has producers in the scan check (see
+  [`ScanPlanError` as implemented](#scanplanerror-as-implemented)). `stmt` is not defined: its
+  would-be producer is the source-refusal family `ScanCompileError`, which is not converted, so a
+  `stmt` constructor would have no producer (design rule B5).
 - **Names.** `PlanError` is the location-free cause sum; `PlanStepError` became `StepCause`
   (`plan | scan | nonlin`) and `BlockError` became `BlockCause`; `checkPlan` returns
   `Located StepCause`, `checkPlanBlock*` `Located BlockCause`, and `checkAssign*`/`checkScatter*`
@@ -508,9 +511,53 @@ the decided one, with these measured differences:
   `.invalidSignatureContext` carry that `nodeIndex` and a relative `Located PlanError`;
   `PreparedBindingsError.materializedSlot` and `PlanRunCause.materialization` stay plain `PlanError`
   (their only producer has path `[]`).
-- **Moved out of L2.** The D4 phase-5 item (`checkScanWrites` behind one parser with a typed reason)
+- **Not done.** The D4 phase-5 item (`checkScanWrites` behind one parser with a typed reason)
   throws `ScanCompileError`, not a located plan error, and no source defines its reason type; it is its
-  own slice. Also parked: converting `ScanPlanError` (44 constructors, 18 with `isBase`).
+  own slice. Parked with it: converting `ScanCompileError` (the would-be producer of `Loc.stmt`) and
+  deleting the `ScanPlanError` constructors that nothing can reach (`captureDtypeNotAdmitted`, the four
+  closed-policy constructors, the second `writeGeometryNotAdmitted` throw).
+
+#### `ScanPlanError` as implemented
+
+A follow-up on its own branch converted `ScanPlanError` (44 constructors, 18 of them carrying an
+`isBase` field) to the same split.
+
+- **Shape.** `ScanPlanError` is a location-free cause. `checkScanCore`, `checkScanPlan` and
+  `checkScanPlanF32` return `Located ScanPlanError`. The two block constructors merged into
+  `block (cause : BlockCause)`; whether it is the base or the step block is the path segment
+  `Loc.block isBase`, and the `isBase` field is gone from every constructor. What remains in a
+  constructor (state, capture and write indices, `causalityFailure`'s state) is data `Loc` cannot name.
+  The private helpers `checkCaptures`, `checkWrites` and `checkStateInitTie` still take `isBase` as a
+  parameter, return a plain `ScanPlanError`, and are lifted with `Located.here`.
+- **One producer of `Loc.block`.** `underBlock isBase` (`Error.lean`) is applied at the six sites of
+  `checkScanCore` that run per side (block check, captures and writes, base then step), at the two
+  context throws (`baseBlockContextNotEmpty`, `stepBlockContextMismatch`) and at the causality check.
+  Each site wraps one helper call, never block, captures and writes together, so the first-failure
+  order (scalars, per-state loop, policies, contexts, blocks, captures, writes, init tie, tail loop,
+  causality) is the pre-conversion order.
+- **Composed paths.** Direct `checkScanPlan` has no node prefix; through `checkPlan` the cause is
+  `StepCause.scan` and the path gains the scan's `node ni` from the single `underNode`. Scalar, state,
+  policy and tail causes: `[]` / `[node ni]`. Context, capture and write families:
+  `[block b]` / `[node ni, block b]`. A block-checker failure: `[block b] ++ inner` /
+  `[node ni, block b] ++ inner`, cause `.block bc`, `inner` the `BlockCause` path
+  (`[node nj, term t, factor f]` or shorter). This replaces the nested
+  `Located [node ni] (.scan (.baseBlockError (Located [node nj, ..] bc)))`. An out-of-range external
+  capture reached through `checkPlan` stays a `StepCause.plan` at `[node ni]` because the graph's
+  `sourceCheck` runs first.
+- **Causality is the second place a `Loc.node` is built.** `causalityFailure si` is located at
+  `[block false, node ai, term ti, factor fi]` (`[node ni, ..]` through `checkPlan`), where `ai` is the
+  position in the step block's step list. The causality walk finds that read itself and does not run
+  through `checkStepGraph`: routing it there would put causality before the capture and write checks.
+  So `underNode` is the only construction of the outer graph node and of the block-step nodes of
+  `checkStepGraph`, and the scan causality check builds the block-relative step node for a read it
+  locates; the state read stays cause data.
+- **Churn, measured.** Five test files migrated (`ScanTest`, `ScanCompileTest`, `ScanDense32Test`,
+  `EvalPlanTest`, `ExecutableTest`; about 100 rewritten lines, most in `ScanTest`), every assertion
+  comparing the whole `Located`; golden was EMPTY. `papers/scanplan_located_mutations.json` (live) has 14 mutants,
+  SL-1 to SL-14: base/step flag flips at each of the six per-side sites and the two context sites,
+  causality unplaced, swapped (node/term, term/factor), under the wrong side or with the term index
+  hard-coded, and the `checkPlan` lift dropping the leading segment. Q7, L2-15 and L2-16 were re-anchored on the new text (the last two
+  now drop `underBlock` at one block-check site, a different arm from SL-1 and SL-2).
 
 ### L3. Consider a shared diagram type
 
