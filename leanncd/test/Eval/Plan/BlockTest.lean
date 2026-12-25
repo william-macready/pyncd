@@ -629,4 +629,13 @@ run_cmd do
   | .error e => throwError s!"distinct outputs rejected: {repr e}"
   | .ok _ => pure ()
 
+-- Slot 0 recurs at the last position while slot 1 repeats earlier: the witness is the first slot
+-- that RECURS LATER (0), not the first position holding a repeat (1).
+run_cmd do
+  match checkPlanBlock { stepBlock with outputs := #[0, 1, 1, 0] } with
+  | .ok _ => throwError "two repeated output slots should have been rejected"
+  | .error e =>
+      unless e == Located.mk [] (.duplicateOutputSlot 0) do
+        throwError s!"duplicate output (first slot with a later repeat): wrong error {repr e}"
+
 end DuplicateOutputWitnessPin

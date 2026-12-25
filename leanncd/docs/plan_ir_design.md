@@ -501,10 +501,11 @@ the decided one, with these measured differences:
   on `underNode`, `localNode` or `checkReadSites` themselves). Measuring it found a gap: the pointwise
   nonlinear-source mutant survived because every pin used source slot 0 (`pointwiseInputSourceBlock`
   closes it). The L1 manifests R2-R7 and the f32 `localNode` mutants Q9-Q11 were re-anchored and re-run.
-- **Not done.** `Executable.lean`'s hard-coded `nodeIndex 0`: it validates a kernel candidate outside
-  any graph, so no real location exists, and the fix is an `Option` `nodeIndex` across the eight
-  `JaxSupportError` constructors plus about 110 test lines. `JaxSupportError`/`JaxCodegenError`
-  `.invalidSignatureContext` keep their `nodeIndex` and carry a relative `Located PlanError`;
+- **Standalone kernel candidates have no node.** `validateAndConstructKernel` validates a candidate
+  outside any graph, so the six per-assignment `JaxSupportError` constructors (and their
+  `JaxCodegenError` mirrors) carry `nodeIndex : Option Nat`: `some n` from a plan-level gate, `none`
+  from the kernel door; the scan-gate constructors stay `Nat`. `JaxSupportError`/`JaxCodegenError`
+  `.invalidSignatureContext` carry that `nodeIndex` and a relative `Located PlanError`;
   `PreparedBindingsError.materializedSlot` and `PlanRunCause.materialization` stay plain `PlanError`
   (their only producer has path `[]`).
 - **Moved out of L2.** The D4 phase-5 item (`checkScanWrites` behind one parser with a typed reason)
