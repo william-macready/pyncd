@@ -639,3 +639,57 @@ run_cmd do
         throwError s!"duplicate output (first slot with a later repeat): wrong error {repr e}"
 
 end DuplicateOutputWitnessPin
+
+/-! A scatter step run through the block door directly (`runDenseBlock`, no scan). The block has
+contextShape `#[2]`, so `runLocalStepOf` receives a non-empty coordinate: `Out[2*i] := X[ctx, i]`
+over `i : 3` into a `[6]` destination at slot 1. At `ctx = 1` the source row is `[4,5,6]`, placed at
+destinations `0,2,4`; the odd cells keep the identity `0`. Slot 0 (the input) must come back
+untouched, so a scatter result written to the source slot fails here too. -/
+section ScatterStepBlockDoor
+open LeanNCD.Eval LeanNCD.Eval.Plan
+
+def scatterCtxSigs : Array TensorSignature :=
+  #[{ shape := #[2,3], dtype := .f64 }, { shape := #[6], dtype := .f64 }]
+
+def scatterCtxRead : ReadPlan :=
+  { sourceSlot := 0, map := { coeffs := #[#[1,0], #[0,1]], bias := #[0,0] }
+  , sourceShape := #[2,3], oobPolicy := .zeroPad }
+
+def scatterCtxCompute : AssignPlan :=
+  { contextShape := #[2], destinationSlot := 1, outputShape := #[3]
+  , terms := #[{ iterationShape := #[2,3], contextPos := #[0], outputPos := #[1], reductionPos := #[]
+               , factors := #[.read scatterCtxRead] }]
+  , algebra := admittedAlgebra }
+
+/-- Placement `2*i + bias`: bias 0 is the strided upsample, bias 1 its legal neighbour. -/
+def scatterCtxBlock (bias : Int) : RawPlanBlock :=
+  { contextShape := #[2], tensorSigs := scatterCtxSigs, inputs := #[0]
+  , steps := #[.scatter { compute := scatterCtxCompute, destShape := #[6]
+                        , outCoeffs := #[#[2]], outBias := #[bias] }]
+  , outputs := #[1] }
+
+def scatterCtxX : DenseTensor := { shape := [2,3], data := #[1,2,3,4,5,6] }
+
+/-- The whole store after the run: `(shape, data)` of every slot. -/
+def scatterBlockStore (bias : Int) (ctx : List Int) : Option (List (List Nat × Array Float)) :=
+  match checkPlanBlock (scatterCtxBlock bias) with
+  | .error _ => none
+  | .ok checked => match runDenseBlock checked ctx #[scatterCtxX] with
+      | .error _ => none
+      | .ok store => some (store.toList.map fun t => (t.shape, t.data))
+
+run_cmd do
+  unless scatterBlockStore 0 [1] ==
+      some [([2,3], #[1,2,3,4,5,6]), ([6], #[4,0,5,0,6,0])] do
+    throwError s!"scatter at ctx=1: wrong store {repr (scatterBlockStore 0 [1])}"
+  unless scatterBlockStore 0 [0] ==
+      some [([2,3], #[1,2,3,4,5,6]), ([6], #[1,0,2,0,3,0])] do
+    throwError s!"scatter at ctx=0: wrong store {repr (scatterBlockStore 0 [0])}"
+
+-- Legal neighbour: the same block with the placement shifted by one writes the odd cells.
+run_cmd do
+  unless scatterBlockStore 1 [1] ==
+      some [([2,3], #[1,2,3,4,5,6]), ([6], #[0,4,0,5,0,6])] do
+    throwError s!"scatter neighbour (bias 1): wrong store {repr (scatterBlockStore 1 [1])}"
+
+end ScatterStepBlockDoor
