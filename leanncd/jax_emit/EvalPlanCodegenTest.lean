@@ -430,7 +430,7 @@ def boolSourcePrepared? : Option PreparedPlan :=
 -- The checked backend admits the Boolean source (Task 4.2: the DESTINATION selects the algebra).
 #guard (match checkPlan boolSourceRaw with | .ok _ => true | .error _ => false)
 
-private def boolSourceError : JaxCodegenError := .unsupportedSourceDType 0 0 0 .bool
+private def boolSourceError : JaxCodegenError := .unsupportedSourceDType (some 0) 0 0 .bool
 
 -- Standalone entries, each taking the complete table explicitly.
 #guard (match checkAssign boolSourceSigs idAssign with
@@ -483,7 +483,7 @@ def unaryPrepared? : Option PreparedPlan :=
 
 #guard (match unaryPrepared? with
   | some prepared =>
-      rejectedWith (.unaryFactor 0 0 0) (generateNamed .einsumOnly prepared) &&
+      rejectedWith (.unaryFactor (some 0) 0 0) (generateNamed .einsumOnly prepared) &&
       (match generateNamed .affineReference prepared with
         | .ok text => (text.splitOn "\"unary\": \"exp\"").length == 2
         | .error _ => false)
@@ -510,8 +510,8 @@ def plainPrepared? : Option PreparedPlan :=
 #guard (match checkAssign idSigs unaryAssign with
   | .error _ => false
   | .ok checked =>
-      rejectedWith (.unaryFactor 0 0 0) (loweringToAffineTableCandidate idSigs 0 checked) &&
-      rejectedWith (.unaryFactor 0 0 0) (loweringToEinsumCandidate idSigs 0 checked))
+      rejectedWith (.unaryFactor (some 0) 0 0) (loweringToAffineTableCandidate idSigs 0 checked) &&
+      rejectedWith (.unaryFactor (some 0) 0 0) (loweringToEinsumCandidate idSigs 0 checked))
 
 /-! #### Fixture 5 — the Iverson factor keeps its ORIGINAL all-factor index `1` through the new
 contextual candidate conversions, exactly as both rendering modes already report it
@@ -556,9 +556,9 @@ def mixedBoolDestPrepared? : Option PreparedPlan :=
 
 #guard (match checkPlan mixedBoolDestRaw, mixedBoolDestPrepared? with
   | .ok checkedPlan, some prepared =>
-      rejectedWith (.unsupportedDestDType 1 2 .bool) (lowerPlan checkedPlan) &&
-      rejectedWith (.unsupportedSourceDType 1 0 0 .f64) (renderAffinePlanNamed prepared) &&
-      rejectedWith (.unsupportedDestDType 1 2 .bool) (lowerCheckPlanToCandidate prepared)
+      rejectedWith (.unsupportedDestDType (some 1) 2 .bool) (lowerPlan checkedPlan) &&
+      rejectedWith (.unsupportedSourceDType (some 1) 0 0 .f64) (renderAffinePlanNamed prepared) &&
+      rejectedWith (.unsupportedDestDType (some 1) 2 .bool) (lowerCheckPlanToCandidate prepared)
   | _, _ => false)
 
 /-! #### Fixture 11 — plan authority and standalone context attacks
@@ -590,7 +590,7 @@ def mismatchedShapeSigs : Array TensorSignature :=
   #[ { shape := #[4], dtype := .f64 }, { shape := #[3], dtype := .f64 } ]
 
 private def contextError : JaxCodegenError :=
-  .invalidSignatureContext 0 (Located.mk [.term 0, .factor 0] (.sourceShapeMismatch #[3] #[4]))
+  .invalidSignatureContext (some 0) (Located.mk [.term 0, .factor 0] (.sourceShapeMismatch #[3] #[4]))
 
 #guard (match checkAssign idSigs idAssign with
   | .error _ => false
@@ -632,10 +632,10 @@ def step1BoolPrepared? : Option PreparedPlan :=
 -- Boolean slot is 2, the step is 1, and the term/factor are both 0).
 #guard (match checkPlan step1BoolRaw, step1BoolPrepared? with
   | .ok checkedPlan, some prepared =>
-      rejectedWith (.unsupportedSourceDType 1 0 0 .bool) (lowerPlan checkedPlan) &&
+      rejectedWith (.unsupportedSourceDType (some 1) 0 0 .bool) (lowerPlan checkedPlan) &&
       accepted (renderAffinePlanPositional checkedPlan) &&
-      rejectedWith (.unsupportedSourceDType 1 0 0 .bool) (generateForward prepared) &&
-      rejectedWith (.unsupportedSourceDType 1 0 0 .bool) (lowerCheckPlanToCandidate prepared)
+      rejectedWith (.unsupportedSourceDType (some 1) 0 0 .bool) (generateForward prepared) &&
+      rejectedWith (.unsupportedSourceDType (some 1) 0 0 .bool) (lowerCheckPlanToCandidate prepared)
   | _, _ => false)
 
 /-! ### Task 4.5 re-review — the einsum emitter's TERM-level preconditions, both halves agreeing
@@ -878,7 +878,7 @@ def ctxStore : Array DenseTensor :=
 #guard (match checkAssign ctxSigs ctxAssign with | .ok _ => true | .error _ => false)
 #guard (match checkAssign ctxFreeSigs ctxFreeAssign with | .ok _ => true | .error _ => false)
 
-private def ctxError : JaxCodegenError := .unsupportedContext 0 #[2]
+private def ctxError : JaxCodegenError := .unsupportedContext (some 0) #[2]
 
 -- Every standalone entry — both rendering modes and both candidate conversions — rejects with the
 -- same located cause under the table the caller supplied as its semantic authority.
@@ -1173,7 +1173,7 @@ def f32BoolSourcePrepared? : Option PreparedPlan :=
       p.plan.storageKind == .float32 &&
       accepted (generateNamed .affineReference p) &&
       accepted (renderAffinePlanPositional p.plan) &&
-      rejectedWith (.unsupportedSourceDType 0 0 0 .bool) (lowerCheckPlanToCandidate p) &&
+      rejectedWith (.unsupportedSourceDType (some 0) 0 0 .bool) (lowerCheckPlanToCandidate p) &&
       rejectedWith f32StorageError (generateNamed .einsumOnly p)
   | none => false)
 
@@ -1318,7 +1318,7 @@ def b5FirstScatter : Option (Nat × CheckedScatterPlan × Array TensorSignature)
 
 -- The scatter support gate grades the compute half: clone the donor's checked scatter, change the
 -- compute algebra only (max-plus) and re-check. Tropical scatter is ADMITTED (the render path passes
--- `.booleanReach`); this was a `.unsupportedAlgebra 0` refusal while scatter support was `.realOnly`.
+-- `.booleanReach`); a `.realOnly` scatter profile would refuse it, located `.unsupportedAlgebra (some ni)`.
 #guard (match b5FirstScatter with
   | none => false
   | some (ni, s, sigs) =>
@@ -1331,7 +1331,7 @@ def b5FirstScatter : Option (Nat × CheckedScatterPlan × Array TensorSignature)
 -- END-TO-END compute-half gate (found by mutation JS-T1-05: removing the gate from the renderer
 -- survived the direct `requireJaxScatterSupport` guard above): clone the donor's raw plan, change the
 -- FIRST scatter's compute algebra only (max-plus), re-check, and render the plan. The tropical scatter
--- now RENDERS (it was `.unsupportedAlgebra 0` while scatter support was `.realOnly`): its record carries
+-- RENDERS (a `.realOnly` scatter profile would refuse it, located at its node): its record carries
 -- the algebra/semantics fields (observed from a real render), and the other scatter and the collector,
 -- which stay real, carry none.
 #guard (match b5ScatterPrepared with
@@ -1516,8 +1516,8 @@ run_cmd unless (match ntPreparedNamed scanTropicalRaw ntScanInputs #[3, 2] with
   | none => false) do throwError "MAX-T1-SCAN: rendering must accept checked max-plus"
 
 run_cmd unless (match checkAssign idSigs { idAssign with algebra := admittedAlgebraMax } with
-  | .ok c => (match checkJaxAssignSupport idSigs 7 c with
-      | .error (.unsupportedAlgebra 7 _) => true | _ => false)
+  | .ok c => (match checkJaxAssignSupport idSigs (some 7) c with
+      | .error (.unsupportedAlgebra (some 7) _) => true | _ => false)
   | _ => false) do throwError "MAX-T1-DEFAULT: shared support must remain real-only"
 
 -- The min-plus twin of `scanTropicalRaw`: the state starts at `.posInf` (the ordered-min identity)
@@ -1562,8 +1562,8 @@ run_cmd unless (match checkAssign idSigs maxPlusTwoReadAssign with
   | .error _ => false) do throwError "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read"
 
 run_cmd unless (match checkAssign idSigs { idAssign with algebra := admittedAlgebraMin } with
-  | .ok c => (match checkJaxAssignSupport idSigs 7 c with
-      | .error (.unsupportedAlgebra 7 _) => true | _ => false)
+  | .ok c => (match checkJaxAssignSupport idSigs (some 7) c with
+      | .error (.unsupportedAlgebra (some 7) _) => true | _ => false)
   | _ => false) do throwError "MIN-T1-DEFAULT: shared support must refuse min-plus"
 
 -- Binary32 twin: every scan slot `f32`, step algebra `admittedAlgebraF32Min`, the step-0 assign
@@ -1813,7 +1813,7 @@ def unaryScatterRaw : RawEvalPlan :=
 
 #guard (match checkPlan unaryScatterRaw with
   | .error _ => false
-  | .ok c => rejectedWith (.unaryFactor 0 0 0) (renderAffinePlanPositional c))
+  | .ok c => rejectedWith (.unaryFactor (some 0) 0 0) (renderAffinePlanPositional c))
 
 /-! ## `PyLit` and `PlanRec` (D6)
 

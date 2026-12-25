@@ -308,9 +308,9 @@ def checkPlanBlockCore (kind : LeanNCD.StorageKind) (block : RawPlanBlock) :
   for h : i in [0 : block.outputs.size] do
     let s := block.outputs[i]
     unless s < n do throw (.here (.wiring (.slotOutOfRange s n)))
-  unless (block.outputs.toList).Nodup do
-    throw (.here (.duplicateOutputSlot
-      ((firstDuplicateSlot block.outputs.toList).getD 0)))
+  match firstDuplicateSlot block.outputs.toList with
+  | some s => throw (.here (.duplicateOutputSlot s))
+  | none => pure ()
   let env : LocalCheckEnv BlockCause :=
     { kind, sigs := block.tensorSigs, contextRank := block.contextShape.size
     , liftWiring := .wiring, liftNonlin := .nonlin }

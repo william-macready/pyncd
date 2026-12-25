@@ -314,7 +314,7 @@ its semantic authority, re-running `checkAssign` under it (a structurally incomp
 rejected as `invalidSignatureContext`). A PLAN-level entry — `lowerPlan`, `generateForward`, both
 plan renderers, `generateNamed`, `lowerCheckPlanToCandidate` — takes no such parameter and derives
 `PreparedPlan.plan.raw.tensorSigs`, so no caller can substitute a same-shape all-real table.
-Rejections at a plan level carry the real outer step index, not `0`.
+Rejections at a plan level carry the real outer step index (`some`); `validateAndConstructKernel`, which sees a candidate outside any plan, carries `none`.
 
 Generated cases cover nonzero bias, non-unit/multi-axis coefficient rows, multiple factors/terms,
 reduction domains, multiple graph nodes, and internal reads. Curated cases uniquely supply

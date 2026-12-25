@@ -3,8 +3,8 @@
     "label": "L1 (the render path's scatter gate runs under .realOnly: tropical scatter refused again, in both directions)",
     "task": "TS",
     "file": "jax_emit/EvalPlanCodegen.lean",
-    "old": "checkJaxScatterSupport sigs nodeIndex checked .booleanReach",
-    "new": "checkJaxScatterSupport sigs nodeIndex checked .realOnly",
+    "old": "checkJaxScatterSupport sigs (some nodeIndex) checked .booleanReach",
+    "new": "checkJaxScatterSupport sigs (some nodeIndex) checked .realOnly",
     "targets": [
       "JaxEmit"
     ],
@@ -18,8 +18,8 @@
     "label": "L2 (the render path's scatter gate runs under .maxPlus, not .booleanReach: a real destination reading a Boolean source is refused)",
     "task": "TS",
     "file": "jax_emit/EvalPlanCodegen.lean",
-    "old": "checkJaxScatterSupport sigs nodeIndex checked .booleanReach",
-    "new": "checkJaxScatterSupport sigs nodeIndex checked .maxPlus",
+    "old": "checkJaxScatterSupport sigs (some nodeIndex) checked .booleanReach",
+    "new": "checkJaxScatterSupport sigs (some nodeIndex) checked .maxPlus",
     "targets": [
       "JaxEmit"
     ],

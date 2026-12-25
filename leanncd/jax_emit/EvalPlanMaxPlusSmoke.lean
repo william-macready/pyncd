@@ -25,7 +25,7 @@ def gateMatrix : Bool := Id.run do
     -- Render-only admission: max-plus, min-plus, and (the `.booleanReach` profile) a Boolean statement
     -- over Boolean signatures. Every other door below stays closed for all three.
     unless (renderAffineAssign sigs c).isOk do return false
-    unless (checkJaxAssignSupport sigs 7 c).toOption.isNone &&
+    unless (checkJaxAssignSupport sigs (some 7) c).toOption.isNone &&
       (loweringToAffineTableCandidate sigs 7 c).toOption.isNone &&
       (loweringToEinsumCandidate sigs 7 c).toOption.isNone do return false
     let tables := c.plan.terms.map fun t => t.factors.filterMap fun f => match f with
@@ -37,7 +37,7 @@ def gateMatrix : Bool := Id.run do
       (validateAndConstructKernel sigs (.einsum { semanticAssignment := c, destination := 1, operands := #[#[0, 0]], outputAxes := #[0] })).toOption.isNone do return false
   let .ok c := checkAssign idSigs { idAssign with algebra := admittedAlgebraMax } | return false
   unless (match renderAffineAssign (idSigs.modify 0 (fun s => { s with shape := #[4] })) c with
-    | .error (.invalidSignatureContext 0 _) => true | _ => false) do return false
+    | .error (.invalidSignatureContext (some 0) _) => true | _ => false) do return false
   let .ok iv := checkAssign idSigs { idIversonAssign with algebra := admittedAlgebraMax } | return false
   -- The Iverson lift: a max-plus Iverson factor renders (it was the located `iversonFactor 0 0 _`).
   unless (renderAffineAssign idSigs iv).isOk do return false

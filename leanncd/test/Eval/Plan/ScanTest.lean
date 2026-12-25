@@ -3329,4 +3329,18 @@ def gcInitGuards (alg : ContractionAlgebra) (init : StateInit) : List PosBoolExp
 #guard [(#[4,6], #[3]), (#[4,5], #[3])].all fun (st, out) =>
   (firstExtentMismatch st out stridedBaseRows).isNone == outputRowExtentsAgree st out stridedBaseRows
 
+-- The causality loop never certifies a read of a state the plan does not have. The term below has
+-- no scan-context position, which is the shape a phantom state with no advancing dimensions would
+-- vacuously certify; `checkScanPlan` refuses such a capture first (`captureStateIndexOutOfRange`),
+-- so only a direct call reaches it. The in-range twin and the causal deep-history scan stay as they
+-- were: a violation at state 0, and no violation.
+def noCtxTermG : TermPlan := { termG with contextPos := #[] }
+def noCtxReadScan (si : Nat) : RawScanPlan :=
+  { deepHistoryScan with
+    stepBlock := { stepBlockG with steps := #[.assign { stepAssignG with terms := #[noCtxTermG] }] }
+    stepCaptures := #[{ stepCaptureG with source := .state si }] }
+#guard stepCausalityViolation (noCtxReadScan 7) == some (7, 0, 0, 0)
+#guard stepCausalityViolation (noCtxReadScan 0) == some (0, 0, 0, 0)
+#guard stepCausalityViolation deepHistoryScan == none
+
 end LeanNCD.Eval.Plan.ScanTest

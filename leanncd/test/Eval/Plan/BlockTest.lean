@@ -609,3 +609,33 @@ run_cmd do
   | .ok _ => pure ()
 
 end AxiswiseSourcePayloadPin
+
+/-! Witness pin for `duplicateOutputSlot`: the witness is the FIRST slot that recurs later. Outputs
+[1, 0, 1, 0] repeat both 1 and 0, and only 1 is reported (not slot 0, not the repeat a
+right-to-left scan would find). -/
+section DuplicateOutputWitnessPin
+open LeanNCD.Eval.Plan LeanNCD.Eval.Plan.BlockTest
+
+run_cmd do
+  match checkPlanBlock { stepBlock with outputs := #[1, 0, 1, 0] } with
+  | .ok _ => throwError "two repeated output slots should have been rejected"
+  | .error e =>
+      unless e == Located.mk [] (.duplicateOutputSlot 1) do
+        throwError s!"duplicate output (first of two repeats): wrong error {repr e}"
+
+-- Legal neighbour: the same two slots, each listed once, are accepted.
+run_cmd do
+  match checkPlanBlock { stepBlock with outputs := #[1, 0] } with
+  | .error e => throwError s!"distinct outputs rejected: {repr e}"
+  | .ok _ => pure ()
+
+-- Slot 0 recurs at the last position while slot 1 repeats earlier: the witness is the first slot
+-- that RECURS LATER (0), not the first position holding a repeat (1).
+run_cmd do
+  match checkPlanBlock { stepBlock with outputs := #[0, 1, 1, 0] } with
+  | .ok _ => throwError "two repeated output slots should have been rejected"
+  | .error e =>
+      unless e == Located.mk [] (.duplicateOutputSlot 0) do
+        throwError s!"duplicate output (first slot with a later repeat): wrong error {repr e}"
+
+end DuplicateOutputWitnessPin

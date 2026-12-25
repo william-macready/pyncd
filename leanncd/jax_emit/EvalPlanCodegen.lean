@@ -118,20 +118,20 @@ inductive JaxCodegenError
   -- `LeanNCD.Eval.Plan.JaxSupportError` constructor (see `codegenErrorOfSupport` below); the split
   -- into destination/source dtype keeps the destination's slot and the source's original
   -- term/factor locators, which a single shared constructor could not carry at once.
-  | unsupportedDestDType   (nodeIndex : Nat) (slot : TensorSlot) (dtype : ScalarDType)
-  | unsupportedAlgebra     (nodeIndex : Nat)
+  | unsupportedDestDType   (nodeIndex : Option Nat) (slot : TensorSlot) (dtype : ScalarDType)
+  | unsupportedAlgebra     (nodeIndex : Option Nat)
   -- Task 4.5 closure — the assignment is evaluated at a runtime context coordinate
   -- (`AssignPlan.contextShape` non-empty): neither lowering has a kernel parameter for it, so both
   -- would silently emit a context-free kernel (`einsumOnly` contracts the context axis away as an
   -- ordinary label, `affineReference` emits no `context_pos` key at all). Assignment-level, so it
   -- carries the node index and the rejected shape, no term/factor locator.
-  | unsupportedContext     (nodeIndex : Nat) (contextShape : Array Nat)
-  | unsupportedSourceDType (nodeIndex termIndex factorIndex : Nat) (dtype : ScalarDType)
-  | unaryFactor            (nodeIndex termIndex factorIndex : Nat)
+  | unsupportedContext     (nodeIndex : Option Nat) (contextShape : Array Nat)
+  | unsupportedSourceDType (nodeIndex : Option Nat) (termIndex factorIndex : Nat) (dtype : ScalarDType)
+  | unaryFactor            (nodeIndex : Option Nat) (termIndex factorIndex : Nat)
   -- The supplied standalone signature table is not even structurally compatible with the same raw
   -- assignment (`checkAssign` re-run under it fails): a caller-supplied table is that entry's
   -- semantic authority, so it is rejected outright rather than consulted for its dtype tags alone.
-  | invalidSignatureContext (nodeIndex : Nat) (cause : Located PlanError)
+  | invalidSignatureContext (nodeIndex : Option Nat) (cause : Located PlanError)
   -- The scan support gate (`checkJaxScanSupport`): a scan state whose cells start at an `initValue`
   -- the active profile does not admit (`.zero` always; a `TropicalDir.initValue`, `.negInf` for max-plus
   -- and `.posInf` for min-plus, only under a tropical-admitting profile: `.maxPlus` and its superset
@@ -198,12 +198,12 @@ def codegenErrorOfSupport : JaxSupportError → JaxCodegenError
 
 /-- The one shared support gate every semantic entry point in this module runs first: the supplied
     complete table is the assignment's authority (`checkAssign` is re-run under it), then the JAX
-    support policy decides. Located at `nodeIndex` — the real outer step index at a plan-level
-    caller, `0` at a standalone one. -/
+    support policy decides. Located at `some nodeIndex`, the caller-chosen outer step index (the
+    real one at a plan-level caller); the verdict's locator is never `none` here. -/
 def requireJaxSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedAssignPlan) (allowUnary : Bool := false)
     (profile : JaxRenderProfile := .realOnly) : Except JaxCodegenError Unit :=
-  match checkJaxAssignSupport sigs nodeIndex checked allowUnary profile with
+  match checkJaxAssignSupport sigs (some nodeIndex) checked allowUnary profile with
   | .ok _ => .ok ()
   | .error e => .error (codegenErrorOfSupport e)
 
@@ -587,7 +587,7 @@ private def lowerAffineFields (nodeIndex : Nat) (a : AssignPlan) :
     real source into a Boolean DESTINATION is refused as `sourceDType`. -/
 def requireJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedScatterPlan) : Except JaxCodegenError Unit :=
-  match checkJaxScatterSupport sigs nodeIndex checked .booleanReach with
+  match checkJaxScatterSupport sigs (some nodeIndex) checked .booleanReach with
   | .ok _ => .ok ()
   | .error e => .error (codegenErrorOfSupport e)
 
@@ -737,9 +737,9 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
   let mut out : Array WriteRec := #[]
   for w in ws do
     let some outSig := block.tensorSigs[w.outputSlot]?
-      | throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange w.outputSlot block.tensorSigs.size)))
+      | throw (.invalidSignatureContext (some nodeIndex) (.here (.slotOutOfRange w.outputSlot block.tensorSigs.size)))
     let some stShape := stateShapes[w.stateIndex]?
-      | throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange w.stateIndex stateShapes.size)))
+      | throw (.invalidSignatureContext (some nodeIndex) (.here (.slotOutOfRange w.stateIndex stateShapes.size)))
     let idxs ← buildScanWriteIndex nodeIndex w.stateIndex stShape.toList outSig.shape.toList w ctxs
     out := out.push { outputSlot := w.outputSlot, state := w.stateIndex, index := idxs }
   return out
@@ -824,7 +824,7 @@ def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCode
   let mut stateShapes : Array (Array Nat) := #[]
   for st in raw.states do
     let some sig := checked.sigs[st.destSlot]?
-      | throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange st.destSlot checked.sigs.size)))
+      | throw (.invalidSignatureContext (some nodeIndex) (.here (.slotOutOfRange st.destSlot checked.sigs.size)))
     stateShapes := stateShapes.push sig.shape
   let stepCtxs := (List.range (mixedRadixDomainSize checked.stepExtents)).map fun r =>
     (mixedRadixUnrank checked.stepExtents r).toList.map Int.ofNat
