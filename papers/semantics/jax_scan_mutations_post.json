@@ -29,7 +29,7 @@
   "label": "JS-L-g3 (scan gate: the assign arm replaced by pure ())",
   "task": "scan",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
-  "old": "      | .assign a => checkJaxAssignSupportCtx block.tensorSigs nodeIndex a true true profile",
+  "old": "      | .assign a => checkJaxAssignSupportCtx block.tensorSigs (some nodeIndex) a true true profile",
   "new": "      | .assign _ => pure ()",
   "targets": [
    "Eval.Plan.ExecutableTest"
@@ -42,8 +42,8 @@
   "label": "JS-L-g4 (scan gate: allowUnary true -> false)",
   "task": "scan",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
-  "old": "block.tensorSigs nodeIndex a true true",
-  "new": "block.tensorSigs nodeIndex a false true",
+  "old": "block.tensorSigs (some nodeIndex) a true true",
+  "new": "block.tensorSigs (some nodeIndex) a false true",
   "targets": [
    "Eval.Plan.ExecutableTest"
   ],
@@ -55,8 +55,8 @@
   "label": "JS-L-g5 (scan gate: allowContext true -> false)",
   "task": "scan",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
-  "old": "block.tensorSigs nodeIndex a true true",
-  "new": "block.tensorSigs nodeIndex a true false",
+  "old": "block.tensorSigs (some nodeIndex) a true true",
+  "new": "block.tensorSigs (some nodeIndex) a true false",
   "targets": [
    "Eval.Plan.ExecutableTest"
   ],
