@@ -46,14 +46,19 @@ def productionVerdict (decls : List Decl) (stmts : List Stmt) :
     match validateScheduled sch with
     | .error e => .error (refusalOf e)
     | .ok c =>
-      let entries := c.algebras.toList.map (fun (n, s) => (n, ofAlgebra s))
-      .ok (entries.toArray.qsort (fun x y => x.1 < y.1)).toList
+      match c.algebras.toList.mapM (fun (n, s) =>
+          match ofAlgebra? s with
+          | some m => Except.ok (n, m)
+          | none => Except.error ("unrecognizedSort", n)) with
+      | .error e => .error e
+      | .ok entries => .ok (entries.toArray.qsort (fun x y => x.1 < y.1)).toList
 where
   -- `SortAlgebra` is opaque outside `DSL/SortAlgebra.lean` (no `match`): an independent oracle names
-  -- production's sorts by comparing with the public constants.
-  ofAlgebra (s : SortAlgebra) : MSort :=
-    if s == .maxPlus then .maxPlus else if s == .minPlus then .minPlus
-    else if s == .bool then .bool else .real
+  -- production's sorts by comparing with the public constants. A sort it does not name is reported
+  -- as the refusal `unrecognizedSort`, so the oracle disagrees loudly instead of labelling it `real`.
+  ofAlgebra? (s : SortAlgebra) : Option MSort :=
+    if s == .maxPlus then some .maxPlus else if s == .minPlus then some .minPlus
+    else if s == .bool then some .bool else if s == .real then some .real else none
   refusalOf (e : CompileError) : String × String :=
     let s := (toString (repr e)).replace "\n" " "
     let tokens := (s.splitOn " ").filter (· ≠ "")

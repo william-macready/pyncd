@@ -93,6 +93,17 @@ for i in "${!names[@]}"; do
   [[ "${results[$i]}" == PASS ]] || status=1
 done
 [[ $status -eq 0 ]] && echo "ALL GREEN" || echo "RED"
+# What a result here does and does not establish: the Lean build and the static checks above, nothing executed
+# on the JAX side and no byte-identity comparison.
+echo "scope: native Lean build and static checks only. Not covered by this result:"
+if [[ $FAST -eq 1 ]]; then
+  echo "  - emitted bytes: the lean drivers did not run (--fast)"
+else
+  echo "  - emitted bytes: the lean drivers ran and generated target data; it was not compared with golden or executed"
+fi
+echo "  - byte identity of plans and driver outputs: bash $ROOT/golden/golden.sh check"
+echo "  - target execution (JAX, binary64 and binary32): $ROOT/jax_emit/run-evalplan-*.sh and run-evalplan-maxplus.py"
+echo "  - live mutants: the manifest gate checks anchors and expects, not that each mutant is still killed"
 # Record the verified tree so the pre-merge-commit gate can skip a merge whose result is byte-identical to a
 # tree this script already passed (a branch built in its worktree, merged into an unmoved main). Only when
 # leanncd has no uncommitted changes, so the hash names exactly what was built.
