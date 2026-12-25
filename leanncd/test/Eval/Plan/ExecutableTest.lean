@@ -24,9 +24,9 @@ def evidenceExp : ExecutionEvidence := ExecutionEvidence.optimizationExperiment
 -- === Task 2: private JaxKernel constructor + validator ===
 --
 -- `JaxKernel`'s constructor is `private mk ::` (`Executable.lean`), so it cannot be invoked from
--- this file. As with `CheckedPrivacyTest.lean`'s treatment of `CheckedAssignPlan`, Lean has no
--- in-tree "expect this declaration to fail to elaborate" harness, so the negative half is a
--- documented manual verification, not an automated `#guard`. Deliberately commented out; must
+-- this file. The negative half is automated by the construction fence
+-- (`scripts/check-sort-fence.py`), which requires a structure update of `JaxKernel` to be refused.
+-- The line below stays commented out and must
 -- never be uncommented in committed code:
 --
 -- def badKernel : JaxKernel .orderedReference64 := ⟨sorry, sorry, sorry⟩

@@ -2056,8 +2056,8 @@ outside `LeanNCD.Eval.Plan`. This matters more here than for either predecessor,
 `CheckedScanPlan` wrapped around a plan whose write geometry was never checked would write through
 `flatIndex` at unvalidated coordinates.
 
-As in both precedents, the negative half of this check is NOT an automated `#guard` — it is a
-documented manual verification. The line below is deliberately commented out; it must never be
+As in both precedents, the negative half is automated: the construction fence
+(`scripts/check-sort-fence.py`) requires this refusal. The line below stays commented out; it must never be
 uncommented in committed code, because it must NOT compile:
 
 ```

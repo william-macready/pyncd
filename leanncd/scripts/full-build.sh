@@ -13,7 +13,9 @@
 #                       escape hatches and exact wildcard arms
 #   6. sorry-ledger     every sorry/admit token is on scripts/sorry.ledger, exactly (check-sorry-ledger.py)
 #   7. sort-fence       negative probes: the `SortAlgebra` ownership fence still refuses a rogue match, constructor,
-#                       update, tag access and a `decide` about a sort, and an `Ops` missing a field (check-sort-fence.py)
+#                       update, tag access and a `decide` about a sort, and an `Ops` missing a field; and the
+#                       construction fence: every `private mk ::` checked-evidence type still refuses a
+#                       structure update as private (check-sort-fence.py; needs `Plan.Executable` built)
 #
 # Usage: full-build.sh [--fast] [leanncd-dir]   (default dir: the directory above this script)
 # --fast = the merge gate (used by the pre-merge-commit hook): steps 1, 4, 5, 6 and 7 plus `lake build` of the DEFAULT

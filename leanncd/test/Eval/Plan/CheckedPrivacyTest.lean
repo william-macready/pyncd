@@ -13,10 +13,10 @@ respectively) — so the boundary now protects not just "this assignment was che
 FOR THIS CARRIER", which is what every worker and adapter door gates on. A public constructor would
 let a caller relabel binary32 evidence as binary64 and hand it to the Float worker.
 
-Lean has no in-tree "expect this declaration to fail to elaborate" harness, so unlike the rest of
-this test suite, the negative half of this check is NOT an automated `#guard` — it is a documented
-manual verification. The line below is deliberately commented out; it must never be uncommented in
-committed code, because it must NOT compile:
+The negative half is automated: the construction fence (`scripts/check-sort-fence.py`) elaborates a
+structure update of each checked-evidence type and requires the refusal "constructor ... is marked as
+private", beside a legal neighbour. The line below stays commented out; it must never be uncommented
+in committed code, because it must NOT compile:
 
 ```
 -- def smuggled : CheckedAssignPlan := ⟨goodPlan, .float64⟩
