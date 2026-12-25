@@ -98,6 +98,27 @@ def run_positional_fixture(f: dict) -> None:
         require_bit_identical(jitted[slot], exp, f"{f['name']} jit slot {slot}")
 
 
+def check_positional_arity(f: dict) -> None:
+    """`run_plan_positional` refuses a wrong input count before binding, for a graph with nodes and
+    for a zero-node plan (where nothing downstream would otherwise notice a missing or extra input)."""
+    one = jnp.zeros((1,), dtype=jnp.float64)
+    empty = {"num_slots": 1, "input_slots": [0], "nodes": []}
+    rt.run_plan_positional(empty, [one])  # positive control: the exact count is accepted
+    want = len(f["plan"]["input_slots"])
+    cases = [(f"{f['name']} one missing", f["plan"], [reconstruct(e) for e in f["inputs"]][:-1]),
+             (f"{f['name']} one extra", f["plan"], [reconstruct(e) for e in f["inputs"]] + [one]),
+             ("zero-node none supplied", empty, []),
+             ("zero-node two supplied", empty, [one, one])]
+    for label, plan, xs in cases:
+        try:
+            rt.run_plan_positional(plan, xs)
+        except ValueError as e:
+            if "positional plan takes" not in str(e):
+                raise AssertionError(f"{label}: wrong refusal: {e}") from e
+        else:
+            raise AssertionError(f"{label}: wrong input count accepted (plan takes {want})")
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -170,6 +191,7 @@ def main() -> None:
         run_assign_fixture(f)
     for f in positional:
         run_positional_fixture(f)
+        check_positional_arity(f)
 
     # Gradient checks through the ordered runtime.
     check_grad_named(by_name["shift"], "A", [0.0, 1.0, 1.0])
@@ -203,6 +225,7 @@ def main() -> None:
         f" + {len(positional)} positional graph fixtures"
     )
     print("eager + jit bit-identical to Dense for every fixture")
+    print("positional arity: missing/extra inputs refused, graph and zero-node plans")
     print("runtime import before x64 enable: eager + jit float64 zero bits passed")
     print("grad(sum(Y), A): shift=[0,1,1], scale=[1,0,1]")
     print("reduction-order bits 0x4341c37937e08000 (forward), term-order bits 0x0 (array order)")
