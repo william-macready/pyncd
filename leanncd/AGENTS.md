@@ -1,5 +1,7 @@
 # AGENTS.md — leanncd
 
+See the root [Quickstart](../README.md#quickstart) and [support and verification matrix](../README.md#what-is-supported-and-how-it-is-checked).
+
 ## Doing slice work here: two skills
 Choose the Direct/full process weight before implementation; Direct changes get no plan document.
 | When | Skill | Contract |

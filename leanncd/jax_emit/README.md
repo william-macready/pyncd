@@ -1,5 +1,7 @@
 # JAX emission (`JaxEmit`): generator, drivers and differential runners
 
+See the root [JAX quickstart](../../README.md#jax-leanncdjax_emit) and [support and verification matrix](../../README.md#what-is-supported-and-how-it-is-checked).
+
 This directory is production code in the gated, non-default `JaxEmit` library (decision D6; it was
 `experiments/jax_bridge`, library `JaxExperiment`). The oldest sections below still describe the first
 runners as "experiments". It holds six isolated runners, none of which changes LeanNCD's dependencies
