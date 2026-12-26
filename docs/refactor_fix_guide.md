@@ -49,7 +49,9 @@ numbers below are a locator; they drift, so find things by symbol.
 | PY-8 (ACSet type default) | **Done** | `7a5e43c22` | `_dt_fields` maps `None`/`Reals` to REALS and raises `TypeError` for any other unknown datatype. No fixture change. |
 | PY-8 (diagram exit code) | **Parked: premise false** | | `minimum_working_example_tl_static.py` already exits 1 (four comparison failures, then `AttributeError: 'TensorProxy' object has no attribute 'selection'`), so the exit-code edit changes nothing. Nothing outside the docs references the script. Restoring parity or deleting the script is separate work (about 1-2 dispatches). |
 | PY-8 (display fall-through) | **Done** | `f5511f119` | Premise measured: `display_category` on a bare `Scatter` returned `None`. A final arm now raises `NotImplementedError` naming the variant type; pin plus a `Reindex` neighbour in `tests/test_display_category.py`; removing the arm fails the pin; `display/AGENTS.md` updated. Rendering `Scatter` remains a separate design choice (not planned). |
-| LN-7, PY-6 | Not started | | Both need a plan. |
+| LN-7 | In progress (own branch) | | Slice. |
+| PY-6a | Prompt ready (GPT) | | Premises re-measured 2026-12-26 (see PY-6). |
+| PY-6b | Not started | | Plan after PY-6a lands. |
 | PY-7b | **Deferred (D2 decided)** | | PY-7a is the contract. Revisit only when a real model needs a permuted read of a stored tensor; the workaround is fresh axes in the later equation. |
 | PY-8 (rest) | Not started | | WebSocket sender and threaded `dom/cod` stay conditional on a caller that needs them. |
 
@@ -121,7 +123,8 @@ The Python and Lean tracks are independent and can run in parallel. Within a tra
 | 2 | **LN-4** Reference buffer admission | Lean | Direct | branch "lean-boundaries" |
 | 2 | **LN-5** Adapter bodies derive bindings | Lean | Direct | branch "lean-boundaries" |
 | 2 | **LN-6** Delete `wirePlan` (optional) | Lean | Direct | branch "lean-boundaries" |
-| 3 | **PY-6** Normalization alignment | Python | Slice | own branch |
+| 3 | **PY-6a** Normalization loud rejections | Python | Direct | own branch |
+| 3 | **PY-6b** Normalization alignment | Python | Slice, after PY-6a | own branch |
 | 3 | **PY-7a** Coordinate-identity guard | Python | Direct | own branch |
 | 4 | **LN-7** JAX input signatures | Lean + JAX | Slice (marked golden recapture) | own branch |
 | 4 | **PY-7b** Binder model redesign | Python | Slice, needs owner decision D2 | own branch |
@@ -294,21 +297,23 @@ is undeclared (about three lines). Keep the upper-bound check as it is. Raise a 
 work. If the owner wants padded semantics instead (a legal out-of-domain read returning zero), that is a different
 feature; raise, do not pad.
 
-### PY-6 · Normalization alignment (slice)
+### PY-6 · Normalization alignment (split into PY-6a and PY-6b, decided 2026-12-26)
 
-Plan this as one slice after PY-2 lands. Defects, all reproduced (Appendix A.3):
+Re-measured on `adc794949` (after PY-2). Defects (Appendix A.3):
 
-| Case | Observed | Expected |
+| Case | Observed on current main | Expected |
 |---|---|---|
-| `normalize(X[i,j], where=(i>0))`, sized 3x2 | size-mismatch error (mask lands on the trailing dim) | `[[0,0],[.5,.5],[.5,.5]]` |
+| `normalize(X[i,j], where=(i>0))`, sized 3x2 | size-mismatch `RuntimeError` (mask lands on the trailing dim) | `[[0,0],[.5,.5],[.5,.5]]` |
 | same, unsized axes | warns, returns unmasked | same as above |
-| same on a **square** 3x3 | **silently masks column j instead of row i** | row 0 masked |
-| softmax/normalize with the norm axis first, 2x3 ones | `1/3` | `1/2` |
-| `softmax(A[j,x]+B[j,x], where=(x>0))` | `where` silently dropped | `[[0,1],[0,1]]` |
+| same on a **square** 3x3 | **silently masks column j instead of row i** (zeros at (0,0),(1,0),(2,0)) | row 0 masked |
+| softmax/normalize with the norm axis first, 2x3 ones | `1/3` (silent) | `1/2` |
+| `softmax(A[j,x]+B[j,x], where=(x>0))`, and the same with `normalize` | `where` silently dropped | `[[0,1],[0,1]]` |
+| `normalize(A[j,x] + C[j])`, `A[j,x] + C[j]` | now **raise** `EinopsError` (PY-2); no longer silent | loud is the contract |
+| sized predicate on an axis the body does not have (`where=(k>zero)`) | extent differs: confusing Torch `RuntimeError`; extent equal: **silently masks and adds a dimension** (output rank changes) | loud rejection |
 
-(In the repros, `where` needs `IversonConst(Integer(0))` on the right of the comparison for the axis to be
-treated as sized. A bare integer makes the mask "unsized" and triggers the warn-and-skip path. Mention this in
-the test comments.)
+In the repros `where` needs `IversonConst(Integer(0))` on the right of the comparison. A bare integer
+(`where=(x>0)`) warns and skips because the Iverson node type `int` is not materializable, not because the axis is
+unsized. Say so in the test comments.
 
 **Root causes.**
 1. `_compute_mask_alignment` (`TensorLogic.py` about 187-225) assumes missing axes are *leading* and uses
@@ -322,15 +327,29 @@ the test comments.)
    (about 520-530, which also discards it). This is an owner-per-decision (A1) failure.
 4. Masks that cannot be materialized are skipped with only a warning.
 
-**Plan.**
-- One owner (the existing `_split_nonlinearity` logic is the natural home) for choosing the normalization axis
-  and aligning the mask; route all three lowering paths through it.
-- Mask alignment must handle permutation and singleton insertion, not assume a leading axis.
-- Raise on an unmaterializable mask; do not warn and skip.
-- Start by **rejecting a non-trailing normalization-axis mark loudly** instead of building permutation support.
-  Add real support only if an example needs it.
-- Pin rectangular and square cases, first-axis marks, masked sums, and a scalar shift that must affect `normalize`
-  but not `softmax`. Failing test to write first: the square 3x3 `where=(i>0)` case (the silent one).
+Measured facts behind the root causes: lowering never consults `NormAxis` to choose the Torch dimension (it comes
+from the compiled template's displacement, always the trailing axis); `_compute_mask_alignment` returns only a count
+of missing leading axes and does not validate the predicate's axes; `_apply_sum_nonlinearity` (also used by scan
+sums) and the activation branch of `_build_linear_morphism` use plain templates and never see `where`. An existing
+transformer test comment says unmarked `normalize` is global; it normalizes per trailing row (flag, do not fix here).
+
+**PY-6a (Direct; fail loudly, change nothing else).**
+- Raise when a `NormAxis` of a softmax/normalize equation is not the trailing LHS axis.
+- Raise when a `where` mask cannot be materialized (replaces the two warn-and-skip paths in
+  `ConstructedMaskedSoftMax` / `ConstructedMaskedNormalize`).
+- Raise when a predicate uses an axis that is not an LHS axis of its equation (closes the silent rank change).
+- Raise `NotImplementedError` when `where` reaches a sum or linear body that cannot apply it, until PY-6b.
+- Legal neighbours: unmarked and trailing-marked normalization, the causal mask on LHS axes, softmax/normalize over a
+  product (contraction) body with `where`.
+
+**PY-6b (Slice, plan after PY-6a lands).**
+- One owner (the existing `_split_nonlinearity` logic is the natural home) for choosing the normalization axis and
+  aligning the mask; route all three lowering paths through it.
+- Mask alignment handles permutation and singleton insertion instead of assuming a leading axis; remove the
+  duplicated leading-axis logic in the two Torch masked classes.
+- Masked sums and masked linear bodies work (they raise after PY-6a).
+- Add real support for a non-trailing norm axis only if an example needs it.
+- Pin rectangular and square cases, masked sums, and a scalar shift that must affect `normalize` but not `softmax`.
 
 ### PY-7 · Coordinate identity
 
