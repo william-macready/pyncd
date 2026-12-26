@@ -1,0 +1,166 @@
+[
+ {
+  "label": "M1 (_require_signature never compares shapes)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        if tuple(tensor.shape) != want:\n",
+  "new": "        if False and tuple(tensor.shape) != want:\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(ValueError, \"input at position 0 expected shape (2,), got (1, 2)\",",
+   "AssertionError: zero-node same element count"
+  ]
+ },
+ {
+  "label": "M2 (_require_signature never compares the call's dtype with the record's storage)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if _STORAGE_DTYPES[storage] != dtype:\n",
+  "new": "    if False and _STORAGE_DTYPES[storage] != dtype:\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(TypeError, \"plan storage is float64, but dtype is float32\",",
+   "AssertionError: binary32 call on a binary64 record"
+  ]
+ },
+ {
+  "label": "M3 (run_plan_positional skips the signature assertion)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    _require_signature(plan, dtype, [(s, f\"at position {i}\", t)\n                                     for i, (s, t) in enumerate(zip(plan[\"input_slots\"], inputs))])\n",
+  "new": "",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(ValueError, \"input at position 0 expected shape (2,), got (1, 2)\",",
+   "AssertionError: zero-node same element count"
+  ]
+ },
+ {
+  "label": "M4 (run_named skips the signature assertion)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    _require_signature(plan, dtype, [(slot, name, inputs_by_name[name])\n                                     for name, slot in plan[\"required_inputs\"]])\n",
+  "new": "",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(ValueError, \"input X expected shape (2,), got (1, 2)\",",
+   "AssertionError: named zero-node same element count"
+  ]
+ },
+ {
+  "label": "M5 (the float32 storage arm names float64: a binary32 record rejects binary32 calls)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "{\"float64\": jnp.float64, \"float32\": jnp.float32}",
+  "new": "{\"float64\": jnp.float64, \"float32\": jnp.float64}",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise TypeError(f\"plan storage is {storage}, but dtype is {jnp.dtype(dtype)}\")",
+   "    rt.run_plan_positional({**two, \"storage\": \"float32\"}, [f32(2)], dtype=jnp.float32)"
+  ]
+ },
+ {
+  "label": "M6 (shapes are paired with required_inputs order instead of input_slots order)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    shapes = dict(zip(plan[\"input_slots\"], plan[\"input_shapes\"]))\n",
+  "new": "    shapes = dict(zip([s for _, s in plan[\"required_inputs\"]] if \"required_inputs\" in plan\n                      else plan[\"input_slots\"], plan[\"input_shapes\"]))\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    raise ValueError(f\"input {label} expected shape {want}, got {tuple(tensor.shape)}\")",
+   "    rt.run_named(permuted, {\"A\": f64(2), \"B\": f64(3)})"
+  ]
+ },
+ {
+  "label": "M7 (run_named checks only its first bound input)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "for name, slot in plan[\"required_inputs\"]])\n",
+  "new": "for name, slot in plan[\"required_inputs\"]][:1])\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(ValueError, \"input A expected shape (2,), got (2, 1)\",",
+   "AssertionError: named permuted bindings, wrong first input"
+  ]
+ },
+ {
+  "label": "M8 (shapes compare as sorted dimension lists: a transposed tensor is accepted)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        if tuple(tensor.shape) != want:\n",
+  "new": "        if sorted(tensor.shape) != sorted(want):\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(ValueError, \"input at position 0 expected shape (2, 3), got (3, 2)\",",
+   "AssertionError: transposed shape"
+  ]
+ },
+ {
+  "label": "M9 (run_named passes the record's own storage as the dtype: its storage check is vacuous)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    _require_signature(plan, dtype, [(slot, name, inputs_by_name[name])\n",
+  "new": "    _require_signature(plan, _STORAGE_DTYPES[plan[\"storage\"]], [(slot, name, inputs_by_name[name])\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(TypeError, \"plan storage is float64, but dtype is float32\",",
+   "AssertionError: named binary32 call on a binary64 record"
+  ]
+ },
+ {
+  "label": "M10 (the input_slots/input_shapes length check is off: zip truncates)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if len(plan[\"input_slots\"]) != len(plan[\"input_shapes\"]):\n",
+  "new": "    if False and len(plan[\"input_slots\"]) != len(plan[\"input_shapes\"]):\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(ValueError, \"plan has 2 input slots but 1 input shapes\", \"fewer shapes "
+  ]
+ },
+ {
+  "label": "M11 (a float32 record never compares its storage with the call's dtype)",
+  "task": "3",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if _STORAGE_DTYPES[storage] != dtype:\n",
+  "new": "    if storage != \"float32\" and _STORAGE_DTYPES[storage] != dtype:\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "    expect_refusal(TypeError, \"plan storage is float32, but dtype is float64\",",
+   "AssertionError: binary64 call on a binary32 record"
+  ]
+ }
+]
