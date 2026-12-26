@@ -563,3 +563,128 @@ def test_scatter_without_reduction_fills_only_uncovered_cells():
     tl.Y.scatter(fill=-1.0)
     tl.Y[2 * i] = tl.X[i]
     torch.testing.assert_close(_run(tl, torch.ones(2)), torch.tensor([1.0, -1.0, 1.0]))
+
+
+# --- a scan step receives each argument in the slot the step body reads it from ---------
+# The step's caller slots follow the body's factor order, so a state term may sit anywhere in
+# a sum; an input without the iteration axis l is read whole at every step; a .linear() weight
+# is the layer's own parameter and takes no slot. Same-shaped arguments in swapped slots give
+# wrong values without an error, so every case checks values against a plain torch loop.
+
+def _call(mod: ConstructedModule, *inputs: torch.Tensor) -> torch.Tensor:
+    out = mod(*inputs)
+    return out[0] if isinstance(out, tuple) else out
+
+
+def _set_the_one_weight(mod: ConstructedModule, weight: torch.Tensor) -> None:
+    params = list(mod.parameters())
+    assert len(params) == 1   # a .linear() weight is one learned parameter, wherever it is read
+    with torch.no_grad():
+        params[0].copy_(weight)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('order', ['state_first', 'state_last'])
+def test_linear_scan_routes_the_state_wherever_its_term_sits(op, order):
+    j, x, l = real_axis('j', 2), norm_axis('x', 3), real_axis('l', 2)
+    tl = TL()
+    tl.W.linear(x, j)
+    tl.H[x, 0] = tl.X[x]
+    if order == 'state_first':
+        tl.H[x, l + 1] = op(tl.H[x, l] + tl.W[x, j] * tl.G[j, l])
+    else:
+        tl.H[x, l + 1] = op(tl.W[x, j] * tl.G[j, l] + tl.H[x, l])
+    mod = _module(tl)
+    weight = _arange(2, 3) - 1.0
+    _set_the_one_weight(mod, weight)
+    x0, g = _arange(3), _arange(2, 2).flip(0)
+    keep = torch.ones(3, dtype=torch.bool)
+    expected = _scan_loop(x0, lambda h, s: _masked_reference(op, h + g[:, s] @ weight, keep))
+    torch.testing.assert_close(_call(mod, x0, g), expected)
+
+
+@pytest.mark.parametrize('order', ['state_first', 'state_last'])
+def test_scan_state_term_after_a_product_term_reaches_the_state_slot(order):
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    if order == 'state_first':
+        tl.H[i, l + 1] = relu(tl.H[i, l] + tl.A[i, l] * tl.G[i, l])
+    else:
+        tl.H[i, l + 1] = relu(tl.A[i, l] * tl.G[i, l] + tl.H[i, l])
+    x0, a, g = _arange(3), _arange(3, 2) / 3.0, _arange(3, 2).flip(0) - 3.0
+    expected = _scan_loop(x0, lambda h, s: torch.relu(h + a[:, s] * g[:, s]))
+    torch.testing.assert_close(_run(tl, x0, a, g), expected)
+
+
+def test_scan_step_reading_one_input_twice_gets_it_in_both_slots():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l] + tl.A[i, l] * tl.G[i, l])
+    x0, g, a = _arange(3), _arange(3, 2).flip(0) - 2.0, _arange(3, 2) / 3.0
+    expected = _scan_loop(x0, lambda h, s: torch.relu(h + g[:, s] + a[:, s] * g[:, s]))
+    torch.testing.assert_close(_run(tl, x0, g, a), expected)
+
+
+@pytest.mark.parametrize('body', ['rnn', 'rnn_linear', 'affine_matrix', 'affine_diag', 'affine_bias'])
+def test_scan_reads_a_loop_invariant_input_whole_at_every_step(body):
+    # rnn_linear is the neighbour: its invariant weight is a parameter, never a step input.
+    x, y, l = real_axis('x', 3), real_axis('y', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[x, 0] = tl.X[x]
+    x0, g = _arange(3), _arange(3, 2).flip(0) - 2.0
+    u, c = _arange(3, 3) / 4.0, _arange(3)
+    if body == 'rnn':
+        tl.H[x, l + 1] = relu(tl.U[x, y] * tl.H[y, l] + tl.G[x, l])
+        inputs, step = (x0, u, g), lambda h, s: torch.relu(u @ h + g[:, s])
+    elif body == 'rnn_linear':
+        tl.U.linear(y, x)
+        tl.H[x, l + 1] = relu(tl.U[x, y] * tl.H[y, l] + tl.G[x, l])
+        inputs, step = (x0, g), lambda h, s: torch.relu(h @ u + g[:, s])
+    elif body == 'affine_matrix':
+        tl.H[x, l + 1] = tl.U[x, y] * tl.H[y, l] + tl.G[x, l]
+        inputs, step = (x0, u, g), lambda h, s: u @ h + g[:, s]
+    elif body == 'affine_diag':
+        tl.H[x, l + 1] = tl.C[x] * tl.H[x, l] + tl.G[x, l]
+        inputs, step = (x0, c, g), lambda h, s: c * h + g[:, s]
+    else:
+        tl.H[x, l + 1] = tl.H[x, l] + tl.C[x]
+        inputs, step = (x0, c), lambda h, s: h + c
+    mod = _module(tl)
+    if body == 'rnn_linear':
+        _set_the_one_weight(mod, u)
+    # The affine bodies must keep the associative fast path, not dodge it.
+    assert any(getattr(m, '_has_affine', False) for m in mod.modules()) == body.startswith('affine')
+    torch.testing.assert_close(_call(mod, *inputs), _scan_loop(x0, step))
+
+
+@pytest.mark.parametrize('body', ['product_before_state', 'two_coefficient_terms', 'invariant',
+                                  'l_first'])
+def test_coupled_scan_routes_each_step_argument_to_its_slot(body):
+    # H and K advance together; the group's caller passes both bases, then H's step inputs in the
+    # order its body reads them (K's step reads no input).
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    h0, k0 = _arange(3), _arange(3).flip(0)
+    a, b, c = _arange(3, 2) / 3.0, _arange(3, 2) / 5.0 + 0.1, _arange(3)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.K[i, 0] = tl.Y[i]
+    if body == 'product_before_state':
+        tl.H[i, l + 1] = relu(tl.A[i, l] * tl.B[i, l] + tl.H[i, l])
+        inputs, h_step = (a, b), lambda h, k, s: torch.relu(a[:, s] * b[:, s] + h)
+    elif body == 'two_coefficient_terms':
+        tl.H[i, l + 1] = tl.A[i, l] * tl.H[i, l] + tl.B[i, l] * tl.K[i, l]
+        inputs, h_step = (a, b), lambda h, k, s: a[:, s] * h + b[:, s] * k
+    elif body == 'invariant':
+        tl.H[i, l + 1] = tl.H[i, l] + tl.C[i]
+        inputs, h_step = (c,), lambda h, k, s: h + c
+    else:
+        tl.H[i, l + 1] = tl.H[i, l] + tl.A[l, i]
+        inputs, h_step = (a.T.contiguous(),), lambda h, k, s: h + a[:, s]
+    tl.K[i, l + 1] = tl.K[i, l] * tl.H[i, l]
+    hs, ks = [h0], [k0]
+    for s in range(2):
+        hs, ks = hs + [h_step(hs[-1], ks[-1], s)], ks + [ks[-1] * hs[-1]]
+    out = _module(tl)(h0, k0, *inputs)
+    torch.testing.assert_close(tuple(out), (torch.stack(hs, -1), torch.stack(ks, -1)))
