@@ -267,6 +267,13 @@ def _external_names_from_value(value, exclude):
     return tuple(result)
 
 
+def _reject_where_on_body(op: bc.Operator | None, body: str) -> None:
+    if isinstance(op, (ops.SoftMax, ops.Normalize)) and op.where_predicate:
+        raise NotImplementedError(
+            f'{type(op).__name__}: where is not supported on a {body} body yet'
+        )
+
+
 def _drop_norm_invariant_terms(value, norm_uid):
     """Drop additive terms that are constant along the normalization axis.
 
@@ -521,6 +528,7 @@ class TL:
             ),),
         )
         if operator is not None and not isinstance(operator, ops.Identity):
+            _reject_where_on_body(operator, 'linear')
             if isinstance(operator, ops.SoftMax):
                 morph = morph @ ops.SoftMax.template()
             elif isinstance(operator, ops.Normalize):
@@ -576,6 +584,7 @@ class TL:
     @staticmethod
     def _apply_sum_nonlinearity(result, op):
         """Compose the SumExpr's nonlinearity (relu/softmax/normalize) after the addition."""
+        _reject_where_on_body(op, 'sum')
         if op is None or isinstance(op, ops.Identity):
             return result
         if isinstance(op, ops.SoftMax):
