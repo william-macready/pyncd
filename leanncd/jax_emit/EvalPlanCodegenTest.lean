@@ -1069,8 +1069,8 @@ def f32NonemptyAssign? : Option (Array TensorSignature × CheckedAssignPlan) :=
        | .error _ => false)
   | none => false)
 
--- The f32 affine render is byte-identical to the f64 sibling's: the tables are dtype-free, so the
--- binary32 claim rests entirely on the runtime folding in the inputs' own precision.
+-- The f32 affine render equals the f64 sibling's except its `"storage"`: the tables are dtype-free, so
+-- the binary32 claim rests on the runtime folding in the inputs' own precision.
 def f64OneNodeRaw : RawEvalPlan :=
   { f32OneNodeRaw with tensorSigs := f32OneNodeSigs.map (fun s => { s with dtype := .f64 })
                      , steps := #[PlanStep.local (.assign { f32OneNodeAssign with algebra := admittedAlgebra })] }
@@ -1079,7 +1079,7 @@ def f64OneNodeRaw : RawEvalPlan :=
               preparedOf f64OneNodeRaw #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }] with
   | some p32, some p64 =>
       p64.plan.storageKind == .float64 &&
-      (renderAffinePlanNamed p32).toOption == (renderAffinePlanNamed p64).toOption &&
+      (renderAffinePlanNamed p32).toOption == (renderAffinePlanNamed p64).toOption.map (·.replace "\"float64\"" "\"float32\"") &&
       (renderAffinePlanNamed p64).toOption.isSome
   | _, _ => false)
 
@@ -1410,20 +1410,20 @@ def ntPrepared (raw : RawEvalPlan) (shapeSlots : Array TensorSlot) : Option Prep
 
 -- Record text, observed from a real run (`#eval ntRender …`): a pointwise node …
 #guard ntRender ntPointwiseRaw ==
-  some "{\"num_slots\": 2, \"input_slots\": [0], \"nodes\": [{\"kind\": \"pointwise\", \"source\": 0, \"dest\": 1, \"shape\": [3], \"fn\": \"relu\"}]}"
+  some "{\"num_slots\": 2, \"input_slots\": [0], \"storage\": \"float64\", \"input_shapes\": [[3]], \"nodes\": [{\"kind\": \"pointwise\", \"source\": 0, \"dest\": 1, \"shape\": [3], \"fn\": \"relu\"}]}"
 
 -- … a MASKED axiswise node: the include table is the causal `s <= q` mask, row-major over `[3, 3]`
 -- (row q = 0 keeps only s = 0, q = 1 keeps s <= 1, q = 2 keeps all) …
 #guard ntRender ntCausalRaw ==
-  some "{\"num_slots\": 2, \"input_slots\": [0], \"nodes\": [{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [3, 3], \"axis_pos\": 1, \"fn\": \"softmax\", \"include\": [1, 0, 0, 1, 1, 0, 1, 1, 1]}]}"
+  some "{\"num_slots\": 2, \"input_slots\": [0], \"storage\": \"float64\", \"input_shapes\": [[3, 3]], \"nodes\": [{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [3, 3], \"axis_pos\": 1, \"fn\": \"softmax\", \"include\": [1, 0, 0, 1, 1, 0, 1, 1, 1]}]}"
 
 -- … and an UNMASKED axiswise node carries no `include` key at all (every coordinate included).
 #guard ntRender ntPlainRaw ==
-  some "{\"num_slots\": 2, \"input_slots\": [0], \"nodes\": [{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [2, 3], \"axis_pos\": 0, \"fn\": \"l2normalize\"}]}"
+  some "{\"num_slots\": 2, \"input_slots\": [0], \"storage\": \"float64\", \"input_shapes\": [[2, 3]], \"nodes\": [{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [2, 3], \"axis_pos\": 0, \"fn\": \"l2normalize\"}]}"
 
--- The record is dtype-free: the same plan retagged binary32 renders the identical text.
+-- The tables are dtype-free: the same plan retagged binary32 renders the same text except its `"storage"`.
 #guard (ntRender { ntPointwiseRaw with tensorSigs := #[{ shape := #[3], dtype := .f32 }, { shape := #[3], dtype := .f32 }] }
-  == ntRender ntPointwiseRaw) && (ntRender ntPointwiseRaw).isSome
+  == (ntRender ntPointwiseRaw).map (·.replace "\"float64\"" "\"float32\"")) && (ntRender ntPointwiseRaw).isSome
 
 -- Include table: clone `causalStep`, change the relation ONLY (`s <= q` -> `s < q`): the diagonal drops.
 #guard (buildAxiswiseInclude 0
@@ -1899,8 +1899,24 @@ private def recScan (stateInit : Option (Array String)) : ScanRec :=
   "\"step_captures\": [], \"step_writes\": []}"
 -- a plan's bindings sit between its input slots and its nodes, as `(name, slot)` tuples.
 #guard (PlanRec.encode { block := { numSlots := 2, inputSlots := #[0], nodes := #[] }
+                         storage := .float64, inputShapes := #[#[2]]
                          bindings := some (#[("x", 0)], #[]) }).print ==
-  "{\"num_slots\": 2, \"input_slots\": [0], \"required_inputs\": [(\"x\", 0)], " ++
+  "{\"num_slots\": 2, \"input_slots\": [0], \"storage\": \"float64\", \"input_shapes\": [[2]], " ++
+  "\"required_inputs\": [(\"x\", 0)], " ++
   "\"materialized\": [], \"nodes\": []}"
+-- The binary32 record names its storage and the checked shape of its one input, read from the plan.
+#guard (match f32NonemptyPrepared? with
+  | some p => (((renderAffinePlanNamed p).toOption.getD "").splitOn
+      "\"storage\": \"float32\", \"input_shapes\": [[2]], \"required_inputs\"").length == 2
+  | none => false)
+
+-- `input_shapes` is read by SLOT, not by position: clone `ntPlainRaw`, give it a third slot of another
+-- shape and make the inputs `#[0, 2]` (slot 0 shaped `[2, 3]`, slot 2 shaped `[3]`; slot 1, the written
+-- slot between them, is `[2, 3]`). The checker requires ascending input slots, so slot order is position order.
+#guard (((ntRender { ntPlainRaw with
+      tensorSigs := #[ { shape := #[2, 3], dtype := .f64 }, { shape := #[2, 3], dtype := .f64 }
+                     , { shape := #[3], dtype := .f64 } ]
+      , inputSlots := #[0, 2] }).getD "").splitOn
+    "\"input_slots\": [0, 2], \"storage\": \"float64\", \"input_shapes\": [[2, 3], [3]], \"nodes\"").length == 2
 
 end JaxBridge

@@ -867,13 +867,22 @@ private def lowerPlanNodes (c : CheckedEvalPlan) : Except JaxCodegenError (Block
     | .scan sc => entries := entries.push (.scan (← lowerScanNode ni sc))
   return { numSlots := sigs.size, inputSlots := c.raw.inputSlots, nodes := entries }
 
-/-- Positional `CheckedEvalPlan` static plan data: slot count, ordered input slots, and every
-    checked node's affine tables. The complete-graph boundary. -/
+/-- The checked shape of each plan input, in `inputSlots` order, read from the plan's own signature
+    table (`raw.tensorSigs`), the owner of every slot's shape. -/
+private def lowerInputShapes (c : CheckedEvalPlan) : Except JaxCodegenError (Array (Array Nat)) :=
+  c.raw.inputSlots.mapM fun slot =>
+    match c.raw.tensorSigs[slot]? with
+    | some sig => pure sig.shape
+    | none => throw (.bindingSlotOutOfRange slot c.raw.tensorSigs.size)
+
+/-- Positional `CheckedEvalPlan` static plan data: slot count, ordered input slots, the checked input
+    signatures, and every checked node's affine tables. The complete-graph boundary. -/
 def lowerAffinePlanPositional (c : CheckedEvalPlan) : Except JaxCodegenError PlanRec := do
   -- Plan-level storage gate, before node iteration. One of the two entries here with no
   -- pre-existing check of its own to race against.
   requireModeStorage .affineReference c.storageKind
-  return { block := ← lowerPlanNodes c, bindings := none }
+  return { block := ← lowerPlanNodes c, storage := c.storageKind,
+           inputShapes := ← lowerInputShapes c, bindings := none }
 
 /-- Named `PreparedPlan` static plan data: the positional plan plus its source-name bindings
     (`requiredInputs` in `inputSlots` order, `materializedNames` in schedule order). The
@@ -885,7 +894,8 @@ def lowerAffinePlanNamed (plan : PreparedPlan) : Except JaxCodegenError PlanRec 
     | .ok checked => pure checked
     | .error e => throw (.invalidBindings e)
   let binding (b : SlotBinding) : String × Nat := (b.name, b.slot)
-  return { block := ← lowerPlanNodes plan.plan
+  return { block := ← lowerPlanNodes plan.plan, storage := plan.plan.storageKind,
+           inputShapes := ← lowerInputShapes plan.plan
            bindings := some (checked.requiredInputs.bindings.map binding,
              checked.materializedBindings.map binding) }
 
