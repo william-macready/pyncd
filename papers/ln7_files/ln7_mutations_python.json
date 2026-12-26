@@ -192,5 +192,110 @@
     "    expect_refusal(ValueError, text, f\"positional record without {key}\",",
     "KeyError: 'input_shapes'"
   ]
+ },
+ {
+  "label": "M14 (run_named accepts an input name the plan does not take: the extra-name check is off)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if extra:\n",
+  "new": "    if False and extra:\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"unexpected input names ['Y']; plan takes ['X']\", \"named ex",
+    "AssertionError: named extra input name"
+  ]
+ },
+ {
+  "label": "M15 (the extra-name check compares counts, not names: a swapped name is not extra)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    extra = sorted(set(inputs_by_name) - required)\n",
+  "new": "    extra = sorted(set(inputs_by_name) - required) if len(inputs_by_name) > len(required) else []\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"unexpected input names ['C']; plan takes ['A', 'B']\",",
+    "KeyError: 'B'"
+  ]
+ },
+ {
+  "label": "M16 (required_inputs need not cover input_slots: the one-to-one cover check is off)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if bound != sorted(slots):\n",
+  "new": "    if False and bound != sorted(slots):\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"required_inputs bind slots [0] but input_slots are [0, 1]\"",
+    "AssertionError: named required_inputs omits an input slot"
+  ]
+ },
+ {
+  "label": "M17 (the cover check looks at the first bound slot only)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if bound != sorted(slots):\n",
+  "new": "    if bound[:1] != sorted(slots)[:1]:\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"required_inputs bind slots [0] but input_slots are [0, 1]\"",
+    "AssertionError: named required_inputs omits an input slot"
+  ]
+ },
+ {
+  "label": "M18 (the cover check compares slot sets: a slot bound twice is covered)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if bound != sorted(slots):\n",
+  "new": "    if set(bound) != set(slots):\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"required_inputs bind slots [0, 0] but input_slots are [0]\"",
+    "AssertionError: named required_inputs binds one slot twice"
+  ]
+ },
+ {
+  "label": "M19 (a repeated input slot is not refused: the duplicate check is off)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if len(set(slots)) != len(slots):\n",
+  "new": "    if False and len(set(slots)) != len(slots):\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"input_slots [0, 0] repeat a slot\",",
+    "AssertionError: named duplicated input slot"
+  ]
+ },
+ {
+  "label": "M20 (run_named never calls the named-input check)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    _require_named_inputs(plan, inputs_by_name)\n",
+  "new": "    pass\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"unexpected input names ['Y']; plan takes ['X']\", \"named ex",
+    "AssertionError: named extra input name"
+  ]
  }
 ]

@@ -144,6 +144,22 @@ def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
             raise ValueError(f"input {label} expected shape {want}, got {tuple(tensor.shape)}")
 
 
+def _require_named_inputs(plan: dict[str, Any], inputs_by_name: dict[str, Any]) -> None:
+    """The named entry's binding hygiene: `required_inputs` binds each of `input_slots` exactly once (no
+    repeated input slot, no unbound one, no binding to a non-input slot), and the supplied names are
+    exactly the required names, so no tensor is dropped. A missing name stays the caller's `KeyError`."""
+    slots = list(plan["input_slots"])
+    bound = sorted(slot for _, slot in plan["required_inputs"])
+    if len(set(slots)) != len(slots):
+        raise ValueError(f"input_slots {slots} repeat a slot")
+    if bound != sorted(slots):
+        raise ValueError(f"required_inputs bind slots {bound} but input_slots are {slots}")
+    required = {name for name, _ in plan["required_inputs"]}
+    extra = sorted(set(inputs_by_name) - required)
+    if extra:
+        raise ValueError(f"unexpected input names {extra}; plan takes {sorted(required)}")
+
+
 def _index_dtype() -> Any:
     # Safe indices are exact small integers; int64 under x64 (unchanged binary64 path), int32
     # otherwise, so a float32 caller never needs x64 just to gather.
@@ -805,6 +821,7 @@ def run_named(
     num_slots = plan["num_slots"]
     store: list[Any] = [None] * num_slots
     _require_dtype(dtype, inputs_by_name.values())
+    _require_named_inputs(plan, inputs_by_name)
     _require_signature(plan, dtype, [(slot, name, inputs_by_name[name])
                                      for name, slot in plan["required_inputs"]])
     for name, slot in plan["required_inputs"]:

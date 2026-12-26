@@ -195,6 +195,28 @@ def check_input_signatures(f: dict) -> None:
                        lambda old_two=old_two: rt.run_plan_positional(old_two, [f64(2)]))
         expect_refusal(ValueError, text, f"named record without {key}",
                        lambda old_named=old_named: rt.run_named(old_named, {"X": f64(2)}))
+    # Named input hygiene: the supplied names are exactly the record's `required_inputs` names (the exact
+    # set is the neighbour, accepted above), and `required_inputs` binds each `input_slots` slot once.
+    expect_refusal(ValueError, "unexpected input names ['Y']; plan takes ['X']", "named extra input name",
+                   lambda: rt.run_named(named, {"X": f64(2), "Y": f64(2)}))
+    expect_refusal(ValueError, "unexpected input names ['C']; plan takes ['A', 'B']",
+                   "named swapped input name (same count)",
+                   lambda: rt.run_named(permuted, {"A": f64(2), "C": f64(3)}))
+    omits = {**permuted, "required_inputs": [("A", 0)]}
+    expect_refusal(ValueError, "required_inputs bind slots [0] but input_slots are [0, 1]",
+                   "named required_inputs omits an input slot", lambda: rt.run_named(omits, {"A": f64(2)}))
+    foreign = {**named, "required_inputs": [("X", 0), ("Y", 1)]}
+    expect_refusal(ValueError, "required_inputs bind slots [0, 1] but input_slots are [0]",
+                   "named required_inputs binds a slot that is not an input slot",
+                   lambda: rt.run_named(foreign, {"X": f64(2), "Y": f64(2)}))
+    shared = {**named, "required_inputs": [("X", 0), ("Y", 0)]}
+    expect_refusal(ValueError, "required_inputs bind slots [0, 0] but input_slots are [0]",
+                   "named required_inputs binds one slot twice",
+                   lambda: rt.run_named(shared, {"X": f64(2), "Y": f64(2)}))
+    twice = {**named, "input_slots": [0, 0], "input_shapes": [[2], [2]],
+             "required_inputs": [("X", 0), ("Y", 0)]}
+    expect_refusal(ValueError, "input_slots [0, 0] repeat a slot",
+                   "named duplicated input slot", lambda: rt.run_named(twice, {"X": f64(2), "Y": f64(2)}))
     # A real graph: the checked fixture accepts its own inputs and refuses each reshaped one.
     plan, xs = f["plan"], [reconstruct(e) for e in f["inputs"]]
     for i, x in enumerate(xs):
