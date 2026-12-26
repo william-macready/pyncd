@@ -1,5 +1,48 @@
 # pyncd
 
+## Quickstart
+
+### Python
+
+From the repository root, use `uv` with Python 3.14:
+
+```bash
+uv run python tests/generate_cset_serialization.py
+uv run pytest -q
+```
+
+The CSV fixtures are generated, gitignored artifacts; on a fresh clone, [the CSV round-trip tests](tests/test_cset_roundtrip.py) fail until the generator runs.
+
+The [Tensor Logic example](minimum_working_example_tl.py) starts or reuses a local diagram server and prints an interactive menu; this smoke command selects Quit:
+
+```bash
+uv run python minimum_working_example_tl.py <<< q
+```
+
+### Lean (`leanncd/`)
+
+Documented in the [Lean guide](leanncd/AGENTS.md#invoking-lake) and its [gate table](leanncd/AGENTS.md#entry-points), not re-run in this change (except the static hygiene check below). From the repository root:
+
+In a worktree, first run `bash .claude/skills/new-slice/prepare-worktree.sh` (see the [worktree setup guide](.claude/skills/new-slice/)): a cold Mathlib build takes hours.
+
+- Build the default or named Lean targets: `bash leanncd/scripts/lake-build.sh /path/to/checkout/leanncd [target...]`
+- Run the full native build and static gates (not golden identity or JAX execution): `bash leanncd/scripts/full-build.sh <leanncd-dir>`
+- Check the static hygiene ratchets: `python3 -I leanncd/scripts/check-hygiene.py <leanncd-dir>`
+- Check golden identity: `bash leanncd/golden/golden.sh check`
+
+Use the absolute path to your `leanncd/` directory for the path placeholders; omit `[target...]` for the default targets.
+
+### JAX (`leanncd/jax_emit/`)
+
+From [the JAX runner directory](leanncd/jax_emit/), after the Lean worktree preparation above if applicable, use the [documented setup and smoke runner](leanncd/jax_emit/README.md#run-1). Documented, not re-run in this change:
+
+```bash
+./setup-python.sh
+./run-evalplan.sh
+```
+
+For the [ordered affine checks](leanncd/jax_emit/README.md#ordered-affine-reference-and-full-corpus), run `./run-evalplan-affine.sh` (curated fixtures) or `./run-evalplan-affine-corpus.sh` (generated corpus). The [binary32 full-corpus command](leanncd/jax_emit/README.md#binary32-orderedreference32-slice-f32-jax) is `./run-evalplan-affine32.sh 1 1`.
+
 ## Diagram Usage Guide
 
 For a practical walkthrough of Makefile commands and HTML visualization workflows, see [README_DIAGRAMS.md](README_DIAGRAMS.md). This includes:
