@@ -567,19 +567,23 @@ class TL:
         )
         prod = pc.ProductOfMorphisms(content=tuple(term_morphisms))
         result: pc.Composed | bc.Broadcasted = pc.Composed(content=(prod, add_br))
-        op = value.operator
-        if op is not None and not isinstance(op, ops.Identity):
-            if isinstance(op, ops.SoftMax):
-                result = result @ ops.SoftMax.template()
-            elif isinstance(op, ops.Normalize):
-                result = result @ ops.Normalize.template()
-            elif isinstance(op, ops.Elementwise):
-                result = result @ type(op).template()   # preserve the concrete op (e.g. ReLU)
-            else:
-                raise NotImplementedError(
-                    f'No base morphism registered for SumExpr nonlinearity {op!r}'
-                )
+        result = self._apply_sum_nonlinearity(result, value.operator)
         return result, degree, tuple(all_input_names)
+
+    @staticmethod
+    def _apply_sum_nonlinearity(result, op):
+        """Compose the SumExpr's nonlinearity (relu/softmax/normalize) after the addition."""
+        if op is None or isinstance(op, ops.Identity):
+            return result
+        if isinstance(op, ops.SoftMax):
+            return result @ ops.SoftMax.template()
+        if isinstance(op, ops.Normalize):
+            return result @ ops.Normalize.template()
+        if isinstance(op, ops.Elementwise):
+            return result @ type(op).template()   # preserve the concrete op (e.g. ReLU)
+        raise NotImplementedError(
+            f'No base morphism registered for SumExpr nonlinearity {op!r}'
+        )
 
     def _check_const_bound(self, name: fd.DynamicName, pos: int, value: int) -> None:
         """Static bounds check for a constant index ``T[..., value, ...]``.
@@ -775,13 +779,14 @@ class TL:
                     self._ctx.append_iter((decl_ax, lhs_ax))
 
         # Pre-pass: drop additive terms constant along the normalisation axis.
-        # softmax(f + c) = softmax(f) when c has no factor indexed by NormAxis.
+        # softmax(f + c) = softmax(f) when c has no factor indexed by NormAxis. The identity is
+        # specific to softmax: sum-normalisation and a plain sum are not shift invariant.
         norm_uid = None
         for ax in lhs_indices:
             if isinstance(ax, NormAxis):
                 norm_uid = ax.uid
                 break
-        if norm_uid is not None:
+        if norm_uid is not None and isinstance(getattr(value, 'operator', None), ops.SoftMax):
             value = _drop_norm_invariant_terms(value, norm_uid)
 
         # Pre-pass: rewrite RHS factors with literal-int (constant) index slots
@@ -955,7 +960,7 @@ class TL:
         )
         prod = pc.ProductOfMorphisms(content=tuple(term_morphisms))
         composed = pc.Composed(content=(prod, add_br))
-        return composed, degree
+        return self._apply_sum_nonlinearity(composed, value.operator), degree
 
     def _build_step_morph(
         self,
@@ -997,6 +1002,24 @@ class TL:
                 return IndexedTensor(name, stripped)
             return f
 
+        all_factors = (
+            value.factors if isinstance(value, RHSExpression)
+            else [f for t in value.terms for f in t.factors]
+        )
+        state_reads = [
+            f.name for f in all_factors
+            if isinstance(f, IndexedTensor) and f.name in state_proxies
+        ]
+        for n in set(state_reads):
+            if state_reads.count(n) > 1:
+                # The scan feeds each state tensor to the step once, so a repeated state read
+                # (H*H, H + H, H*A + H*B) cannot be wired; refuse it rather than collapse it.
+                raise NotImplementedError(
+                    f"State tensor '{n.body}' is read more than once in its recurrence "
+                    "(e.g. H*H or H + H); the scan step receives each state once, "
+                    "so this is not supported."
+                )
+
         def reorder(factors: list) -> list:
             by_name = {
                 f.name: f for f in factors
@@ -1011,7 +1034,10 @@ class TL:
 
         if isinstance(value, RHSExpression):
             return RHSExpression(reorder(value.factors), value.operator)
-        return SumExpr([RHSExpression(reorder(t.factors), t.operator) for t in value.terms])
+        return SumExpr(
+            [RHSExpression(reorder(t.factors), t.operator) for t in value.terms],
+            value.operator,
+        )
 
     def _recognize_affine(
         self,
@@ -1039,6 +1065,13 @@ class TL:
                     f.name, tuple(ax for ax in f.indices if ax.uid != l.uid)
                 )
             return f
+
+        if (
+            isinstance(recur_value, SumExpr)
+            and recur_value.operator is not None
+            and not isinstance(recur_value.operator, ops.Identity)
+        ):
+            return None  # a nonlinearity wraps the whole sum, so the step is not affine
 
         terms = recur_value.terms if isinstance(recur_value, SumExpr) else [recur_value]
         state_terms = [t for t in terms if has_state(t)]

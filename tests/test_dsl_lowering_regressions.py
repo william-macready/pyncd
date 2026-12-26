@@ -1,0 +1,173 @@
+"""Public-DSL lowering regressions: each case compiles through TL -> morphism -> torch and
+is checked against a value computed by hand or by a plain torch loop, so a lowering that
+silently changes the program (rather than failing) is caught."""
+from __future__ import annotations
+
+import pytest
+import torch
+
+from data_structure.TensorDSL import TL, norm_axis, real_axis, relu, normalize, softmax
+from torch_compile.torch_compile import ConstructedModule
+
+
+def _run(tl: TL, *inputs: torch.Tensor) -> torch.Tensor:
+    mod = ConstructedModule.construct(tl.to_morphism())
+    out = mod(*inputs)
+    return out[0] if isinstance(out, tuple) else out
+
+
+def _module(tl: TL) -> ConstructedModule:
+    return ConstructedModule.construct(tl.to_morphism())
+
+
+# --- the norm-axis shift rule belongs to softmax only ---------------------------------
+
+_A = torch.tensor([[1.0, 3.0]] * 3)
+_C = torch.ones(3)
+
+
+def test_normalize_does_not_silently_drop_a_term_constant_along_the_norm_axis():
+    # Sum-normalisation is not shift invariant: the answer would be (A + C) / sum(A + C), never
+    # A / sum(A) = [.25, .75]. A sum whose terms have different axes cannot be lowered at all (no
+    # broadcast inside a sum), so the program is refused instead of returning the shifted-away
+    # value. If broadcasting in sums is ever added, replace this with the value assertion.
+    j = real_axis('j', 3)
+    x = norm_axis('x', 2)
+    tl = TL()
+    tl.Y[j, x] = normalize(tl.A[j, x] + tl.C[j])
+    with pytest.raises(Exception):
+        _run(tl, _A, _C)
+
+
+def test_plain_sum_with_a_norm_axis_lhs_does_not_silently_drop_a_term():
+    # Before the fix this returned A unchanged ([1, 3]) with C silently dropped.
+    j = real_axis('j', 3)
+    x = norm_axis('x', 2)
+    tl = TL()
+    tl.Y[j, x] = tl.A[j, x] + tl.C[j]
+    with pytest.raises(Exception):
+        _run(tl, _A, _C)
+
+
+def test_normalize_over_terms_that_all_carry_the_norm_axis_is_exact():
+    # Nearest legal neighbour: both terms are indexed by the norm axis, so nothing is dropped.
+    j = real_axis('j', 3)
+    x = norm_axis('x', 2)
+    tl = TL()
+    tl.Y[j, x] = normalize(tl.A[j, x] + tl.B[j, x])
+    b = torch.tensor([[2.0, 2.0]] * 3)
+    total = _A + b
+    assert torch.allclose(_run(tl, _A, b), total / total.sum(-1, keepdim=True))
+
+
+def test_softmax_still_ignores_a_term_constant_along_the_norm_axis():
+    # The shift identity softmax(f + c) = softmax(f) is the reason the rule exists.
+    j = real_axis('j', 3)
+    x = norm_axis('x', 2)
+    shifted = TL()
+    shifted.Y[j, x] = softmax(shifted.A[j, x] + shifted.C[j])
+    plain = TL()
+    plain.Y[j, x] = softmax(plain.A[j, x])
+    assert torch.allclose(_run(shifted, _A, _C), _run(plain, _A))
+    assert torch.allclose(_run(plain, _A), torch.softmax(_A, dim=-1))
+
+
+# --- a scan executes the recurrence it was written with -------------------------------
+
+def _scan_loop(x0: torch.Tensor, step) -> torch.Tensor:
+    hs = [x0]
+    for l in range(2):
+        hs.append(step(hs[-1], l))
+    return torch.stack(hs, dim=-1)
+
+
+def test_scan_state_squared_is_refused_not_collapsed():
+    # H[l]*H[l] used to compile as a single read of H and return [[2, 2, 2]] for X = [2] (the
+    # recurrence is [[2, 4, 16]]). The scan feeds each state to the step once, so a repeated state
+    # factor cannot be wired; it must be refused. Supporting it needs the state passed once per
+    # occurrence (Scan + the torch worker); replace this with a value assertion when that lands.
+    i, l = real_axis('i', 1), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[i, l] * tl.H[i, l]
+    with pytest.raises(NotImplementedError, match='more than once'):
+        _module(tl)
+
+
+def test_scan_state_plus_itself_is_refused():
+    i, l = real_axis('i', 1), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[i, l] + tl.H[i, l]
+    with pytest.raises(NotImplementedError, match='more than once'):
+        _module(tl)
+
+
+def test_scan_relu_over_a_sum_keeps_the_outer_operator():
+    i, l = real_axis('i', 1), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.Delta[i, l])
+    x = torch.tensor([1.0])
+    delta = torch.tensor([[-3.0, 1.0]])
+    expected = _scan_loop(x, lambda h, s: torch.relu(h + delta[:, s]))   # [[1, 0, 1]]
+    assert torch.allclose(_run(tl, x, delta), expected)
+
+
+def test_scan_affine_recurrence_still_takes_the_fast_path_and_matches():
+    i, l = real_axis('i', 1), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[i, l] + tl.Delta[i, l]
+    x = torch.tensor([1.0])
+    delta = torch.tensor([[-3.0, 1.0]])
+    mod = _module(tl)
+    assert any(getattr(m, '_has_affine', False) for m in mod.modules())
+    out = mod(x, delta)
+    out = out[0] if isinstance(out, tuple) else out
+    assert torch.allclose(out, _scan_loop(x, lambda h, s: h + delta[:, s]))  # [[1, -2, -1]]
+
+
+def test_scan_relu_over_a_product_is_unchanged():
+    i, l = real_axis('i', 1), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = relu(tl.W[i, l] * tl.H[i, l])
+    x = torch.tensor([1.0])
+    w = torch.tensor([[-3.0, 1.0]])
+    assert torch.allclose(_run(tl, x, w), _scan_loop(x, lambda h, s: torch.relu(w[:, s] * h)))
+
+
+# --- addition is n-ary ----------------------------------------------------------------
+
+def test_three_term_sum_adds_every_operand():
+    i = real_axis('i', 2)
+    tl = TL()
+    tl.Y[i] = tl.A[i] + tl.B[i] + tl.C[i]
+    out = _run(tl, torch.tensor([1.0, 2.0]), torch.tensor([10.0, 20.0]), torch.tensor([100.0, 200.0]))
+    assert out.tolist() == [111.0, 222.0]
+
+
+def test_two_term_sum_is_unchanged():
+    i = real_axis('i', 2)
+    tl = TL()
+    tl.Y[i] = tl.A[i] + tl.B[i]
+    assert _run(tl, torch.tensor([1.0, 2.0]), torch.tensor([10.0, 20.0])).tolist() == [11.0, 22.0]
+
+
+# --- a negative affine read is refused, not wrapped -----------------------------------
+
+def test_read_before_the_first_cell_is_refused():
+    # Y[i] = X[i-1] reads X[-1] at i = 0; it must not wrap to the last element.
+    i = real_axis('i', 4)
+    tl = TL()
+    tl.Y[i] = tl.X[i - 1]
+    with pytest.raises(Exception, match=r'(?i)out of range|out-of-range|negative|bounds'):
+        _run(tl, torch.tensor([10.0, 20.0, 30.0, 40.0]))
+
+
+def test_in_range_affine_reads_are_unchanged():
+    i = real_axis('i', 3)
+    tl = TL()
+    tl.Y[i] = tl.X[i + 1]
+    assert _run(tl, torch.tensor([10.0, 20.0, 30.0, 40.0])).tolist() == [20.0, 30.0, 40.0]

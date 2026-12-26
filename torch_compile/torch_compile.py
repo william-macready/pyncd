@@ -236,6 +236,16 @@ class ConstructedReindex(ConstructedModule):
             sizes.append(ax._size._value)
         self.out_sizes = tuple(sizes)
         self.rows = target.rows
+        # Torch advanced indexing wraps a negative position to the end of the axis instead of
+        # raising, so refuse it here. The least position a row reads needs only the fan-out
+        # sizes, so this holds for undeclared inputs too (the upper bound is the caller's).
+        for p, (const, terms) in enumerate(self.rows):
+            lo = const + sum(c * (0 if c >= 0 else sizes[k] - 1) for k, c in terms)
+            if lo < 0:
+                raise ValueError(
+                    f"affine gather reads position {lo} out of range for input axis {p} "
+                    "(a negative position would wrap around)"
+                )
 
     def forward(self, *xs: torch.Tensor) -> torch.Tensor:
         x = xs[0]
@@ -504,7 +514,7 @@ class ConstructedTensorEquation[B: cat.Datatype, A: cat.Axis](
 
 
 ConstructedModule.add_function(ops.SoftMax, torch.softmax, dim=True)
-ConstructedModule.add_function(ops.AdditionOp, lambda x, y: x + y, semantic=True)
+ConstructedModule.add_function(ops.AdditionOp, lambda *xs: sum(xs[1:], xs[0]), semantic=True)
 ConstructedModule.add_function(ops.Elementwise, torch.relu)
 ConstructedModule.add_function(ops.ReLU, torch.relu)
 
