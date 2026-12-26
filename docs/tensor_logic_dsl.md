@@ -502,13 +502,15 @@ assert torch.allclose(out, torch.tensor([4., 5., 6.]))
 
 ### Associative-scan fast path
 
+Multiplicative Iverson factors in a scan body may not reference the iteration axis.
+
 When the recurrence is **affine in the state** — `H[l+1] = A_l · H[l] + b_l` — the
 uncoupled path is automatically lowered to `torch.associative_scan` (parallel prefix)
 instead of a sequential loop; otherwise it runs as a Python loop. This is detected at
 compile time; no user action is needed. A step that never reads its state
 (`H[x, l+1] = softmax(W[x, j] * G[j, l])`) is legal and runs the loop: each step's
-output is the next state. So does a body with a `.linear()` weight, which stays one
-learned parameter.
+output is the next state. The loop also handles a transposed state read or a body
+with a `.linear()` weight, which stays one learned parameter.
 
 ---
 

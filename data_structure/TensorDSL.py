@@ -15,7 +15,7 @@ from data_structure.TensorLogic import (
 )
 from data_structure.TensorExpr import (
     TensorRef, IversonBinOp, IversonUnaryOp,
-    IversonExpr,
+    IversonExpr, _iverson_axes,
     ieq, imul, iabs, inot,
 )
 from data_structure.AxisAnnotations import NormAxis, NatAxis
@@ -1022,6 +1022,7 @@ class TL:
         value: RHSExpression | SumExpr,
         l: sc.RawAxis,
         state_proxies: dict[fd.DynamicName, fd.DynamicName],
+        scan_name: str,
     ) -> RHSExpression | SumExpr:
         """Strip l from all factor indices; rename state tensors to proxies.
 
@@ -1036,6 +1037,11 @@ class TL:
                 stripped = tuple(ax for ax in f.indices if ax.uid != l.uid)
                 name = state_proxies.get(f.name, f.name)
                 return IndexedTensor(name, stripped)
+            if any(ax.uid == l.uid for ax in _iverson_axes(f)):
+                raise ValueError(
+                    f"Scan '{scan_name}': an Iverson factor over the iteration axis "
+                    "is not supported in a scan body."
+                )
             return f
 
         all_factors = (
@@ -1095,7 +1101,8 @@ class TL:
         """Try to decompose the recurrence as H[l+1] = A_l·H[l] + b_l.
 
         Returns ScanAffine if exactly one term reads the state, linearly, and no factor is a
-        LINEAR-declared weight; else None, and the scan runs its step sequentially.  A body
+        LINEAR-declared weight, and shared state axes are positionally aligned;
+        else None, and the scan runs its step sequentially.  A body
         that never reads the state has no affine form to accumulate: each step's output is
         the next state.  A LINEAR weight would become a separate parameter in each of the
         step, A and b modules.  a_positions/b_positions index ``step_inputs``, the Scan's
@@ -1147,12 +1154,16 @@ class TL:
             return None  # state appears more than once (quadratic)
 
         state_factor = state_factors[0]
+        state_axes = tuple(ax for ax in state_factor.indices if ax.uid != l.uid)
+        step_out_positions = {ax.uid: pos for pos, ax in enumerate(step_out)}
+        if any(ax.uid in step_out_positions and step_out_positions[ax.uid] != pos
+               for pos, ax in enumerate(state_axes)):
+            return None
+
         # state_in_axes: indices of the state factor that are CONTRACTED (absent
         # from step_out).  Free axes shared with step_out are not matrix axes.
-        step_out_uids = {ax.uid for ax in step_out}
         state_in_axes = tuple(
-            ax for ax in state_factor.indices
-            if ax.uid != l.uid and ax.uid not in step_out_uids
+            ax for ax in state_axes if ax.uid not in step_out_positions
         )
 
         a_raw = [
@@ -1338,7 +1349,7 @@ class TL:
             base_out, base_value, _ = entry['base']
 
             stripped = self._strip_iter_axis_from_value(
-                recur_value, l, state_proxies
+                recur_value, l, state_proxies, name_str
             )
             step_morphs.append(self._build_step_morph(lhs_name, step_out, stripped, step_ctx))
             base_morphs.append(self._build_step_morph(lhs_name, base_out, base_value, self._ctx))
@@ -1493,7 +1504,7 @@ class TL:
                 state_proxy_dn = fd.DynamicName(name_str + '_state')
                 step_ctx = self._ctx.without(l.uid)
                 step_value = self._strip_iter_axis_from_value(
-                    recur_value, l, {state_name_dn: state_proxy_dn}
+                    recur_value, l, {state_name_dn: state_proxy_dn}, name_str
                 )
                 step_morph = self._build_step_morph(lhs_name, step_out, step_value, step_ctx)
                 # Collect external input names for the live-pool routing table.

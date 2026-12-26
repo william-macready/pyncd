@@ -852,3 +852,50 @@ def test_scan_input_named_near_the_state_proxy_is_a_step_input():
     tl.H[i, l + 1] = relu(tl.H[i, l] + tl.H_state2[i, l])
     x0, g = _arange(3), _arange(3, 2).flip(0) - 3.0
     torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: torch.relu(h + g[:, s])))
+
+
+def test_scan_iverson_factor_over_the_iteration_axis_is_rejected():
+    i, l = real_axis('i', 3), real_axis('l', 4)
+    zero = IversonConst(Integer(0))
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[i, l] + (l > zero) * tl.G[i, l]
+    with pytest.raises(ValueError, match=r"Scan 'H'.*Iverson factor over the iteration axis"):
+        tl.to_morphism()
+
+
+def test_scan_iverson_factor_over_a_state_axis_is_legal():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    zero = IversonConst(Integer(0))
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[i, l] + (i > zero) * tl.G[i, l]
+    x0, g = _arange(3), _arange(3, 2) + 1
+    mask = torch.arange(3) > 0
+    torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: h + mask * g[:, s]))
+
+
+def test_scan_transposed_state_read_preserves_the_transpose():
+    i, k, l = real_axis('i', 3), real_axis('k', 3), real_axis('l', 4)
+    tl = TL()
+    tl.H[i, k, 0] = tl.X[i, k]
+    tl.H[i, k, l + 1] = tl.H[k, i, l] + tl.G[i, k, l]
+    rng = torch.Generator().manual_seed(601)
+    x0 = torch.randn(3, 3, generator=rng)
+    g = torch.randn(3, 3, 4, generator=rng)
+    history = [x0]
+    for delta in g.unbind(-1):
+        history.append(history[-1].T + delta)
+    torch.testing.assert_close(_run(tl, x0, g), torch.stack(history, dim=-1))
+
+
+def test_scan_contracted_state_axis_keeps_the_affine_fast_path():
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.A[i, j, l] * tl.H[j, l]
+    x0 = _arange(3) + 1
+    a = _arange(3, 3, 2) / 16
+    mod = _module(tl)
+    assert any(getattr(m, '_has_affine', False) for m in mod.modules())
+    torch.testing.assert_close(_call(mod, x0, a), _scan_loop(x0, lambda h, s: a[..., s] @ h))
