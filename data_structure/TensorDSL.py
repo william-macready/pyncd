@@ -1004,7 +1004,7 @@ class TL:
         lhs_indices: tuple[sc.RawAxis, ...],
         value: RHSExpression | SumExpr,
         ctx: fd.Context,
-    ) -> object:
+    ) -> bc.Broadcasted | pc.Composed:
         from data_structure.TensorLogic import TensorEquation, _split_nonlinearity
         if isinstance(value, RHSExpression):
             morph, _ = self._build_rhs_morphism_with_ctx(lhs_name, lhs_indices, value, ctx)
@@ -1016,6 +1016,23 @@ class TL:
         if isinstance(morph, bc.Broadcasted) and isinstance(morph.operator, TensorEquation):
             return _split_nonlinearity(morph.operator, array_datatypes=self._array_datatypes())
         return morph
+
+    def _build_scan_base(
+        self,
+        lhs_name: fd.DynamicName,
+        base_out: tuple[sc.RawAxis, ...],
+        base_value: RHSExpression | SumExpr,
+    ) -> tuple[bc.Broadcasted | pc.Composed | pc.ThreadedComposed, tuple[fd.DynamicName, ...]]:
+        base = self._build_step_morph(lhs_name, base_out, base_value, self._ctx)
+        slots = _slot_names(base_value, self._linear_names())
+        pool = tuple(dict.fromkeys(slots))
+        if len(pool) != len(slots):
+            return pc.ThreadedComposed(
+                content=(base,),
+                routing=(tuple(pool.index(name) for name in slots),),
+                n_external=len(pool),
+            ), pool
+        return base, pool
 
     def _check_scan_proxy_names(
         self,
@@ -1361,7 +1378,8 @@ class TL:
                 recur_value, l, state_proxies, name_str
             )
             step_morphs.append(self._build_step_morph(lhs_name, step_out, stripped, step_ctx))
-            base_morphs.append(self._build_step_morph(lhs_name, base_out, base_value, self._ctx))
+            base_morph, _ = self._build_scan_base(lhs_name, base_out, base_value)
+            base_morphs.append(base_morph)
             step_outs.append(step_out)
 
             # Each caller slot of the step morph is a state or the next of this
@@ -1495,6 +1513,7 @@ class TL:
                     "the iteration range starts at 0, so the base case must be l=0."
                 )
 
+            base_morph, base_inputs = self._build_scan_base(lhs_name, base_out, base_value)
             if 'recur_morphism' in entry:
                 # Pre-built step morphism supplied via TensorProxy.recur().
                 # Bypasses TL equation parsing; state shape is inferred from
@@ -1522,9 +1541,8 @@ class TL:
                 # (now an internal Linear parameter, not a caller input).
                 _linear_names = self._linear_names()
                 _exclude = {state_proxy_dn, lhs_name} | _linear_names
-                _base_external = _external_names_from_value(base_value, _exclude)
                 _step_external = _external_names_from_value(step_value, _exclude)
-                _input_names = _base_external + _step_external
+                _input_names = base_inputs + _step_external
                 affine = self._recognize_affine(
                     recur_value, name_str, step_out, l, _step_external)
 
@@ -1536,8 +1554,6 @@ class TL:
                 # the un-stripped recurrence); None marks a loop-invariant input.
                 _step_x_l_positions = (tuple(
                     _l_position(recur_value, nm_, l, name_str) for nm_ in _step_external),)
-
-            base_morph = self._build_step_morph(lhs_name, base_out, base_value, self._ctx)
 
             # Block is the correct morphism for pure-state recurrences (no per-step
             # external inputs), but requires base-case routing equivalent to Scan.

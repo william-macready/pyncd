@@ -966,3 +966,30 @@ def test_coupled_scan_requires_step_args_per_step_module(route_count):
     else:
         with pytest.raises(ValueError, match=r'coupled Scan must record step_args per step module'):
             ConstructedModule.construct(replace(scan, step_args=scan.step_args[:route_count]))
+
+
+def test_scan_base_reading_one_input_twice_gets_it_in_both_slots():
+    i, l = real_axis('i', 3), real_axis('l', 4)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i] * tl.X[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l])
+    rng = torch.Generator().manual_seed(46)
+    x, g = torch.randn(3, generator=rng), torch.randn(3, 4, generator=rng)
+    hs = [x * x]
+    for delta in g.unbind(-1):
+        hs.append(torch.relu(hs[-1] + delta))
+    torch.testing.assert_close(_run(tl, x, g), torch.stack(hs, -1))
+
+
+def test_coupled_scan_base_reading_one_input_twice_gets_it_in_both_slots():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i] * tl.X[i]
+    tl.K[i, 0] = tl.Y[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l])
+    tl.K[i, l + 1] = tl.K[i, l] * tl.H[i, l]
+    x, y, g = _arange(3) - 2, _arange(3) + 1, _arange(3, 2) - 1
+    hs, ks = [x * x], [y]
+    for delta in g.unbind(-1):
+        hs, ks = hs + [torch.relu(hs[-1] + delta)], ks + [ks[-1] * hs[-1]]
+    torch.testing.assert_close(_module(tl)(x, y, g), (torch.stack(hs, -1), torch.stack(ks, -1)))
