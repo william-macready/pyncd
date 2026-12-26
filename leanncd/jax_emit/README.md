@@ -235,8 +235,8 @@ table. `run_plan_positional` and `run_named` assert both (`_require_signature` i
 and refuse a wrong shape, an empty buffer, a `dtype` other than `storage`, or an `input_shapes` list of another
 length than `input_slots` or one that repeats an input slot (both entry points, `_require_signature` is the one owner), also under `jax.jit`. A record is a specialization of the plan. A plan whose inputs are
 all Boolean (or absent) records `float64`, so a binary32 call on it is refused. A record from before this contract
-has neither key and is refused with a `ValueError` naming the missing key (regenerate it). `run_named` also refuses (`ValueError`, `_require_named_inputs`) an input name the plan does not take
-and a record whose `required_inputs` slots are not a one-to-one cover of `input_slots`; a missing name stays a
+has neither key and is refused with a `ValueError` naming the missing key (regenerate it). `run_named` also refuses (`ValueError`, `_require_named_inputs`) an input name the plan does not take,
+a record whose `required_inputs` slots are not a one-to-one cover of `input_slots`, and one that repeats an input name; a missing name stays a
 `KeyError`. Header-less node records (`run_assign`, `_run_scan_node`) carry no
 signatures.
 

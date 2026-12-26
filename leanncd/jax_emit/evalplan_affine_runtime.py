@@ -150,13 +150,18 @@ def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
 
 def _require_named_inputs(plan: dict[str, Any], inputs_by_name: dict[str, Any]) -> None:
     """The named entry's binding hygiene: `required_inputs` binds each of `input_slots` exactly once (no
-    unbound one, no binding to a non-input slot; a repeated input slot is `_require_signature`'s), and the supplied names are
+    unbound one, no binding to a non-input slot; a repeated input slot is `_require_signature`'s), no input
+    name is repeated, and the supplied names are
     exactly the required names, so no tensor is dropped. A missing name stays the caller's `KeyError`."""
     slots = list(plan["input_slots"])
     bound = sorted(slot for _, slot in plan["required_inputs"])
     if bound != sorted(slots):
         raise ValueError(f"required_inputs bind slots {bound} but input_slots are {slots}")
-    required = {name for name, _ in plan["required_inputs"]}
+    names = [name for name, _ in plan["required_inputs"]]
+    repeated = [name for i, name in enumerate(names) if name in names[:i]]
+    if repeated:
+        raise ValueError(f"required_inputs repeat the input name {repeated[0]!r}")
+    required = set(names)
     extra = sorted(set(inputs_by_name) - required)
     if extra:
         raise ValueError(f"unexpected input names {extra}; plan takes {sorted(required)}")

@@ -312,5 +312,20 @@
     "    expect_refusal(ValueError, \"required_inputs bind slots [1] but input_slots are [0]\",",
     "KeyError: 1"
   ]
+ },
+ {
+  "label": "M22 (a name repeated across required_inputs slots is not refused: the repeated-name check is off)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if repeated:\n",
+  "new": "    if False and repeated:\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"required_inputs repeat the input name 'A'\", \"named repeated input name\",",
+    "AssertionError: named repeated input name: wrong refusal: input A expected shape (3,), got (2,)"
+  ]
  }
 ]

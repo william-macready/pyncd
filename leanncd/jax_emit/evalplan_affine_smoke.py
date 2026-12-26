@@ -222,6 +222,11 @@ def check_input_signatures(f: dict) -> None:
              "required_inputs": [("X", 0), ("Y", 0)]}
     expect_refusal(ValueError, "input_slots [0, 0] repeat a slot",
                    "named duplicated input slot", lambda: rt.run_named(twice, {"X": f64(2), "Y": f64(2)}))
+    # One name bound to two input slots: the cover check passes (slots 0 and 1) and so does the extra-name
+    # check; the accepted neighbour is `permuted` (names A, B).
+    renamed = {**permuted, "required_inputs": [("A", 0), ("A", 1)]}
+    expect_refusal(ValueError, "required_inputs repeat the input name 'A'", "named repeated input name",
+                   lambda: rt.run_named(renamed, {"A": f64(2)}))
     elsewhere = {**named, "required_inputs": [("X", 1)]}
     expect_refusal(ValueError, "required_inputs bind slots [1] but input_slots are [0]",
                    "named required_inputs binds another slot than the input slot (same count)",
