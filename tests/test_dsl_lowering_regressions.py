@@ -3,10 +3,12 @@ is checked against a value computed by hand or by a plain torch loop, so a lower
 silently changes the program (rather than failing) is caught."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import torch
 
-from data_structure.TensorDSL import TL, axes, norm_axis, real_axis, relu, normalize, softmax
+from data_structure.TensorDSL import Scan, TL, axes, norm_axis, real_axis, relu, normalize, softmax
 from data_structure.Numeric import Integer
 from data_structure.TensorExpr import IversonConst
 from data_structure.TensorLogic import TensorProgram
@@ -942,3 +944,25 @@ def test_scan_recur_prebuilt_linear_step_uses_one_parameter():
     mod = _module(tl)
     _set_the_one_weight(mod, weight)
     torch.testing.assert_close(_call(mod, x0), _scan_loop(x0, lambda h, s: torch.relu(h @ weight)))
+
+
+@pytest.mark.parametrize('route_count', [None, 0, 1], ids=['recorded', 'empty', 'short'])
+def test_coupled_scan_requires_step_args_per_step_module(route_count):
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.K[i, 0] = tl.Y[i]
+    tl.H[i, l + 1] = tl.K[i, l]
+    tl.K[i, l + 1] = tl.H[i, l]
+    scan = tl.to_morphism()
+    assert isinstance(scan, Scan)
+    x, y = _arange(3), _arange(3) + 2
+    if route_count is None:
+        mod = ConstructedModule.construct(scan)
+        hs, ks = [x], [y]
+        for _ in range(2):
+            hs, ks = hs + [ks[-1]], ks + [hs[-1]]
+        torch.testing.assert_close(mod(x, y), (torch.stack(hs, -1), torch.stack(ks, -1)))
+    else:
+        with pytest.raises(ValueError, match=r'coupled Scan must record step_args per step module'):
+            ConstructedModule.construct(replace(scan, step_args=scan.step_args[:route_count]))

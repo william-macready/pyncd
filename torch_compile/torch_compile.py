@@ -786,6 +786,8 @@ class ConstructedScan(ConstructedModule):
         self.step_modules = nn.ModuleList(
             [ConstructedModule.construct(s) for s in target.step]
         )
+        if not target.step_args or len(target.step_args) != len(self.step_modules):
+            raise ValueError("A coupled Scan must record step_args per step module.")
         self.base_modules = nn.ModuleList(
             [ConstructedModule.construct(b) for b in target.base]
         )
