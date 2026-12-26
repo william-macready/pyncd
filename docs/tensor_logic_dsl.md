@@ -177,8 +177,8 @@ tl.Wq.linear(i, k)                                           # a Linear layer we
 - **`.scatter(*, fill=0.0, reduce=None)`** — configures output behaviour for a tensor
   whose LHS uses an affine expression (`tl.Y[2*i]`, `tl.Y[i+j]`). `fill` sets the
   value written to output coordinates the affine map does not reach (default `0`).
-  `reduce='sum'` permits non-injective maps by accumulating overlapping writes; without
-  it, a non-injective LHS is rejected at build time. See [§8](#8-index-arithmetic) for
+  `reduce='sum'` requires zero fill and accumulates overlapping writes. Without it,
+  a non-injective LHS is rejected at build time. See [§8](#8-index-arithmetic) for
   examples (custom fill, upsampling, convolution-coefficient scatter).
 - **`.iteration_axis(l)`** — registers a tensor as iterative and records `l` as its
   recurrence axis. The iteration axis is a plain `real_axis` whose concrete integer size
@@ -697,7 +697,7 @@ assert torch.allclose(out, exp)
 
 **Conflicting writes.** A non-injective LHS map — where multiple input coordinates map
 to the same output position — is **rejected at build time** unless a reduction is
-declared. Declare `reduce='sum'` to accumulate overlapping writes:
+declared. Declare `reduce='sum'` with zero fill to accumulate overlapping writes:
 
 ```python
 i = real_axis('i', 3); j = real_axis('j', 3)

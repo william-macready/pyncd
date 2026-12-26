@@ -47,6 +47,7 @@ Clean layering, one-way: `instances.py` (schema, no deps within this dir) ← `c
 - **`FreeNumeric` round-trips correctly despite dropping `_name`**, because its equality is by `uid._id` only (see `data_structure/AGENTS.md`, fix `d146fb6`) — `_numeric_str` serializes only `?<uid._id>`.
 - **Every `RawAxis` subclass must be registered** in `csv_io.py`'s `_UID_TYPE_BY_NAME`/`_UID_NAME_BY_TYPE` (`test_uid_registry_covers_all_axis_subclasses` enforces this) — an unregistered subclass breaks `_uid_str` with a `KeyError` at write time, with no runtime guard in `csv_io.py` itself.
 - **`equation_idx` is assigned from topological order and used as a foreign key everywhere** — reordering equations changes every downstream row reference.
+- **Datatype conversion accepts `Reals`, `Natural`, and `Bool`.** An omitted datatype defaults to `Reals`; an unsupported datatype raises `TypeError`.
 - **Retained axes always sample as identity** (`src_uid == tgt_uid`, `coeff=1`, `offset=0`) because `TensorEquation` retained axes are literally the same object on lhs and rhs.
 - **CSV writer/reader fieldname lists are hand-paired, not shared** — a column added to one side without the other silently drops data or raises `KeyError`. `SampleRow.offset` was added later; `read_sbr` defensively does `_parse_numeric(row['offset']) if 'offset' in row else nm.Integer(0)` to stay backwards-compatible with pre-offset CSVs — replicate this pattern for future additive schema changes.
 

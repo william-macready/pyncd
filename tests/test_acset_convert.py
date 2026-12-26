@@ -1,5 +1,7 @@
 """Tests for acset.convert: from_stride_morphism, from_tensor_equation, from_tensor_program."""
 
+import pytest
+
 import data_structure.Term as fd
 import data_structure.BroadcastedCategory as bc
 from data_structure.StrideCategory import RawAxis, StrideMorphism
@@ -388,6 +390,15 @@ def test_default_datatype_tag_is_reals():
     eq, *_ = _matmul_eq()
     inst = from_tensor_equation(eq)
     assert all(a.datatype_tag == DataTag.REALS for a in inst.arrays)
+
+
+def test_unknown_datatype_is_not_serialized_as_reals():
+    class UnknownDatatype(bc.Datatype):
+        pass
+
+    eq, _i = _embedding_eq()
+    with pytest.raises(TypeError, match='unsupported ACSet datatype: UnknownDatatype'):
+        from_tensor_equation(eq, array_datatypes={fd.DynamicName('E'): UnknownDatatype()})
 
 
 def test_natural_datatype_tag():

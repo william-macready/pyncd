@@ -24,7 +24,9 @@ def _dt_fields(dt: bc.Datatype | None) -> tuple[DataTag, nm.Numeric | None]:
         return DataTag.NATURAL, dt.max_value
     if isinstance(dt, bc.Bool):
         return DataTag.BOOL, None
-    return DataTag.REALS, None
+    if dt is None or isinstance(dt, bc.Reals):
+        return DataTag.REALS, None
+    raise TypeError(f"unsupported ACSet datatype: {type(dt).__name__}")
 
 
 @dataclass
