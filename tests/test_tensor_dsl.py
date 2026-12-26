@@ -640,7 +640,7 @@ def test_compute_mask_alignment_causal():
     - Score LHS order: [h, q, x]
     - q is at iverson pos 1, lhs pos 1
     - x is at iverson pos 0, lhs pos 2
-    - h is not in iverson -> n_broadcast = 1
+    - h is not in iverson -> missing = (0,): the mask gets a size-1 dim at LHS position 0
     - perm = (1, 0)  (put iverson dim 1 first, then dim 0)
     """
     from data_structure.TensorLogic import _compute_mask_alignment
@@ -648,20 +648,34 @@ def test_compute_mask_alignment_causal():
     q = real_axis('q', 4)
     x = real_axis('x', 4)
     pred = x <= q   # IversonBinOp('<=', x, q); DFS order: [x, q]
-    perm, n_broadcast = _compute_mask_alignment(pred, (h, q, x))
+    perm, missing = _compute_mask_alignment(pred, (h, q, x))
     assert perm == (1, 0), f"Expected (1, 0), got {perm}"
-    assert n_broadcast == 1, f"Expected 1, got {n_broadcast}"
+    assert missing == (0,), f"Expected (0,), got {missing}"
 
 
 def test_compute_mask_alignment_no_broadcast():
-    """For (a == b) with LHS [a, b]: no broadcast dims, perm = (0, 1) (identity)."""
+    """For (a == b) with LHS [a, b]: no missing positions, perm = (0, 1) (identity)."""
     from data_structure.TensorLogic import _compute_mask_alignment
     a = real_axis('a', 3)
     b = real_axis('b', 3)
     pred = ieq(a, b)  # IversonBinOp('==', a, b); DFS: [a, b]
-    perm, n_broadcast = _compute_mask_alignment(pred, (a, b))
+    perm, missing = _compute_mask_alignment(pred, (a, b))
     assert perm == (0, 1)
-    assert n_broadcast == 0
+    assert missing == ()
+
+
+def test_compute_mask_alignment_reports_missing_positions_where_they_are():
+    """A LHS axis absent from the predicate is reported at its own LHS position, not as a
+    leading count: the middle and trailing positions must come back ascending."""
+    from data_structure.TensorLogic import _compute_mask_alignment
+    a = real_axis('a', 3)
+    b = real_axis('b', 2)
+    c = real_axis('c', 3)
+    d = real_axis('d', 2)
+    pred = a >= c
+    assert _compute_mask_alignment(pred, (a, b, c)) == ((0, 1), (1,))
+    assert _compute_mask_alignment(pred, (a, c, d)) == ((0, 1), (2,))
+    assert _compute_mask_alignment(pred, (b, a, d, c)) == ((0, 1), (0, 2))
 
 
 def test_iverson_diagonal_no_repeat():
@@ -695,7 +709,7 @@ def test_compute_mask_alignment_repeated_uid():
     alignment perm must have length 1 (one entry per distinct UID), pointing at
     the diagonal-collapsed buffer dim — not length 1 pointing at the stale last
     occurrence.  For LHS [q, x]: x is the only predicate axis (collapsed pos 0,
-    lhs pos 1); q broadcasts.
+    lhs pos 1); q is missing at position 0.
     """
     from data_structure.TensorLogic import _compute_mask_alignment
     from data_structure.TensorExpr import IversonConst
@@ -704,9 +718,9 @@ def test_compute_mask_alignment_repeated_uid():
     x = real_axis('x', 8)
     two = IversonConst(Integer(2))
     pred = (x > two) | ieq(x, two)   # DFS axes [x, x]
-    perm, n_broadcast = _compute_mask_alignment(pred, (q, x))
+    perm, missing = _compute_mask_alignment(pred, (q, x))
     assert perm == (0,), f"Expected (0,), got {perm}"
-    assert n_broadcast == 1, f"Expected 1, got {n_broadcast}"
+    assert missing == (0,), f"Expected (0,), got {missing}"
 
 
 # ---------------------------------------------------------------------------
@@ -719,10 +733,10 @@ def test_masked_softmax_operator_template_is_broadcasted():
     import data_structure.BroadcastedCategory as bc
     q, x = axes('q x')
     pred = x <= q
-    perm, n_broadcast = (1, 0), 1
+    perm, missing = (1, 0), (0,)
     template = ops.MaskedSoftMax.template(
         iverson_factors=(pred,),
-        mask_alignments=((perm, n_broadcast),),
+        mask_alignments=((perm, missing),),
     )
     assert isinstance(template, bc.Broadcasted)
     assert len(template.input_weaves) == 1

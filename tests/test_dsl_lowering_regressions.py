@@ -263,6 +263,70 @@ def test_causal_where_on_contraction_retains_lhs_shape_and_values(op):
     )
 
 
+# --- a mask aligns by LHS position, wherever the predicate's axes sit -----------------
+
+def _masked_reference(op, x, mask):
+    """Plain-torch masked normalization over the trailing dim; `mask` broadcasts against x."""
+    if op is softmax:
+        return x.masked_fill(~mask, float('-inf')).softmax(dim=-1)
+    kept = x * mask
+    return kept / kept.sum(dim=-1, keepdim=True).clamp(min=1e-8)
+
+
+def _arange(*shape):
+    # Distinct, positive and asymmetric: a row mask and a column mask give different outputs.
+    return torch.arange(1, 1 + torch.Size(shape).numel(), dtype=torch.float32).reshape(shape) ** 0.5
+
+
+def _mask_case(case):
+    """(lhs axes, where predicate, input shape, reference mask) for one predicate placement."""
+    if case in ('square_row_mask', 'rect_row_mask'):
+        width = 3 if case == 'square_row_mask' else 2
+        i, j = real_axis('i', 3), norm_axis('j', width)
+        return (i, j), (i > _ZERO), (3, width), (torch.arange(3) > 0)[:, None]
+    if case == 'middle_axis_missing':
+        a, b, c = real_axis('a', 3), real_axis('b', 2), norm_axis('c', 3)
+        rows = torch.arange(3)
+        return (a, b, c), (a >= c), (3, 2, 3), (rows[:, None] >= rows[None, :])[:, None, :]
+    if case == 'two_axes_missing':
+        # Y[a, b, c, d]: a and c are absent from the predicate, so the mask needs
+        # size-1 dims at positions 0 and 2, inserted ascending.
+        a, b, c, d = real_axis('a', 2), real_axis('b', 3), real_axis('c', 2), norm_axis('d', 3)
+        rows = torch.arange(3)
+        return (a, b, c, d), (b >= d), (2, 3, 2, 3), (rows[:, None] >= rows[None, :])[None, :, None, :]
+    if case == 'trailing_mask_only':
+        q, k = real_axis('q', 3), norm_axis('k', 3)
+        return (q, k), (k > _ZERO), (3, 3), (torch.arange(3) > 0)[None, :]
+    q, k = real_axis('q', 3), norm_axis('k', 3)   # causal
+    rows = torch.arange(3)
+    return (q, k), (q >= k), (3, 3), rows[:, None] >= rows[None, :]
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('case', ['square_row_mask', 'rect_row_mask', 'middle_axis_missing',
+                                  'two_axes_missing', 'trailing_mask_only', 'causal'])
+def test_where_mask_aligns_by_lhs_position(op, case):
+    lhs, where, shape, mask = _mask_case(case)
+    x = _arange(*shape)
+    tl = TL()
+    tl.Y[lhs] = op(tl.X[lhs], where=where)
+    # A fully masked softmax row is NaN in torch; both sides must agree on where.
+    torch.testing.assert_close(_run(tl, x), _masked_reference(op, x, mask), equal_nan=True)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+def test_masked_template_broadcasts_over_leading_batch_dims(op):
+    # The mask holds one dim per LHS axis, so a score with extra leading dims (a lifted
+    # batch) still lines up from the right.
+    i, j = real_axis('i', 3), norm_axis('j', 3)
+    tl = TL()
+    tl.Y[i, j] = op(tl.X[i, j], where=(i > _ZERO))
+    template = ConstructedModule.construct(tl.bc_signature().content[-1])
+    score = _arange(2, 3, 3)
+    expected = _masked_reference(op, score, (torch.arange(3) > 0)[:, None])
+    torch.testing.assert_close(template(score), expected, equal_nan=True)
+
+
 # --- stored-tensor reads preserve distinct equation axes ------------------------------
 
 @pytest.fixture(params=[False, True], ids=['tl', 'tensor_program'])
