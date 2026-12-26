@@ -373,40 +373,112 @@ def test_stored_read_with_same_axes_in_same_order(stored_tensor_path):
 
 @pytest.mark.parametrize('op', [softmax, normalize])
 @pytest.mark.parametrize('body', ['sum', 'linear', 'scan sum'])
-@pytest.mark.parametrize('masked', [True, False], ids=['masked', 'unmasked'])
-def test_where_on_body_without_mask_support(op, body, masked):
+def test_where_free_body_normalization_is_unchanged(op, body):
     j, x = real_axis('j', 2), real_axis('x', 2)
-    where = (x > _ZERO) if masked else None
-
-    def lower():
-        tl = TL()
-        if body == 'scan sum':
-            l = real_axis('l', 2)
-            tl.H[x, 0] = tl.X[x]
-            tl.H[x, l + 1] = op(tl.H[x, l] + tl.Delta[x, l], where=where)
-            return _run(tl, torch.ones(2), torch.ones(2, 2))
-        if body == 'linear':
-            tl.W.linear(x, j)
-            tl.Y[x] = op(tl.W[x, j] * tl.X[j], where=where)
-            mod = _module(tl)
-            with torch.no_grad():
-                for parameter in mod.parameters():
-                    parameter.fill_(1.0)
-            return mod(torch.ones(2))[0]
-        tl.Y[j, x] = op(tl.A[j, x] + tl.B[j, x], where=where)
-        return _run(tl, torch.ones(2, 2), torch.ones(2, 2))
-
-    if masked:
-        with pytest.raises(NotImplementedError, match=r'where.*(sum|linear) body'):
-            lower()
+    tl = TL()
+    if body == 'scan sum':
+        l = real_axis('l', 2)
+        tl.H[x, 0] = tl.X[x]
+        tl.H[x, l + 1] = op(tl.H[x, l] + tl.Delta[x, l])
+        out = _run(tl, torch.ones(2), torch.ones(2, 2))
+    elif body == 'linear':
+        tl.W.linear(x, j)
+        tl.Y[x] = op(tl.W[x, j] * tl.X[j])
+        mod = _module(tl)
+        with torch.no_grad():
+            for parameter in mod.parameters():
+                parameter.fill_(1.0)
+        out = mod(torch.ones(2))[0]
     else:
-        out = lower()
-        expected = {
-            'sum': torch.full((2, 2), 0.5),
-            'linear': torch.full((2,), 0.5),
-            'scan sum': torch.tensor([[1.0, 0.5, 0.5]] * 2),
-        }
-        torch.testing.assert_close(out, expected[body])
+        tl.Y[j, x] = op(tl.A[j, x] + tl.B[j, x])
+        out = _run(tl, torch.ones(2, 2), torch.ones(2, 2))
+    expected = {
+        'sum': torch.full((2, 2), 0.5),
+        'linear': torch.full((2,), 0.5),
+        'scan sum': torch.tensor([[1.0, 0.5, 0.5]] * 2),
+    }
+    torch.testing.assert_close(out, expected[body])
+
+
+@pytest.mark.parametrize('body', ['sum', 'linear'])
+def test_relu_on_sum_and_linear_bodies_is_unchanged(body):
+    j, x = real_axis('j', 2), real_axis('x', 3)
+    tl = TL()
+    if body == 'sum':
+        tl.Y[j, x] = relu(tl.A[j, x] + tl.B[j, x])
+        a, b = _arange(2, 3) - 2.0, _arange(2, 3) - 1.0
+        torch.testing.assert_close(_run(tl, a, b), torch.relu(a + b))
+    else:
+        tl.W.linear(x, j)
+        tl.Y[x] = relu(tl.W[x, j] * tl.X[j])
+        mod = _module(tl)
+        weight = _arange(2, 3) - 1.5
+        with torch.no_grad():
+            next(mod.parameters()).copy_(weight)
+        v = _arange(2)
+        torch.testing.assert_close(mod(v)[0], torch.relu(v @ weight))
+
+
+# --- `where` on a sum, scan-sum or linear body is applied to the equation's LHS axes ----
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('mask', ['norm_axis', 'row', 'both'])
+def test_where_on_sum_body_matches_plain_torch(op, mask):
+    j, x = real_axis('j', 2), norm_axis('x', 3)
+    where = {'norm_axis': x > _ZERO, 'row': j > _ZERO, 'both': (j > _ZERO) & (x > _ZERO)}[mask]
+    keep = {'norm_axis': (torch.arange(3) > 0)[None, :],
+            'row': (torch.arange(2) > 0)[:, None],
+            'both': (torch.arange(2) > 0)[:, None] & (torch.arange(3) > 0)[None, :]}[mask]
+    a, b = _arange(2, 3), _arange(2, 3).flip(-1)
+    tl = TL()
+    tl.Y[j, x] = op(tl.A[j, x] + tl.B[j, x], where=where)
+    torch.testing.assert_close(_run(tl, a, b), _masked_reference(op, a + b, keep), equal_nan=True)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('mask', ['trailing', 'leading'])
+def test_where_inside_a_scan_sum_matches_plain_torch(op, mask):
+    # The per-step LHS is [j, x]; the iteration axis l is not part of it.
+    j, x, l = real_axis('j', 2), norm_axis('x', 3), real_axis('l', 2)
+    where, keep = ((x > _ZERO), (torch.arange(3) > 0)[None, :]) if mask == 'trailing' else \
+                  ((j > _ZERO), (torch.arange(2) > 0)[:, None])
+    tl = TL()
+    tl.H[j, x, 0] = tl.X[j, x]
+    tl.H[j, x, l + 1] = op(tl.H[j, x, l] + tl.Delta[j, x, l], where=where)
+    x0, delta = _arange(2, 3), _arange(2, 3, 2).flip(0)
+    expected = _scan_loop(x0, lambda h, s: _masked_reference(op, h + delta[..., s], keep))
+    torch.testing.assert_close(_run(tl, x0, delta), expected, equal_nan=True)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+def test_where_over_the_scan_iteration_axis_is_rejected(op):
+    x, l = norm_axis('x', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[x, 0] = tl.X[x]
+    with pytest.raises(ValueError, match=r"l.*not an LHS axis"):
+        tl.H[x, l + 1] = op(tl.H[x, l] + tl.Delta[x, l], where=(l > _ZERO))
+        _run(tl, torch.ones(3), torch.ones(3, 2))
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('mask', ['trailing', 'batch_row'])
+def test_where_on_linear_body_matches_plain_torch(op, mask):
+    # batch_row masks the lifted batch axis b, which sits before the norm axis x: x is the
+    # axis the predicate does not mention.
+    j, x, b = real_axis('j', 2), norm_axis('x', 3), real_axis('b', 2)
+    tl = TL()
+    tl.W.linear(x, j)
+    if mask == 'trailing':
+        keep, v = torch.arange(3) > 0, _arange(2)
+        tl.Y[x] = op(tl.W[x, j] * tl.X[j], where=(x > _ZERO))
+    else:
+        keep, v = (torch.arange(2) > 0)[:, None], _arange(2, 2)
+        tl.Y[b, x] = op(tl.W[x, j] * tl.X[b, j], where=(b > _ZERO))
+    mod = _module(tl)
+    weight = _arange(2, 3) - 1.0
+    with torch.no_grad():
+        next(mod.parameters()).copy_(weight)
+    torch.testing.assert_close(mod(v)[0], _masked_reference(op, v @ weight, keep), equal_nan=True)
 
 
 # --- scatter fill is not a contribution to occupied cells ----------------------------
