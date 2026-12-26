@@ -1101,7 +1101,8 @@ class TL:
         """Try to decompose the recurrence as H[l+1] = A_l·H[l] + b_l.
 
         Returns ScanAffine if exactly one term reads the state, linearly, and no factor is a
-        LINEAR-declared weight; else None, and the scan runs its step sequentially.  A body
+        LINEAR-declared weight, and shared state axes are positionally aligned;
+        else None, and the scan runs its step sequentially.  A body
         that never reads the state has no affine form to accumulate: each step's output is
         the next state.  A LINEAR weight would become a separate parameter in each of the
         step, A and b modules.  a_positions/b_positions index ``step_inputs``, the Scan's
@@ -1153,12 +1154,16 @@ class TL:
             return None  # state appears more than once (quadratic)
 
         state_factor = state_factors[0]
+        state_axes = tuple(ax for ax in state_factor.indices if ax.uid != l.uid)
+        step_out_positions = {ax.uid: pos for pos, ax in enumerate(step_out)}
+        if any(ax.uid in step_out_positions and step_out_positions[ax.uid] != pos
+               for pos, ax in enumerate(state_axes)):
+            return None
+
         # state_in_axes: indices of the state factor that are CONTRACTED (absent
         # from step_out).  Free axes shared with step_out are not matrix axes.
-        step_out_uids = {ax.uid for ax in step_out}
         state_in_axes = tuple(
-            ax for ax in state_factor.indices
-            if ax.uid != l.uid and ax.uid not in step_out_uids
+            ax for ax in state_axes if ax.uid not in step_out_positions
         )
 
         a_raw = [

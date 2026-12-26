@@ -509,8 +509,8 @@ uncoupled path is automatically lowered to `torch.associative_scan` (parallel pr
 instead of a sequential loop; otherwise it runs as a Python loop. This is detected at
 compile time; no user action is needed. A step that never reads its state
 (`H[x, l+1] = softmax(W[x, j] * G[j, l])`) is legal and runs the loop: each step's
-output is the next state. So does a body with a `.linear()` weight, which stays one
-learned parameter.
+output is the next state. The loop also handles a transposed state read or a body
+with a `.linear()` weight, which stays one learned parameter.
 
 ---
 
