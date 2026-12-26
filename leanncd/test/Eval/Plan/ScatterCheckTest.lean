@@ -9,10 +9,11 @@ error constructor AND payload, so a checker that rejects for the wrong reason fa
 
 Two things are pinned that a value-comparing test would otherwise miss:
 
-* **the extraction's reason for existing** — `checkAssign` on a scatter's compute half WITHOUT
-  `destSigShape?` fails with `destinationShapeMismatch #[3] #[6]` (the source iteration domain
-  against the destination extent), and succeeds with `some #[6]`. If the parameter were ever
-  defaulted the other way, or `checkScatter` stopped passing it, the first of those flips;
+* **the extraction's reason for existing** — `checkAssign` on a scatter's compute half fails with
+  `destinationShapeMismatch #[3] #[6]` (the source iteration domain against the destination
+  extent), and no public checker accepts a destination-shape override that would let it succeed
+  and mint assignment evidence. Only `checkScatter` compares against the destination extent; if it
+  stopped doing so, every strided acceptance fixture below would flip;
 * **no fill/reduce clause** (S3a) — `ScatterPlan` carries no `fill` or collision policy; the
   worker folds collisions with the destination algebra's `reduceOp` and unwritten cells hold its
   `reduceId`, so there is no policy field for the checker to cohere or reject.
@@ -45,12 +46,16 @@ def upCompute : AssignPlan :=
 def upScatter : ScatterPlan :=
   { compute := upCompute, destShape := #[6], outCoeffs := #[#[2]], outBias := #[0] }
 
-/- The extraction, both directions. Without `destSigShape?`, `checkAssign` compares the registered
-   destination signature (`#[6]`) against the compute half's own `outputShape` (`#[3]`) and rejects —
-   this is the trap that makes the parameter load-bearing rather than cosmetic. With `some #[6]` the
-   same call succeeds, and every other clause is checked unchanged. -/
+/- The destination-shape extraction. `checkAssign` compares the registered destination signature
+   (`#[6]`) against the compute half's own `outputShape` (`#[3]`) and rejects: an assignment's
+   iteration domain and the tensor it writes into are the same array. Only `checkScatter` checks a
+   compute half against the DESTINATION extent, and it does so without minting assignment evidence,
+   because a `CheckedAssignPlan` over a scatter's compute half would run through `runDenseAssign`
+   and publish the `#[3]` source-shaped result as a `#[6]` destination. So the public checkers take
+   no destination-shape override at all: the three-argument form must not elaborate. -/
 #guard errOf (checkAssign upSigs upCompute) == some (Located.here (.destinationShapeMismatch #[3] #[6]))
-#guard isOk (checkAssign upSigs upCompute (some #[6]))
+#check_failure checkAssign upSigs upCompute (some #[6])
+#check_failure checkAssignF32 upSigs upCompute (some #[6])
 
 /- Acceptance 1: the strided upsample. `outExtent` gives `6`, while max-coordinate + 1 and the
    forbidden memory-sufficient bound both give `5` for this placement map. This is the case the

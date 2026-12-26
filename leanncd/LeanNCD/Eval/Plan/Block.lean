@@ -211,10 +211,10 @@ def localNode {K : Type} (env : LocalCheckEnv K) (step : BlockStep)
   , destinationSlots := step.destinationSlots
   , sourceCheck := fun available => checkReadSites env.liftWiring env.sigs.size available step.reads
   , localCheck := match step with
-      -- `checkScatterCore` runs the compute half through `checkAssignCore` under the destination's
-      -- own extent, and returns `.scatter` evidence, never the compute half's `.assign` evidence.
+      -- `checkScatterCore` runs the compute half's clauses under the destination's own extent, and
+      -- returns `.scatter` evidence, never the compute half's `.assign` evidence.
       | .assign a =>
-          match checkAssignCore env.kind env.sigs a none with
+          match checkAssignCore env.kind env.sigs a with
           | .error e => throw (e.map env.liftWiring)
           | .ok c => pure (.assign c)
       | .scatter s =>
