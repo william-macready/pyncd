@@ -917,3 +917,28 @@ def test_scan_contracted_state_axis_keeps_the_affine_fast_path():
     mod = _module(tl)
     assert any(getattr(m, '_has_affine', False) for m in mod.modules())
     torch.testing.assert_close(_call(mod, x0, a), _scan_loop(x0, lambda h, s: a[..., s] @ h))
+
+
+def test_scan_recur_runs_the_prebuilt_step_from_the_base_equation():
+    x, l = real_axis('x', 3), real_axis('l', 2)
+    step = TL()
+    step.Y[x] = relu(step.S[x])
+    tl = TL()
+    tl.H[x, 0] = tl.X[x] * tl.C[x]
+    tl.H.recur(l, step.to_morphism())
+    x0, c = _arange(3) - 2, _arange(3) + 1
+    torch.testing.assert_close(_run(tl, x0, c), _scan_loop(x0 * c, lambda h, s: torch.relu(h)))
+
+
+def test_scan_recur_prebuilt_linear_step_uses_one_parameter():
+    x, y, l = real_axis('x', 3), real_axis('y', 3), real_axis('l', 2)
+    step = TL()
+    step.W.linear(x, y)
+    step.Y[x] = relu(step.W[x, y] * step.S[y])
+    tl = TL()
+    tl.H[x, 0] = tl.X[x]
+    tl.H.recur(l, step.to_morphism())
+    x0, weight = _arange(3) + 1, _arange(3, 3) / 8
+    mod = _module(tl)
+    _set_the_one_weight(mod, weight)
+    torch.testing.assert_close(_call(mod, x0), _scan_loop(x0, lambda h, s: torch.relu(h @ weight)))
