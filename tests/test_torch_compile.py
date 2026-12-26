@@ -935,8 +935,8 @@ def test_uncoupled_scan_mixed_with_non_scan_equations():
 # These test cases are extracted from papers/transformer_example.md.
 # Axis sizes are kept small (SEQ=4, D=6, H=2, K=3, DFF=8) for speed.
 #
-# NOTE: normalize() without a norm_axis LHS argument normalises over all
-# indices globally, not per-row.  Tests that require per-row normalisation
+# NOTE: normalize() normalises over the trailing LHS axis, per row; a norm_axis
+# mark must be on that axis and does not change it.  Tests that require per-row normalisation
 # semantics (causal mask invariance, FFN ReLU gate) are therefore omitted
 # here; they require explicit norm_axis usage.  Composition of separately
 # constructed Block-wrapped morphisms via @ also has an open issue and is
