@@ -102,9 +102,9 @@ Cases x classes after the slice. R = required (refuses), F = forbidden by constr
 | site | shape | rank | dtype vs record | dtype vs arg | count | storage kind |
 |---|---|---|---|---|---|---|
 | `run_plan_positional` | S -> R | S -> R | S -> R | R (`_require_dtype`) | R (arity) | S -> R |
-| `run_named` | S -> R | S -> R | S -> R | R | missing name R (`KeyError`); **extra name S (parked)** | S -> R |
+| `run_named` | S -> R | S -> R | S -> R | R | missing name R (`KeyError`, pinned in the follow-up); extra name S -> R (follow-up, `_require_named_inputs`); `required_inputs` not a one-to-one cover of `input_slots` S -> R (follow-up) | S -> R |
 | record `input_shapes` vs `input_slots` length | n/a | n/a | n/a | n/a | S (zip truncates) -> R (length check, pin `fewer shapes than slots`; the longer-list direction uses the same `!=`, unpinned) | n/a |
-| record from before LN-7 (no `storage`/`input_shapes`) | **U** (bare `KeyError`, unpinned; parked) | **U** | **U** | R | R | **U** |
+| record from before LN-7 (no `storage`/`input_shapes`) | U -> R (follow-up: `ValueError` naming the missing key, pinned at both entry points) | U -> R | U -> R | R | R | U -> R |
 | `_run_term` source flatten | cause; guarded upstream only | | n/a | n/a | n/a | n/a |
 | `_run_term` empty-source branch | S -> R via the shape check (pins P2, P6) | | | | | |
 | zero-node plan | S -> R | S -> R | S -> R | R | R | S -> R |
@@ -114,16 +114,21 @@ Cases x classes after the slice. R = required (refuses), F = forbidden by constr
 | einsum `forward(inputs)` (other emitter) | R already | R | **S (dtype not asserted; storage gated binary64-only)** | | | |
 | `jax.jit` of either entry | R at trace time (pin `named under jit`) | | | | | |
 
-Silently-ignored cells: extra `run_named` name; header-less node records; einsum `forward` dtype. Undefined: pre-LN-7
-records. All four are parked and none was introduced by this slice. Closed by this slice: the input-list length
-mismatch.
+Still silently ignored (parked, none introduced by this slice): header-less node records (trigger: a caller needs
+signatures on a store); einsum `forward` dtype (trigger: the einsum emitter gains float32). Closed by this slice: the
+input-list length mismatch. Closed by the follow-up on the runtime guards: records from before LN-7, extra `run_named`
+names, a `required_inputs` set that is not a one-to-one cover of `input_slots`, a repeated input slot in the named entry.
 
-Parked additions from the whole-branch reviews (each Minor, none blocking): `run_named` does not check that
-`required_inputs` covers `input_slots` and duplicate `input_slots` collapse in `dict(zip(...))`, reachable only by a
-hand-edited record (Lean emits them equal and unique on every generated plan), ~0.5 dispatch; a string `dtype` such as
-`"float32"` passes `_require_dtype` but is refused by `_require_signature` while dtype objects pass, no caller passes a
-string, unpinned, ~0.2 dispatch; a future `vmap` over an entry point would see `BatchTracer.shape` without the batch axis,
-nothing vmaps an entry point today.
+Parked additions from the whole-branch reviews and the follow-up review (each Minor, none blocking):
+`run_plan_positional` has no repeated-`input_slots` check, so `[0, 0]` silently overwrites the first input (hand-edited
+records only; Lean emits unique slots); `required_inputs` may repeat a name across two slots (hand-edited records only);
+a future `vmap` over an entry point would see `BatchTracer.shape` without the batch axis, nothing vmaps an entry point
+today.
+
+Correction (measured during the follow-up): the branch review claimed a string `dtype` such as `"float32"` passes
+`_require_dtype` and is then refused by `_require_signature`. It is not so: `"float32" in (jnp.float64, jnp.float32)` is
+False, so `_require_dtype` already refuses a string with `ValueError: unsupported reference dtype`, before
+`_require_signature` runs. There is no string-dtype gap and no item to park.
 
 ### Execution results (final committed tree, HEAD `a38a1dcc3` and the record commit)
 
@@ -149,3 +154,25 @@ nothing vmaps an entry point today.
   reviews at 4.2M + 1.0M) is the remainder, under 25M.
 - Whole-branch reviews (read-only, two lenses): over-rejection 0 Critical / 0 Important / 3 Minor (every plan in the
   generated corpora checked, 0 mismatches); diff-vs-plan and pins 0 / 0 / 3 Minor (two fixed in `a38a1dcc3`, one parked).
+
+### Follow-up on the runtime guards (branch `ln7-followup-guards`, base `20373f1cb`, Direct path, no plan document)
+
+- Items: (1) a record without `storage`/`input_shapes` is refused with a `ValueError` naming the key (was a bare
+  `KeyError`), once in `_require_signature`; (2) `run_named` refuses an extra input name and a `required_inputs` set that
+  is not a one-to-one cover of `input_slots` (`_require_named_inputs`), and a repeated input slot; (3) the Lean and
+  Python mutation manifests are registered in `live-manifests.txt` (family `jax`; 16 source pins added to
+  `live-expects.json`; `check-live-manifests.py`: 31 listed, 31 green). The claimed string-`dtype` gap was measured and
+  does not exist (see the correction above), so it was dropped.
+- Pins: both keys at both entry points; extra name and swapped name (same count); omitted, foreign, doubly bound and
+  duplicated slots; a same-count wrong slot and the missing-name `KeyError` were added after the diff review found a
+  length-only cover mutant surviving. Python mutants M12-M21 (ten) all killed with `--control end`; M21 was added for the
+  survivor, and the missing-name pin was checked by hand (a `ValueError` for a missing name placed after the extra-name
+  check fails the pin as `ValueError: missing input` where `KeyError: 'B'` is expected). `--observe` was NOT used for the
+  final manifest: it shortened the `expect` of several existing entries (dropped the traceback line), so the committed
+  expects stay the two-line ones.
+- Blast radius of the extra-name guard, measured: the diff review swept every `run_named` call site and checked every
+  generated fixture (no extra names, one-to-one cover everywhere); on the final tree the fast runners, einsum, max-plus,
+  the affine corpus (3832 cases, 0 eager mismatches) and nonlin (both precisions) all exit 0; `full-build.sh` ALL GREEN.
+- Diff review of the follow-up: 0 Critical / 0 Important / 4 Minor (`papers/ln7_followup_review.md`): the length-only cover
+  mutant (fixed: pin plus M21), the missing-name `KeyError` unpinned (fixed: pin), the positional duplicate-slot gap and a
+  name repeated across slots (parked, hand-edited records only).
