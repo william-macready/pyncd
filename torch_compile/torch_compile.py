@@ -696,13 +696,26 @@ class ConstructedMaskedNormalize(
 ##   SCAN   ##
 ##############
 
+def _at_step(
+    xs: tuple[torch.Tensor, ...],
+    positions: tuple[int | None, ...],
+    l_idx: int,
+) -> tuple[torch.Tensor, ...]:
+    """Each step input as step l_idx reads it: indexed at its l position, or whole if None."""
+    return tuple(
+        x if p is None else x.select(p, l_idx)
+        for x, p in zip(xs, positions, strict=True)
+    )
+
+
 class ConstructedScan(ConstructedModule):
     """Iterative scan: sequential loop (always) with optional associative_scan fast path.
 
     Uncoupled (n_states == 1):
       forward(*xs) expects:
         xs[:n_base]  — inputs to the base-case morphism (no l dimension)
-        xs[n_base:]  — per-step inputs, each with N as the LAST dimension
+        xs[n_base:]  — step inputs: each carries N at its step_x_l_positions entry,
+                       or is loop-invariant (entry None) and read whole every step
       Returns a single Tensor of shape (*state, N+1).
 
     Coupled (n_states > 1, Jacobi-style):
@@ -710,7 +723,8 @@ class ConstructedScan(ConstructedModule):
         xs[:n_bases[0]]                — base inputs for state 0
         xs[n_bases[0]:n_bases[0]+n_bases[1]]  — base inputs for state 1
         ...followed by per-step inputs for state 0, then state 1, etc.
-      Each step module receives (*all_current_states, *own_sliced_step_xs).
+      Each step module receives the current states and its own step inputs at
+      this step, in the slots its step_args entry records.
       Returns tuple[Tensor, ...] with one (*state_k, N+1) tensor per state,
       in the same canonical (sorted-by-name) order used during compilation.
       ConstructedComposed handles this tuple automatically via to_tuple().
@@ -757,9 +771,13 @@ class ConstructedScan(ConstructedModule):
             self.b_positions: tuple[int, ...] = affine.b_positions
             self._state_matrix = len(affine.state_in_axes) > 0
 
-        # Position of l within each per-step input as declared (e.g. W[l,..]->0);
-        # forward() moves it to last before slicing.  Empty => already l-last.
-        self.step_x_l_positions: tuple[int, ...] = target.step_x_l_positions
+        # The step module's caller slots: 0 is the state, 1 + k is step input k.
+        # Empty => a pre-built step taking (state, *step_inputs).
+        self.step_args: tuple[int, ...] = target.step_args[0] if target.step_args else ()
+        # Position of l within each step input as declared (e.g. W[l,..]->0), or
+        # None for a loop-invariant input.  Empty => every step input is l-last.
+        self.step_x_l_positions: tuple[int | None, ...] = (
+            target.step_x_l_positions[0] if target.step_x_l_positions else ())
 
         self._loop = torch._dynamo.disable(self._run_loop)
 
@@ -777,20 +795,11 @@ class ConstructedScan(ConstructedModule):
             else len(target.base[k].dom())
             for k, m in enumerate(self.base_modules)
         ]
-        # Which states (by canonical index) each step morphism reads, in domain order.
-        # Falls back to "all states in order" if the Scan predates this field.
-        n = target.n_states
-        self.step_state_deps: list[tuple[int, ...]] = (
-            list(target.step_state_deps)
-            if target.step_state_deps
-            else [tuple(range(n)) for _ in range(n)]
-        )
-        # Per-step inputs count: total caller inputs minus the state inputs for that morphism.
-        self.n_step_xs: list[int] = [
-            (len(m._caller_positions) if hasattr(m, '_caller_positions')
-             else len(target.step[k].dom())) - len(self.step_state_deps[k])
-            for k, m in enumerate(self.step_modules)
-        ]
+        # Each step module's caller slots: j < n_states is state j, n_states + k is
+        # that module's step input k; and l's position in each of its step inputs.
+        self.step_args: tuple[tuple[int, ...], ...] = target.step_args
+        self.step_x_l_positions: tuple[tuple[int | None, ...], ...] = target.step_x_l_positions
+        self.n_step_xs: list[int] = [len(ps) for ps in self.step_x_l_positions]
         self._loop = torch._dynamo.disable(self._run_loop_coupled)
 
     # ------------------------------------------------------------------
@@ -803,10 +812,11 @@ class ConstructedScan(ConstructedModule):
         step_xs: tuple[torch.Tensor, ...],
     ) -> torch.Tensor:
         outputs = [H]
+        positions = self.step_x_l_positions or (-1,) * len(step_xs)
         for l_idx in range(self.N):
-            # l is the LAST dimension of each step tensor.
-            sliced = tuple(x[..., l_idx] for x in step_xs)
-            H = to_tuple(self.step_module(H, *sliced))[0]
+            pool = (H, *_at_step(step_xs, positions, l_idx))
+            args = [pool[s] for s in self.step_args] if self.step_args else pool
+            H = to_tuple(self.step_module(*args))[0]
             outputs.append(H)
         # Stack along last dimension to produce shape (*state, N+1).
         return torch.stack(outputs, dim=-1)
@@ -822,14 +832,13 @@ class ConstructedScan(ConstructedModule):
     ) -> tuple[torch.Tensor, ...]:
         histories: list[list[torch.Tensor]] = [[s] for s in states]
         for l_idx in range(self.N):
-            sliced = tuple(
-                tuple(x[..., l_idx] for x in xs)
-                for xs in step_xs_per_state
+            # Jacobi: each module sees OLD states, in the slots step_args records.
+            pools = tuple(
+                (*states, *_at_step(xs, self.step_x_l_positions[k], l_idx))
+                for k, xs in enumerate(step_xs_per_state)
             )
-            # Jacobi: each module sees OLD states. Only the states it actually
-            # depends on are passed (in the order recorded in step_state_deps).
             new_states = tuple(
-                to_tuple(mod(*[states[j] for j in self.step_state_deps[k]], *sliced[k]))[0]
+                to_tuple(mod(*[pools[k][s] for s in self.step_args[k]]))[0]
                 for k, mod in enumerate(self.step_modules)
             )
             states = new_states
@@ -847,10 +856,18 @@ class ConstructedScan(ConstructedModule):
         positions: tuple[int, ...],
         step_xs: tuple[torch.Tensor, ...],
     ) -> torch.Tensor:
-        """Apply module to each l-step via vmap, returning shape (N, *out)."""
-        inputs_full = tuple(step_xs[j] for j in positions)  # each (*feat, N)
-        inputs_lf = tuple(x.movedim(-1, 0) for x in inputs_full)   # (N, *feat)
-        return torch.vmap(module)(*inputs_lf)                        # (N, *out)
+        """Apply module to each l-step via vmap, returning shape (N, *out).
+
+        A step input is mapped over its l position; a loop-invariant one is passed whole.
+        """
+        all_positions = self.step_x_l_positions or (-1,) * len(step_xs)
+        inputs = tuple(step_xs[j] for j in positions)
+        in_dims = tuple(all_positions[j] for j in positions)
+        if all(d is None for d in in_dims):
+            # Every input is loop-invariant, so every step has the same value.
+            out = module(*inputs)
+            return out.expand(self.N, *out.shape)
+        return torch.vmap(module, in_dims=in_dims)(*inputs)
 
     def _assoc_scan_forward(
         self,
@@ -906,12 +923,6 @@ class ConstructedScan(ConstructedModule):
         if self.n_states == 1:
             base_xs = xs[: self.n_base]
             step_xs = xs[self.n_base :]
-            # Move l to the last axis of each per-step input (l-last contract).
-            if self.step_x_l_positions:
-                step_xs = tuple(
-                    x.movedim(p, -1) if p not in (-1, x.ndim - 1) else x
-                    for x, p in zip(step_xs, self.step_x_l_positions)
-                )
             H0 = to_tuple(self.base_module(*base_xs))[0]
             if self._has_affine:
                 return self._assoc_scan_forward(H0, step_xs)

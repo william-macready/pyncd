@@ -68,11 +68,12 @@ class Scan(fd.Term):
     """Iterative scan over N steps.
 
     For n_states == 1 (uncoupled):
-      step: single step-body morphism: (H_state, *non_state_inputs) -> H_next
+      step: single step-body morphism -> H_next; its arguments are given by step_args
       base: single base-case morphism: (*init_inputs) -> H_0
+      The Scan's step inputs are the distinct non-state tensors of the step body.
     For n_states > 1 (coupled, Jacobi-style):
-      step: tuple of step morphisms, one per state, each taking
-            (*all_states_in_canonical_order, *own_per_step_inputs) -> state_k_next
+      step: tuple of step morphisms, one per state; each one's step inputs are its
+            own non-state caller slots in domain order
       base: tuple of base morphisms, one per state
       affine is always None for coupled groups.
 
@@ -87,14 +88,15 @@ class Scan(fd.Term):
     axis: sc.RawAxis
     affine: ScanAffine | None = None
     n_states: int = 1
-    # For coupled scans: which state indices (into the canonical states tuple)
-    # each step morphism expects, in the order they appear in its domain.
-    # Length == n_states; empty tuple means "all states in order 0..n-1".
-    step_state_deps: tuple[tuple[int, ...], ...] = ()
-    # Uncoupled only: the axis position of the recurrence axis l within each
-    # per-step input, as the user declared it (e.g. W[l, ...] -> 0).  The runtime
-    # moves that axis to last before slicing.  Empty = assume l-last for all.
-    step_x_l_positions: tuple[int, ...] = ()
+    # One entry per step morphism: its caller slots in domain order.  Slot value
+    # j < n_states is state j (canonical order); n_states + k is that morphism's
+    # step input k.  Empty = a pre-built step taking (state, *step_inputs).
+    step_args: tuple[tuple[int, ...], ...] = ()
+    # One entry per step morphism: for each of its step inputs, the position of
+    # the iteration axis l as the user declared it (e.g. W[l, ...] -> 0), or None
+    # for a loop-invariant input, which every step reads whole.  Empty = every
+    # step input carries l last.
+    step_x_l_positions: tuple[tuple[int | None, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -268,6 +270,32 @@ def _external_names_from_value(value, exclude):
     return tuple(result)
 
 
+def _slot_names(value, linear_names):
+    """Tensor names of the caller slots of the morphism built from ``value``, in domain order.
+
+    A repeated read keeps one slot per occurrence.  A LINEAR-declared weight is its layer's
+    own parameter and an Iverson factor is materialised, so neither takes a slot.
+    """
+    factors = value.factors if hasattr(value, 'factors') else [
+        f for term in value.terms for f in term.factors]
+    return tuple(
+        f.name for f in factors
+        if isinstance(f, IndexedTensor) and f.name not in linear_names
+    )
+
+
+def _l_position(value, name, l):
+    """Position of the iteration axis ``l`` in the first read of ``name``; None if absent."""
+    factors = value.factors if hasattr(value, 'factors') else [
+        f for term in value.terms for f in term.factors]
+    for f in factors:
+        if isinstance(f, IndexedTensor) and f.name == name:
+            for p, ax in enumerate(f.indices):
+                if getattr(ax, 'uid', None) == l.uid:
+                    return p
+    return None
+
+
 def _drop_norm_invariant_terms(value, norm_uid):
     """Drop additive terms that are constant along the normalization axis.
 
@@ -393,6 +421,13 @@ class TL:
             fd.DynamicName(name): bc.Bool()
             for name, decl in self._declarations.items()
             if decl.kind is TensorKind.PREDICATE
+        }
+
+    def _linear_names(self) -> set[fd.DynamicName]:
+        """Names of LINEAR-declared weights: each is its layer's parameter, not a caller input."""
+        return {
+            fd.DynamicName(name) for name, decl in self._declarations.items()
+            if decl.kind is TensorKind.LINEAR
         }
 
     def _build_rhs_morphism(
@@ -1294,7 +1329,9 @@ class TL:
         step_morphs: list[object] = []
         base_morphs: list[object] = []
         step_outs: list[tuple[sc.RawAxis, ...]] = []
-        step_state_deps: list[tuple[int, ...]] = []
+        step_args: list[tuple[int, ...]] = []
+        step_l_positions: list[tuple[int | None, ...]] = []
+        linear_names = self._linear_names()
 
         for name_str, entry in zip(names, entries):
             lhs_name = fd.DynamicName(name_str)
@@ -1308,20 +1345,19 @@ class TL:
             base_morphs.append(self._build_step_morph(lhs_name, base_out, base_value, self._ctx))
             step_outs.append(step_out)
 
-            # Track which states this morphism depends on, in morphism-domain order.
-            # For SumExpr the domain is the concatenation of per-term domains;
-            # for RHSExpression it is the factor order within the single term.
-            seen_set: set[int] = set()
-            dep_indices: list[int] = []
-            terms = stripped.terms if isinstance(stripped, SumExpr) else [stripped]
-            for term in terms:
-                for f in term.factors:
-                    if isinstance(f, IndexedTensor) and f.name in proxy_to_idx:
-                        idx = proxy_to_idx[f.name]
-                        if idx not in seen_set:
-                            dep_indices.append(idx)
-                            seen_set.add(idx)
-            step_state_deps.append(tuple(dep_indices))
+            # Each caller slot of the step morph is a state or the next of this
+            # morphism's own step inputs, which the group's caller supplies in
+            # domain order.
+            args: list[int] = []
+            own: list[fd.DynamicName] = []
+            for slot in _slot_names(stripped, linear_names):
+                if slot in proxy_to_idx:
+                    args.append(proxy_to_idx[slot])
+                else:
+                    args.append(n + len(own))
+                    own.append(slot)
+            step_args.append(tuple(args))
+            step_l_positions.append(tuple(_l_position(recur_value, nm_, l) for nm_ in own))
 
         combined_step_out: tuple[sc.RawAxis, ...] = sum(step_outs, ())
         group_lhs = fd.DynamicName('__coupled_' + '_'.join(names))
@@ -1332,7 +1368,8 @@ class TL:
             axis=l,
             affine=None,
             n_states=n,
-            step_state_deps=tuple(step_state_deps),
+            step_args=tuple(step_args),
+            step_x_l_positions=tuple(step_l_positions),
         )
         self._entries.append((group_lhs, scan, combined_step_out + (l,), ()))
 
@@ -1443,7 +1480,8 @@ class TL:
                 step_out = base_out
                 affine = None
                 _input_names: tuple = ()
-                _step_x_l_positions: tuple[int, ...] = ()
+                _step_args: tuple[tuple[int, ...], ...] = ()
+                _step_x_l_positions: tuple[tuple[int | None, ...], ...] = ()
             else:
                 step_out, recur_value = entry['recur']
                 # Check 4.4: no l+1 on RHS.
@@ -1458,37 +1496,24 @@ class TL:
                     recur_value, l, {state_name_dn: state_proxy_dn}
                 )
                 step_morph = self._build_step_morph(lhs_name, step_out, step_value, step_ctx)
-                affine = self._recognize_affine(recur_value, name_str, step_out, l)
                 # Collect external input names for the live-pool routing table.
-                # Exclude both the original state name and its proxy (both are
-                # internal to the Scan loop).
                 # Exclude the state name/proxy, and any .linear()-declared weight
                 # (now an internal Linear parameter, not a caller input).
-                _linear_names = {
-                    fd.DynamicName(k) for k, d in self._declarations.items()
-                    if d.kind is TensorKind.LINEAR
-                }
+                _linear_names = self._linear_names()
                 _exclude = {state_proxy_dn, state_name_dn} | _linear_names
                 _base_external = _external_names_from_value(base_value, _exclude)
                 _step_external = _external_names_from_value(step_value, _exclude)
                 _input_names = _base_external + _step_external
+                affine = self._recognize_affine(recur_value, name_str, step_out, l)
 
-                # Record l's position within each per-step input as the user wrote
-                # it (from the un-stripped recurrence), so the runtime can move it
-                # to last before slicing (l-last is the ConstructedScan contract).
-                def _l_pos_in_recur(target_name):
-                    factors = (
-                        recur_value.factors if isinstance(recur_value, RHSExpression)
-                        else [f for t in recur_value.terms for f in t.factors]
-                    )
-                    for f in factors:
-                        if isinstance(f, IndexedTensor) and f.name == target_name:
-                            for p, ax in enumerate(f.indices):
-                                if not isinstance(ax, int) and getattr(ax, 'uid', None) == l.uid:
-                                    return p
-                    return -1
-                _step_x_l_positions = tuple(
-                    _l_pos_in_recur(nm_) for nm_ in _step_external)
+                # Slot 0 is the state; slot 1 + k is step input k.
+                _pool = (state_proxy_dn,) + _step_external
+                _step_args = (tuple(
+                    _pool.index(nm_) for nm_ in _slot_names(step_value, _linear_names)),)
+                # l's position within each step input as the user wrote it (from
+                # the un-stripped recurrence); None marks a loop-invariant input.
+                _step_x_l_positions = (tuple(
+                    _l_position(recur_value, nm_, l) for nm_ in _step_external),)
 
             base_morph = self._build_step_morph(lhs_name, base_out, base_value, self._ctx)
 
@@ -1501,6 +1526,7 @@ class TL:
                 N=l._size,
                 axis=l,
                 affine=affine,
+                step_args=_step_args,
                 step_x_l_positions=_step_x_l_positions,
             )
             self._entries.append((lhs_name, scan, step_out + (l,), _input_names))
