@@ -729,6 +729,7 @@ class Scan(Term):
     affine: ScanAffine | None = None       # affine decomposition for associative_scan (uncoupled only)
     n_states: int = 1                      # number of coupled states; 1 = uncoupled
     step_state_deps: tuple[tuple[int, ...], ...] = ()
+    # [Superseded: scan step arguments are recorded per step module in Scan.step_args and Scan.step_x_l_positions; see data_structure/AGENTS.md.]
                                            # coupled only: which canonical state indices each
                                            # step morphism reads, in morphism-domain order
     step_x_l_positions: tuple[int, ...] = ()
