@@ -854,6 +854,24 @@ def test_scan_input_named_near_the_state_proxy_is_a_step_input():
     torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: torch.relu(h + g[:, s])))
 
 
+def test_scan_base_input_named_like_the_state_proxy_is_rejected():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.H_state[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l])
+    with pytest.raises(ValueError, match=r"Tensor 'H_state'.*state of scan 'H'.*base"):
+        tl.to_morphism()
+
+
+def test_scan_base_input_named_near_the_state_proxy_is_legal():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.H_state2[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l])
+    x0, g = _arange(3), _arange(3, 2) - 2
+    torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: torch.relu(h + g[:, s])))
+
+
 def test_scan_iverson_factor_over_the_iteration_axis_is_rejected():
     i, l = real_axis('i', 3), real_axis('l', 4)
     zero = IversonConst(Integer(0))

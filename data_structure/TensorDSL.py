@@ -1017,6 +1017,22 @@ class TL:
             return _split_nonlinearity(morph.operator, array_datatypes=self._array_datatypes())
         return morph
 
+    def _check_scan_proxy_names(
+        self,
+        value: RHSExpression | SumExpr,
+        state_proxies: dict[fd.DynamicName, fd.DynamicName],
+        equation: str,
+    ) -> None:
+        proxy_states = {proxy: state for state, proxy in state_proxies.items()}
+        terms = value.terms if isinstance(value, SumExpr) else [value]
+        for term in terms:
+            for f in term.factors:
+                if isinstance(f, IndexedTensor) and f.name in proxy_states:
+                    raise ValueError(
+                        f"Tensor '{f.name.body}' has the name reserved for the state of scan "
+                        f"'{proxy_states[f.name].body}' inside its {equation}; rename the tensor."
+                    )
+
     def _strip_iter_axis_from_value(
         self,
         value: RHSExpression | SumExpr,
@@ -1061,15 +1077,7 @@ class TL:
                     "(e.g. H*H or H + H); the scan step receives each state once, "
                     "so this is not supported."
                 )
-        # A proxy name stands for its state inside the step, so a user tensor of that name
-        # would be read as the state.
-        proxy_states = {p: s for s, p in state_proxies.items()}
-        for f in all_factors:
-            if isinstance(f, IndexedTensor) and f.name in proxy_states:
-                raise ValueError(
-                    f"Tensor '{f.name.body}' has the name reserved for the state of scan "
-                    f"'{proxy_states[f.name].body}' inside its step; rename the tensor."
-                )
+        self._check_scan_proxy_names(value, state_proxies, 'step')
 
         def reorder(factors: list) -> list:
             by_name = {
@@ -1348,6 +1356,7 @@ class TL:
             step_out, recur_value = entry['recur']
             base_out, base_value, _ = entry['base']
 
+            self._check_scan_proxy_names(base_value, state_proxies, 'base')
             stripped = self._strip_iter_axis_from_value(
                 recur_value, l, state_proxies, name_str
             )
@@ -1472,6 +1481,9 @@ class TL:
 
             lhs_name = fd.DynamicName(name_str)
             base_out, base_value, base_literal = entry['base']
+            state_proxy_dn = fd.DynamicName(name_str + '_state')
+            state_proxies = {lhs_name: state_proxy_dn}
+            self._check_scan_proxy_names(base_value, state_proxies, 'base')
             # P3: rewrite affine gathers over non-iteration axes in the base body
             # into top-level Reindex/Slice entries feeding the scan (gate on l).
             base_value = self._extract_const_slices(base_value, iter_axis=l)
@@ -1500,18 +1512,16 @@ class TL:
                 # P3: rewrite affine gathers over non-iteration axes in the step
                 # body into top-level Reindex/Slice entries feeding the scan.
                 recur_value = self._extract_const_slices(recur_value, iter_axis=l)
-                state_name_dn  = lhs_name
-                state_proxy_dn = fd.DynamicName(name_str + '_state')
                 step_ctx = self._ctx.without(l.uid)
                 step_value = self._strip_iter_axis_from_value(
-                    recur_value, l, {state_name_dn: state_proxy_dn}, name_str
+                    recur_value, l, state_proxies, name_str
                 )
                 step_morph = self._build_step_morph(lhs_name, step_out, step_value, step_ctx)
                 # Collect external input names for the live-pool routing table.
                 # Exclude the state name/proxy, and any .linear()-declared weight
                 # (now an internal Linear parameter, not a caller input).
                 _linear_names = self._linear_names()
-                _exclude = {state_proxy_dn, state_name_dn} | _linear_names
+                _exclude = {state_proxy_dn, lhs_name} | _linear_names
                 _base_external = _external_names_from_value(base_value, _exclude)
                 _step_external = _external_names_from_value(step_value, _exclude)
                 _input_names = _base_external + _step_external
