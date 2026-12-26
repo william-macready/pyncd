@@ -732,6 +732,18 @@ def f64OneNodePrepared : Option PreparedPlan :=
   | some p => (checkPreparedBindings p).toOption.isSome
   | none => false)
 
+/-- `f64OneNodePrepared`'s twin with the same shapes and slots but the names `A` (input) and `B` (output). -/
+def f64OneNodeRenamed : Option PreparedPlan :=
+  let raw : RawEvalPlan :=
+    { tensorSigs := #[ { shape := #[2], dtype := .f64 }, { shape := #[2], dtype := .f64 } ]
+    , inputSlots := #[0]
+    , steps := #[.local (.assign (GraphCheckTest.idNode 1 0))] }
+  match checkPlan raw, checkBindings #[0] #[{ name := "A", slot := 0 }] with
+  | .ok plan, .ok requiredInputs =>
+      (PreparedPlan.ofParts plan
+        { requiredInputs, materializedNames := #[{ name := "B", slot := 1 }] } []).toOption
+  | _, _ => none
+
 /-- The reviewer's result store: two well-shaped binary64 tensors, slot 1 holding `[3, 4]`. -/
 def probeStore : Array DenseTensor := #[⟨[2], #[1.0, 2.0]⟩, ⟨[2], #[3.0, 4.0]⟩]
 
@@ -740,14 +752,12 @@ def probeStore : Array DenseTensor := #[⟨[2], #[1.0, 2.0]⟩, ⟨[2], #[3.0, 4
 def unpackBodyFloat (p : Option PreparedPlan) :
     Option (Except PlanRunCause (HashMap String DenseTensor)) := do
   let p ← p
-  let checked ← (checkPreparedBindings p).toOption
-  pure (unpackBodyOf (α := Float) p checked {} probeStore)
+  pure (unpackBodyOf (α := Float) p {} probeStore)
 
 def packBodyFloat (p : Option PreparedPlan) :
     Option (Except InputBindingError (Array DenseTensor)) := do
   let p ← p
-  let checked ← (checkPreparedBindings p).toOption
-  pure (packBodyOf (α := Float) p checked f32Env)
+  pure (packBodyOf (α := Float) p f32Env)
 
 def runBodyFloat (p : Option PreparedPlan) : Option (Except PlanRunFailure EvalReport) :=
   p.map (fun p => runPreparedDenseOf (α := Float) runDensePlan p f32Env)
@@ -783,6 +793,35 @@ published Y = {repr ((env["Y"]?).map (·.data))}"
   | _ => false)
 #guard (match runBodyFloat f64OneNodePrepared with
   | some (.ok report) => expectTensor report.env["Y"]? [2] #[1.0, 2.0]
+  | _ => false)
+
+/-! ## The bodies derive their own bindings
+
+`CheckedPreparedBindings` records no source plan, so a body that took one as an argument could be
+handed another plan's: same shapes and slots, different names, and the plan packed the OTHER plan's
+named tensors (measured before the fix: the `X` plan packed `A`'s data). Neither body takes bindings
+any more, so the cross-pairing is not expressible; each plan reads only its own names. -/
+
+private def renamedEnv : NamedDenseEnv :=
+  (({} : HashMap String DenseTensor).insert "A" ⟨[2], #[1.0, 2.0]⟩).insert "X" ⟨[2], #[9.0, 9.0]⟩
+
+-- The three-argument cross-pairing form no longer elaborates (it elaborated before the fix).
+#check_failure (fun (p : PreparedPlan) (c : CheckedPreparedBindings) (_ : NamedDenseEnv) =>
+  packBodyOf (α := Float) p c _)
+#check_failure (fun (p : PreparedPlan) (c : CheckedPreparedBindings) (_ : NamedDenseEnv)
+    (_ : Array DenseTensor) => unpackBodyOf (α := Float) p c _ _)
+
+-- Nearest legal neighbour: each plan packs ITS OWN named input from an environment holding both.
+#guard (match f64OneNodePrepared.map (packBodyOf (α := Float) · renamedEnv) with
+  | some (.ok store) => expectTensor store[0]? [2] #[9.0, 9.0]
+  | _ => false)
+#guard (match f64OneNodeRenamed.map (packBodyOf (α := Float) · renamedEnv) with
+  | some (.ok store) => expectTensor store[0]? [2] #[1.0, 2.0]
+  | _ => false)
+
+-- ... and unpacks under its own output name, not the twin's.
+#guard (match f64OneNodeRenamed.map (unpackBodyOf (α := Float) · {} probeStore) with
+  | some (.ok env) => expectTensor env["B"]? [2] #[3.0, 4.0] && env["Y"]?.isNone
   | _ => false)
 
 /-! ## f32 slice Task 4, fixture 11: the `EvalReport` compatibility shim
