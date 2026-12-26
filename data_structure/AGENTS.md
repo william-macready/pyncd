@@ -46,6 +46,8 @@ Import order (leaf → root): `Term.py` → `Numeric.py` → `StrideCategory.py`
 ## Contracts
 - **UID identity is the only source of truth for "same axis"** — never rely on axis names for equality.
 - **`lhs_indices` UIDs = retained axes; any UID only in `rhs` is summed over** — nothing statically prevents an axis appearing nowhere.
+- **Softmax and sum-normalization lower over the trailing LHS axis** (the trailing per-step axis for scans). An unmarked LHS is valid; a non-trailing `NormAxis` raises `ValueError` when lowering.
+- **`where` predicates use only LHS axes, by UID** — a contracted or unrelated axis raises `ValueError` during mask alignment. A `where` on a sum body (including a scan sum) or a declared linear body raises `NotImplementedError`.
 - **Stored-tensor axis alignment cannot merge two distinct UIDs used in the same equation.** `TL` and `TensorProgram` both raise `ValueError` for such reads. Same-position reuse is valid; use fresh axes in the consuming equation for a permuted read.
 - **`.scatter(reduce='sum')` requires zero fill** — accumulation starts from the fill value, so nonzero fill is rejected at declaration time. Custom fill is allowed without reduction.
 - **`Broadcasted.degree()` requires all `reindexings` to share the same domain** (`util.iallequals`); hand-built `Broadcasted`s must maintain this themselves.
