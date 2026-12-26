@@ -1055,6 +1055,15 @@ class TL:
                     "(e.g. H*H or H + H); the scan step receives each state once, "
                     "so this is not supported."
                 )
+        # A proxy name stands for its state inside the step, so a user tensor of that name
+        # would be read as the state.
+        proxy_states = {p: s for s, p in state_proxies.items()}
+        for f in all_factors:
+            if isinstance(f, IndexedTensor) and f.name in proxy_states:
+                raise ValueError(
+                    f"Tensor '{f.name.body}' has the name reserved for the state of scan "
+                    f"'{proxy_states[f.name].body}' inside its step; rename the tensor."
+                )
 
         def reorder(factors: list) -> list:
             by_name = {

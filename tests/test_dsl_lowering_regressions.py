@@ -824,3 +824,31 @@ def test_scan_input_read_twice_at_one_iteration_axis_position_is_legal(body):
         hs, ks = hs + [hs[-1] + g[s] * g[s] * ks[-1]], ks + [ks[-1] * hs[-1]]
     out = _module(tl)(x0, k0, g, g)
     torch.testing.assert_close(tuple(out), (torch.stack(hs, -1), torch.stack(ks, -1)))
+
+
+# --- the state proxy name is reserved inside a scan step ----------------------------------
+
+@pytest.mark.parametrize('body', ['uncoupled', 'coupled_other_state'])
+def test_scan_input_named_like_the_state_proxy_is_rejected(body):
+    # The step reads state H as H_state, so a user tensor H_state would be fed the state:
+    # relu(h + H_state) would compute relu(h + h).
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    with pytest.raises(ValueError, match=r"Tensor 'H_state' .*state of scan 'H'"):
+        if body == 'uncoupled':
+            tl.H[i, l + 1] = relu(tl.H[i, l] + tl.H_state[i, l])
+        else:
+            tl.K[i, 0] = tl.Y[i]
+            tl.H[i, l + 1] = tl.H[i, l] * tl.K[i, l]
+            tl.K[i, l + 1] = tl.K[i, l] + tl.H_state[i, l]
+        tl.to_morphism()
+
+
+def test_scan_input_named_near_the_state_proxy_is_a_step_input():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.H_state2[i, l])
+    x0, g = _arange(3), _arange(3, 2).flip(0) - 3.0
+    torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: torch.relu(h + g[:, s])))
