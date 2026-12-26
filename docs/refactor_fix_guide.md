@@ -44,9 +44,16 @@ numbers below are a locator; they drift, so find things by symbol.
 | LN-6 | **Done** | `2e7b884c7` | `wirePlan`, `WirePlanStep`, `readByLater` deleted (D6 default: delete); `interp`, named in their comment, does not exist. `RealizeTest` keeps its `realizeDom`/`codObj`/`routing` guards. |
 | LN-2 | **Done: divergence measured and pinned** | `ea408ce2b` | `gcLinHist` with `Kn[0,0] = +inf`: plan `Y[.,1] = [0.5, 1]` (finite), reference NaN at exactly `Y[.,1]`. Pinned both ways in `NonlinCompileTest` next to the finite neighbour; the exception is written in the "Iverson causality" bullet of `Eval/Plan/AGENTS.md`. No executor changed. |
 | (batch gates) | Two live manifests re-anchored | `87cf3d2f7` | Q9 (`checkAssignCore`'s dropped argument) and L2-19 (a ScatterCheckTest guard moved 77 to 82); both mutants rerun and killed, pins refreshed. Full `lake build`, lean drivers, sort-fence, build-coverage, hygiene (no new hits), sorry ledger, audit coverage: green. Golden: EMPTY DIFF (3907 hashes). `laws-mutants.py`: all 11 killed. |
-| LN-7, PY-6, PY-7, PY-8 | Not started | | PY-6/PY-7b/LN-7 need a plan; PY-7b needs decision D2. |
+| PY-7a | **Done** | `e66335d63` | Premise measured on both entry points (TL and `TensorProgram.to_morphism`): the 3x3 case returned the diagonal `[0,4,8]`, the 3x2 case failed inside einops. One helper, `_check_intermediate_axes`, called from both merge sites, raises `ValueError` when two distinct axis UIDs would merge and the prior axis appears in the same equation. Pins plus fresh-axes and same-axes controls; removing the program-side call fails both program pins. |
+| PY-8 (scatter fill) | **Done** (D5 default: reject) | `637b6bcbb`, docs `d8c42cddf` | `TensorProxy.scatter` raises on non-zero `fill` with `reduce='sum'` (single owner of the option validation). Zero-fill sum still gives `[1,2,1]`; non-reducing custom fill unchanged. DSL guide and `papers/index_arithmetic.md` state the restriction. |
+| PY-8 (ACSet type default) | **Done** | `7a5e43c22` | `_dt_fields` maps `None`/`Reals` to REALS and raises `TypeError` for any other unknown datatype. No fixture change. |
+| PY-8 (diagram exit code) | **Parked: premise false** | | `minimum_working_example_tl_static.py` already exits 1 (four comparison failures, then `AttributeError: 'TensorProxy' object has no attribute 'selection'`), so the exit-code edit changes nothing. Nothing outside the docs references the script. Restoring parity or deleting the script is separate work (about 1-2 dispatches). |
+| PY-8 (display fall-through) | Parked, not started | | `display_category` has no default arm (`display/AGENTS.md`): an unmatched variant such as a bare `Scatter` returns `None` and fails later with an `AttributeError`. Action: a final arm that raises `NotImplementedError` naming the variant (about 1 Direct dispatch); rendering `Scatter` is a separate design choice. Do it before complex-datatype or generalized-domain work adds variants. |
+| LN-7, PY-6 | Not started | | Both need a plan. |
+| PY-7b | Not started | | Needs decision D2; default is PY-7a only. |
+| PY-8 (rest) | Not started | | WebSocket sender and threaded `dom/cod` stay conditional on a caller that needs them. |
 
-All of the above are on local `main`, which is ahead of `origin/main`; nothing from PY-1 onward has been pushed.
+Everything through the Lean boundary batch was pushed (`origin/main` = `91cfcac04`). PY-7a and the PY-8 items above are on local `main` only.
 
 ---
 
