@@ -20,6 +20,13 @@ That separation is required because the current axis size story is symbolic (`Nu
 `SizeExpr`) during compilation, while the affine solver learns concrete extents only when
 runtime input tensor shapes are available.
 
+> **Dated record (status as of 2026-07-03).** This plan concerns routing and the graded action
+> (`Instances/StBr`), and "Track A complete" below means that routing-layer work only. It does **not**
+> mean prepared-time legal-domain (nonrectangular) execution in the numerical plan; the current roadmap
+> for that is [`leanncd/docs/plan_ir_design.md`](../leanncd/docs/plan_ir_design.md). Complex datatypes are
+> a separate boundary: the Lean source refuses them deliberately (`DSL/Ast.lean`), and nothing here
+> adds them. Read the rest of this file as the research record it is, not as a roadmap.
+>
 > **Prerequisite / sequencing — UPDATED 2026-07-03: prerequisite MET.** The multi-output `BrBase`
 > + `compile_wellFormed` effort (`docs/superpowers/plans/2026-06-26-multioutput-impl-plan.md`) is
 > **complete**, and the follow-on §8.2 acset agreement work

@@ -55,15 +55,19 @@ compare, and embed them at elaboration time.
                                     `Except EvalFailure EvalReport`); `Eval/Plan/*` adds a checked,
                                     positional plan IR with its own source compiler and Dense
                                     interpreter (Wave C)
-  Acset/*                          the §8 CSV path: `SBrInstance` (a byte-for-byte mirror of
-                                   Python `acset/instances.py`) + its codec
+  Acset/*                          the §8 CSV text path: the `SBrInstance` schema (mirrors Python
+                                   `acset/instances.py`) and CSV read/write (`Csv`, `Io`). The
+                                   `ThreadedComposed` ↔ `SBrInstance` codec is `Bridge/AcsetCodec`
 
 ## The bridge — where the two tracks meet
 
   Bridge/Realize                   `realize : ThreadedComposed → BrMorph` (presentation →
                                    math tower) plus the sorry-free per-piece realizers
-  Bridge/SBr, Bridge/Agreement     `realizeSBr`, `fromThreadedComposed`, and the §8 claim that
-                                   the DSL route and the CSV route agree
+  Bridge/SBr, Bridge/Agreement     `realizeSBr`, `fromThreadedComposed`, and the in-memory agreement
+                                   `realize tc = realizeSBr (fromThreadedComposed tc)` (needs
+                                   `WellFormed` and `WellShaped`; it replays the same realization
+                                   after an encode/decode, so it says nothing about CSV text,
+                                   Python, or execution)
 
 ## Three parallel type families — why they are NOT redundant
 
@@ -88,20 +92,25 @@ The same conceptual object has three representations, one per concern. They shar
   tlprog!{ … }                              -- surface syntax (§12.1)
     ── parse (DSL/Elab) ──▶  TLProgram      -- typed AST
     ── compile (Compile.lean) ▶  ThreadedComposed   -- the routed presentation DAG (the artifact)
-         ├─ realize ─────────────▶ BrMorph        -- math tower; §8 agreement   [body deferred]
-         ├─ fromThreadedComposed ─▶ SBrInstance ─▶ CSV   -- Python interop       [extraction deferred]
+         ├─ realize ─────────────▶ BrMorph        -- math tower; total under `WellFormed`, no `sorry`
+         ├─ fromThreadedComposed ─▶ SBrInstance   -- in-memory synthetic encoding (not Python's `OpTag`)
+         │                            └─ writeSBr ─▶ CSV text   -- Acset/Io; no Python fidelity theorem
          └─ TLProgram.eval ──────▶ EvalReport / EvalFailure  -- Float outcome + warnings
   NB: the evaluator consumes the PRE-route `ScheduledProgram` (`compileToScheduled`), which keeps
   full scan bodies; the routed `ThreadedComposed` collapses scans and is lossy to evaluate.
 
 ## What is proved vs. deferred
 
-Track 2 (DSL / Pipeline / Eval / Acset) is fully `sorry`-free: you can compile and run real
-programs and round-trip CSV against Python today. Track 1 carries DELIBERATE, staged `sorry`s —
-the §2–§10 coherences, the `brCancelPoint` free-strict-SMC normal-form milestone, the
-`Instances/StBr` §10.1 fields, and the `Bridge` realize/agreement bodies. The categorical meaning
-of a runnable artifact is therefore the principal open seam. `SORRY_INVENTORY.md` is the
-authoritative, milestone-by-milestone record of exactly what is proved.
+Track 2 (DSL / Pipeline / Eval) and the Bridge and Acset modules are `sorry`-free: you can compile
+and run real programs, and the checked compiler re-verifies its own output. That is not a claim
+that the compiler's plans are tied to the semantics specification, nor that CSV written by Lean
+and read by Python (or the reverse) round-trips: the Bridge agreement is an in-memory codec
+round trip, and the CSV text round trip is spot-checked by `#guard`s, not proved.
+Track 1 carries DELIBERATE, staged `sorry`s — the §2–§10 coherences, the `brCancelPoint`
+free-strict-SMC normal-form milestone, and the `Instances/StBr` §10.1 fields. The categorical
+meaning of a runnable artifact is therefore the principal open seam. `scripts/sorry.ledger`
+(checked by `check-sorry-ledger.py`) and `SORRY_INVENTORY.md` are the authoritative record of
+exactly what is proved; prefer them to any narrative in this file.
 -/
 import LeanNCD.Base.Numeric
 import LeanNCD.Exec.Uid

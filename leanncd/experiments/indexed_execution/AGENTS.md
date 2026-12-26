@@ -4,7 +4,12 @@ Nondefault research target `IndexedExecutionExperiment` (`lakefile.toml`): ~139 
 semantics experiments (witness spans, operational categories, ranked execution, affine-scan histories) built on
 `LeanNCD.Semantics`.
 
-**Status (as of the 2026-12-14 architecture review, `097db840`; see `../../docs/lean_architecture_assessment.md` §8 D7).**
+**Current:** the full gate builds this library (`scripts/full-build.sh` lists it among its explicit targets, and
+`check-build-coverage.py` counts it as a gated library), so a green gate means it compiles at that `main`; the
+"unverified" note below is superseded. It is still nondefault, and still no theorem relates it to the compiled
+pipeline's floating-point execution (its checked affine-scan interpretation is exact-rational, for a restricted profile).
+
+**Historical status (as of the 2026-12-14 architecture review, `097db840`; see `../../docs/lean_architecture_assessment.md` §8 D7). Dated: read it for the reasoning, not as the present state.**
 - Last changed 2026-11-14. Nothing in `LeanNCD/` or `test/` imports it; it is built only by
   `lake build IndexedExecutionExperiment` (not by the default targets `LeanNCD` and `Tests`).
 - It is **not** independent of production: `IndexedAffineScanProfile` imports `LeanNCD.Eval.Plan.Scan` and
