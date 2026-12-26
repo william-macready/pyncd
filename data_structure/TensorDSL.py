@@ -1086,7 +1086,7 @@ class TL:
             b_value: RHSExpression | SumExpr = (
                 bias_terms[0] if len(bias_terms) == 1 else SumExpr(bias_terms)
             )
-            b_morph = self._build_step_morph(None, step_out, b_value, step_ctx)
+            b_morph = self._build_step_morph(state_name_dn, step_out, b_value, step_ctx)
             b_positions = tuple(range(len(non_state_keys)))
             return ScanAffine(
                 A_morphism=None, b_morphism=b_morph,
@@ -1149,7 +1149,7 @@ class TL:
             b_value_expr: RHSExpression | SumExpr = (
                 stripped_bias[0] if len(stripped_bias) == 1 else SumExpr(stripped_bias)
             )
-            b_morph = self._build_step_morph(None, step_out, b_value_expr, step_ctx)
+            b_morph = self._build_step_morph(state_name_dn, step_out, b_value_expr, step_ctx)
 
         return ScanAffine(
             A_morphism=A_morph, b_morphism=b_morph,
@@ -1297,14 +1297,15 @@ class TL:
         step_state_deps: list[tuple[int, ...]] = []
 
         for name_str, entry in zip(names, entries):
+            lhs_name = fd.DynamicName(name_str)
             step_out, recur_value = entry['recur']
             base_out, base_value, _ = entry['base']
 
             stripped = self._strip_iter_axis_from_value(
                 recur_value, l, state_proxies
             )
-            step_morphs.append(self._build_step_morph(None, step_out, stripped, step_ctx))
-            base_morphs.append(self._build_step_morph(None, base_out, base_value, self._ctx))
+            step_morphs.append(self._build_step_morph(lhs_name, step_out, stripped, step_ctx))
+            base_morphs.append(self._build_step_morph(lhs_name, base_out, base_value, self._ctx))
             step_outs.append(step_out)
 
             # Track which states this morphism depends on, in morphism-domain order.
@@ -1456,7 +1457,7 @@ class TL:
                 step_value = self._strip_iter_axis_from_value(
                     recur_value, l, {state_name_dn: state_proxy_dn}
                 )
-                step_morph = self._build_step_morph(None, step_out, step_value, step_ctx)
+                step_morph = self._build_step_morph(lhs_name, step_out, step_value, step_ctx)
                 affine = self._recognize_affine(recur_value, name_str, step_out, l)
                 # Collect external input names for the live-pool routing table.
                 # Exclude both the original state name and its proxy (both are
@@ -1489,7 +1490,7 @@ class TL:
                 _step_x_l_positions = tuple(
                     _l_pos_in_recur(nm_) for nm_ in _step_external)
 
-            base_morph = self._build_step_morph(None, base_out, base_value, self._ctx)
+            base_morph = self._build_step_morph(lhs_name, base_out, base_value, self._ctx)
 
             # Block is the correct morphism for pure-state recurrences (no per-step
             # external inputs), but requires base-case routing equivalent to Scan.
