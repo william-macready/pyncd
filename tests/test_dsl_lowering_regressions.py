@@ -7,6 +7,8 @@ import pytest
 import torch
 
 from data_structure.TensorDSL import TL, axes, norm_axis, real_axis, relu, normalize, softmax
+from data_structure.Numeric import Integer
+from data_structure.TensorExpr import IversonConst
 from data_structure.TensorLogic import TensorProgram
 from torch_compile.torch_compile import ConstructedModule
 
@@ -19,6 +21,47 @@ def _run(tl: TL | TensorProgram, *inputs: torch.Tensor) -> torch.Tensor:
 
 def _module(tl: TL) -> ConstructedModule:
     return ConstructedModule.construct(tl.to_morphism())
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('mark_last', [False, True], ids=['one_mark', 'two_marks'])
+def test_normalization_rejects_non_trailing_norm_axis(op, mark_last):
+    x = norm_axis('x', 2)
+    j = norm_axis('j', 3) if mark_last else real_axis('j', 3)
+    tl = TL()
+    with pytest.raises(ValueError, match=r'Y.*x.*trailing'):
+        tl.Y[x, j] = op(tl.X[x, j])
+        _run(tl.to_program(), torch.ones(2, 3))
+
+
+@pytest.mark.parametrize('body', ['sum', 'linear', 'scan sum'])
+def test_non_trailing_norm_axis_is_rejected_outside_equation_path(body):
+    x, j = norm_axis('x', 2), real_axis('j', 3)
+    tl = TL()
+    with pytest.raises(ValueError, match=r'Y.*x.*trailing'):
+        if body == 'scan sum':
+            l = real_axis('l', 2)
+            tl.Y[x, j, 0] = tl.X[x, j]
+            tl.Y[x, j, l + 1] = softmax(tl.Y[x, j, l] + tl.Delta[x, j, l])
+            _module(tl)
+        elif body == 'linear':
+            k = real_axis('k', 4)
+            tl.W.linear(j, k)
+            tl.Y[x, j] = softmax(tl.W[j, k] * tl.X[x, k])
+            _module(tl)
+        else:
+            tl.Y[x, j] = softmax(tl.A[x, j] + tl.B[x, j])
+            _module(tl)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('axis', [real_axis, norm_axis], ids=['unmarked', 'trailing_mark'])
+def test_normalization_over_trailing_axis_is_unchanged(op, axis):
+    j, x = real_axis('j', 3), axis('x', 2)
+    tl = TL()
+    tl.Y[j, x] = op(tl.X[j, x])
+    a = torch.ones(3, 2)
+    torch.testing.assert_close(_run(tl.to_program(), a), torch.full_like(a, 0.5))
 
 
 # --- the norm-axis shift rule belongs to softmax only ---------------------------------
@@ -139,6 +182,31 @@ def test_scan_relu_over_a_product_is_unchanged():
     assert torch.allclose(_run(tl, x, w), _scan_loop(x, lambda h, s: torch.relu(w[:, s] * h)))
 
 
+_ZERO = IversonConst(Integer(0))
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('cause', ['no concrete size', 'Unknown Iverson node type'])
+def test_unmaterializable_where_is_rejected(op, cause):
+    unsized = cause == 'no concrete size'
+    x = real_axis('x') if unsized else real_axis('x', 2)
+    # A bare int is an unsupported Iverson node even when its axis has a size.
+    predicate = (x > _ZERO) if unsized else (x > 0)
+    tl = TL()
+    tl.Y[x] = op(tl.X[x], where=predicate)
+    with pytest.raises(ValueError, match=rf'{op.__name__}.*x.*{cause}') as error:
+        _run(tl, torch.ones(2))
+    assert isinstance(error.value.__cause__, ValueError)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+def test_sized_where_is_applied(op):
+    x = real_axis('x', 2)
+    tl = TL()
+    tl.Y[x] = op(tl.X[x], where=(x > _ZERO))
+    torch.testing.assert_close(_run(tl, torch.ones(2)), torch.tensor([0.0, 1.0]))
+
+
 # --- addition is n-ary ----------------------------------------------------------------
 
 def test_three_term_sum_adds_every_operand():
@@ -172,6 +240,27 @@ def test_in_range_affine_reads_are_unchanged():
     tl = TL()
     tl.Y[i] = tl.X[i + 1]
     assert _run(tl, torch.tensor([10.0, 20.0, 30.0, 40.0])).tolist() == [20.0, 30.0, 40.0]
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('extent', [2, 3], ids=['equal_extent', 'different_extent'])
+def test_where_rejects_contracted_axis_even_with_same_name(op, extent):
+    q, x, k = real_axis('q', 2), real_axis('x', 2), real_axis('x', extent)
+    tl = TL()
+    with pytest.raises(ValueError, match=r'x.*LHS.*Y'):
+        tl.Y[q, x] = op(tl.Q[q, k] * tl.K[x, k], where=(k > _ZERO))
+        _run(tl, torch.ones(2, extent), torch.ones(2, extent))
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+def test_causal_where_on_contraction_retains_lhs_shape_and_values(op):
+    q, x, k = real_axis('q', 2), real_axis('x', 2), real_axis('k', 3)
+    tl = TL()
+    tl.Y[q, x] = op(tl.Q[q, k] * tl.K[x, k], where=(x <= q))
+    torch.testing.assert_close(
+        _run(tl, torch.ones(2, 3), torch.ones(2, 3)),
+        torch.tensor([[1.0, 0.0], [0.5, 0.5]]),
+    )
 
 
 # --- stored-tensor reads preserve distinct equation axes ------------------------------
@@ -216,6 +305,44 @@ def test_permuted_stored_read_with_fresh_axes(stored_tensor_path, width):
 def test_stored_read_with_same_axes_in_same_order(stored_tensor_path):
     x = torch.arange(9, dtype=torch.float32).reshape(3, 3)
     torch.testing.assert_close(stored_tensor_path(x, permuted=False), x.sum(dim=1))
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('body', ['sum', 'linear', 'scan sum'])
+@pytest.mark.parametrize('masked', [True, False], ids=['masked', 'unmasked'])
+def test_where_on_body_without_mask_support(op, body, masked):
+    j, x = real_axis('j', 2), real_axis('x', 2)
+    where = (x > _ZERO) if masked else None
+
+    def lower():
+        tl = TL()
+        if body == 'scan sum':
+            l = real_axis('l', 2)
+            tl.H[x, 0] = tl.X[x]
+            tl.H[x, l + 1] = op(tl.H[x, l] + tl.Delta[x, l], where=where)
+            return _run(tl, torch.ones(2), torch.ones(2, 2))
+        if body == 'linear':
+            tl.W.linear(x, j)
+            tl.Y[x] = op(tl.W[x, j] * tl.X[j], where=where)
+            mod = _module(tl)
+            with torch.no_grad():
+                for parameter in mod.parameters():
+                    parameter.fill_(1.0)
+            return mod(torch.ones(2))[0]
+        tl.Y[j, x] = op(tl.A[j, x] + tl.B[j, x], where=where)
+        return _run(tl, torch.ones(2, 2), torch.ones(2, 2))
+
+    if masked:
+        with pytest.raises(NotImplementedError, match=r'where.*(sum|linear) body'):
+            lower()
+    else:
+        out = lower()
+        expected = {
+            'sum': torch.full((2, 2), 0.5),
+            'linear': torch.full((2,), 0.5),
+            'scan sum': torch.tensor([[1.0, 0.5, 0.5]] * 2),
+        }
+        torch.testing.assert_close(out, expected[body])
 
 
 # --- scatter fill is not a contribution to occupied cells ----------------------------

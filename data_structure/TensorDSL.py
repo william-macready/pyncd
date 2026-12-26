@@ -9,7 +9,9 @@ import data_structure.ProductCategory as pc
 import data_structure.Numeric as nm
 import data_structure.StrideCategory as sc
 import data_structure.Operators as ops
-from data_structure.TensorLogic import TensorEquation, TensorProgram, _check_intermediate_axes
+from data_structure.TensorLogic import (
+    TensorEquation, TensorProgram, _check_intermediate_axes, _check_normalization_axis,
+)
 from data_structure.TensorExpr import (
     TensorRef, IversonBinOp, IversonUnaryOp,
     IversonExpr,
@@ -263,6 +265,13 @@ def _external_names_from_value(value, exclude):
                 seen.add(f.name)
                 result.append(f.name)
     return tuple(result)
+
+
+def _reject_where_on_body(op: bc.Operator | None, body: str) -> None:
+    if isinstance(op, (ops.SoftMax, ops.Normalize)) and op.where_predicate:
+        raise NotImplementedError(
+            f'{type(op).__name__}: where is not supported on a {body} body yet'
+        )
 
 
 def _drop_norm_invariant_terms(value, norm_uid):
@@ -519,6 +528,7 @@ class TL:
             ),),
         )
         if operator is not None and not isinstance(operator, ops.Identity):
+            _reject_where_on_body(operator, 'linear')
             if isinstance(operator, ops.SoftMax):
                 morph = morph @ ops.SoftMax.template()
             elif isinstance(operator, ops.Normalize):
@@ -574,6 +584,7 @@ class TL:
     @staticmethod
     def _apply_sum_nonlinearity(result, op):
         """Compose the SumExpr's nonlinearity (relu/softmax/normalize) after the addition."""
+        _reject_where_on_body(op, 'sum')
         if op is None or isinstance(op, ops.Identity):
             return result
         if isinstance(op, ops.SoftMax):
@@ -770,6 +781,8 @@ class TL:
         if any(isinstance(ix, (IversonBinOp, IversonUnaryOp)) for ix in lhs_indices):
             self._register_scatter(lhs_name, lhs_indices, value)
             return
+
+        _check_normalization_axis(lhs_name, lhs_indices, value.operator)
 
         # Propagate concrete sizes from declaration to LHS axes.
         name_str = lhs_name.body if lhs_name and isinstance(lhs_name.body, str) else None
@@ -1386,6 +1399,13 @@ class TL:
         self._iter_finalized = True
 
         self._reclassify_offset_scatters()
+
+        # A scan normalizes its per-step outputs, not the stacked history.
+        for name_str, entry in self._pending_iter.items():
+            for key in ('base', 'recur'):
+                if key in entry:
+                    indices, value, *_ = entry[key]
+                    _check_normalization_axis(fd.DynamicName(name_str), indices, value.operator)
 
         # Group tensors by iteration axis uid; coupled groups processed separately.
         axis_uid_to_names: dict[int, list[str]] = {}

@@ -31,7 +31,7 @@ Does not own: category theory (consumes `data_structure/`, never defines it) or 
 |---|---|---|
 | `ConstructedModule.construct(target, dim=None)` | the only public compile entry point | changing match arms breaks compilation of whole morphism families |
 | `ConstructedModule.add_function(func_type, func, dim, semantic)` | registers plain-torch-function operators at module load | new elementwise ops go through here, not a new class |
-| `materialise_iverson(factor)` | `ConstructedTensorEquation`, masked softmax/normalize | raises `ValueError` on unsized axes — callers catch and fall back to caller-supplied tensors |
+| `materialise_iverson(factor)` | `ConstructedTensorEquation`, masked softmax/normalize | raises `ValueError` on unsized axes or unsupported Iverson nodes |
 
 ### Core Types
 - `ConstructedModule[M]` (ABC) — base for all compiled modules; owns the two class-level dispatch registries.
@@ -57,13 +57,14 @@ Does not own: category theory (consumes `data_structure/`, never defines it) or 
 - `ConstructedModule.construct` requires an exact structural match; unhandled morphisms fall through to `raise NotImplementedError()` — new categorical constructors must be added to the `match` before they compile.
 - `ConstructedTensorEquation` requires the equation's nonlinearity to be `None`/`Identity` — any other nonlinearity raises, and must be compiled as a separate `Broadcasted` step (not fused into the einsum).
 - `ConstructedScan` requires `target.N` to be a concrete `nm.Integer` — symbolic iteration counts raise `ValueError` at construct time.
+- Masked softmax and normalize require materializable `where` predicates. Construction raises `ValueError` with the operator, predicate and original cause if materialization fails.
 - `forward()` argument ordering is load-bearing: caller inputs first, then auto-materialised Iverson/mask buffers (`_caller_positions` tracks the split).
 
 ## Patterns
 - **Compile pipeline**: `construct()` recurses structurally (`Composed`→`nn.Sequential`, `ProductOfMorphisms`→`nn.ModuleList`, `ThreadedComposed`→keeps a growing `live` list, routing later steps to reuse any earlier output by index). A `Broadcasted` leaf dispatches to `operation_registry` (dedicated class) or `functions_registry` (`Lambda` + `broadcast_func`).
 - **`broadcast_func` branch order** (fastest→slowest): explicit `dim=` call → "implicit lower" fast path → semantic reshape (pure product shapes, no swaps) → `torch.vmap` composition (most general, slowest).
 - **`ConstructedScan`** always builds a correctness-preserving sequential loop (`_run_loop`, wrapped in `torch._dynamo.disable`), and additionally an O(log N) `associative_scan` path when the step is provably affine in the state.
-- **Iverson predicates are pre-evaluated once at construct time** into `{0,1}` buffers (`register_buffer`) — only works when every axis has a concrete size; otherwise the predicate must arrive as a caller-supplied runtime tensor.
+- **Iverson predicates are pre-evaluated once at construct time** into `{0,1}` buffers (`register_buffer`) when materializable. Ordinary RHS Iverson factors with unsized axes are caller-supplied runtime inputs; this fallback does not apply to `where`.
 
 ## Pitfalls
 - **`.normalize()` is NOT LayerNorm** (fix `9be5020`): `ConstructedNorm.forward` is `x / x.sum(dim, keepdim=True).clamp(min=1e-8)` — sum-normalization, no mean-subtraction, no learned affine. Porting a model description that expects `LayerNorm` semantics silently produces valid-but-wrong numbers.

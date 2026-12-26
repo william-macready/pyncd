@@ -8,10 +8,26 @@ import data_structure.ProductCategory as pc
 import data_structure.StrideCategory as sc
 import data_structure.Numeric as nm
 import data_structure.Operators as ops
+from data_structure.AxisAnnotations import NormAxis
 from data_structure.TensorExpr import (
     TensorRef, IversonBinOp, IversonUnaryOp,
     _axis_label, _factor_axes, _iverson_axes, _serialize_iverson,
 )
+
+
+def _check_normalization_axis(
+    lhs_name: fd.DynamicName | None,
+    lhs_indices: tuple[sc.RawAxis, ...],
+    operator: bc.Operator | None,
+) -> None:
+    if isinstance(operator, (ops.SoftMax, ops.Normalize)):
+        for ax in lhs_indices[:-1]:
+            if isinstance(ax, NormAxis):
+                name = lhs_name.to_bodies() if lhs_name is not None else '<unnamed>'
+                raise ValueError(
+                    f"equation {name}: normalization axis {_axis_label(ax)!r} "
+                    "is not the trailing LHS axis; normalization runs over the trailing axis"
+                )
 
 
 def _iverson_is_materializable(factor: IversonBinOp | IversonUnaryOp) -> bool:
@@ -190,6 +206,8 @@ def _iverson_diagonal(
 def _compute_mask_alignment(
     iverson_factor,   # IversonBinOp | IversonUnaryOp
     lhs_indices: tuple,   # tuple of sc.RawAxis
+    *,
+    lhs_name: fd.DynamicName | None = None,
 ) -> tuple:
     """Compute axis permutation and broadcast count to align a materialised
     Iverson mask with the score tensor produced by an einsum.
@@ -210,9 +228,14 @@ def _compute_mask_alignment(
 
     perm therefore indexes the collapsed (distinct-UID) axes, not raw leaves.
     Axes that appear in lhs_indices but not in the Iverson contribute one
-    leading broadcast dimension each.
+    leading broadcast dimension each. Every predicate axis must occur on the LHS.
     """
     _diag_eqn, distinct_axes = _iverson_diagonal(iverson_factor)
+    lhs_uids = {ax.uid for ax in lhs_indices}
+    for ax in distinct_axes:
+        if ax.uid not in lhs_uids:
+            name = lhs_name.to_bodies() if lhs_name is not None else '<unnamed>'
+            raise ValueError(f"where axis {_axis_label(ax)!r} is not an LHS axis of equation {name}")
     uid_to_iverson_pos = {ax.uid: i for i, ax in enumerate(distinct_axes)}
 
     in_iverson = []   # (iverson_pos, lhs_pos)
@@ -240,6 +263,7 @@ def _split_nonlinearity(
     handles autoalignment so axis UIDs are unified across the boundary.
     """
     op = eq.operator
+    _check_normalization_axis(eq.lhs_name, eq.lhs_indices, op)
     if op is None or isinstance(op, ops.Identity):
         return eq.bc_signature(datatype=datatype, array_datatypes=array_datatypes)
     # Strip the nonlinearity before building the einsum so ConstructedTensorEquation
@@ -266,7 +290,7 @@ def _split_nonlinearity(
                 datatype=datatype, array_datatypes=array_datatypes
             )
             alignments = tuple(
-                _compute_mask_alignment(factor, eq.lhs_indices)
+                _compute_mask_alignment(factor, eq.lhs_indices, lhs_name=eq.lhs_name)
                 for factor in op.where_predicate
             )
             return score_br @ ops.MaskedSoftMax.template(
@@ -287,7 +311,7 @@ def _split_nonlinearity(
                 datatype=datatype, array_datatypes=array_datatypes
             )
             alignments = tuple(
-                _compute_mask_alignment(factor, eq.lhs_indices)
+                _compute_mask_alignment(factor, eq.lhs_indices, lhs_name=eq.lhs_name)
                 for factor in op.where_predicate
             )
             return score_br @ ops.MaskedNormalize.template(
