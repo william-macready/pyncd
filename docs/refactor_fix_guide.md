@@ -37,7 +37,9 @@ numbers below are a locator; they drift, so find things by symbol.
 | PY-4 | **Done** | `8ebdeedae` | n-ary `AdditionOp` handler. |
 | PY-5 | **Done** | `8ebdeedae` | Checked in `ConstructedReindex.__init__` (covers undeclared inputs); the build-time `_check_gather_bounds` is unchanged. |
 | LN-1 | **Done** (core + second pass, except README matrix) | `9c92149b9` | `LeanNCD.lean` overview, Bridge guide, Naperian record and indexed-experiment status marked dated, 7 JAX README links repaired. **Not done:** the support/verification matrix and quickstart for the root README, Lean entry guide and JAX README (needs judgement about what to claim). No Lean build was run for the `LeanNCD.lean` comment edit (no built `.lake` in the worktree); hygiene, build-coverage and live-manifest checks pass unchanged. |
-| LN-2 ... LN-7, PY-6, PY-7, PY-8 | Not started | | PY-6/PY-7b/LN-7 need a plan; PY-7b needs decision D2. |
+| PY-3b | Follow-up, not started | | Repeated state reads wired through the scan (see PY-3b). Slice; only if a real model needs it. |
+| LN-2 ... LN-6 | In progress (see below) | | Lean boundary batch. |
+| LN-7, PY-6, PY-7, PY-8 | Not started | | PY-6/PY-7b/LN-7 need a plan; PY-7b needs decision D2. |
 
 All of the above are on local `main`, which is ahead of `origin/main`; nothing from PY-1 onward has been pushed.
 
@@ -229,6 +231,29 @@ worker in `torch_compile.py` (about line 804) cannot restore information the low
 - Controls: affine `H[i,l+1]=H[i,l]+Delta[i,l]` gives `[[1,-2,-1]]` (must still use the fast path; assert
   `_has_affine`); `relu(W[i,l]*H[i,l])` (existing test shape) unchanged;
   `test_scan_affine_fast_path_preserves_reference_recurrence` in `tests/test_torch_compile.py` stays green.
+
+#### PY-3b · Repeated state reads in a recurrence (follow-up feature; not started)
+
+PY-3 refuses `H*H`, `H + H` and `H*A + H*B` with `NotImplementedError` (`_strip_iter_axis_from_value`). Making them
+work means the scan step must receive the state once per *occurrence*, not once per state tensor:
+
+- **Where the contract lives.** `ConstructedScan` (`torch_compile.py`) calls the step with
+  `(*all_current_states, *own_sliced_step_xs)`: one argument per state tensor. A step with two reads of `H` is a
+  morphism with two `H` inputs, so the arity no longer matches.
+- **Two designs to choose between.**
+  1. *Duplicate at the boundary:* give `Scan` a per-state occurrence count and have `ConstructedScan` repeat the state
+     argument that many times (and the affine-scan path needs the same treatment or must stay on the sequential path).
+  2. *Duplicate inside the step:* wrap the step in a `pc.Rearrangement` whose `mapping` repeats the state index
+     (`Rearrangement.apply` is `tuple(target[i] for i in mapping)`, so repeats are legal), keeping `ConstructedScan`
+     unchanged. The cost is getting the typed domain objects right so composition type-checks.
+- **Blast radius to check.** `Scan` (`data_structure/`), `ConstructedScan` and the associative-scan fast path
+  (`torch_compile/`), ACSet export of scans (`acset/`), display, and `data_structure/AGENTS.md` (the "state may be read
+  at most once" pitfall added by PY-3 must be removed or narrowed).
+- **Tests.** Replace the two refusal tests in `tests/test_dsl_lowering_regressions.py` with value assertions against a
+  plain torch loop: `H*H` with `X=[2]` gives `[[2,4,16]]`; `H + H` gives `[[2,4,8]]`; `H*A + H*B` against a loop;
+  keep `relu(H + Delta)` and the affine fast-path control. Add a coupled-scan case with a repeated read.
+- **Weight and trigger.** Slice (needs a plan). Do it only if a real model needs a squared or self-additive state;
+  until then the loud refusal is the contract.
 
 ### PY-4 · Three-term addition
 
