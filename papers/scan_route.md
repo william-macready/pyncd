@@ -1203,6 +1203,7 @@ class Scan(fd.Term):
     affine: ScanAffine | None = None
     n_states: int = 1
     step_state_deps: tuple[tuple[int, ...], ...] = ()
+    # [Superseded: scan step arguments are recorded per step module in Scan.step_args and Scan.step_x_l_positions; see data_structure/AGENTS.md.]
     step_x_l_positions: tuple[int, ...] = ()
 ```
 

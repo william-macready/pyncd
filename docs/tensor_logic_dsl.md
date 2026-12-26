@@ -413,8 +413,9 @@ assert H.shape == (3, 5)                          # (*state, N+1): base + N step
 assert torch.allclose(H[0], torch.tensor([1., 2., 3., 4., 5.]))
 ```
 
-**Calling convention.** Base-case inputs come first, then the step body's inputs. A
-per-step input carries the step count `N` on the axis where the body reads `l`
+**Calling convention.** Base-case inputs come first, one per distinct tensor in
+first-read order, then the step body's inputs. A per-step input carries the step
+count `N` on the axis where the body reads `l`
 (`Delta[i, l]` → last, `Delta[l, i]` → first). An input the body reads without `l`
 (a weight `W[i, j]`) is loop-invariant: it is passed once and every step reads it
 whole. The output has shape `(*state, N+1)` — the base value plus one slice per step.
@@ -441,6 +442,7 @@ G_out, H_out = m(torch.tensor([1., 1., 1.]),   # Y  (G's base)
 
 Coupled scans return a **tuple** of states, each `(*state_k, N+1)`, in name-sorted
 order; base and per-step inputs are likewise grouped per state in that order.
+Within each state's base, pass each distinct tensor once in first-read order.
 
 ### Pre-built step morphism
 

@@ -1004,7 +1004,7 @@ class TL:
         lhs_indices: tuple[sc.RawAxis, ...],
         value: RHSExpression | SumExpr,
         ctx: fd.Context,
-    ) -> object:
+    ) -> bc.Broadcasted | pc.Composed:
         from data_structure.TensorLogic import TensorEquation, _split_nonlinearity
         if isinstance(value, RHSExpression):
             morph, _ = self._build_rhs_morphism_with_ctx(lhs_name, lhs_indices, value, ctx)
@@ -1016,6 +1016,39 @@ class TL:
         if isinstance(morph, bc.Broadcasted) and isinstance(morph.operator, TensorEquation):
             return _split_nonlinearity(morph.operator, array_datatypes=self._array_datatypes())
         return morph
+
+    def _build_scan_base(
+        self,
+        lhs_name: fd.DynamicName,
+        base_out: tuple[sc.RawAxis, ...],
+        base_value: RHSExpression | SumExpr,
+    ) -> tuple[bc.Broadcasted | pc.Composed | pc.ThreadedComposed, tuple[fd.DynamicName, ...]]:
+        base = self._build_step_morph(lhs_name, base_out, base_value, self._ctx)
+        slots = _slot_names(base_value, self._linear_names())
+        pool = tuple(dict.fromkeys(slots))
+        if len(pool) != len(slots):
+            return pc.ThreadedComposed(
+                content=(base,),
+                routing=(tuple(pool.index(name) for name in slots),),
+                n_external=len(pool),
+            ), pool
+        return base, pool
+
+    def _check_scan_proxy_names(
+        self,
+        value: RHSExpression | SumExpr,
+        state_proxies: dict[fd.DynamicName, fd.DynamicName],
+        equation: str,
+    ) -> None:
+        proxy_states = {proxy: state for state, proxy in state_proxies.items()}
+        terms = value.terms if isinstance(value, SumExpr) else [value]
+        for term in terms:
+            for f in term.factors:
+                if isinstance(f, IndexedTensor) and f.name in proxy_states:
+                    raise ValueError(
+                        f"Tensor '{f.name.body}' has the name reserved for the state of scan "
+                        f"'{proxy_states[f.name].body}' inside its {equation}; rename the tensor."
+                    )
 
     def _strip_iter_axis_from_value(
         self,
@@ -1061,15 +1094,7 @@ class TL:
                     "(e.g. H*H or H + H); the scan step receives each state once, "
                     "so this is not supported."
                 )
-        # A proxy name stands for its state inside the step, so a user tensor of that name
-        # would be read as the state.
-        proxy_states = {p: s for s, p in state_proxies.items()}
-        for f in all_factors:
-            if isinstance(f, IndexedTensor) and f.name in proxy_states:
-                raise ValueError(
-                    f"Tensor '{f.name.body}' has the name reserved for the state of scan "
-                    f"'{proxy_states[f.name].body}' inside its step; rename the tensor."
-                )
+        self._check_scan_proxy_names(value, state_proxies, 'step')
 
         def reorder(factors: list) -> list:
             by_name = {
@@ -1348,11 +1373,13 @@ class TL:
             step_out, recur_value = entry['recur']
             base_out, base_value, _ = entry['base']
 
+            self._check_scan_proxy_names(base_value, state_proxies, 'base')
             stripped = self._strip_iter_axis_from_value(
                 recur_value, l, state_proxies, name_str
             )
             step_morphs.append(self._build_step_morph(lhs_name, step_out, stripped, step_ctx))
-            base_morphs.append(self._build_step_morph(lhs_name, base_out, base_value, self._ctx))
+            base_morph, _ = self._build_scan_base(lhs_name, base_out, base_value)
+            base_morphs.append(base_morph)
             step_outs.append(step_out)
 
             # Each caller slot of the step morph is a state or the next of this
@@ -1472,6 +1499,9 @@ class TL:
 
             lhs_name = fd.DynamicName(name_str)
             base_out, base_value, base_literal = entry['base']
+            state_proxy_dn = fd.DynamicName(name_str + '_state')
+            state_proxies = {lhs_name: state_proxy_dn}
+            self._check_scan_proxy_names(base_value, state_proxies, 'base')
             # P3: rewrite affine gathers over non-iteration axes in the base body
             # into top-level Reindex/Slice entries feeding the scan (gate on l).
             base_value = self._extract_const_slices(base_value, iter_axis=l)
@@ -1483,6 +1513,7 @@ class TL:
                     "the iteration range starts at 0, so the base case must be l=0."
                 )
 
+            base_morph, base_inputs = self._build_scan_base(lhs_name, base_out, base_value)
             if 'recur_morphism' in entry:
                 # Pre-built step morphism supplied via TensorProxy.recur().
                 # Bypasses TL equation parsing; state shape is inferred from
@@ -1500,21 +1531,18 @@ class TL:
                 # P3: rewrite affine gathers over non-iteration axes in the step
                 # body into top-level Reindex/Slice entries feeding the scan.
                 recur_value = self._extract_const_slices(recur_value, iter_axis=l)
-                state_name_dn  = lhs_name
-                state_proxy_dn = fd.DynamicName(name_str + '_state')
                 step_ctx = self._ctx.without(l.uid)
                 step_value = self._strip_iter_axis_from_value(
-                    recur_value, l, {state_name_dn: state_proxy_dn}, name_str
+                    recur_value, l, state_proxies, name_str
                 )
                 step_morph = self._build_step_morph(lhs_name, step_out, step_value, step_ctx)
                 # Collect external input names for the live-pool routing table.
                 # Exclude the state name/proxy, and any .linear()-declared weight
                 # (now an internal Linear parameter, not a caller input).
                 _linear_names = self._linear_names()
-                _exclude = {state_proxy_dn, state_name_dn} | _linear_names
-                _base_external = _external_names_from_value(base_value, _exclude)
+                _exclude = {state_proxy_dn, lhs_name} | _linear_names
                 _step_external = _external_names_from_value(step_value, _exclude)
-                _input_names = _base_external + _step_external
+                _input_names = base_inputs + _step_external
                 affine = self._recognize_affine(
                     recur_value, name_str, step_out, l, _step_external)
 
@@ -1526,8 +1554,6 @@ class TL:
                 # the un-stripped recurrence); None marks a loop-invariant input.
                 _step_x_l_positions = (tuple(
                     _l_position(recur_value, nm_, l, name_str) for nm_ in _step_external),)
-
-            base_morph = self._build_step_morph(lhs_name, base_out, base_value, self._ctx)
 
             # Block is the correct morphism for pure-state recurrences (no per-step
             # external inputs), but requires base-case routing equivalent to Scan.

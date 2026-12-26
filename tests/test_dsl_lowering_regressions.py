@@ -3,10 +3,12 @@ is checked against a value computed by hand or by a plain torch loop, so a lower
 silently changes the program (rather than failing) is caught."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import torch
 
-from data_structure.TensorDSL import TL, axes, norm_axis, real_axis, relu, normalize, softmax
+from data_structure.TensorDSL import Scan, TL, axes, norm_axis, real_axis, relu, normalize, softmax
 from data_structure.Numeric import Integer
 from data_structure.TensorExpr import IversonConst
 from data_structure.TensorLogic import TensorProgram
@@ -854,6 +856,24 @@ def test_scan_input_named_near_the_state_proxy_is_a_step_input():
     torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: torch.relu(h + g[:, s])))
 
 
+def test_scan_base_input_named_like_the_state_proxy_is_rejected():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.H_state[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l])
+    with pytest.raises(ValueError, match=r"Tensor 'H_state'.*state of scan 'H'.*base"):
+        tl.to_morphism()
+
+
+def test_scan_base_input_named_near_the_state_proxy_is_legal():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.H_state2[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l])
+    x0, g = _arange(3), _arange(3, 2) - 2
+    torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: torch.relu(h + g[:, s])))
+
+
 def test_scan_iverson_factor_over_the_iteration_axis_is_rejected():
     i, l = real_axis('i', 3), real_axis('l', 4)
     zero = IversonConst(Integer(0))
@@ -899,3 +919,77 @@ def test_scan_contracted_state_axis_keeps_the_affine_fast_path():
     mod = _module(tl)
     assert any(getattr(m, '_has_affine', False) for m in mod.modules())
     torch.testing.assert_close(_call(mod, x0, a), _scan_loop(x0, lambda h, s: a[..., s] @ h))
+
+
+def test_scan_recur_runs_the_prebuilt_step_from_the_base_equation():
+    x, l = real_axis('x', 3), real_axis('l', 2)
+    step = TL()
+    step.Y[x] = relu(step.S[x])
+    tl = TL()
+    tl.H[x, 0] = tl.X[x] * tl.C[x]
+    tl.H.recur(l, step.to_morphism())
+    x0, c = _arange(3) - 2, _arange(3) + 1
+    torch.testing.assert_close(_run(tl, x0, c), _scan_loop(x0 * c, lambda h, s: torch.relu(h)))
+
+
+def test_scan_recur_prebuilt_linear_step_uses_one_parameter():
+    x, y, l = real_axis('x', 3), real_axis('y', 3), real_axis('l', 2)
+    step = TL()
+    step.W.linear(x, y)
+    step.Y[x] = relu(step.W[x, y] * step.S[y])
+    tl = TL()
+    tl.H[x, 0] = tl.X[x]
+    tl.H.recur(l, step.to_morphism())
+    x0, weight = _arange(3) + 1, _arange(3, 3) / 8
+    mod = _module(tl)
+    _set_the_one_weight(mod, weight)
+    torch.testing.assert_close(_call(mod, x0), _scan_loop(x0, lambda h, s: torch.relu(h @ weight)))
+
+
+@pytest.mark.parametrize('route_count', [None, 0, 1], ids=['recorded', 'empty', 'short'])
+def test_coupled_scan_requires_step_args_per_step_module(route_count):
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.K[i, 0] = tl.Y[i]
+    tl.H[i, l + 1] = tl.K[i, l]
+    tl.K[i, l + 1] = tl.H[i, l]
+    scan = tl.to_morphism()
+    assert isinstance(scan, Scan)
+    x, y = _arange(3), _arange(3) + 2
+    if route_count is None:
+        mod = ConstructedModule.construct(scan)
+        hs, ks = [x], [y]
+        for _ in range(2):
+            hs, ks = hs + [ks[-1]], ks + [hs[-1]]
+        torch.testing.assert_close(mod(x, y), (torch.stack(hs, -1), torch.stack(ks, -1)))
+    else:
+        with pytest.raises(ValueError, match=r'coupled Scan must record step_args per step module'):
+            ConstructedModule.construct(replace(scan, step_args=scan.step_args[:route_count]))
+
+
+def test_scan_base_reading_one_input_twice_gets_it_in_both_slots():
+    i, l = real_axis('i', 3), real_axis('l', 4)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i] * tl.X[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l])
+    rng = torch.Generator().manual_seed(46)
+    x, g = torch.randn(3, generator=rng), torch.randn(3, 4, generator=rng)
+    hs = [x * x]
+    for delta in g.unbind(-1):
+        hs.append(torch.relu(hs[-1] + delta))
+    torch.testing.assert_close(_run(tl, x, g), torch.stack(hs, -1))
+
+
+def test_coupled_scan_base_reading_one_input_twice_gets_it_in_both_slots():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i] * tl.X[i]
+    tl.K[i, 0] = tl.Y[i]
+    tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l])
+    tl.K[i, l + 1] = tl.K[i, l] * tl.H[i, l]
+    x, y, g = _arange(3) - 2, _arange(3) + 1, _arange(3, 2) - 1
+    hs, ks = [x * x], [y]
+    for delta in g.unbind(-1):
+        hs, ks = hs + [torch.relu(hs[-1] + delta)], ks + [ks[-1] * hs[-1]]
+    torch.testing.assert_close(_module(tl)(x, y, g), (torch.stack(hs, -1), torch.stack(ks, -1)))
