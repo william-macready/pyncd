@@ -172,7 +172,8 @@ reindexing on the output). Iteration is the special case, not a parallel path.
   `torch.full(out_shape, fill)`;
 - a **non-injective** LHS map (overlapping writes) is **rejected at build time**
   (`_scatter_injective` enumerates the value domain) unless `reduce='sum'` is declared,
-  in which case overlapping writes accumulate via `index_put_(…, accumulate=True)`.
+  in which case fill must be zero and overlapping writes accumulate via
+  `index_put_(…, accumulate=True)`.
 
 A gather may also appear **inside a recurrence body** (a shift/conv per scan step): the
 gather pre-pass runs on the recurrence/base bodies in `_finalize_iter`, gated so slots
@@ -246,7 +247,7 @@ reindexings of this section; `StrideMorphism.from_matrix` is the categorical/dia
   iteration design.
 - **Scatter coverage and conflicts:** uncovered output coordinates take the declared
   `fill` (zero default); a non-injective map is rejected unless a combine is declared
-  (`reduce='sum'`). See § 4.
+  (`reduce='sum'`, which requires zero fill). See § 4.
 
 ## 7. Limitations
 
