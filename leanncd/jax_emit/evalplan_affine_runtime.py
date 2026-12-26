@@ -127,7 +127,8 @@ def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
     `(slot, label, tensor)` has the shape the plan was checked for at that input slot. The record is a
     specialization: its flat index tables are valid only for those shapes, so a tensor of any other shape
     is refused, never reinterpreted (the shapes are static, so this also holds under `jax.jit`). A record
-    without either key predates this contract and is refused, not guessed at."""
+    without either key predates this contract and is refused, not guessed at. `input_slots` must not repeat
+    a slot (a second input would overwrite the first): the one owner of that check, for both entry points."""
     for key in ("storage", "input_shapes"):
         if key not in plan:
             raise ValueError(f"plan record has no {key!r}: it predates input signatures and must be regenerated")
@@ -137,6 +138,9 @@ def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
     if len(plan["input_slots"]) != len(plan["input_shapes"]):
         raise ValueError(f"plan has {len(plan['input_slots'])} input slots but "
                          f"{len(plan['input_shapes'])} input shapes")
+    slots = list(plan["input_slots"])
+    if len(set(slots)) != len(slots):
+        raise ValueError(f"input_slots {slots} repeat a slot")
     shapes = dict(zip(plan["input_slots"], plan["input_shapes"]))
     for slot, label, tensor in bound:
         want = tuple(shapes[slot])
@@ -146,12 +150,10 @@ def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
 
 def _require_named_inputs(plan: dict[str, Any], inputs_by_name: dict[str, Any]) -> None:
     """The named entry's binding hygiene: `required_inputs` binds each of `input_slots` exactly once (no
-    repeated input slot, no unbound one, no binding to a non-input slot), and the supplied names are
+    unbound one, no binding to a non-input slot; a repeated input slot is `_require_signature`'s), and the supplied names are
     exactly the required names, so no tensor is dropped. A missing name stays the caller's `KeyError`."""
     slots = list(plan["input_slots"])
     bound = sorted(slot for _, slot in plan["required_inputs"])
-    if len(set(slots)) != len(slots):
-        raise ValueError(f"input_slots {slots} repeat a slot")
     if bound != sorted(slots):
         raise ValueError(f"required_inputs bind slots {bound} but input_slots are {slots}")
     required = {name for name, _ in plan["required_inputs"]}

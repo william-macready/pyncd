@@ -185,6 +185,11 @@ def check_input_signatures(f: dict) -> None:
     # A record whose shape list does not match its slot list is refused, not truncated.
     expect_refusal(ValueError, "plan has 2 input slots but 1 input shapes", "fewer shapes than slots",
                    lambda: rt.run_plan_positional({**two, "input_slots": [0, 1], "num_slots": 2}, [f64(2), f64(2)]))
+    # A repeated input slot is refused at the positional entry too (the second input would overwrite the
+    # first); the accepted neighbour is the zero-node `two` record above.
+    expect_refusal(ValueError, "input_slots [0, 0] repeat a slot", "positional duplicated input slot",
+                   lambda: rt.run_plan_positional({**two, "input_slots": [0, 0], "input_shapes": [[2], [2]]},
+                                                  [f64(2), f64(2)]))
     # A record that predates the signature contract (no `storage` / no `input_shapes`) is refused with
     # a defined error naming the missing key, at both entry points; the full record is the neighbour.
     for key in ("storage", "input_shapes"):
