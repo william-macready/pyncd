@@ -54,9 +54,9 @@ def _numeric_str(n: nm.Numeric) -> str:
     if isinstance(n, nm.Integer):
         return str(n._value)
     if isinstance(n, nm.FreeNumeric):
-        # FreeNumeric._id is serialized; _name (display metadata) is not. numeric_hash()
-        # hashes _id only, so round-tripped FreeNumeric values compare equal to their
-        # originals despite the lost display name.
+        # FreeNumeric._id is serialized; _name (display metadata) is not. Numeric equality
+        # compares FreeNumeric by _id only, so round-tripped FreeNumeric values compare
+        # equal to their originals despite the lost display name.
         return f'?{n.uid._id}'
     raise ValueError(f'cannot serialize Numeric of type {type(n).__name__}')
 
