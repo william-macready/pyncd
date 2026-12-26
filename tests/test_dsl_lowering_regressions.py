@@ -451,6 +451,20 @@ def test_where_inside_a_scan_sum_matches_plain_torch(op, mask):
 
 
 @pytest.mark.parametrize('op', [softmax, normalize])
+def test_where_inside_a_scan_single_expression_masks_the_step_row(op):
+    # A scan whose step body is one expression lowers through _split_nonlinearity, not the sum
+    # path. The predicate is over the step axis j; the norm axis x is the axis it does not mention.
+    j, x, l = real_axis('j', 2), norm_axis('x', 3), real_axis('l', 2)
+    keep = (torch.arange(2) > 0)[:, None]
+    tl = TL()
+    tl.H[j, x, 0] = tl.X[j, x]
+    tl.H[j, x, l + 1] = op(tl.H[j, x, l], where=(j > _ZERO))
+    x0 = _arange(2, 3)
+    expected = _scan_loop(x0, lambda h, s: _masked_reference(op, h, keep))
+    torch.testing.assert_close(_run(tl, x0), expected, equal_nan=True)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
 def test_where_over_the_scan_iteration_axis_is_rejected(op):
     x, l = norm_axis('x', 3), real_axis('l', 2)
     tl = TL()
