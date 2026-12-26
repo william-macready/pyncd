@@ -1725,11 +1725,14 @@ class TensorProxy:
         ``fill`` is the value for output coordinates the affine map does not cover
         (zero default).  ``reduce`` declares how overlapping writes combine: the
         default ``None`` rejects a non-injective map at build time; ``'sum'``
-        accumulates overlapping writes (design note papers/index_arithmetic.md §4.4).
+        accumulates overlapping writes and requires zero fill.
         """
         if reduce not in (None, 'sum'):
             raise ValueError(
                 f"scatter reduce must be None or 'sum', got {reduce!r}")
+        if reduce == 'sum' and fill != 0.0:
+            raise ValueError(
+                "scatter reduce='sum' requires zero fill: nonzero fill would be summed into occupied cells")
         self._registry._scatter_opts[self._name] = {'fill': fill, 'reduce': reduce}
         return self
 

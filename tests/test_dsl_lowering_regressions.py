@@ -216,3 +216,27 @@ def test_permuted_stored_read_with_fresh_axes(stored_tensor_path, width):
 def test_stored_read_with_same_axes_in_same_order(stored_tensor_path):
     x = torch.arange(9, dtype=torch.float32).reshape(3, 3)
     torch.testing.assert_close(stored_tensor_path(x, permuted=False), x.sum(dim=1))
+
+
+# --- scatter fill is not a contribution to occupied cells ----------------------------
+
+def test_scatter_sum_rejects_nonzero_fill_at_declaration():
+    tl = TL()
+    with pytest.raises(ValueError, match='fill would be summed into occupied cells'):
+        tl.Y.scatter(fill=-1.0, reduce='sum')
+
+
+def test_scatter_sum_with_zero_fill_accumulates_only_the_writes():
+    i, j = real_axis('i', 2), real_axis('j', 2)
+    tl = TL()
+    tl.Y.scatter(fill=0.0, reduce='sum')
+    tl.Y[i + j] = tl.X[i, j]
+    torch.testing.assert_close(_run(tl, torch.ones(2, 2)), torch.tensor([1.0, 2.0, 1.0]))
+
+
+def test_scatter_without_reduction_fills_only_uncovered_cells():
+    i = real_axis('i', 2)
+    tl = TL()
+    tl.Y.scatter(fill=-1.0)
+    tl.Y[2 * i] = tl.X[i]
+    torch.testing.assert_close(_run(tl, torch.ones(2)), torch.tensor([1.0, -1.0, 1.0]))
