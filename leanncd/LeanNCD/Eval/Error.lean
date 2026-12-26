@@ -468,8 +468,8 @@ inductive EvalError
   | inputIsDefined (name : String)
   /-- A supplied input whose stored buffer holds `size` values while its header `shape` implies a
       different count (`DenseTensor.sizeOf shape`). The workers size from the header and read a
-      missing cell as `0.0`, so a short buffer was silently zero-extended and a long one silently
-      cropped. Raised by `evalScheduled` for the first such input in used-name order, after
+      missing cell as `0.0`, so a short buffer would be zero-extended and a long one cropped
+      unseen. Raised by `evalScheduled` for the first such input in used-name order, after
       `inputIsDefined` and before size inference; the checked backend's twin is
       `InputBindingError.storageMismatch`. -/
   | inputBufferMismatch (name : String) (shape : List Nat) (size : Nat)

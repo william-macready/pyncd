@@ -135,8 +135,8 @@ private def firstMalformedInput? (stmts : List ScanStmt) (inputs : HashMap Strin
     write. On success the private names are erased from the reported environment.
 
     **Buffer length likewise.** Every worker sizes from a tensor's HEADER and reads a cell the buffer
-    does not hold as `0.0`, so an input whose stored buffer disagrees with its header was silently
-    zero-extended (short) or cropped (long), while the checked backend refuses it
+    does not hold as `0.0`, so an input whose stored buffer disagrees with its header would be
+    zero-extended (short) or cropped (long) unseen; the checked backend refuses it too
     (`InputBindingError.storageMismatch`). The first such input in used-name order is refused as
     `EvalError.inputBufferMismatch` after `inputIsDefined` and before size inference, so a program
     that is also mis-ranked reports the buffer first. -/

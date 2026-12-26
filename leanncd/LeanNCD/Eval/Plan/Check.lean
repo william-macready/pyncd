@@ -211,12 +211,12 @@ def deriveStorageKind (sigs : Array TensorSignature) :
 
 /-- Validate one operation against the positional signature table, for one storage kind.
 
-    THE one assignment checker: `checkAssign` (binary64) and `checkAssignF32` (binary32) are both
-    thin applications of it, so the shape, partition, affine, policy, and all-factor-index clauses
-    exist once and cannot drift between carriers. `kind` is the ONLY parameter that varies the
+    THE one assignment clause set: `checkAssignCore` (behind `checkAssign` and `checkAssignF32`) and
+    `checkScatterCore` both run it, so the shape, partition, affine, policy, and all-factor-index
+    clauses exist once and cannot drift between carriers. `kind` is the ONLY parameter that varies the
     policy, and it varies it at exactly three clauses — destination dtype admission, algebra table,
-    and source dtype rule — each marked below. It is also what the returned evidence records, so a
-    worker can refuse evidence built for the other carrier. Inline unary admission is NOT one of
+    and source dtype rule — each marked below. It returns no evidence: `checkAssignCore` records
+    `kind` in the evidence it mints, so a worker can refuse evidence built for the other carrier. Inline unary admission is NOT one of
     these clauses (f32 slice Task 2): every carrier's own dense worker either implements inline
     unary math or fails loud on the FACTOR VALUE at runtime (`unaryDomain`/`unaryDomain32`), so this
     checker imposes no per-carrier unary policy at all — an inline unary read is structurally

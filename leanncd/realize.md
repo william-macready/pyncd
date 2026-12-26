@@ -308,7 +308,7 @@ inverse; the recursion above them (`pick` = gather-copy-restore, then a fold ove
 definitional. This is the reusable plumbing the fold calls at each step.
 
 **The assembly fold — `realize`'s body is now sorry-free.** Two layers (`LeanNCD/Bridge/Realize.lean`):
-a combinatorial *plan* (`readByLater`, `wirePlan` — pure `Nat`/`Wire`/`List`, `#guard`-tested) and the
+a combinatorial *plan* (`readByLater`, `wirePlan` — pure `Nat`/`Wire`/`List`, `#guard`-tested; both since deleted from `Bridge/Realize.lean`) and the
 typed `interp`. The fold uses a **monotonic pool** (externals, then every step's output prepended — a
 produced wire is never dropped, so `reads ⊆ pool` stays easy): `stepPiece` gathers a step's reads with
 `wiringBy` (copying via the comonoid where a wire is reused), applies the step beside the carried

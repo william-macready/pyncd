@@ -82,7 +82,7 @@ def firstDefinedInput? {α : Type} (bindings : PlanBindings) (env : NamedDenseEn
     for the positional worker to run.
 
     Carrier-polymorphic (f32 slice, Task 4) and GUARDED at its carrier (final-review fix wave).
-    STORAGE KIND FIRST, before any name is resolved and before any shape or storage is validated:
+    STORAGE KIND FIRST of the checks that read the environment, before any name is resolved or any shape or storage validated:
     `NamedDenseEnvOf α` holds `Array α` buffers, so packing them into a plan of a different storage
     kind would relabel that data as the plan's own inputs without any numeric worker ever running.
     First specifically, not merely present — the storage-size check below would otherwise report a
@@ -188,7 +188,7 @@ def pack (plan : PreparedPlan) (env : NamedDenseEnv) :
     however hand-built its bindings — can present an out-of-range input slot there.
 
     Carrier-polymorphic (f32 slice, Task 4) and GUARDED at its carrier (final-review fix wave).
-    STORAGE KIND FIRST, before the result store's arity is examined and before any name is
+    STORAGE KIND FIRST of the result-reading checks, before the store's arity is examined or any name is
     published: the environment this builds holds `Array α` buffers, so publishing a plan of a
     different storage kind through it would hand a caller those buffers under that plan's own
     output names. First specifically, not merely present — a `storeArityMismatch` would otherwise
