@@ -605,15 +605,46 @@ def _materialise_where_mask(factor: IversonExpr, operator: str) -> torch.Tensor:
         ) from e
 
 
+def _register_where_masks(module: torch.nn.Module, factors: tuple, operator: str) -> None:
+    """Materialise each `where` predicate and register it as buffer `_mask_{i}`.
+
+    An axis repeated within one predicate is collapsed to a diagonal so the
+    buffer carries one dim per distinct UID, matching the `perm` computed by
+    `_compute_mask_alignment`.
+    """
+    from data_structure.TensorLogic import _iverson_diagonal
+    for i, factor in enumerate(factors):
+        buf = _materialise_where_mask(factor, operator)
+        diag_eqn, _ = _iverson_diagonal(factor)
+        if diag_eqn:
+            buf = torch.einsum(diag_eqn, buf)
+        module.register_buffer(f'_mask_{i}', buf)
+
+
+def _align_where_mask(buf: torch.Tensor, perm: tuple[int, ...], missing: tuple[int, ...]) -> torch.Tensor:
+    """Give a registered mask one dim per LHS axis, in LHS order.
+
+    Permutes by `perm`, then unsqueezes at each LHS position in `missing`
+    (ascending).  The result broadcasts from the right against a score that
+    carries extra leading batch dims.
+    """
+    if perm:
+        buf = buf.permute(perm)
+    for p in missing:
+        buf = buf.unsqueeze(p)
+    return buf
+
+
 class ConstructedMaskedSoftMax(
     ConstructedModule, operation_key=ops.MaskedSoftMax
 ):
     """Softmax with Iverson predicates applied as -inf masks before exponentiation.
 
-    Each Iverson factor is pre-materialised as a registered buffer.  At
-    forward time the buffer is permuted and unsqueezed (using the compile-time
-    alignment metadata) to match the score tensor shape, then masked_fill
-    sets excluded positions to -inf before torch.softmax.
+    Each Iverson factor is pre-materialised as a registered buffer
+    (`_register_where_masks`).  At forward time the buffer is aligned to the
+    score tensor (`_align_where_mask`, using the compile-time alignment
+    metadata), then masked_fill sets excluded positions to -inf before
+    torch.softmax.
     """
 
     def __init__(self, target: cat.Broadcasted):
@@ -621,32 +652,13 @@ class ConstructedMaskedSoftMax(
         op = target.operator
         displacement = bcast.get_displacement(target)
         self._dim = displacement if displacement is not None else -1
-        from data_structure.TensorLogic import _iverson_diagonal
-        self._n_masks = len(op.iverson_factors)
-        self._alignments: list[tuple[list[int], int]] = [
-            (list(perm), n_broadcast)
-            for perm, n_broadcast in op.mask_alignments
-        ]
-        for i, factor in enumerate(op.iverson_factors):
-            buf = _materialise_where_mask(factor, 'softmax')
-            # Collapse axes repeated within one predicate to a diagonal so
-            # the buffer carries one dim per distinct UID (matching the
-            # alignment perm computed by _compute_mask_alignment).
-            diag_eqn, _ = _iverson_diagonal(factor)
-            if diag_eqn:
-                buf = torch.einsum(diag_eqn, buf)
-            self.register_buffer(f'_mask_{i}', buf)
+        self._alignments = [(list(perm), missing) for perm, missing in op.mask_alignments]
+        _register_where_masks(self, op.iverson_factors, 'softmax')
 
     def forward(self, *xs: torch.Tensor) -> torch.Tensor:
         score = xs[0]
-        for i, (perm, n_broadcast) in enumerate(self._alignments):
-            raw = getattr(self, f'_mask_{i}', None)
-            if raw is None:
-                continue
-            if perm:
-                raw = raw.permute(perm)
-            for _ in range(n_broadcast):
-                raw = raw.unsqueeze(0)
+        for i, (perm, missing) in enumerate(self._alignments):
+            raw = _align_where_mask(getattr(self, f'_mask_{i}'), perm, missing)
             score = score.masked_fill(raw == 0, float('-inf'))
         return torch.softmax(score, dim=self._dim)
 
@@ -656,11 +668,12 @@ class ConstructedMaskedNormalize(
 ):
     """Normalize with Iverson predicates applied as zero-masks before summing.
 
-    Each Iverson factor is pre-materialised as a registered buffer.  At
-    forward time the buffer is permuted and unsqueezed (using the compile-time
-    alignment metadata) to match the input tensor shape, then positions where
-    the mask is 0 are zeroed before the sum-normalization denominator is
-    computed.  Masked output positions are therefore 0.
+    Each Iverson factor is pre-materialised as a registered buffer
+    (`_register_where_masks`).  At forward time the buffer is aligned to the
+    input tensor (`_align_where_mask`, using the compile-time alignment
+    metadata), then positions where the mask is 0 are zeroed before the
+    sum-normalization denominator is computed.  Masked output positions are
+    therefore 0.
     """
 
     def __init__(self, target: cat.Broadcasted):
@@ -668,32 +681,13 @@ class ConstructedMaskedNormalize(
         op = target.operator
         displacement = bcast.get_displacement(target)
         self._dim = displacement if displacement is not None else -1
-        from data_structure.TensorLogic import _iverson_diagonal
-        self._n_masks = len(op.iverson_factors)
-        self._alignments: list[tuple[list[int], int]] = [
-            (list(perm), n_broadcast)
-            for perm, n_broadcast in op.mask_alignments
-        ]
-        for i, factor in enumerate(op.iverson_factors):
-            buf = _materialise_where_mask(factor, 'normalize')
-            # Collapse axes repeated within one predicate to a diagonal so
-            # the buffer carries one dim per distinct UID (matching the
-            # alignment perm computed by _compute_mask_alignment).
-            diag_eqn, _ = _iverson_diagonal(factor)
-            if diag_eqn:
-                buf = torch.einsum(diag_eqn, buf)
-            self.register_buffer(f'_mask_{i}', buf)
+        self._alignments = [(list(perm), missing) for perm, missing in op.mask_alignments]
+        _register_where_masks(self, op.iverson_factors, 'normalize')
 
     def forward(self, *xs: torch.Tensor) -> torch.Tensor:
         x = xs[0]
-        for i, (perm, n_broadcast) in enumerate(self._alignments):
-            raw = getattr(self, f'_mask_{i}', None)
-            if raw is None:
-                continue
-            if perm:
-                raw = raw.permute(perm)
-            for _ in range(n_broadcast):
-                raw = raw.unsqueeze(0)
+        for i, (perm, missing) in enumerate(self._alignments):
+            raw = _align_where_mask(getattr(self, f'_mask_{i}'), perm, missing)
             x = x * raw.float()
         return x / x.sum(dim=self._dim, keepdim=True).clamp(min=1e-8)
 

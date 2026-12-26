@@ -552,7 +552,7 @@ tl.A[q, m]    = normalize(tl.Attn[q, m] + tl.H[q, m])                    # plain
 tl.B[q, m]    = normalize(tl.Attn[q, m], where=(q <= some_axis))          # masked normalize
 ```
 
-`_split_nonlinearity()` in `TensorLogic.py` detects a `SoftMax` or `Normalize` operator with a non-empty `where_predicate` and routes to `MaskedSoftMax.template()` or `MaskedNormalize.template()` respectively. The helper `_compute_mask_alignment(iverson_factor, lhs_indices)` computes the permutation and broadcast count needed to align a materialised Iverson mask with the score tensor at runtime; `ConstructedMaskedSoftMax` and `ConstructedMaskedNormalize` in `torch_compile.py` use these alignments in `forward()`.
+`_nonlinearity_template()` in `TensorLogic.py` selects `MaskedSoftMax.template()` or `MaskedNormalize.template()` for a `SoftMax` or `Normalize` operator with a non-empty `where_predicate`, respectively. `_split_nonlinearity()` calls this helper, and sum, scan-sum, and linear bodies also use it. The helper `_compute_mask_alignment(iverson_factor, lhs_indices)` computes the permutation and the LHS positions the predicate omits (`missing`) to align a materialised Iverson mask with the score tensor at runtime; `ConstructedMaskedSoftMax` and `ConstructedMaskedNormalize` in `torch_compile.py` use these alignments in `forward()`.
 
 **`normalize()` semantics.** `normalize()` compiles to sum-normalization: $x / \sum_\text{dim}(x)$ (clamped to avoid division by zero). It is **not** RMSNorm or LayerNorm. For a row of attention weights, `normalize()` renormalises so the unmasked positions sum to 1 — the correct operation after a causal mask has zeroed future positions.
 

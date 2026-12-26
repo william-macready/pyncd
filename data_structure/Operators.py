@@ -113,14 +113,14 @@ class MaskedSoftMax(cat.Operator):
     """Softmax with Iverson predicates applied as -inf masks before exponentiation.
 
     iverson_factors: tuple of IversonExpr objects (one per predicate).
-    mask_alignments: tuple of (perm: tuple[int,...], n_broadcast: int) — one
-        entry per factor.  ConstructedMaskedSoftMax uses these to permute and
-        unsqueeze the materialised mask so it broadcasts correctly with the
-        score tensor.
+    mask_alignments: tuple of (perm: tuple[int,...], missing: tuple[int,...]) — one
+        entry per factor, from `_compute_mask_alignment`.  ConstructedMaskedSoftMax
+        permutes the materialised mask by `perm`, then unsqueezes it at each
+        LHS position in `missing`, so it broadcasts with the score tensor.
     """
     name: fd.DynamicName | None = fd.DynamicName('MaskedSoftMax')
     iverson_factors: tuple = ()
-    mask_alignments: tuple = ()   # tuple of (perm: tuple, n_broadcast: int)
+    mask_alignments: tuple = ()   # tuple of (perm: tuple, missing: tuple)
 
     @classmethod
     def template(
@@ -289,9 +289,10 @@ class MaskedNormalize(cat.Operator):
     denominator is computed, so they contribute zero weight and are zeroed in output.
 
     iverson_factors: tuple of IversonExpr objects (one per predicate).
-    mask_alignments: tuple of (perm: tuple[int,...], n_broadcast: int) — one
-        entry per factor.  ConstructedMaskedNormalize uses these to permute and
-        unsqueeze the materialised mask so it broadcasts correctly with the input.
+    mask_alignments: tuple of (perm: tuple[int,...], missing: tuple[int,...]) — one
+        entry per factor, from `_compute_mask_alignment`.  ConstructedMaskedNormalize
+        permutes the materialised mask by `perm`, then unsqueezes it at each
+        LHS position in `missing`, so it broadcasts with the input.
     """
     name: fd.DynamicName | None = fd.DynamicName('MaskedNormalize')
     iverson_factors: tuple = ()
