@@ -223,6 +223,17 @@ cost (about 3 minutes of JIT) is acceptable and a per-case claim is strictly str
 `./run-evalplan-affine32.sh [STRIDE [JIT_STRIDE]]` keeps both knobs: the defaults are `100 1` (a
 39-case corpus sample, every case JIT-checked), and `1 1` is the full-corpus run above.
 
+### Input signatures
+
+Every affine plan record carries `"storage"` (`"float32"` or `"float64"`, the dtype every input must have) and
+`"input_shapes"` (the checked shape of each input, in `input_slots` order), read from the plan's own signature
+table. `run_plan_positional` and `run_named` assert both (`_require_signature` in `evalplan_affine_runtime.py`)
+and refuse a wrong shape, an empty buffer, a `dtype` other than `storage`, or an `input_shapes` list of another
+length than `input_slots`, also under `jax.jit`. A record is a specialization of the plan. A plan whose inputs are
+all Boolean (or absent) records `float64`, so a binary32 call on it is refused. A record from before this contract
+has neither key and is not a supported input. Header-less node records (`run_assign`, `_run_scan_node`) carry no
+signatures.
+
 ### Current rendering and evidence boundary
 
 The checked Dense backend admits more than any individual JAX entry point. Unsupported features

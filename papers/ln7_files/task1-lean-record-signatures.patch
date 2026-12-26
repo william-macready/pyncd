@@ -1,0 +1,227 @@
+diff --git a/leanncd/golden/baseline/hashes.tsv b/leanncd/golden/baseline/hashes.tsv
+index f71fa628c..a0c3b8bf6 100644
+--- a/leanncd/golden/baseline/hashes.tsv
++++ b/leanncd/golden/baseline/hashes.tsv
+@@ -1,12 +1,12 @@
+-jax/evalplan_affine_corpus.py	ea6cacd008c99140c8b071d202f933612bdb11745c2487b143cf34b3309163eb
+-jax/evalplan_affine_smoke.py	ab636c775214b4b15c2827fed0e3c593b95bd48c75e1097e28a9e53087b411fa
+-jax/evalplan_affine_smoke32.py	f9f9ab19e43dafb4dbf986358f5f6b8381fe4a798fabc1084edb985c15fa940d
+-jax/evalplan_logic_smoke.py	26ba05c5e63354ea9241aeeb9bd3dd8f6dd3c396470cb0323881e631b1855b2a
++jax/evalplan_affine_corpus.py	ba2708e3f8b95458ba8c20c3f8928bc848e2734e88468a384d40f5c3c7d674bd
++jax/evalplan_affine_smoke.py	933576990f0c2b2d0e44ed3d3a7c76daf7d26210f14c3f506740a27c53753fc5
++jax/evalplan_affine_smoke32.py	ae6c96f7c3c235e235c46be01cd51e14d20ce11d73f9eca0f8a4f8270e061855
++jax/evalplan_logic_smoke.py	6127c76292069323c7434845e928569ea7156d122b11ef920e9a5ec2879c516a
+ jax/evalplan_maxplus_smoke.py	df863a440e3d8cbd51dc06d6fa76c23919cbf16bf651db20b766e83d90bc942e
+-jax/evalplan_nonlin_smoke32.py	c81b9e71dfa3bd790d8caec2b3d66cb3a6839db2cfcc9d75f204fa948be406bc
+-jax/evalplan_nonlin_smoke64.py	635ed63d6c01a18128b144514eca3484e25a97132f503108b1a9059b32727566
+-jax/evalplan_scatter_smoke32.py	4cba45b7e1ee2f2cd5462d1f71693408f7ca5eb6f05908fb1f0512f332b4e945
+-jax/evalplan_scatter_smoke64.py	a106a56e0d8e5fcdaff16ead2f28690ccae267b2176bd60e3094be7183716552
++jax/evalplan_nonlin_smoke32.py	9bce2e3cbaf7968e2987e7e4def0a8e01ca8b3f93c27d23c2f5292756e0eca3f
++jax/evalplan_nonlin_smoke64.py	585b6b914dcf9d476c3d0c3bedf8e0dca01e886341c37465e3c99191255c9a83
++jax/evalplan_scatter_smoke32.py	cf09615b8e395bc307fc31d50c87231a1aa06ac66251624f36a76797da95e790
++jax/evalplan_scatter_smoke64.py	daaf1c6bbdcf918fea8f046f64e0ba78ea5221525c1244f24e2ce403f8037914
+ jax/evalplan_smoke.py	7f6e1c7f186f165ba5687778002cb7923b0c528297252ac853d1bbb69aa5537f
+ lean/A/selfRecur	df78e7b0597080fdfc6a47ffd62e1fc96a28926e519c324f2fadda697e02ad5c
+ lean/B/coupled	5867c674d12c90caa3cba193309c1754e3d00908d50389b5567a0e678d05276e
+diff --git a/leanncd/jax_emit/EvalPlanCodegen.lean b/leanncd/jax_emit/EvalPlanCodegen.lean
+index 61ef40b9b..f43b32fea 100644
+--- a/leanncd/jax_emit/EvalPlanCodegen.lean
++++ b/leanncd/jax_emit/EvalPlanCodegen.lean
+@@ -867,13 +867,22 @@ private def lowerPlanNodes (c : CheckedEvalPlan) : Except JaxCodegenError (Block
+     | .scan sc => entries := entries.push (.scan (← lowerScanNode ni sc))
+   return { numSlots := sigs.size, inputSlots := c.raw.inputSlots, nodes := entries }
+ 
+-/-- Positional `CheckedEvalPlan` static plan data: slot count, ordered input slots, and every
+-    checked node's affine tables. The complete-graph boundary. -/
++/-- The checked shape of each plan input, in `inputSlots` order, read from the plan's own signature
++    table (`raw.tensorSigs`), the owner of every slot's shape. -/
++private def lowerInputShapes (c : CheckedEvalPlan) : Except JaxCodegenError (Array (Array Nat)) :=
++  c.raw.inputSlots.mapM fun slot =>
++    match c.raw.tensorSigs[slot]? with
++    | some sig => pure sig.shape
++    | none => throw (.bindingSlotOutOfRange slot c.raw.tensorSigs.size)
++
++/-- Positional `CheckedEvalPlan` static plan data: slot count, ordered input slots, the checked input
++    signatures, and every checked node's affine tables. The complete-graph boundary. -/
+ def lowerAffinePlanPositional (c : CheckedEvalPlan) : Except JaxCodegenError PlanRec := do
+   -- Plan-level storage gate, before node iteration. One of the two entries here with no
+   -- pre-existing check of its own to race against.
+   requireModeStorage .affineReference c.storageKind
+-  return { block := ← lowerPlanNodes c, bindings := none }
++  return { block := ← lowerPlanNodes c, storage := c.storageKind,
++           inputShapes := ← lowerInputShapes c, bindings := none }
+ 
+ /-- Named `PreparedPlan` static plan data: the positional plan plus its source-name bindings
+     (`requiredInputs` in `inputSlots` order, `materializedNames` in schedule order). The
+@@ -885,7 +894,8 @@ def lowerAffinePlanNamed (plan : PreparedPlan) : Except JaxCodegenError PlanRec
+     | .ok checked => pure checked
+     | .error e => throw (.invalidBindings e)
+   let binding (b : SlotBinding) : String × Nat := (b.name, b.slot)
+-  return { block := ← lowerPlanNodes plan.plan
++  return { block := ← lowerPlanNodes plan.plan, storage := plan.plan.storageKind,
++           inputShapes := ← lowerInputShapes plan.plan
+            bindings := some (checked.requiredInputs.bindings.map binding,
+              checked.materializedBindings.map binding) }
+ 
+diff --git a/leanncd/jax_emit/EvalPlanCodegenTest.lean b/leanncd/jax_emit/EvalPlanCodegenTest.lean
+index d7057e37f..0f5f600df 100644
+--- a/leanncd/jax_emit/EvalPlanCodegenTest.lean
++++ b/leanncd/jax_emit/EvalPlanCodegenTest.lean
+@@ -1069,8 +1069,8 @@ def f32NonemptyAssign? : Option (Array TensorSignature × CheckedAssignPlan) :=
+        | .error _ => false)
+   | none => false)
+ 
+--- The f32 affine render is byte-identical to the f64 sibling's: the tables are dtype-free, so the
+--- binary32 claim rests entirely on the runtime folding in the inputs' own precision.
++-- The f32 affine render equals the f64 sibling's except its `"storage"`: the tables are dtype-free, so
++-- the binary32 claim rests on the runtime folding in the inputs' own precision.
+ def f64OneNodeRaw : RawEvalPlan :=
+   { f32OneNodeRaw with tensorSigs := f32OneNodeSigs.map (fun s => { s with dtype := .f64 })
+                      , steps := #[PlanStep.local (.assign { f32OneNodeAssign with algebra := admittedAlgebra })] }
+@@ -1079,7 +1079,7 @@ def f64OneNodeRaw : RawEvalPlan :=
+               preparedOf f64OneNodeRaw #[{ name := "x", slot := 0 }] #[{ name := "y", slot := 1 }] with
+   | some p32, some p64 =>
+       p64.plan.storageKind == .float64 &&
+-      (renderAffinePlanNamed p32).toOption == (renderAffinePlanNamed p64).toOption &&
++      (renderAffinePlanNamed p32).toOption == (renderAffinePlanNamed p64).toOption.map (·.replace "\"float64\"" "\"float32\"") &&
+       (renderAffinePlanNamed p64).toOption.isSome
+   | _, _ => false)
+ 
+@@ -1410,20 +1410,20 @@ def ntPrepared (raw : RawEvalPlan) (shapeSlots : Array TensorSlot) : Option Prep
+ 
+ -- Record text, observed from a real run (`#eval ntRender …`): a pointwise node …
+ #guard ntRender ntPointwiseRaw ==
+-  some "{\"num_slots\": 2, \"input_slots\": [0], \"nodes\": [{\"kind\": \"pointwise\", \"source\": 0, \"dest\": 1, \"shape\": [3], \"fn\": \"relu\"}]}"
++  some "{\"num_slots\": 2, \"input_slots\": [0], \"storage\": \"float64\", \"input_shapes\": [[3]], \"nodes\": [{\"kind\": \"pointwise\", \"source\": 0, \"dest\": 1, \"shape\": [3], \"fn\": \"relu\"}]}"
+ 
+ -- … a MASKED axiswise node: the include table is the causal `s <= q` mask, row-major over `[3, 3]`
+ -- (row q = 0 keeps only s = 0, q = 1 keeps s <= 1, q = 2 keeps all) …
+ #guard ntRender ntCausalRaw ==
+-  some "{\"num_slots\": 2, \"input_slots\": [0], \"nodes\": [{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [3, 3], \"axis_pos\": 1, \"fn\": \"softmax\", \"include\": [1, 0, 0, 1, 1, 0, 1, 1, 1]}]}"
++  some "{\"num_slots\": 2, \"input_slots\": [0], \"storage\": \"float64\", \"input_shapes\": [[3, 3]], \"nodes\": [{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [3, 3], \"axis_pos\": 1, \"fn\": \"softmax\", \"include\": [1, 0, 0, 1, 1, 0, 1, 1, 1]}]}"
+ 
+ -- … and an UNMASKED axiswise node carries no `include` key at all (every coordinate included).
+ #guard ntRender ntPlainRaw ==
+-  some "{\"num_slots\": 2, \"input_slots\": [0], \"nodes\": [{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [2, 3], \"axis_pos\": 0, \"fn\": \"l2normalize\"}]}"
++  some "{\"num_slots\": 2, \"input_slots\": [0], \"storage\": \"float64\", \"input_shapes\": [[2, 3]], \"nodes\": [{\"kind\": \"axiswise\", \"source\": 0, \"dest\": 1, \"shape\": [2, 3], \"axis_pos\": 0, \"fn\": \"l2normalize\"}]}"
+ 
+--- The record is dtype-free: the same plan retagged binary32 renders the identical text.
++-- The tables are dtype-free: the same plan retagged binary32 renders the same text except its `"storage"`.
+ #guard (ntRender { ntPointwiseRaw with tensorSigs := #[{ shape := #[3], dtype := .f32 }, { shape := #[3], dtype := .f32 }] }
+-  == ntRender ntPointwiseRaw) && (ntRender ntPointwiseRaw).isSome
++  == (ntRender ntPointwiseRaw).map (·.replace "\"float64\"" "\"float32\"")) && (ntRender ntPointwiseRaw).isSome
+ 
+ -- Include table: clone `causalStep`, change the relation ONLY (`s <= q` -> `s < q`): the diagonal drops.
+ #guard (buildAxiswiseInclude 0
+@@ -1899,8 +1899,24 @@ private def recScan (stateInit : Option (Array String)) : ScanRec :=
+   "\"step_captures\": [], \"step_writes\": []}"
+ -- a plan's bindings sit between its input slots and its nodes, as `(name, slot)` tuples.
+ #guard (PlanRec.encode { block := { numSlots := 2, inputSlots := #[0], nodes := #[] }
++                         storage := .float64, inputShapes := #[#[2]]
+                          bindings := some (#[("x", 0)], #[]) }).print ==
+-  "{\"num_slots\": 2, \"input_slots\": [0], \"required_inputs\": [(\"x\", 0)], " ++
++  "{\"num_slots\": 2, \"input_slots\": [0], \"storage\": \"float64\", \"input_shapes\": [[2]], " ++
++  "\"required_inputs\": [(\"x\", 0)], " ++
+   "\"materialized\": [], \"nodes\": []}"
++-- The binary32 record names its storage and the checked shape of its one input, read from the plan.
++#guard (match f32NonemptyPrepared? with
++  | some p => (((renderAffinePlanNamed p).toOption.getD "").splitOn
++      "\"storage\": \"float32\", \"input_shapes\": [[2]], \"required_inputs\"").length == 2
++  | none => false)
++
++-- `input_shapes` is read by SLOT, not by position: clone `ntPlainRaw`, give it a third slot of another
++-- shape and make the inputs `#[0, 2]` (slot 0 shaped `[2, 3]`, slot 2 shaped `[3]`; slot 1, the written
++-- slot between them, is `[2, 3]`). The checker requires ascending input slots, so slot order is position order.
++#guard (((ntRender { ntPlainRaw with
++      tensorSigs := #[ { shape := #[2, 3], dtype := .f64 }, { shape := #[2, 3], dtype := .f64 }
++                     , { shape := #[3], dtype := .f64 } ]
++      , inputSlots := #[0, 2] }).getD "").splitOn
++    "\"input_slots\": [0, 2], \"storage\": \"float64\", \"input_shapes\": [[2, 3], [3]], \"nodes\"").length == 2
+ 
+ end JaxBridge
+diff --git a/leanncd/jax_emit/PlanRec.lean b/leanncd/jax_emit/PlanRec.lean
+index ce66fc8da..deda536aa 100644
+--- a/leanncd/jax_emit/PlanRec.lean
++++ b/leanncd/jax_emit/PlanRec.lean
+@@ -1,3 +1,4 @@
++import LeanNCD.DSL.Ast
+ import PyLit
+ 
+ /-!
+@@ -85,11 +86,19 @@ inductive PlanNode where
+   | node (n : NodeRec)
+   | scan (s : ScanRec)
+ 
+-/-- A plan's `("source name", slot)` bindings: `requiredInputs` then `materialized`. -/
++/-- A plan's `("source name", slot)` bindings: `requiredInputs` then `materialized`. `storage` is the
++carrier every input tensor must hold and `inputShapes` the shape of each input, in `block.inputSlots`
++order: the checked signatures the runtime asserts before it binds an input. -/
+ structure PlanRec where
+   block : Block PlanNode
++  storage : LeanNCD.StorageKind
++  inputShapes : Array (Array Nat)
+   bindings : Option (Array (String × Nat) × Array (String × Nat))
+ 
++def storageName : LeanNCD.StorageKind → String
++  | .float32 => "float32"
++  | .float64 => "float64"
++
+ def FactorRec.encode : FactorRec → PyLit
+   | .read sourceSlot safeIndex mask unary tag =>
+       .dict ([("source_slot", .int sourceSlot), ("safe_index", .nats safeIndex),
+@@ -170,7 +179,9 @@ def PlanNode.encode : PlanNode → PyLit
+ def PlanRec.encode (p : PlanRec) : PyLit :=
+   let binding (b : String × Nat) : PyLit := .tuple [.str b.1, .int b.2]
+   p.block.encode PlanNode.encode
+-    (match p.bindings with
++    ([("storage", .str (storageName p.storage)),
++      ("input_shapes", .list (p.inputShapes.toList.map PyLit.nats))] ++
++    match p.bindings with
+     | none => []
+     | some (required, materialized) =>
+         [("required_inputs", .list (required.toList.map binding)),
+diff --git a/leanncd/jax_emit/ScanAffineEmitTest.lean b/leanncd/jax_emit/ScanAffineEmitTest.lean
+index 44a495598..c06e23bb6 100644
+--- a/leanncd/jax_emit/ScanAffineEmitTest.lean
++++ b/leanncd/jax_emit/ScanAffineEmitTest.lean
+@@ -241,10 +241,10 @@ def brDiag6 : List Nat :=
+         brCount r "\"algebra\"" == 0 && brCount r "\"semantics\"" == 0 && brCount r "\"tag\"" == 0 &&
+         brCount r "\"source_slot\": 1" == 1
+ 
+--- (b) the binary32 retag renders BYTE-IDENTICALLY to binary64: the renderer emits shapes, index and
+--- mask tables, include tables and algebra tags, never the element dtype (the caller supplies it), and
+--- the Boolean algebra's constants are the same `.bool` ones at both precisions.
+-#guard brRendered? brReach brEdgeEnv false == brRendered? brReach brEdgeEnv true
++-- (b) the binary32 retag renders like binary64 except for the plan's `"storage"` entry: the tables are
++-- dtype-free (shapes, index, mask and include tables, algebra tags) and the Boolean algebra's constants
++-- are the same `.bool` ones at both precisions.
++#guard (brRendered? brReach brEdgeEnv true).map (·.replace "\"float32\"" "\"float64\"") == brRendered? brReach brEdgeEnv false
+ #guard (brRendered? brReach brEdgeEnv true).isSome
+ 
+ -- (c) step-dependent predicate `[j ≤ l]` in a step block (j = 3, steps r = 0..2): the include table is
+diff --git a/leanncd/scripts/live-expects.json b/leanncd/scripts/live-expects.json
+index 68ce819c9..3b529a3a9 100644
+--- a/leanncd/scripts/live-expects.json
++++ b/leanncd/scripts/live-expects.json
+@@ -20,7 +20,7 @@
+     "J10 (loweringToEinsumCandidate storage gate deleted) @ EvalPlanCodegenTest.lean:1043:0": "#guard (match f32NonemptyAssign? with",
+     "J11 (affineReference refuses float32) @ EvalPlanCodegenTest.lean:1058:0": "#guard (match f32NonemptyPrepared? with",
+     "J11 (affineReference refuses float32) @ EvalPlanCodegenTest.lean:1078:0": "#guard (match f32NonemptyPrepared?,",
+-    "J12 (lowerCheckPlanToCandidate aggregates under binary64) @ EvalPlanCodegen.lean:1084:25": "         , aggregated := rfl }",
++    "J12 (lowerCheckPlanToCandidate aggregates under binary64) @ EvalPlanCodegen.lean:1094:25": "         , aggregated := rfl }",
+     "J13 (bool source admitted under float32 evidence) @ EvalPlanCodegenTest.lean:1171:0": "#guard (match f32BoolSourcePrepared? with",
+     "J14 (context check skipped for float32 evidence) @ EvalPlanCodegenTest.lean:1198:0": "#guard (match checkAssignF32 f32CtxSigs f32CtxAssign with",
+     "J15 (requireNoIverson: the einsum-candidate Iverson rejection dropped) @ EvalPlanCodegenTest.lean:1185:0": "#guard (match f32IversonPrepared? with",
+diff --git a/papers/f32_jax_mutations_post.json b/papers/f32_jax_mutations_post.json
+index 5bc6ed3f4..b5638462c 100644
+--- a/papers/f32_jax_mutations_post.json
++++ b/papers/f32_jax_mutations_post.json
+@@ -157,7 +157,7 @@
+       "JaxEmit"
+     ],
+     "expect": [
+-      "EvalPlanCodegen.lean:1084:25: Type mismatch"
++      "EvalPlanCodegen.lean:1094:25: Type mismatch"
+     ]
+   },
+   {

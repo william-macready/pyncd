@@ -241,10 +241,10 @@ def brDiag6 : List Nat :=
         brCount r "\"algebra\"" == 0 && brCount r "\"semantics\"" == 0 && brCount r "\"tag\"" == 0 &&
         brCount r "\"source_slot\": 1" == 1
 
--- (b) the binary32 retag renders BYTE-IDENTICALLY to binary64: the renderer emits shapes, index and
--- mask tables, include tables and algebra tags, never the element dtype (the caller supplies it), and
--- the Boolean algebra's constants are the same `.bool` ones at both precisions.
-#guard brRendered? brReach brEdgeEnv false == brRendered? brReach brEdgeEnv true
+-- (b) the binary32 retag renders like binary64 except for the plan's `"storage"` entry: the tables are
+-- dtype-free (shapes, index, mask and include tables, algebra tags) and the Boolean algebra's constants
+-- are the same `.bool` ones at both precisions.
+#guard (brRendered? brReach brEdgeEnv true).map (·.replace "\"float32\"" "\"float64\"") == brRendered? brReach brEdgeEnv false
 #guard (brRendered? brReach brEdgeEnv true).isSome
 
 -- (c) step-dependent predicate `[j ≤ l]` in a step block (j = 3, steps r = 0..2): the include table is

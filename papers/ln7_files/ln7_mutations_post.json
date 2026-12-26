@@ -1,0 +1,78 @@
+[
+  {
+    "label": "L1 (storageName swaps its two arms: a binary32 plan is recorded as float64)",
+    "task": "1",
+    "file": "jax_emit/PlanRec.lean",
+    "old": "  | .float32 => \"float32\"\n  | .float64 => \"float64\"\n",
+    "new": "  | .float32 => \"float64\"\n  | .float64 => \"float32\"\n",
+    "targets": [
+      "JaxEmit"
+    ],
+    "expect": [
+      "ScanAffineEmitTest.lean:247:0: Expression",
+      "EvalPlanCodegenTest.lean:1078:0: Expression",
+      "EvalPlanCodegenTest.lean:1412:0: Expression",
+      "EvalPlanCodegenTest.lean:1417:0: Expression",
+      "EvalPlanCodegenTest.lean:1421:0: Expression",
+      "EvalPlanCodegenTest.lean:1425:0: Expression",
+      "EvalPlanCodegenTest.lean:1901:0: Expression",
+      "EvalPlanCodegenTest.lean:1908:0: Expression",
+      "EvalPlanCodegenTest.lean:1916:0: Expression"
+    ]
+  },
+  {
+    "label": "L2 (the positional lowerer records no input shapes)",
+    "task": "1",
+    "file": "jax_emit/EvalPlanCodegen.lean",
+    "old": "inputShapes := ← lowerInputShapes c, bindings := none }",
+    "new": "inputShapes := #[], bindings := none }",
+    "targets": [
+      "JaxEmit"
+    ],
+    "expect": [
+      "EvalPlanCodegenTest.lean:1412:0: Expression",
+      "EvalPlanCodegenTest.lean:1417:0: Expression",
+      "EvalPlanCodegenTest.lean:1421:0: Expression",
+      "EvalPlanCodegenTest.lean:1916:0: Expression"
+    ]
+  },
+  {
+    "label": "L3 (the named lowerer records no input shapes)",
+    "task": "1",
+    "file": "jax_emit/EvalPlanCodegen.lean",
+    "old": "inputShapes := ← lowerInputShapes plan.plan\n",
+    "new": "inputShapes := #[]\n",
+    "targets": [
+      "JaxEmit"
+    ],
+    "expect": [
+      "EvalPlanCodegenTest.lean:1908:0: Expression"
+    ]
+  },
+  {
+    "label": "L4 (lowerInputShapes reads each input's shape by its position in inputSlots, not by its slot)",
+    "task": "1",
+    "file": "jax_emit/EvalPlanCodegen.lean",
+    "old": "  c.raw.inputSlots.mapM fun slot =>\n",
+    "new": "  c.raw.inputSlots.zipIdx.mapM fun (_, slot) =>\n",
+    "targets": [
+      "JaxEmit"
+    ],
+    "expect": [
+      "EvalPlanCodegenTest.lean:1916:0: Expression"
+    ]
+  },
+  {
+    "label": "L5 (the named lowerer records one empty shape instead of the plan's input shapes)",
+    "task": "1",
+    "file": "jax_emit/EvalPlanCodegen.lean",
+    "old": "inputShapes := ← lowerInputShapes plan.plan\n",
+    "new": "inputShapes := #[#[]]\n",
+    "targets": [
+      "JaxEmit"
+    ],
+    "expect": [
+      "EvalPlanCodegenTest.lean:1908:0: Expression"
+    ]
+  }
+]

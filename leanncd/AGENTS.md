@@ -91,7 +91,7 @@ Does not own Python `../data_structure/`, `../acset/` or the emitted-data runtim
 | Front end; `compileToScheduled`; `route` is a categorical side branch | `LeanNCD/DSL/AGENTS.md` |
 | Binary64 reference oracle; refuses f32; sizing and Portfolio | `LeanNCD/Eval/AGENTS.md` |
 | Checked compiler, evidence, binary64/binary32 workers, adapters, JAX support | `LeanNCD/Eval/Plan/AGENTS.md` |
-| Lean-written JAX tables; drivers outside Lake targets | `jax_emit/README.md` |
+| Lean-written JAX tables; drivers outside Lake targets | `jax_emit/README.md`; record signatures: README section Input signatures |
 | Specification/differential oracle, not compiler correctness | `LeanNCD/Semantics/AGENTS.md`, `LeanNCD/Semantics/Plan/AGENTS.md` |
 | Categorical `St`/`Br`, not numerical execution | `LeanNCD/Base/AGENTS.md` |
 | `route` realization and codec round trip | `LeanNCD/Bridge/AGENTS.md` |
