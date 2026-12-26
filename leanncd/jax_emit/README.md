@@ -2,6 +2,8 @@
 
 See the root [JAX quickstart](../../README.md#jax-leanncdjax_emit) and [support and verification matrix](../../README.md#what-is-supported-and-how-it-is-checked).
 
+## What runs today
+
 This directory is production code in the gated, non-default `JaxEmit` library (decision D6; it was
 `experiments/jax_bridge`, library `JaxExperiment`). The oldest sections below still describe the first
 runners as "experiments". It holds six isolated runners, none of which changes LeanNCD's dependencies
@@ -852,7 +854,12 @@ Measured on the JAX CPU backend, 2026-08-13 (JAX/JAXlib 0.10.0):
   both pay real XLA compilation on first call (`jax.lax.fori_loop`/`jax.vmap` compile their bodies
   even outside an outer `jax.jit`), so this gap overstates the steady-state one.
 
-## Verified environment and commands
+## Last recorded validation (2026-08-10)
+
+This section is a dated record, not the current setup. The commands that run today are under
+[What runs today](#what-runs-today); the Lean toolchain is pinned in `leanncd/lean-toolchain`; and a
+Lean build goes through `bash leanncd/scripts/lake-build.sh <leanncd-dir>` rather than the raw `lake build`
+line below.
 
 The completed smoke plan was verified on 2026-08-10 with:
 
