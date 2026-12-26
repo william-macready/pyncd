@@ -527,6 +527,20 @@ def test_where_over_the_scan_single_expression_iteration_axis_is_rejected(op):
         tl.to_morphism()
 
 
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('body', ['sum', 'single'])
+def test_scan_where_error_names_the_tensor(op, body):
+    j, x, k, l = real_axis('j', 2), norm_axis('x', 3), real_axis('k', 2), real_axis('l', 2)
+    tl = TL()
+    tl.H[j, x, 0] = tl.X[j, x]
+    step = tl.H[j, x, l]
+    if body == 'sum':
+        step = step + tl.Delta[j, x, l]
+    with pytest.raises(ValueError, match=r"'k' is not an LHS axis of equation H$"):
+        tl.H[j, x, l + 1] = op(step, where=(k > _ZERO))
+        tl.to_morphism()
+
+
 # --- scatter fill is not a contribution to occupied cells ----------------------------
 
 def test_scatter_sum_rejects_nonzero_fill_at_declaration():
