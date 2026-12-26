@@ -413,9 +413,9 @@ instances. The function is looked up in `functions_registry` and wrapped by
 Handles `MaskedSoftMax` operators (produced by `softmax(expr, where=…)` in the
 DSL). Each Iverson factor in `op.iverson_factors` is pre-materialised as a
 buffer, then collapsed to a diagonal if any axis appears more than once (using
-`_iverson_diagonal`). In `forward`, each mask buffer is permuted and
-unsqueeze-broadcast to the score shape using compile-time `op.mask_alignments`
-metadata, then `masked_fill(-inf)` excludes positions before `torch.softmax`.
+`_iverson_diagonal`). In `forward`, each mask buffer is permuted, then
+unsqueezed at the `missing` LHS positions of `op.mask_alignments`, and
+`masked_fill(-inf)` excludes positions before `torch.softmax`.
 
 ### 4.9 `ConstructedMaskedNormalize` — normalize with Iverson gate
 
