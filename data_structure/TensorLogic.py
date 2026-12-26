@@ -8,10 +8,26 @@ import data_structure.ProductCategory as pc
 import data_structure.StrideCategory as sc
 import data_structure.Numeric as nm
 import data_structure.Operators as ops
+from data_structure.AxisAnnotations import NormAxis
 from data_structure.TensorExpr import (
     TensorRef, IversonBinOp, IversonUnaryOp,
     _axis_label, _factor_axes, _iverson_axes, _serialize_iverson,
 )
+
+
+def _check_normalization_axis(
+    lhs_name: fd.DynamicName | None,
+    lhs_indices: tuple[sc.RawAxis, ...],
+    operator: bc.Operator | None,
+) -> None:
+    if isinstance(operator, (ops.SoftMax, ops.Normalize)):
+        for ax in lhs_indices[:-1]:
+            if isinstance(ax, NormAxis):
+                name = lhs_name.to_bodies() if lhs_name is not None else '<unnamed>'
+                raise ValueError(
+                    f"equation {name}: normalization axis {_axis_label(ax)!r} "
+                    "is not the trailing LHS axis; normalization runs over the trailing axis"
+                )
 
 
 def _iverson_is_materializable(factor: IversonBinOp | IversonUnaryOp) -> bool:
@@ -240,6 +256,7 @@ def _split_nonlinearity(
     handles autoalignment so axis UIDs are unified across the boundary.
     """
     op = eq.operator
+    _check_normalization_axis(eq.lhs_name, eq.lhs_indices, op)
     if op is None or isinstance(op, ops.Identity):
         return eq.bc_signature(datatype=datatype, array_datatypes=array_datatypes)
     # Strip the nonlinearity before building the einsum so ConstructedTensorEquation

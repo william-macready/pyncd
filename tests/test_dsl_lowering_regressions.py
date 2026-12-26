@@ -21,6 +21,47 @@ def _module(tl: TL) -> ConstructedModule:
     return ConstructedModule.construct(tl.to_morphism())
 
 
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('mark_last', [False, True], ids=['one_mark', 'two_marks'])
+def test_normalization_rejects_non_trailing_norm_axis(op, mark_last):
+    x = norm_axis('x', 2)
+    j = norm_axis('j', 3) if mark_last else real_axis('j', 3)
+    tl = TL()
+    with pytest.raises(ValueError, match=r'Y.*x.*trailing'):
+        tl.Y[x, j] = op(tl.X[x, j])
+        _run(tl.to_program(), torch.ones(2, 3))
+
+
+@pytest.mark.parametrize('body', ['sum', 'linear', 'scan sum'])
+def test_non_trailing_norm_axis_is_rejected_outside_equation_path(body):
+    x, j = norm_axis('x', 2), real_axis('j', 3)
+    tl = TL()
+    with pytest.raises(ValueError, match=r'Y.*x.*trailing'):
+        if body == 'scan sum':
+            l = real_axis('l', 2)
+            tl.Y[x, j, 0] = tl.X[x, j]
+            tl.Y[x, j, l + 1] = softmax(tl.Y[x, j, l] + tl.Delta[x, j, l])
+            _module(tl)
+        elif body == 'linear':
+            k = real_axis('k', 4)
+            tl.W.linear(j, k)
+            tl.Y[x, j] = softmax(tl.W[j, k] * tl.X[x, k])
+            _module(tl)
+        else:
+            tl.Y[x, j] = softmax(tl.A[x, j] + tl.B[x, j])
+            _module(tl)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('axis', [real_axis, norm_axis], ids=['unmarked', 'trailing_mark'])
+def test_normalization_over_trailing_axis_is_unchanged(op, axis):
+    j, x = real_axis('j', 3), axis('x', 2)
+    tl = TL()
+    tl.Y[j, x] = op(tl.X[j, x])
+    a = torch.ones(3, 2)
+    torch.testing.assert_close(_run(tl.to_program(), a), torch.full_like(a, 0.5))
+
+
 # --- the norm-axis shift rule belongs to softmax only ---------------------------------
 
 _A = torch.tensor([[1.0, 3.0]] * 3)

@@ -9,7 +9,9 @@ import data_structure.ProductCategory as pc
 import data_structure.Numeric as nm
 import data_structure.StrideCategory as sc
 import data_structure.Operators as ops
-from data_structure.TensorLogic import TensorEquation, TensorProgram, _check_intermediate_axes
+from data_structure.TensorLogic import (
+    TensorEquation, TensorProgram, _check_intermediate_axes, _check_normalization_axis,
+)
 from data_structure.TensorExpr import (
     TensorRef, IversonBinOp, IversonUnaryOp,
     IversonExpr,
@@ -771,6 +773,8 @@ class TL:
             self._register_scatter(lhs_name, lhs_indices, value)
             return
 
+        _check_normalization_axis(lhs_name, lhs_indices, value.operator)
+
         # Propagate concrete sizes from declaration to LHS axes.
         name_str = lhs_name.body if lhs_name and isinstance(lhs_name.body, str) else None
         decl = self._declarations.get(name_str) if name_str else None
@@ -1386,6 +1390,13 @@ class TL:
         self._iter_finalized = True
 
         self._reclassify_offset_scatters()
+
+        # A scan normalizes its per-step outputs, not the stacked history.
+        for name_str, entry in self._pending_iter.items():
+            for key in ('base', 'recur'):
+                if key in entry:
+                    indices, value, *_ = entry[key]
+                    _check_normalization_axis(fd.DynamicName(name_str), indices, value.operator)
 
         # Group tensors by iteration axis uid; coupled groups processed separately.
         axis_uid_to_names: dict[int, list[str]] = {}
