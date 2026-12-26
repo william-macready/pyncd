@@ -16,6 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import jax
 
@@ -119,6 +120,79 @@ def check_positional_arity(f: dict) -> None:
             raise AssertionError(f"{label}: wrong input count accepted (plan takes {want})")
 
 
+def expect_refusal(kind: type, text: str, label: str, call: Any) -> None:
+    try:
+        call()
+    except kind as e:
+        if text not in str(e):
+            raise AssertionError(f"{label}: wrong refusal: {e}") from e
+    else:
+        raise AssertionError(f"{label}: accepted")
+
+
+def check_input_signatures(f: dict) -> None:
+    """Both entry points assert the record's checked signatures: a tensor of the right element count but
+    another shape (and an empty buffer where data is expected) is refused, never reinterpreted, and the
+    caller's `dtype` must be the record's `storage`. Zero-node records are the bare form: no node's index
+    tables would notice. Accepted neighbours are interleaved with the refusals."""
+    two = {"num_slots": 1, "input_slots": [0], "storage": "float64", "input_shapes": [[2]], "nodes": []}
+    f64 = lambda *shape: jnp.zeros(shape, dtype=jnp.float64)  # noqa: E731
+    rt.run_plan_positional(two, [f64(2)])
+    expect_refusal(ValueError, "input at position 0 expected shape (2,), got (1, 2)",
+                   "zero-node same element count", lambda: rt.run_plan_positional(two, [f64(1, 2)]))
+    rt.run_plan_positional({**two, "input_shapes": [[0]]}, [f64(0)])
+    expect_refusal(ValueError, "input at position 0 expected shape (2,), got (0,)",
+                   "zero-node empty buffer", lambda: rt.run_plan_positional(two, [f64(0)]))
+    expect_refusal(TypeError, "plan storage is float64, but dtype is float32",
+                   "binary32 call on a binary64 record",
+                   lambda: rt.run_plan_positional(two, [jnp.zeros((2,), jnp.float32)], dtype=jnp.float32))
+    named = {"num_slots": 1, "input_slots": [0], "storage": "float64", "input_shapes": [[2]],
+             "required_inputs": [("X", 0)], "materialized": [("X", 0)], "nodes": []}
+    rt.run_named(named, {"X": f64(2)})
+    expect_refusal(ValueError, "input X expected shape (2,), got (1, 2)",
+                   "named zero-node same element count", lambda: rt.run_named(named, {"X": f64(1, 2)}))
+    expect_refusal(ValueError, "input X expected shape (2,), got (1, 2)",
+                   "named under jit", lambda: jax.jit(lambda i: rt.run_named(named, i))({"X": f64(1, 2)}))
+    # Named bindings need not be in slot order, and the shapes are keyed by slot: this record's
+    # `required_inputs` lists slot 1 first, while its `input_shapes` follow `input_slots`.
+    permuted = {"num_slots": 2, "input_slots": [0, 1], "storage": "float64", "input_shapes": [[2], [3]],
+                "required_inputs": [("B", 1), ("A", 0)], "materialized": [], "nodes": []}
+    rt.run_named(permuted, {"A": f64(2), "B": f64(3)})
+    expect_refusal(ValueError, "input B expected shape (3,), got (2,)",
+                   "named permuted bindings, wrong second input",
+                   lambda: rt.run_named(permuted, {"A": f64(2), "B": f64(2)}))
+    expect_refusal(ValueError, "input A expected shape (2,), got (2, 1)",
+                   "named permuted bindings, wrong first input",
+                   lambda: rt.run_named(permuted, {"A": f64(2, 1), "B": f64(3)}))
+    # Dimension order matters: the flat index tables are row-major over the recorded shape.
+    rect = {**two, "input_shapes": [[2, 3]]}
+    rt.run_plan_positional(rect, [f64(2, 3)])
+    expect_refusal(ValueError, "input at position 0 expected shape (2, 3), got (3, 2)",
+                   "transposed shape", lambda: rt.run_plan_positional(rect, [f64(3, 2)]))
+    # The named entry compares the call's dtype with the record's storage too.
+    expect_refusal(TypeError, "plan storage is float64, but dtype is float32",
+                   "named binary32 call on a binary64 record",
+                   lambda: rt.run_named(named, {"X": jnp.zeros((2,), jnp.float32)}, dtype=jnp.float32))
+    # Binary32 record: its own dtype is accepted at both entry points, a binary64 call is refused.
+    named32 = {**named, "storage": "float32"}
+    f32 = lambda *shape: jnp.zeros(shape, dtype=jnp.float32)  # noqa: E731
+    rt.run_plan_positional({**two, "storage": "float32"}, [f32(2)], dtype=jnp.float32)
+    rt.run_named(named32, {"X": f32(2)}, dtype=jnp.float32)
+    expect_refusal(TypeError, "plan storage is float32, but dtype is float64",
+                   "binary64 call on a binary32 record", lambda: rt.run_named(named32, {"X": f64(2)}))
+    expect_refusal(ValueError, "input X expected shape (2,), got (1, 2)",
+                   "binary32 record, wrong shape", lambda: rt.run_named(named32, {"X": f32(1, 2)}, dtype=jnp.float32))
+    # A record whose shape list does not match its slot list is refused, not truncated.
+    expect_refusal(ValueError, "plan has 2 input slots but 1 input shapes", "fewer shapes than slots",
+                   lambda: rt.run_plan_positional({**two, "input_slots": [0, 1], "num_slots": 2}, [f64(2), f64(2)]))
+    # A real graph: the checked fixture accepts its own inputs and refuses each reshaped one.
+    plan, xs = f["plan"], [reconstruct(e) for e in f["inputs"]]
+    for i, x in enumerate(xs):
+        bad = xs[:i] + [jnp.reshape(x, (1,) + tuple(x.shape))] + xs[i + 1:]
+        expect_refusal(ValueError, f"input at position {i} expected shape {tuple(x.shape)}",
+                       f"{f['name']} input {i} reshaped", lambda bad=bad: rt.run_plan_positional(plan, bad))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -163,14 +237,14 @@ def check_grad_named(f: dict, wrt: str, expected_grad: list[float]) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        raise SystemExit(f"usage: {Path(sys.argv[0]).name} GENERATED_MODULE")
+    if len(sys.argv) not in (2, 3):  # the optional leading PRECISION is the mutation runner's convention
+        raise SystemExit(f"usage: {Path(sys.argv[0]).name} [PRECISION] GENERATED_MODULE")
 
     # x64 dtype gate at the caller boundary, before any bit comparison.
     rt.require_x64()
     check_import_before_x64()
 
-    module = load_generated_module(Path(sys.argv[1]).resolve())
+    module = load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES
     by_name = {f["name"]: f for f in fixtures}
 
@@ -192,6 +266,7 @@ def main() -> None:
     for f in positional:
         run_positional_fixture(f)
         check_positional_arity(f)
+        check_input_signatures(f)
 
     # Gradient checks through the ordered runtime.
     check_grad_named(by_name["shift"], "A", [0.0, 1.0, 1.0])
@@ -226,6 +301,7 @@ def main() -> None:
     )
     print("eager + jit bit-identical to Dense for every fixture")
     print("positional arity: missing/extra inputs refused, graph and zero-node plans")
+    print("input signatures: wrong shape, empty buffer and wrong storage refused at both entry points")
     print("runtime import before x64 enable: eager + jit float64 zero bits passed")
     print("grad(sum(Y), A): shift=[0,1,1], scale=[1,0,1]")
     print("reduction-order bits 0x4341c37937e08000 (forward), term-order bits 0x0 (array order)")

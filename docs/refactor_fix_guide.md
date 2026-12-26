@@ -44,7 +44,8 @@ numbers below are a locator; they drift, so find things by symbol.
 | LN-6 | **Done** | `2e7b884c7` | `wirePlan`, `WirePlanStep`, `readByLater` deleted (D6 default: delete); `interp`, named in their comment, does not exist. `RealizeTest` keeps its `realizeDom`/`codObj`/`routing` guards. |
 | LN-2 | **Done: divergence measured and pinned** | `ea408ce2b` | `gcLinHist` with `Kn[0,0] = +inf`: plan `Y[.,1] = [0.5, 1]` (finite), reference NaN at exactly `Y[.,1]`. Pinned both ways in `NonlinCompileTest` next to the finite neighbour; the exception is written in the "Iverson causality" bullet of `Eval/Plan/AGENTS.md`. No executor changed. |
 | (batch gates) | Two live manifests re-anchored | `87cf3d2f7` | Q9 (`checkAssignCore`'s dropped argument) and L2-19 (a ScatterCheckTest guard moved 77 to 82); both mutants rerun and killed, pins refreshed. Full `lake build`, lean drivers, sort-fence, build-coverage, hygiene (no new hits), sorry ledger, audit coverage: green. Golden: EMPTY DIFF (3907 hashes). `laws-mutants.py`: all 11 killed. |
-| LN-7, PY-6, PY-7, PY-8 | Not started | | PY-6/PY-7b/LN-7 need a plan; PY-7b needs decision D2. |
+| LN-7 | **Done** on branch `worktree-ln7-jax-input-signatures` | (merge commit: close-out step 6) | Plan records carry `storage` and `input_shapes`, read from the plan's own signature table; `run_plan_positional` and `run_named` refuse a wrong shape, an empty buffer, a dtype other than the record's storage and an `input_shapes` list of another length. Golden deliberately re-captured: 8 JAX driver-output hashes, no Lean-capture entry moved. Parked: pre-change records, header-less node records, extra names in `run_named`. |
+| PY-6, PY-7, PY-8 | Not started | | PY-6/PY-7b need a plan; PY-7b needs decision D2. |
 
 All of the above are on local `main`, which is ahead of `origin/main`; nothing from PY-1 onward has been pushed.
 
