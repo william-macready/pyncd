@@ -495,6 +495,38 @@ def test_where_on_linear_body_matches_plain_torch(op, mask):
     torch.testing.assert_close(mod(v)[0], _masked_reference(op, v @ weight, keep), equal_nan=True)
 
 
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('body', ['sum', 'scan_sum', 'scan_single', 'linear'])
+def test_where_rejects_unrelated_axis(op, body):
+    j, x, k = real_axis('j', 2), norm_axis('x', 3), real_axis('k', 2)
+    tl = TL()
+    where = k > _ZERO
+    with pytest.raises(ValueError, match=r"'k' is not an LHS axis"):
+        if body == 'sum':
+            tl.Y[j, x] = op(tl.A[j, x] + tl.B[j, x], where=where)
+        elif body == 'linear':
+            tl.W.linear(x, j)
+            tl.Y[x] = op(tl.W[x, j] * tl.X[j], where=where)
+        else:
+            l = real_axis('l', 2)
+            tl.H[j, x, 0] = tl.X[j, x]
+            step = tl.H[j, x, l]
+            if body == 'scan_sum':
+                step = step + tl.Delta[j, x, l]
+            tl.H[j, x, l + 1] = op(step, where=where)
+        tl.to_morphism()
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+def test_where_over_the_scan_single_expression_iteration_axis_is_rejected(op):
+    x, l = norm_axis('x', 3), real_axis('l', 2)
+    tl = TL()
+    tl.H[x, 0] = tl.X[x]
+    with pytest.raises(ValueError, match=r"'l' is not an LHS axis"):
+        tl.H[x, l + 1] = op(tl.H[x, l], where=(l > _ZERO))
+        tl.to_morphism()
+
+
 # --- scatter fill is not a contribution to occupied cells ----------------------------
 
 def test_scatter_sum_rejects_nonzero_fill_at_declaration():
