@@ -119,11 +119,10 @@ signatures on a store); einsum `forward` dtype (trigger: the einsum emitter gain
 input-list length mismatch. Closed by the follow-up on the runtime guards: records from before LN-7, extra `run_named`
 names, a `required_inputs` set that is not a one-to-one cover of `input_slots`, a repeated input slot in the named entry.
 
-Parked additions from the whole-branch reviews and the follow-up review (each Minor, none blocking):
-`run_plan_positional` has no repeated-`input_slots` check, so `[0, 0]` silently overwrites the first input (hand-edited
-records only; Lean emits unique slots); `required_inputs` may repeat a name across two slots (hand-edited records only);
-a future `vmap` over an entry point would see `BatchTracer.shape` without the batch axis, nothing vmaps an entry point
-today.
+Parked additions from the whole-branch reviews and the follow-up review (each Minor, none blocking): a future `vmap`
+over an entry point would see `BatchTracer.shape` without the batch axis, nothing vmaps an entry point today. The two
+hand-edited-record gaps (positional entry with a repeated `input_slots`, so `[0, 0]` silently overwrote the first input;
+`required_inputs` repeating a name across two slots) are closed, see the slot-hygiene section below.
 
 Correction (measured during the follow-up): the branch review claimed a string `dtype` such as `"float32"` passes
 `_require_dtype` and is then refused by `_require_signature`. It is not so: `"float32" in (jnp.float64, jnp.float32)` is
@@ -175,4 +174,21 @@ False, so `_require_dtype` already refuses a string with `ValueError: unsupporte
   the affine corpus (3832 cases, 0 eager mismatches) and nonlin (both precisions) all exit 0; `full-build.sh` ALL GREEN.
 - Diff review of the follow-up: 0 Critical / 0 Important / 4 Minor (`papers/ln7_followup_review.md`): the length-only cover
   mutant (fixed: pin plus M21), the missing-name `KeyError` unpinned (fixed: pin), the positional duplicate-slot gap and a
-  name repeated across slots (parked, hand-edited records only).
+  name repeated across slots (parked, hand-edited records only; closed by the slot-hygiene change below).
+
+### Slot hygiene (branch `ln7-slot-hygiene`, base `8d25df909`, Direct path, no plan document)
+
+- Items: (1) the repeated-`input_slots` check moved from `_require_named_inputs` into `_require_signature`, the one
+  owner both entry points call, so the positional entry refuses `[0, 0]` too (commit `cac2815f7`); (2) `_require_named_inputs`
+  refuses a name repeated across `required_inputs` slots, after the cover check and before the extra-name check
+  (commit `55628b54d`).
+- No measurement of generated records was needed: Lean already makes both unreachable from checked plans (strictly
+  ascending, duplicate-free input slots in `Block.lean`; `checkBindings` refuses a repeated name and requires the slots to
+  be a permutation in `Prepared.lean`), so the guards only mirror those invariants for hand-edited records.
+- Pins (red first): `positional duplicated input slot` and `named repeated input name`; accepted neighbours are the
+  zero-node `two` record and `permuted` (names A, B). The named `twice` pin still passes through the shared check. Python
+  manifest: M19 retargeted to the new location (its first failing pin is now the positional one), M22 added (with the check
+  off the repeat is caught late as a shape error `input A expected shape (3,), got (2,)`, so the pin tells the readings
+  apart); 22 entries all killed, `--observe` not used.
+- Controller checks on the final tree: affine, affine32, scatter, logic, einsum and max-plus runners exit 0;
+  `check-live-manifests.py` 31 listed, 31 green.
