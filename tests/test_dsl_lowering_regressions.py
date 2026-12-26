@@ -852,3 +852,24 @@ def test_scan_input_named_near_the_state_proxy_is_a_step_input():
     tl.H[i, l + 1] = relu(tl.H[i, l] + tl.H_state2[i, l])
     x0, g = _arange(3), _arange(3, 2).flip(0) - 3.0
     torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: torch.relu(h + g[:, s])))
+
+
+def test_scan_iverson_factor_over_the_iteration_axis_is_rejected():
+    i, l = real_axis('i', 3), real_axis('l', 4)
+    zero = IversonConst(Integer(0))
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[i, l] + (l > zero) * tl.G[i, l]
+    with pytest.raises(ValueError, match=r"Scan 'H'.*Iverson factor over the iteration axis"):
+        tl.to_morphism()
+
+
+def test_scan_iverson_factor_over_a_state_axis_is_legal():
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    zero = IversonConst(Integer(0))
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[i, l] + (i > zero) * tl.G[i, l]
+    x0, g = _arange(3), _arange(3, 2) + 1
+    mask = torch.arange(3) > 0
+    torch.testing.assert_close(_run(tl, x0, g), _scan_loop(x0, lambda h, s: h + mask * g[:, s]))

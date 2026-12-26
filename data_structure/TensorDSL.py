@@ -15,7 +15,7 @@ from data_structure.TensorLogic import (
 )
 from data_structure.TensorExpr import (
     TensorRef, IversonBinOp, IversonUnaryOp,
-    IversonExpr,
+    IversonExpr, _iverson_axes,
     ieq, imul, iabs, inot,
 )
 from data_structure.AxisAnnotations import NormAxis, NatAxis
@@ -1022,6 +1022,7 @@ class TL:
         value: RHSExpression | SumExpr,
         l: sc.RawAxis,
         state_proxies: dict[fd.DynamicName, fd.DynamicName],
+        scan_name: str,
     ) -> RHSExpression | SumExpr:
         """Strip l from all factor indices; rename state tensors to proxies.
 
@@ -1036,6 +1037,11 @@ class TL:
                 stripped = tuple(ax for ax in f.indices if ax.uid != l.uid)
                 name = state_proxies.get(f.name, f.name)
                 return IndexedTensor(name, stripped)
+            if any(ax.uid == l.uid for ax in _iverson_axes(f)):
+                raise ValueError(
+                    f"Scan '{scan_name}': an Iverson factor over the iteration axis "
+                    "is not supported in a scan body."
+                )
             return f
 
         all_factors = (
@@ -1338,7 +1344,7 @@ class TL:
             base_out, base_value, _ = entry['base']
 
             stripped = self._strip_iter_axis_from_value(
-                recur_value, l, state_proxies
+                recur_value, l, state_proxies, name_str
             )
             step_morphs.append(self._build_step_morph(lhs_name, step_out, stripped, step_ctx))
             base_morphs.append(self._build_step_morph(lhs_name, base_out, base_value, self._ctx))
@@ -1493,7 +1499,7 @@ class TL:
                 state_proxy_dn = fd.DynamicName(name_str + '_state')
                 step_ctx = self._ctx.without(l.uid)
                 step_value = self._strip_iter_axis_from_value(
-                    recur_value, l, {state_name_dn: state_proxy_dn}
+                    recur_value, l, {state_name_dn: state_proxy_dn}, name_str
                 )
                 step_morph = self._build_step_morph(lhs_name, step_out, step_value, step_ctx)
                 # Collect external input names for the live-pool routing table.
