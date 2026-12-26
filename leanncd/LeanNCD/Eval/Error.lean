@@ -1,5 +1,6 @@
 import LeanNCD.Exec.Uid
 import LeanNCD.DSL.Ast
+import LeanNCD.Eval.Tensor
 
 namespace LeanNCD.Eval
 
@@ -465,6 +466,13 @@ inductive EvalError
       (spec §13.6); the old reference silently replaced the supplied value. Raised by
       `evalScheduled` for the first defined name, in schedule write order, that `inputs` binds. -/
   | inputIsDefined (name : String)
+  /-- A supplied input whose stored buffer holds `size` values while its header `shape` implies a
+      different count (`DenseTensor.sizeOf shape`). The workers size from the header and read a
+      missing cell as `0.0`, so a short buffer was silently zero-extended and a long one silently
+      cropped. Raised by `evalScheduled` for the first such input in used-name order, after
+      `inputIsDefined` and before size inference; the checked backend's twin is
+      `InputBindingError.storageMismatch`. -/
+  | inputBufferMismatch (name : String) (shape : List Nat) (size : Nat)
 
 /-- The sole renderer for `EvalError` — reproduces every pre-4h message byte-for-byte.
     `.unaryDomain`'s `context` is deliberately NOT rendered (its `EvalContext` carries strictly
@@ -533,6 +541,9 @@ free output slot on axis (uid {uid}), which the scan seeds for that statement"
 statement marks exactly one"
   | .inputIsDefined name =>
       s!"evalScheduled: supplied input {name} names a tensor the program defines"
+  | .inputBufferMismatch name dims size =>
+      s!"evalScheduled: supplied input {name} has shape {dims} ({DenseTensor.sizeOf dims} values) \
+but its buffer holds {size}"
 
 instance : ToString EvalError := ⟨EvalError.render⟩
 
@@ -564,6 +575,7 @@ def EvalError.renameScratch (own : String → String) : EvalError → EvalError
   | .unmarkedReductionAxis stmt pos   => .unmarkedReductionAxis (own stmt) pos
   | .multipleMarkedReductionAxes stmt a b => .multipleMarkedReductionAxes (own stmt) a b
   | .inputIsDefined name              => .inputIsDefined name   -- the name of an input the CALLER supplied: shown as given
+  | .inputBufferMismatch name dims size => .inputBufferMismatch name dims size   -- likewise a caller-supplied input
 
 /-- A fatal evaluation outcome together with every non-fatal warning discovered before it.
     Defined beside the diagnostic types rather than the scheduled worker because shape inference

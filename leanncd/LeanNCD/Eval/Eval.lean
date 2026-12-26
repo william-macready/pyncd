@@ -44,6 +44,15 @@ def evalPlain (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Ha
       let outShape ← scatterOutShape sizes slots
       evalScatter decls env sizes nm slots rhs outShape
 
+/-- The first supplied input, in used-name order (`scheduleStorageNames`), whose buffer length differs
+    from the cell count of its header, with that header and length. Inputs the program does not use
+    are not examined. -/
+private def firstMalformedInput? (stmts : List ScanStmt) (inputs : HashMap String DenseTensor) :
+    Option (String × List Nat × Nat) :=
+  (scheduleStorageNames stmts).findSome? fun nm =>
+    (inputs[nm]?).bind fun t =>
+      if t.data.size == DenseTensor.sizeOf t.shape then none else some (nm, t.shape, t.data.size)
+
 /-- Evaluate a `ScheduledProgram` on concrete inputs. This worker is compiler-independent: callers
     that start from a source `TLProgram` use `Entry.lean`, while future plan/backend work can invoke
     this scheduled boundary without importing the source compiler.
@@ -123,7 +132,14 @@ def evalPlain (decls : List Decl) (env : HashMap String DenseTensor) (sizes : Ha
     supplied input that names ANY name the collected program writes (a plain output, a private
     `T#k`, a collector output, scan scratch) is refused as `EvalError.inputIsDefined` (decision
     note B3): inputs and defined tensors are disjoint, so an input never silently stands in for a
-    write. On success the private names are erased from the reported environment. -/
+    write. On success the private names are erased from the reported environment.
+
+    **Buffer length likewise.** Every worker sizes from a tensor's HEADER and reads a cell the buffer
+    does not hold as `0.0`, so an input whose stored buffer disagrees with its header was silently
+    zero-extended (short) or cropped (long), while the checked backend refuses it
+    (`InputBindingError.storageMismatch`). The first such input in used-name order is refused as
+    `EvalError.inputBufferMismatch` after `inputIsDefined` and before size inference, so a program
+    that is also mis-ranked reports the buffer first. -/
 private def evalScheduledCore (sched : ScheduledProgram) (inputs : HashMap String DenseTensor) :
     Except EvalFailure EvalReport :=
   match validateScheduled sched with
@@ -140,6 +156,12 @@ private def evalScheduledCore (sched : ScheduledProgram) (inputs : HashMap Strin
   -- (a private `T#k` included) used to be silently replaced by the first write.
   match (sched.stmts.flatMap ScanStmt.writes).find? inputs.contains with
   | some nm => .error { error := .inputIsDefined nm, warnings := [] }
+  | none =>
+  -- A supplied buffer must hold exactly the cells its header implies: the workers read a missing
+  -- cell as `0.0`, which would zero-extend a short buffer (an out-of-DOMAIN coordinate, a padded
+  -- read, is a different and legal case and is untouched).
+  match firstMalformedInput? sched.stmts inputs with
+  | some (nm, shape, size) => .error { error := .inputBufferMismatch nm shape size, warnings := [] }
   | none =>
   -- Sizing (inference, then the collector shape obligations) is the one pipeline `sizeSchedule`
   -- shares with `prepareEvalPlan`.

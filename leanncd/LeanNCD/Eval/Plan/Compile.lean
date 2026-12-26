@@ -1751,7 +1751,8 @@ private def prepareEvalPlanCore (sched : ScheduledProgram) (sig : InputSignature
         | .baseWritesOverlap .. | .duplicateStateResult .. | .duplicateScratchProducer ..
         | .inconsistentStateExtent .. | .scanWriteRowNotAdmitted .. | .scanSeededAxisAsOutput ..
         | .stateReadInBaseBlock .. | .plainStatePinOutOfRange ..
-        | .unmarkedReductionAxis .. | .multipleMarkedReductionAxes .. | .inputIsDefined _ =>
+        | .unmarkedReductionAxis .. | .multipleMarkedReductionAxes .. | .inputIsDefined _
+        | .inputBufferMismatch .. =>
             -- Unreachable given the current implementation (every throw site in `SizeInfer.lean`/
             -- `SizeSolve.lean`/`sizeSchedule` is `.shape`-tagged; a non-shape error added to
             -- `sizeSchedule` must get its own arm here, not this relabelling) — narrow fallback rather than widening
