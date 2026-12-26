@@ -119,6 +119,27 @@ def _require_dtype(dtype: Any, tensors: Any) -> None:
             raise TypeError(f"reference dtype is {jnp.dtype(dtype)}, but a tensor has {t.dtype}")
 
 
+_STORAGE_DTYPES = {"float64": jnp.float64, "float32": jnp.float32}
+
+
+def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
+    """Assert the record's checked input signatures: `dtype` is the plan's `storage`, and each bound
+    `(slot, label, tensor)` has the shape the plan was checked for at that input slot. The record is a
+    specialization: its flat index tables are valid only for those shapes, so a tensor of any other shape
+    is refused, never reinterpreted (the shapes are static, so this also holds under `jax.jit`)."""
+    storage = plan["storage"]
+    if _STORAGE_DTYPES[storage] != dtype:
+        raise TypeError(f"plan storage is {storage}, but dtype is {jnp.dtype(dtype)}")
+    if len(plan["input_slots"]) != len(plan["input_shapes"]):
+        raise ValueError(f"plan has {len(plan['input_slots'])} input slots but "
+                         f"{len(plan['input_shapes'])} input shapes")
+    shapes = dict(zip(plan["input_slots"], plan["input_shapes"]))
+    for slot, label, tensor in bound:
+        want = tuple(shapes[slot])
+        if tuple(tensor.shape) != want:
+            raise ValueError(f"input {label} expected shape {want}, got {tuple(tensor.shape)}")
+
+
 def _index_dtype() -> Any:
     # Safe indices are exact small integers; int64 under x64 (unchanged binary64 path), int32
     # otherwise, so a float32 caller never needs x64 just to gather.
@@ -758,6 +779,8 @@ def run_plan_positional(
     num_slots = plan["num_slots"]
     store: list[Any] = [None] * num_slots
     _require_dtype(dtype, inputs)
+    _require_signature(plan, dtype, [(s, f"at position {i}", t)
+                                     for i, (s, t) in enumerate(zip(plan["input_slots"], inputs))])
     for slot, tensor in zip(plan["input_slots"], inputs):
         store[slot] = tensor
     for node in plan["nodes"]:
@@ -778,6 +801,8 @@ def run_named(
     num_slots = plan["num_slots"]
     store: list[Any] = [None] * num_slots
     _require_dtype(dtype, inputs_by_name.values())
+    _require_signature(plan, dtype, [(slot, name, inputs_by_name[name])
+                                     for name, slot in plan["required_inputs"]])
     for name, slot in plan["required_inputs"]:
         store[slot] = inputs_by_name[name]
     for node in plan["nodes"]:

@@ -102,7 +102,7 @@ def check_positional_arity(f: dict) -> None:
     """`run_plan_positional` refuses a wrong input count before binding, for a graph with nodes and
     for a zero-node plan (where nothing downstream would otherwise notice a missing or extra input)."""
     one = jnp.zeros((1,), dtype=jnp.float64)
-    empty = {"num_slots": 1, "input_slots": [0], "nodes": []}
+    empty = {"num_slots": 1, "input_slots": [0], "storage": "float64", "input_shapes": [[1]], "nodes": []}
     rt.run_plan_positional(empty, [one])  # positive control: the exact count is accepted
     want = len(f["plan"]["input_slots"])
     cases = [(f"{f['name']} one missing", f["plan"], [reconstruct(e) for e in f["inputs"]][:-1]),
