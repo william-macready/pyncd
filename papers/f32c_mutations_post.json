@@ -111,8 +111,8 @@
     "label": "Q9 (f32 local assignment checked as binary64: shared localNode, block and outer graph)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Block.lean",
-    "old": "match checkAssignCore env.kind env.sigs a none with",
-    "new": "match checkAssignCore .float64 env.sigs a none with",
+    "old": "match checkAssignCore env.kind env.sigs a with",
+    "new": "match checkAssignCore .float64 env.sigs a with",
     "targets": [
       "Eval.Plan.ScanDense32Test",
       "Eval.Plan.GraphCheckTest"

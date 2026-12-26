@@ -193,7 +193,7 @@
     "L2-19 (sourceShapeMismatch drops its factor segment) @ test/Eval/Plan/BlockTest.lean:517:0": "#guard blockErrOf (tallBlockOf (tallAssign 4 (tallTerms { tallRead 3 with sourceShape := #[7] })))",
     "L2-19 (sourceShapeMismatch drops its factor segment) @ test/Eval/Plan/GraphCheckTest.lean:589:0": "#guard errOf (checkPlan (gPlanOf (.local (.assign",
     "L2-19 (sourceShapeMismatch drops its factor segment) @ test/Eval/Plan/KernelCheckTest.lean:215:0": "#guard errOf (checkAssign sigs",
-    "L2-19 (sourceShapeMismatch drops its factor segment) @ test/Eval/Plan/ScatterCheckTest.lean:77:0": "#guard errOf (checkScatter upSigs (threeReadScatter #[7]))",
+    "L2-19 (sourceShapeMismatch drops its factor segment) @ test/Eval/Plan/ScatterCheckTest.lean:82:0": "#guard errOf (checkScatter upSigs (threeReadScatter #[7]))",
     "L2-2 (duplicateDestination first-writer arm swaps first and second) @ test/Eval/Plan/BlockTest.lean:541:0": "#guard blockErrOf (tallBlockOf (tallAssign 2 (tallTerms (tallRead 3))))",
     "L2-2 (duplicateDestination first-writer arm swaps first and second) @ test/Eval/Plan/GraphCheckTest.lean:606:0": "#guard errOf (checkPlan (gPlanOf (.local (.assign (idNode 2 3)))))",
     "L2-20 (nonlinear-source rule, pointwise arm reports slot 0) @ test/Eval/Plan/BlockTest.lean:556:0": "run_cmd do",

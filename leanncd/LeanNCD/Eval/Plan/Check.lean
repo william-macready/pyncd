@@ -211,34 +211,38 @@ def deriveStorageKind (sigs : Array TensorSignature) :
 
 /-- Validate one operation against the positional signature table, for one storage kind.
 
-    THE one assignment checker: `checkAssign` (binary64) and `checkAssignF32` (binary32) are both
-    thin applications of it, so the shape, partition, affine, policy, and all-factor-index clauses
-    exist once and cannot drift between carriers. `kind` is the ONLY parameter that varies the
+    THE one assignment clause set: `checkAssignCore` (behind `checkAssign` and `checkAssignF32`) and
+    `checkScatterCore` both run it, so the shape, partition, affine, policy, and all-factor-index
+    clauses exist once and cannot drift between carriers. `kind` is the ONLY parameter that varies the
     policy, and it varies it at exactly three clauses — destination dtype admission, algebra table,
-    and source dtype rule — each marked below. It is also what the returned evidence records, so a
-    worker can refuse evidence built for the other carrier. Inline unary admission is NOT one of
+    and source dtype rule — each marked below. It returns no evidence: `checkAssignCore` records
+    `kind` in the evidence it mints, so a worker can refuse evidence built for the other carrier. Inline unary admission is NOT one of
     these clauses (f32 slice Task 2): every carrier's own dense worker either implements inline
     unary math or fails loud on the FACTOR VALUE at runtime (`unaryDomain`/`unaryDomain32`), so this
     checker imposes no per-carrier unary policy at all — an inline unary read is structurally
     admitted here regardless of `kind`.
 
-    `destSigShape?` is the shape the DESTINATION SIGNATURE must carry. `none` — every existing
-    caller — means "the plan's own `outputShape`", which is the original clause verbatim: for an
-    assignment the iteration domain it writes over and the extent of the tensor it writes into are
-    the same array, and the error payload is unchanged (`destinationShapeMismatch a.outputShape
-    destSig.shape`).
+    `destSigShape` is the shape the DESTINATION SIGNATURE must carry. For an assignment it is the
+    plan's own `outputShape` (`checkAssignCore` passes exactly that): the iteration domain it writes
+    over and the extent of the tensor it writes into are the same array, and the error payload is
+    `destinationShapeMismatch a.outputShape destSig.shape`.
 
     A scatter is exactly the case that separates those two, which is why the clause is a parameter
-    rather than a constant. `checkScatter` passes `some s.destShape`: a scatter's registered
-    destination signature carries the DESTINATION extent, while `s.compute.outputShape` is the
-    SOURCE iteration domain — comparing the signature against the latter would reject every strided
-    write (`#[6]` against `#[3]` for `Out[2*i] := X[i]`, `i : 3`). Everything else here is checked
-    for a scatter's compute half unchanged: the destination dtype still selects the algebra, and the
-    term/factor loop still pins each term's `outputProjection` to `compute.outputShape`, which is the
-    right obligation on the source side. -/
-def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
-    (a : AssignPlan) (destSigShape? : Option (Array Nat)) :
-    Except (Located PlanError) CheckedAssignPlan := do
+    of THIS function and not of the minting entry. `checkScatterCore` passes `s.destShape`: a
+    scatter's registered destination signature carries the DESTINATION extent, while
+    `s.compute.outputShape` is the SOURCE iteration domain — comparing the signature against the
+    latter would reject every strided write (`#[6]` against `#[3]` for `Out[2*i] := X[i]`, `i : 3`).
+    Everything else here is checked for a scatter's compute half unchanged: the destination dtype
+    still selects the algebra, and the term/factor loop still pins each term's `outputProjection` to
+    `compute.outputShape`, which is the right obligation on the source side.
+
+    Returns `Unit`, and is private, so that no caller can obtain a `CheckedAssignPlan` for a plan
+    checked against a destination shape other than its own `outputShape`: such evidence would run
+    through `runDenseAssign` and publish the source-shaped result as the destination (see
+    `CheckedScatterPlan`). -/
+private def checkAssignClauses (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
+    (a : AssignPlan) (destSigShape : Array Nat) :
+    Except (Located PlanError) Unit := do
   let destSig ← match sigs[a.destinationSlot]? with
     | some s => pure s
     | none => throw (.here (.slotOutOfRange a.destinationSlot sigs.size))
@@ -246,9 +250,8 @@ def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
           | .float64 => dtypeAdmitted destSig.dtype
           | .float32 => dtypeAdmittedF32 destSig.dtype) do
     throw (.here (.dtypeNotAdmitted a.destinationSlot destSig.dtype))
-  let expectedDestShape := destSigShape?.getD a.outputShape
-  unless destSig.shape == expectedDestShape do
-    throw (.here (.destinationShapeMismatch expectedDestShape destSig.shape))
+  unless destSig.shape == destSigShape do
+    throw (.here (.destinationShapeMismatch destSigShape destSig.shape))
   let algebras := match kind with
     | .float64 => admittedAlgebrasFor destSig.dtype
     | .float32 => admittedAlgebrasForF32 destSig.dtype
@@ -321,30 +324,32 @@ def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
           unless row.size == t.iterationShape.size do
             throw (.mk [.term ti, .factor fi]
               (.affineWidthMismatch t.iterationShape.size row.size))
+
+/-- The one minting entry for assignment evidence: `checkAssignClauses` against the plan's OWN
+    `outputShape`, then the private constructor. Public so the graph and block checkers can pass
+    the kind they hold instead of re-dispatching; it takes no destination-shape override. -/
+def checkAssignCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
+    (a : AssignPlan) : Except (Located PlanError) CheckedAssignPlan := do
+  checkAssignClauses kind sigs a a.outputShape
   return CheckedAssignPlan.mk a kind
 
 /-- The FLOAT64 public checker: the original Wave C policy, unchanged in every clause, now naming
     its storage kind explicitly on the evidence it returns. Still rejects `f32` at the destination
     and at every read (`dtypeAdmitted`), so the legacy entry was not widened by this slice. -/
-def checkAssign (sigs : Array TensorSignature) (a : AssignPlan)
-    (destSigShape? : Option (Array Nat) := none) :
+def checkAssign (sigs : Array TensorSignature) (a : AssignPlan) :
     Except (Located PlanError) CheckedAssignPlan :=
-  checkAssignCore .float64 sigs a destSigShape?
+  checkAssignCore .float64 sigs a
 
 /-- The FLOAT32 public checker, through the same kind-parametric core (`checkAssignCore`, public so
     the graph and block checkers can pass the kind they hold instead of re-dispatching): identical
     shape, partition, affine, policy, and all-factor-index clauses, differing only where the carrier genuinely differs — the
     admitted destination/source dtypes, the algebra table, and the inline-unary rejection. It is a
     sibling of `checkAssign`, never a relaxation of it: the two produce evidence carrying DIFFERENT
-    storage kinds, and every worker and adapter door checks that kind before touching a buffer.
-
-    `destSigShape?` is retained for signature parity with `checkAssign`; this slice's only caller
-    (`checkPlan`, `EvalPlan.lean`) passes `none`, since a binary32 scatter reaches the core through
-    `checkScatterF32`, which passes `some s.destShape` to `checkAssignCore` directly. -/
-def checkAssignF32 (sigs : Array TensorSignature) (a : AssignPlan)
-    (destSigShape? : Option (Array Nat) := none) :
+    storage kinds, and every worker and adapter door checks that kind before touching a buffer. A
+    binary32 scatter reaches the clauses through `checkScatterF32`. -/
+def checkAssignF32 (sigs : Array TensorSignature) (a : AssignPlan) :
     Except (Located PlanError) CheckedAssignPlan :=
-  checkAssignCore .float32 sigs a destSigShape?
+  checkAssignCore .float32 sigs a
 
 /-! ## The scatter checker (S-A Task 3)
 
@@ -420,7 +425,7 @@ def scatterRangeViolation (srcShape : Array Nat) (coeffs : Array (Array Int)) (b
 
 /-- Validate one raw `ScatterPlan` against the positional signature table.
 
-    Clause order: the compute half through `checkAssignCore kind`, then the placement map's rank
+    Clause order: the compute half through `checkAssignClauses kind`, then the placement map's rank
     and its per-dimension width and extent (no fill or collision-policy clause: the worker derives
     its identity and folds collisions from `algebra.reduceId`/`reduceOp`) — global facts before the loop, the same shape `checkAssign` itself uses.
 
@@ -429,11 +434,12 @@ def scatterRangeViolation (srcShape : Array Nat) (coeffs : Array (Array Int)) (b
     whole destination with `reduceId`, so a cell no write covers holds the algebra's `0_K` out to the
     declared extent (it matters for a tropical algebra, where a reader of the tail would pad with `0`, not `-inf`).
 
-    The compute half is checked with `destSigShape? := some s.destShape`, which is the whole point of
-    that parameter: the registered destination signature must carry the DESTINATION extent, while
-    `s.compute.outputShape` is the SOURCE iteration domain. Every other `checkAssign` clause applies
-    to a scatter's compute half unchanged (the destination dtype selects the algebra; each term's
-    `outputProjection` pins to the source domain).
+    The compute half is checked by `checkAssignClauses` with `s.destShape` as the destination
+    shape, which is the whole point of that parameter: the registered destination signature must
+    carry the DESTINATION extent, while `s.compute.outputShape` is the SOURCE iteration domain.
+    Every other `checkAssign` clause applies to a scatter's compute half unchanged (the destination
+    dtype selects the algebra; each term's `outputProjection` pins to the source domain). No
+    `CheckedAssignPlan` is minted for it.
 
     `s.compute.contextShape` is NOT checked here: a scatter is admitted only as a top-level step, and
     `checkPlan`'s own `contextCheck` arm already discharges that obligation on the nested plan's
@@ -455,7 +461,7 @@ def scatterRangeViolation (srcShape : Array Nat) (coeffs : Array (Array Int)) (b
     silent skip is therefore unreachable for a checked plan (`runDenseScatterWith` fails loud). -/
 def checkScatterCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     (s : ScatterPlan) : Except (Located PlanError) CheckedScatterPlan := do
-  let _ ← checkAssignCore kind sigs s.compute (some s.destShape)
+  checkAssignClauses kind sigs s.compute s.destShape
   unless s.outCoeffs.size == s.destShape.size && s.outBias.size == s.destShape.size do
     throw (.here (.scatterPlacementRankMismatch s.destShape.size s.outCoeffs.size s.outBias.size))
   let srcRank := s.compute.outputShape.size
@@ -486,7 +492,7 @@ def checkScatter (sigs : Array TensorSignature) (s : ScatterPlan) :
   checkScatterCore .float64 sigs s
 
 /-- The FLOAT32 scatter checker, through the same kind-parametric core (`checkScatterCore`):
-    identical placement clauses, with the compute half checked by `checkAssignCore .float32`
+    identical placement clauses, with the compute half checked by `checkAssignClauses .float32`
     (f32/bool dtypes, `admittedAlgebrasForF32`). A sibling of `checkScatter`, never a relaxation of it. -/
 def checkScatterF32 (sigs : Array TensorSignature) (s : ScatterPlan) :
     Except (Located PlanError) CheckedScatterPlan :=

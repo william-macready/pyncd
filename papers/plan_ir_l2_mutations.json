@@ -234,7 +234,7 @@
       "test/Eval/Plan/BlockTest.lean:517:0",
       "test/Eval/Plan/GraphCheckTest.lean:589:0",
       "test/Eval/Plan/KernelCheckTest.lean:215:0",
-      "test/Eval/Plan/ScatterCheckTest.lean:77:0"
+      "test/Eval/Plan/ScatterCheckTest.lean:82:0"
     ]
   },
   {

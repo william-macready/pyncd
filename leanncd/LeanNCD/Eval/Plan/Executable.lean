@@ -374,7 +374,7 @@ private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Optio
 private def checkJaxAssignSupportCtx (sigs : Array TensorSignature) (nodeIndex : Option Nat)
     (checked : CheckedAssignPlan) (allowUnary allowContext : Bool)
     (profile : JaxRenderProfile := .realOnly) : Except JaxSupportError Unit := do
-  let recheck := checkAssignCore checked.storageKind sigs checked.plan none
+  let recheck := checkAssignCore checked.storageKind sigs checked.plan
   match recheck with
   | .error e => throw (.invalidSignatureContext nodeIndex e)
   | .ok _ => pure ()

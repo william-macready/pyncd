@@ -71,40 +71,6 @@ noncomputable def realizeDom (tc : ThreadedComposed) : BrObj :=
     | some (i, j) => weaveToArrayType ((tc.steps.getD i default).inputWeaves.getD j [])
     | none        => weaveToArrayType []
 
-/-! ### The routing plan (combinatorial layer, §12.4 fold)
-
-Pure `Nat`/`Wire`/`List` bookkeeping over the §4 live pool — no morphisms, no dependent types, so it
-is `#guard`-testable. `interp` (below) consumes it. -/
-
-/-- Is `w` read by some step *after* `i`? (Then it must be carried past step `i`.) -/
-def ThreadedComposed.readByLater (tc : ThreadedComposed) (i : Nat) (w : Wire) : Bool :=
-  (List.range tc.steps.length).any fun j => decide (i < j) && (tc.routing.getD j []).contains w
-
-/-- One step of the routing plan: the live `pool` before the step, the wiring `sel` (positions in
-    `pool` of `reads ++ carried`), and `nReads = ` how many of `sel` are the step's read inputs. -/
-structure WirePlanStep where
-  pool   : List Wire
-  sel    : List Nat
-  nReads : Nat
-  deriving Repr
-
-/-- The §4 liveness fold: per-step plans, the final pool, and the final selection into `cod` order
-    (the last step's single output). Each step gathers its reads to the front, carries the wires
-    still read later, and produces `Wire.internal i 0`. -/
-def ThreadedComposed.wirePlan (tc : ThreadedComposed) :
-    List WirePlanStep × List Wire × List Nat :=
-  let init : List Wire := (List.range tc.nExternal).map Wire.external
-  let go : (List Wire × List WirePlanStep) → Nat → (List Wire × List WirePlanStep) :=
-    fun (pool, acc) i =>
-      let reads   := tc.routing.getD i []
-      let carried := pool.filter (tc.readByLater i)
-      let sel     := reads.map pool.idxOf ++ carried.map pool.idxOf
-      (Wire.internal i 0 :: carried, acc ++ [⟨pool, sel, reads.length⟩])
-  let (finalPool, steps) := (List.range tc.steps.length).foldl go (init, [])
-  let codWires : List Wire :=
-    match tc.steps.length with | 0 => [] | n+1 => [Wire.internal n 0]
-  (steps, finalPool, codWires.map finalPool.idxOf)
-
 /-- The `ArrayType` carried by a live wire: an external slot's type is read from its first consuming
     port (matching `realizeDom`); a producer wire `internal j s` is step `j`'s `s`-th output type. -/
 noncomputable def ThreadedComposed.wireType (tc : ThreadedComposed) : Wire → ArrayType

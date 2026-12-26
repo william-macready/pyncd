@@ -34,28 +34,22 @@ open LeanNCD.Eval Std
 abbrev NamedDenseEnv32 := NamedDenseEnvOf Float32
 
 /-- Resolve every input slot `runDensePlan32` needs, by NAME, from a native binary32 environment.
-    The binary32 sibling of `pack`: `checkPreparedBindings`, then `packBodyOf` at `α := Float32`,
-    whose first statement is the `.float32` storage-kind guard. See `packBodyOf` (`Adapter.lean`)
+    The binary32 sibling of `pack`: `packBodyOf` at `α := Float32`, which derives the plan's own
+    bindings and then applies the `.float32` storage-kind guard. See `packBodyOf` (`Adapter.lean`)
     for what the resolution and the shape/storage checks actually do and why they are reproduced at
     this boundary rather than deferred to the positional worker. -/
 def pack32 (plan : PreparedPlan) (env : NamedDenseEnv32) :
-    Except InputBindingError (Array DenseTensor32) := do
-  let checked ← match checkPreparedBindings plan with
-    | .ok checked => pure checked
-    | .error e => throw (.invalidPreparedBindings e)
-  packBodyOf plan checked env
+    Except InputBindingError (Array DenseTensor32) :=
+  packBodyOf plan env
 
 /-- Reconstruct the named binary32 environment from a positional binary32 result. The binary32
     sibling of `unpack`, sharing its publication order, its repeated-name last-write-wins semantics (hand-built bindings only),
     and its "the store's arity is the plan's, not the caller's" rule verbatim through
-    `unpackBodyOf` — including that body's `.float32` storage-kind guard, which runs after
-    `checkPreparedBindings` and before the arity check. -/
+    `unpackBodyOf` — including that body's `.float32` storage-kind guard, which runs after the
+    bindings derivation and before the arity check. -/
 def unpack32 (plan : PreparedPlan) (env : NamedDenseEnv32) (result : Array DenseTensor32) :
-    Except PlanRunCause NamedDenseEnv32 := do
-  let checked ← match checkPreparedBindings plan with
-    | .ok checked => pure checked
-    | .error e => throw (.invalidBindings e)
-  unpackBodyOf plan checked env result
+    Except PlanRunCause NamedDenseEnv32 :=
+  unpackBodyOf plan env result
 
 /-- The BINARY32 named runner: `pack32 → runDensePlan32 → unpack32`, with the runner's `.float32`
     guard first — before `checkPreparedBindings`, before `packBodyOf`, and before the worker — so a

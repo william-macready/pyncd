@@ -60,20 +60,6 @@ private def tcBadRank : ThreadedComposed :=
     routing := [[.external 0, .external 0]], nExternal := 1 }
 #guard ! tcBadRank.wellFormedDom
 
--- COMBINATORIAL PLAN (`wirePlan`): per-step selections + final selection, by the §4 liveness fold.
--- matmul: one step reading both externals, no carry ⇒ sel [0,1]; final picks the sole output.
-#guard (tcMatmul.wirePlan.1.map (·.sel)) == [[0, 1]]
-#guard tcMatmul.wirePlan.2.2 == [0]
--- two-layer: step0 reads W1,X and carries W2 ⇒ [0,1,2]; step1 reads W2,H (swapped in pool) ⇒ [1,0].
-#guard (tc2Layer.wirePlan.1.map (·.sel)) == [[0, 1, 2], [1, 0]]
-#guard tc2Layer.wirePlan.2.2 == [0]
--- fan-out: ext0 read by BOTH steps. step0 ⇒ copy (reads pos 0, carries pos 0) = [0,0]; step1 ⇒ [1]
--- (reads ext0 at pool pos 1, DROPPING step0's now-dead output) — exercising copy and discard.
-private def tcFan : ThreadedComposed :=
-  { steps := [mkStep 1 1, mkStep 1 1], routing := [[.external 0], [.external 0]], nExternal := 1 }
-#guard (tcFan.wirePlan.1.map (·.sel)) == [[0, 0], [1]]
-#guard tcFan.wirePlan.2.2 == [0]
-
 /-! ## Routed nonlinear programs (T2 Task 3, B5-B8)
 
 Same shaped surrogates as above, over `tl!{...}`-routed `ThreadedComposed` values instead of
@@ -89,21 +75,13 @@ private def tcB5 : ThreadedComposed := tl!{ H[i] := relu(W[i, j] · x[j]) }
 example : (realizeDom tcB5).length = 2 := by rfl   -- dom: nExternal = 2 (W, x)
 example : tcB5.codObj.length = 1 := by rfl         -- cod: the consumer's one output (H)
 
--- B6: the same routed ReLU's `wirePlan`. Clone of `tc2Layer`'s `wirePlan` block: step 0 (the
--- private producer) reads both externals; step 1 (the consumer) reads step 0's sole output.
-example : (tcB5.wirePlan.1.map (·.sel)) = [[0, 1], [0]] := by rfl
-example : tcB5.wirePlan.2.2 = [0] := by rfl
-
 -- B7: routed nonlinear CHAIN (`RouteWeaveTest`'s fixture-3 shape, `f3Chain`). `RouteWeaveTest`'s
 -- own F3 already pins, at the `.routing` level, that the downstream statement wires to the
 -- fragment's EXIT (physical step 1, the consumer) and never its private producer (step 0): step 2
--- reads `Wire.internal 1 0`. Pinned again here directly (not left implicit in a derived value --
--- `wirePlan` is a pure function of `steps`/`routing`, so ITS shape below follows deterministically
--- from the same routing fact, not an independent check of the exit-vs-entry invariant). B7's real
--- new coverage is the realization SHAPE (`realizeDom`/`codObj`/`wirePlan`) of a ROUTED nonlinear
--- chain, which nothing else in this file exercises -- `externalPort 2` is NOT a discriminator for
--- exit-vs-entry (it resolves to `(2, 1)` under either routing; only the `wirePlan` selections and
--- the `.internal` guard below actually differ).
+-- reads `Wire.internal 1 0`. Pinned again here directly. B7's real new coverage is the realization
+-- SHAPE (`realizeDom`/`codObj`) of a ROUTED nonlinear chain, which nothing else in this file
+-- exercises -- `externalPort 2` is NOT a discriminator for exit-vs-entry (it resolves to `(2, 1)`
+-- under either routing; only the `.internal` guard below actually differs).
 private def tcB7 : ThreadedComposed := tl!{
   H[i] := relu(W[i, j] · x[j])
   Z[k] := H[i] · V[i, k]
@@ -117,8 +95,6 @@ private def tcB7 : ThreadedComposed := tl!{
 #guard tcB7.routing.getD 2 [] == [Wire.internal 1 0, Wire.external 2]
 example : (realizeDom tcB7).length = 3 := by rfl   -- dom: nExternal = 3 (W, x, V)
 example : tcB7.codObj.length = 1 := by rfl         -- cod: Z, the last step's sole output
-example : (tcB7.wirePlan.1.map (·.sel)) = [[0, 1, 2], [0, 1], [0, 1]] := by rfl
-example : tcB7.wirePlan.2.2 = [0] := by rfl
 
 -- B8: routed opaque SCAN (B4's single-ReLU-recurrence source) -- the whole scan node routes as
 -- ONE opaque physical step (class 8/9: copied verbatim, the split lives entirely inside it,
@@ -134,7 +110,5 @@ private def tcB8 : ThreadedComposed := tl!{
 #guard tcB8.wellFormedDom
 example : (realizeDom tcB8).length = 2 := by rfl   -- dom: nExternal = 2 (X, W_G)
 example : tcB8.codObj.length = 1 := by rfl         -- cod: the scan's one published state (G)
-example : (tcB8.wirePlan.1.map (·.sel)) = [[0, 1]] := by rfl
-example : tcB8.wirePlan.2.2 = [0] := by rfl
 
 end LeanNCD

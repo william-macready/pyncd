@@ -82,16 +82,24 @@ def firstDefinedInput? {α : Type} (bindings : PlanBindings) (env : NamedDenseEn
     for the positional worker to run.
 
     Carrier-polymorphic (f32 slice, Task 4) and GUARDED at its carrier (final-review fix wave).
-    STORAGE KIND FIRST, before any name is resolved and before any shape or storage is validated:
+    STORAGE KIND FIRST of the checks that read the environment, before any name is resolved or any shape or storage validated:
     `NamedDenseEnvOf α` holds `Array α` buffers, so packing them into a plan of a different storage
     kind would relabel that data as the plan's own inputs without any numeric worker ever running.
     First specifically, not merely present — the storage-size check below would otherwise report a
     size complaint about a buffer this carrier must never have been handed at all. `pack` and
     `pack32` (`Adapter32.lean`) are this body at `α := Float` and `α := Float32`, and share this one
-    guard line. -/
-def packBodyOf {α : Type} [StorageCarrier α] (plan : PreparedPlan)
-    (checked : CheckedPreparedBindings) (env : NamedDenseEnvOf α) :
+    guard line.
+
+    **The bindings are the plan's own.** The body derives its `CheckedPreparedBindings` from `plan`
+    (`checkPreparedBindings`, which cannot fail for a `PreparedPlan`; a failure is reported as
+    `invalidPreparedBindings`) and takes no bindings argument: that evidence records no source plan,
+    so a caller-supplied one could pair a plan with another plan's names and make it read the wrong
+    tensors. The derivation precedes the storage-kind guard. -/
+def packBodyOf {α : Type} [StorageCarrier α] (plan : PreparedPlan) (env : NamedDenseEnvOf α) :
     Except InputBindingError (Array (DenseTensorOf α)) := do
+  let checked ← match checkPreparedBindings plan with
+    | .ok checked => pure checked
+    | .error e => throw (.invalidPreparedBindings e)
   unless plan.plan.storageKind == StorageCarrier.kind α do
     throw (.storageKindMismatch (StorageCarrier.kind α) plan.plan.storageKind)
   if let some nm := firstDefinedInput? plan.bindings env then throw (.inputIsDefined nm)
@@ -125,14 +133,11 @@ def packBodyOf {α : Type} [StorageCarrier α] (plan : PreparedPlan)
     out := out.push t
   return out
 
-/-- The BINARY64 named packer: `checkPreparedBindings`, then `packBodyOf` at `α := Float`, whose
-    first statement is the `.float64` storage-kind guard. -/
+/-- The BINARY64 named packer: `packBodyOf` at `α := Float`, whose `.float64` storage-kind guard
+    follows the bindings derivation. -/
 def pack (plan : PreparedPlan) (env : NamedDenseEnv) :
-    Except InputBindingError (Array DenseTensor) := do
-  let checked ← match checkPreparedBindings plan with
-    | .ok checked => pure checked
-    | .error e => throw (.invalidPreparedBindings e)
-  packBodyOf plan checked env
+    Except InputBindingError (Array DenseTensor) :=
+  packBodyOf plan env
 
 /-- Reconstruct the named environment from a positional result. Starts from the ORIGINAL `env`
     (preserving every entry `pack` never consulted — extra inputs the plan doesn't read), then
@@ -169,6 +174,10 @@ def pack (plan : PreparedPlan) (env : NamedDenseEnv) :
     indistinguishable from a legitimately empty result. (`PreparedPlan.ofParts` now refuses such a
     sidecar at construction; this resolution is the second line.)
 
+    **The result store's tensors are trusted.** Only the store's ARITY is checked here; the shape and
+    storage of each tensor is whatever the caller (in practice the plan's own worker) produced, and
+    is published under its binding's name as given.
+
     The return type is `PlanRunCause` (not `PlanError`) precisely so a DIRECT `unpack` call reports
     the exact value `runPreparedDense` reports for the same malformation: that function now
     propagates this cause verbatim rather than re-tagging it.
@@ -179,16 +188,18 @@ def pack (plan : PreparedPlan) (env : NamedDenseEnv) :
     however hand-built its bindings — can present an out-of-range input slot there.
 
     Carrier-polymorphic (f32 slice, Task 4) and GUARDED at its carrier (final-review fix wave).
-    STORAGE KIND FIRST, before the result store's arity is examined and before any name is
+    STORAGE KIND FIRST of the result-reading checks, before the store's arity is examined or any name is
     published: the environment this builds holds `Array α` buffers, so publishing a plan of a
     different storage kind through it would hand a caller those buffers under that plan's own
     output names. First specifically, not merely present — a `storeArityMismatch` would otherwise
     be reported for a store this carrier must never have been offered. `unpack` and `unpack32`
     (`Adapter32.lean`) are this body at `α := Float` and `α := Float32`, and share this one guard
     line. -/
-def unpackBodyOf {α : Type} [StorageCarrier α] (plan : PreparedPlan)
-    (checked : CheckedPreparedBindings) (env : NamedDenseEnvOf α)
+def unpackBodyOf {α : Type} [StorageCarrier α] (plan : PreparedPlan) (env : NamedDenseEnvOf α)
     (result : Array (DenseTensorOf α)) : Except PlanRunCause (NamedDenseEnvOf α) := do
+  let checked ← match checkPreparedBindings plan with
+    | .ok checked => pure checked
+    | .error e => throw (.invalidBindings e)
   unless plan.plan.storageKind == StorageCarrier.kind α do
     throw (.storageKindMismatch (StorageCarrier.kind α) plan.plan.storageKind)
   if let some nm := firstDefinedInput? plan.bindings env then throw (.binding (.inputIsDefined nm))
@@ -199,14 +210,11 @@ def unpackBodyOf {α : Type} [StorageCarrier α] (plan : PreparedPlan)
   | .error e => throw (.materialization e)
   | .ok pairs => return pairs.foldl (fun acc (nm, t) => acc.insert nm t) env
 
-/-- The BINARY64 named unpacker: `checkPreparedBindings`, then `unpackBodyOf` at `α := Float`, whose
-    first statement is the `.float64` storage-kind guard. -/
+/-- The BINARY64 named unpacker: `unpackBodyOf` at `α := Float`, whose `.float64` storage-kind guard
+    follows the bindings derivation. -/
 def unpack (plan : PreparedPlan) (env : NamedDenseEnv) (result : Array DenseTensor) :
-    Except PlanRunCause NamedDenseEnv := do
-  let checked ← match checkPreparedBindings plan with
-    | .ok checked => pure checked
-    | .error e => throw (.invalidBindings e)
-  unpackBodyOf plan checked env result
+    Except PlanRunCause NamedDenseEnv :=
+  unpackBodyOf plan env result
 
 /-- Run a prepared plan against a named environment, over one scalar carrier: pack into positional
     slots, run the positional worker, unpack the result back into the named environment, preserving
@@ -232,16 +240,13 @@ def runPreparedDenseOf {α : Type} [StorageCarrier α]
   unless plan.plan.storageKind == StorageCarrier.kind α do
     throw { cause := .storageKindMismatch (StorageCarrier.kind α) plan.plan.storageKind
           , warnings := plan.warnings }
-  let checked ← match checkPreparedBindings plan with
-    | .ok checked => pure checked
-    | .error e => throw { cause := .binding (.invalidPreparedBindings e), warnings := plan.warnings }
-  let packed ← match packBodyOf plan checked env with
+  let packed ← match packBodyOf plan env with
     | .ok a => pure a
     | .error e => throw { cause := .binding e, warnings := plan.warnings }
   let result ← match worker plan.plan packed with
     | .ok r => pure r
     | .error e => throw { cause := .execution e, warnings := plan.warnings }
-  let unpacked ← match unpackBodyOf plan checked env result with
+  let unpacked ← match unpackBodyOf plan env result with
     | .ok e => pure e
     | .error c => throw { cause := c, warnings := plan.warnings }
   return { env := unpacked, warnings := plan.warnings }

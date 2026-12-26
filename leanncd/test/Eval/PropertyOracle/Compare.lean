@@ -52,6 +52,7 @@ def evalErrorEq : EvalError → EvalError → Bool
   | .multipleMarkedReductionAxes ta fa sa, .multipleMarkedReductionAxes tb fb sb =>
       decide (ta = tb ∧ fa = fb ∧ sa = sb)
   | .inputIsDefined a, .inputIsDefined b => decide (a = b)
+  | .inputBufferMismatch na sa za, .inputBufferMismatch nb sb zb => decide (na = nb ∧ sa = sb ∧ za = zb)
   -- Catches only cross-constructor pairs: every `EvalError` constructor has its own arm above, and
   -- the completeness check at the end of this file fails the build when a new one has none. Without
   -- an arm, two equal instances would silently compare unequal.
@@ -173,7 +174,9 @@ private def fieldVariants : List (EvalError × List EvalError) := [
   (.multipleMarkedReductionAxes "Y" 0 1,
     [.multipleMarkedReductionAxes "Z" 0 1, .multipleMarkedReductionAxes "Y" 2 1,
      .multipleMarkedReductionAxes "Y" 0 2]),
-  (.inputIsDefined "X", [.inputIsDefined "Y"])]
+  (.inputIsDefined "X", [.inputIsDefined "Y"]),
+  (.inputBufferMismatch "X" [2] 1,
+    [.inputBufferMismatch "Y" [2] 1, .inputBufferMismatch "X" [3] 1, .inputBufferMismatch "X" [2] 3])]
 
 #guard fieldVariants.all fun (e, vs) =>
   evalErrorEq e e && vs.all fun v => !evalErrorEq e v && !evalErrorEq v e
@@ -198,7 +201,7 @@ run_cmd do
      ``EvalError.scanWriteRowNotAdmitted, ``EvalError.scanSeededAxisAsOutput,
      ``EvalError.stateReadInBaseBlock,
      ``EvalError.plainStatePinOutOfRange, ``EvalError.unmarkedReductionAxis, ``EvalError.multipleMarkedReductionAxes,
-     ``EvalError.inputIsDefined]
+     ``EvalError.inputIsDefined, ``EvalError.inputBufferMismatch]
   for c in info.ctors do
     unless covered.contains c do
       throwError "EvalError.{c} has no evalErrorEq coverage: add an arm in Compare.lean, a fieldVariants row, and list it here"

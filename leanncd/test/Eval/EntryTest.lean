@@ -187,4 +187,70 @@ run_cmd do
   | .error failure => throwError s!"shape cause was changed or flattened: {failure}"
   | .ok _ => throwError "expected source entry to preserve the shape failure"
 
+/-! ## Buffer length: a supplied tensor holds exactly the cells its header implies
+
+The workers size from the header and read a cell the buffer lacks as `0.0`, so `X` of shape `[2]`
+holding one stored `7` used to evaluate `Y[i] := X[i]` to `[7, 0]`. The checked backend refuses such an
+input; the reference does too, as `inputBufferMismatch`. -/
+
+private def bufferProgram : TLProgram := TLProgram.explicitF64 <| tlprog!{ Y[i] := X[i] }
+
+private def envOf (entries : List (String × DenseTensor)) : HashMap String DenseTensor :=
+  entries.foldl (fun env (nm, t) => env.insert nm t) {}
+
+-- A short buffer is refused, naming the input, its header and the stored length ...
+run_cmd do
+  match TLProgram.eval bufferProgram (envOf [("X", DenseTensor.mk [2] #[7.0])]) with
+  | .error { error := .inputBufferMismatch "X" [2] 1, warnings := [] } => pure ()
+  | .error failure => throwError s!"short buffer: wrong refusal: {failure}"
+  | .ok _ => throwError "short buffer was accepted and zero-extended"
+
+-- ... and so is a long one (cropped before).
+run_cmd do
+  match TLProgram.eval bufferProgram (envOf [("X", DenseTensor.mk [2] #[7.0, 0.0, 5.0])]) with
+  | .error { error := .inputBufferMismatch "X" [2] 3, warnings := [] } => pure ()
+  | .error failure => throwError s!"long buffer: wrong refusal: {failure}"
+  | .ok _ => throwError "long buffer was accepted and cropped"
+
+-- Nearest legal neighbour: the same data stored in full is accepted and read as stored.
+run_cmd do
+  match TLProgram.eval bufferProgram (envOf [("X", DenseTensor.mk [2] #[7.0, 0.0])]) with
+  | .ok report =>
+      unless report.env["Y"]?.map (·.data) == some #[7.0, 0.0] do
+        throwError s!"well-formed buffer read wrongly: {report.env["Y"]?.map (·.data)}"
+  | .error failure => throwError s!"well-formed buffer refused: {failure}"
+
+-- A coordinate outside the DOMAIN is a legal padded read, untouched by the buffer check:
+-- `Y[1] = X[2]` lies past `X`'s extent and is `0`, while `Y[0] = X[1]` is stored.
+run_cmd do
+  match TLProgram.eval (TLProgram.explicitF64 <| tlprog!{
+      axis i : ℕ = 2
+      Y[i] := X[i + 1] }) (envOf [("X", DenseTensor.mk [2] #[7.0, 9.0])]) with
+  | .ok report =>
+      unless report.env["Y"]?.map (·.data) == some #[9.0, 0.0] do
+        throwError s!"padded read changed: {report.env["Y"]?.map (·.data)}"
+  | .error failure => throwError s!"padded read refused: {failure}"
+
+-- First-error order: a defined name that is supplied is refused before the buffer is examined ...
+run_cmd do
+  match TLProgram.eval bufferProgram
+      (envOf [("X", DenseTensor.mk [2] #[7.0]), ("Y", DenseTensor.mk [2] #[1.0, 2.0])]) with
+  | .error { error := .inputIsDefined "Y", .. } => pure ()
+  | .error failure => throwError s!"order: expected inputIsDefined to come first, got: {failure}"
+  | .ok _ => throwError "order: malformed input with a defined name was accepted"
+
+-- ... and the buffer is examined before size inference, so a mis-ranked AND short input reports the buffer.
+run_cmd do
+  match TLProgram.eval bufferProgram (envOf [("X", DenseTensor.mk [2, 2] #[1.0])]) with
+  | .error { error := .inputBufferMismatch "X" [2, 2] 1, .. } => pure ()
+  | .error failure => throwError s!"order: expected the buffer refusal before sizing, got: {failure}"
+  | .ok _ => throwError "order: mis-ranked short input was accepted"
+
+-- An input the program does not use is not examined.
+run_cmd do
+  match TLProgram.eval bufferProgram
+      (envOf [("X", DenseTensor.mk [2] #[7.0, 0.0]), ("Unused", DenseTensor.mk [2] #[1.0])]) with
+  | .ok _ => pure ()
+  | .error failure => throwError s!"an unused malformed input was refused: {failure}"
+
 end LeanNCD.Eval
