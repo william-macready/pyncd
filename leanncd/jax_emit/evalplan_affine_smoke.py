@@ -217,6 +217,12 @@ def check_input_signatures(f: dict) -> None:
              "required_inputs": [("X", 0), ("Y", 0)]}
     expect_refusal(ValueError, "input_slots [0, 0] repeat a slot",
                    "named duplicated input slot", lambda: rt.run_named(twice, {"X": f64(2), "Y": f64(2)}))
+    elsewhere = {**named, "required_inputs": [("X", 1)]}
+    expect_refusal(ValueError, "required_inputs bind slots [1] but input_slots are [0]",
+                   "named required_inputs binds another slot than the input slot (same count)",
+                   lambda: rt.run_named(elsewhere, {"X": f64(2)}))
+    expect_refusal(KeyError, "'B'", "named missing input name",
+                   lambda: rt.run_named(permuted, {"A": f64(2)}))
     # A real graph: the checked fixture accepts its own inputs and refuses each reshaped one.
     plan, xs = f["plan"], [reconstruct(e) for e in f["inputs"]]
     for i, x in enumerate(xs):

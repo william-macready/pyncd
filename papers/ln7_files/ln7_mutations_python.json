@@ -297,5 +297,20 @@
     "    expect_refusal(ValueError, \"unexpected input names ['Y']; plan takes ['X']\", \"named ex",
     "AssertionError: named extra input name"
   ]
+ },
+ {
+  "label": "M21 (the cover check compares only the number of bound slots: another slot of the same count is covered)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if bound != sorted(slots):\n",
+  "new": "    if len(bound) != len(slots):\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, \"required_inputs bind slots [1] but input_slots are [0]\",",
+    "KeyError: 1"
+  ]
  }
 ]
