@@ -209,26 +209,28 @@ def _compute_mask_alignment(
     *,
     lhs_name: fd.DynamicName | None = None,
 ) -> tuple:
-    """Compute axis permutation and broadcast count to align a materialised
-    Iverson mask with the score tensor produced by an einsum.
+    """Compute the axis permutation and missing positions that align a
+    materialised Iverson mask with the score tensor produced by an einsum.
 
     materialise_iverson(factor) returns a tensor whose shape matches
     _iverson_axes(factor) in DFS order.  An axis repeated within one predicate
     is first diagonal-collapsed (see _iverson_diagonal) so the mask carries one
     dimension per *distinct* UID, in first-occurrence DFS order.  The score
-    tensor's shape matches lhs_indices in that order.  Returns (perm,
-    n_broadcast) such that:
+    tensor's shape matches lhs_indices in that order.  Returns (perm, missing)
+    such that:
 
         mask = materialise_iverson(factor)
         mask = torch.einsum(diag_eqn, mask)   # only when repeats exist
         mask = mask.permute(list(perm))
-        for _ in range(n_broadcast):
-            mask = mask.unsqueeze(0)
-        # mask now broadcasts correctly with the score tensor
+        for p in missing:                     # ascending
+            mask = mask.unsqueeze(p)
+        # mask has one dimension per LHS axis, in LHS order
 
-    perm therefore indexes the collapsed (distinct-UID) axes, not raw leaves.
-    Axes that appear in lhs_indices but not in the Iverson contribute one
-    leading broadcast dimension each. Every predicate axis must occur on the LHS.
+    perm indexes the collapsed (distinct-UID) axes, not raw leaves.  missing
+    is the ascending tuple of LHS positions at which the predicate has no
+    axis; each gets a size-1 dimension at that position.  The mask therefore
+    broadcasts from the right against a score that carries extra leading batch
+    dimensions.  Every predicate axis must occur on the LHS.
     """
     _diag_eqn, distinct_axes = _iverson_diagonal(iverson_factor)
     lhs_uids = {ax.uid for ax in lhs_indices}
@@ -239,16 +241,16 @@ def _compute_mask_alignment(
     uid_to_iverson_pos = {ax.uid: i for i, ax in enumerate(distinct_axes)}
 
     in_iverson = []   # (iverson_pos, lhs_pos)
-    n_broadcast = 0
+    missing = []
     for lhs_pos, lhs_ax in enumerate(lhs_indices):
         if lhs_ax.uid in uid_to_iverson_pos:
             in_iverson.append((uid_to_iverson_pos[lhs_ax.uid], lhs_pos))
         else:
-            n_broadcast += 1
+            missing.append(lhs_pos)
 
     in_iverson.sort(key=lambda t: t[1])
     perm = tuple(iverson_pos for iverson_pos, _ in in_iverson)
-    return perm, n_broadcast
+    return perm, tuple(missing)
 
 
 def _split_nonlinearity(
