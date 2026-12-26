@@ -11,6 +11,7 @@ import data_structure.StrideCategory as sc
 import data_structure.Operators as ops
 from data_structure.TensorLogic import (
     TensorEquation, TensorProgram, _check_intermediate_axes, _check_normalization_axis,
+    _nonlinearity_template,
 )
 from data_structure.TensorExpr import (
     TensorRef, IversonBinOp, IversonUnaryOp,
@@ -267,13 +268,6 @@ def _external_names_from_value(value, exclude):
     return tuple(result)
 
 
-def _reject_where_on_body(op: bc.Operator | None, body: str) -> None:
-    if isinstance(op, (ops.SoftMax, ops.Normalize)) and op.where_predicate:
-        raise NotImplementedError(
-            f'{type(op).__name__}: where is not supported on a {body} body yet'
-        )
-
-
 def _drop_norm_invariant_terms(value, norm_uid):
     """Drop additive terms that are constant along the normalization axis.
 
@@ -528,17 +522,7 @@ class TL:
             ),),
         )
         if operator is not None and not isinstance(operator, ops.Identity):
-            _reject_where_on_body(operator, 'linear')
-            if isinstance(operator, ops.SoftMax):
-                morph = morph @ ops.SoftMax.template()
-            elif isinstance(operator, ops.Normalize):
-                morph = morph @ ops.Normalize.template()
-            elif isinstance(operator, ops.Elementwise):
-                morph = morph @ type(operator).template()
-            else:
-                raise NotImplementedError(
-                    f"nonlinearity {operator!r} not supported after a Linear layer"
-                )
+            morph = morph @ _nonlinearity_template(operator, eq.lhs_indices, eq.lhs_name)
         return morph, eq.lhs_indices, (X.name,)
 
     def _build_sum_morphism(
@@ -578,24 +562,19 @@ class TL:
         )
         prod = pc.ProductOfMorphisms(content=tuple(term_morphisms))
         result: pc.Composed | bc.Broadcasted = pc.Composed(content=(prod, add_br))
-        result = self._apply_sum_nonlinearity(result, value.operator)
+        result = self._apply_sum_nonlinearity(result, value.operator, lhs_indices, lhs_name)
         return result, degree, tuple(all_input_names)
 
     @staticmethod
-    def _apply_sum_nonlinearity(result, op):
-        """Compose the SumExpr's nonlinearity (relu/softmax/normalize) after the addition."""
-        _reject_where_on_body(op, 'sum')
+    def _apply_sum_nonlinearity(result, op, lhs_indices, lhs_name):
+        """Compose the SumExpr's nonlinearity (relu/softmax/normalize) after the addition.
+
+        A `where` predicate on the nonlinearity is aligned against lhs_indices, the
+        axes of the sum.
+        """
         if op is None or isinstance(op, ops.Identity):
             return result
-        if isinstance(op, ops.SoftMax):
-            return result @ ops.SoftMax.template()
-        if isinstance(op, ops.Normalize):
-            return result @ ops.Normalize.template()
-        if isinstance(op, ops.Elementwise):
-            return result @ type(op).template()   # preserve the concrete op (e.g. ReLU)
-        raise NotImplementedError(
-            f'No base morphism registered for SumExpr nonlinearity {op!r}'
-        )
+        return result @ _nonlinearity_template(op, lhs_indices, lhs_name)
 
     def _check_const_bound(self, name: fd.DynamicName, pos: int, value: int) -> None:
         """Static bounds check for a constant index ``T[..., value, ...]``.
@@ -974,7 +953,7 @@ class TL:
         )
         prod = pc.ProductOfMorphisms(content=tuple(term_morphisms))
         composed = pc.Composed(content=(prod, add_br))
-        return self._apply_sum_nonlinearity(composed, value.operator), degree
+        return self._apply_sum_nonlinearity(composed, value.operator, lhs_indices, lhs_name), degree
 
     def _build_step_morph(
         self,

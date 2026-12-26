@@ -253,6 +253,40 @@ def _compute_mask_alignment(
     return perm, tuple(missing)
 
 
+def _nonlinearity_template(
+    op,   # SoftMax | Normalize | Elementwise
+    lhs_indices: tuple,   # tuple of sc.RawAxis
+    lhs_name: fd.DynamicName | None = None,
+) -> bc.Broadcasted:
+    """The template Broadcasted composed after a body's value.
+
+    SoftMax/Normalize with a non-empty where_predicate give MaskedSoftMax/
+    MaskedNormalize with one _compute_mask_alignment per predicate (against
+    lhs_indices, the axes of the tensor the nonlinearity is applied to);
+    without one, the plain template.  Elementwise keeps its concrete type
+    (e.g. ReLU).  This is the single place a nonlinearity operator becomes a
+    template, for einsum, sum, scan-sum and linear bodies alike.
+    """
+    if isinstance(op, (ops.SoftMax, ops.Normalize)):
+        is_softmax = isinstance(op, ops.SoftMax)
+        if op.where_predicate:
+            masked = ops.MaskedSoftMax if is_softmax else ops.MaskedNormalize
+            return masked.template(
+                iverson_factors=op.where_predicate,
+                mask_alignments=tuple(
+                    _compute_mask_alignment(factor, lhs_indices, lhs_name=lhs_name)
+                    for factor in op.where_predicate
+                ),
+            )
+        return ops.SoftMax.template() if is_softmax else ops.Normalize.template()
+    if isinstance(op, ops.Elementwise):   # catches ReLU (subclass)
+        return type(op).template()   # preserve the concrete op (e.g. ReLU)
+    raise NotImplementedError(
+        f'No base morphism registered for nonlinearity {op!r}; '
+        f'compose it as a separate Broadcasted step.'
+    )
+
+
 def _split_nonlinearity(
     eq: TensorEquation,
     array_datatypes: dict | None = None,
@@ -268,66 +302,20 @@ def _split_nonlinearity(
     _check_normalization_axis(eq.lhs_name, eq.lhs_indices, op)
     if op is None or isinstance(op, ops.Identity):
         return eq.bc_signature(datatype=datatype, array_datatypes=array_datatypes)
+    template = _nonlinearity_template(op, eq.lhs_indices, eq.lhs_name)
+    masked = isinstance(op, (ops.SoftMax, ops.Normalize)) and bool(op.where_predicate)
     # Strip the nonlinearity before building the einsum so ConstructedTensorEquation
-    # never sees a non-identity operator.
+    # never sees a non-identity operator.  A masked nonlinearity builds the score
+    # einsum from the tensor-only factors; its Iverson factors are applied as masks
+    # by the masked template.
     bare_eq = TensorEquation(
         lhs_name=eq.lhs_name,
         lhs_indices=eq.lhs_indices,
-        rhs=eq.rhs,
+        rhs=tuple(f for f in eq.rhs if isinstance(f, TensorRef)) if masked else eq.rhs,
         operator=None,
     )
     br = bare_eq.bc_signature(datatype=datatype, array_datatypes=array_datatypes)
-    if isinstance(op, ops.SoftMax):
-        if op.where_predicate:
-            # Build score einsum from tensor-only factors; Iverson factors
-            # are handled separately as -inf masks before exponentiation.
-            tensor_rhs = tuple(f for f in eq.rhs if isinstance(f, TensorRef))
-            score_eq = TensorEquation(
-                lhs_name=eq.lhs_name,
-                lhs_indices=eq.lhs_indices,
-                rhs=tensor_rhs,
-                operator=None,
-            )
-            score_br = score_eq.bc_signature(
-                datatype=datatype, array_datatypes=array_datatypes
-            )
-            alignments = tuple(
-                _compute_mask_alignment(factor, eq.lhs_indices, lhs_name=eq.lhs_name)
-                for factor in op.where_predicate
-            )
-            return score_br @ ops.MaskedSoftMax.template(
-                iverson_factors=op.where_predicate,
-                mask_alignments=alignments,
-            )
-        return br @ ops.SoftMax.template()
-    elif isinstance(op, ops.Normalize):
-        if op.where_predicate:
-            tensor_rhs = tuple(f for f in eq.rhs if isinstance(f, TensorRef))
-            score_eq = TensorEquation(
-                lhs_name=eq.lhs_name,
-                lhs_indices=eq.lhs_indices,
-                rhs=tensor_rhs,
-                operator=None,
-            )
-            score_br = score_eq.bc_signature(
-                datatype=datatype, array_datatypes=array_datatypes
-            )
-            alignments = tuple(
-                _compute_mask_alignment(factor, eq.lhs_indices, lhs_name=eq.lhs_name)
-                for factor in op.where_predicate
-            )
-            return score_br @ ops.MaskedNormalize.template(
-                iverson_factors=op.where_predicate,
-                mask_alignments=alignments,
-            )
-        return br @ ops.Normalize.template()
-    elif isinstance(op, ops.Elementwise):   # catches ReLU (subclass)
-        return br @ type(op).template()   # preserve the concrete op (e.g. ReLU)
-    else:
-        raise NotImplementedError(
-            f'No base morphism registered for nonlinearity {op!r}; '
-            f'compose it as a separate Broadcasted step.'
-        )
+    return br @ template
 
 
 def _check_intermediate_axes(

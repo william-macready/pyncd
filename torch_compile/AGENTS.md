@@ -58,6 +58,7 @@ Does not own: category theory (consumes `data_structure/`, never defines it) or 
 - `ConstructedTensorEquation` requires the equation's nonlinearity to be `None`/`Identity` — any other nonlinearity raises, and must be compiled as a separate `Broadcasted` step (not fused into the einsum).
 - `ConstructedScan` requires `target.N` to be a concrete `nm.Integer` — symbolic iteration counts raise `ValueError` at construct time.
 - Masked softmax and normalize require materializable `where` predicates. Construction raises `ValueError` with the operator, predicate and original cause if materialization fails.
+- `ConstructedMaskedSoftMax` and `ConstructedMaskedNormalize` share two helpers: `_register_where_masks` materialises, diagonal-collapses and registers the `where` buffers, and `_align_where_mask` permutes a buffer by `perm` and unsqueezes it at each LHS position in `missing`. The aligned mask has one dim per LHS axis and broadcasts from the right against a score with extra leading batch dims; each class keeps only its own mask arithmetic.
 - `forward()` argument ordering is load-bearing: caller inputs first, then auto-materialised Iverson/mask buffers (`_caller_positions` tracks the split).
 
 ## Patterns
