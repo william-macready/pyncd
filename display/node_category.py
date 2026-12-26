@@ -310,3 +310,7 @@ def display_category[B: cat.Datatype, A: cat.Axis](
             return rearrangement(target)
         case _ if isinstance(target, Reindex):
             return reindex(target)
+        case _:
+            raise NotImplementedError(
+                f'display_category has no rendering for {type(target).__name__}'
+            )
