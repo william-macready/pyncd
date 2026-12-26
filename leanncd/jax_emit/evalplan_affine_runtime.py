@@ -126,7 +126,11 @@ def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
     """Assert the record's checked input signatures: `dtype` is the plan's `storage`, and each bound
     `(slot, label, tensor)` has the shape the plan was checked for at that input slot. The record is a
     specialization: its flat index tables are valid only for those shapes, so a tensor of any other shape
-    is refused, never reinterpreted (the shapes are static, so this also holds under `jax.jit`)."""
+    is refused, never reinterpreted (the shapes are static, so this also holds under `jax.jit`). A record
+    without either key predates this contract and is refused, not guessed at."""
+    for key in ("storage", "input_shapes"):
+        if key not in plan:
+            raise ValueError(f"plan record has no {key!r}: it predates input signatures and must be regenerated")
     storage = plan["storage"]
     if _STORAGE_DTYPES[storage] != dtype:
         raise TypeError(f"plan storage is {storage}, but dtype is {jnp.dtype(dtype)}")

@@ -231,7 +231,7 @@ table. `run_plan_positional` and `run_named` assert both (`_require_signature` i
 and refuse a wrong shape, an empty buffer, a `dtype` other than `storage`, or an `input_shapes` list of another
 length than `input_slots`, also under `jax.jit`. A record is a specialization of the plan. A plan whose inputs are
 all Boolean (or absent) records `float64`, so a binary32 call on it is refused. A record from before this contract
-has neither key and is not a supported input. Header-less node records (`run_assign`, `_run_scan_node`) carry no
+has neither key and is refused with a `ValueError` naming the missing key (regenerate it). Header-less node records (`run_assign`, `_run_scan_node`) carry no
 signatures.
 
 ### Current rendering and evidence boundary

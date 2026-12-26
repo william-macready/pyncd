@@ -162,5 +162,35 @@
    "    expect_refusal(TypeError, \"plan storage is float32, but dtype is float64\",",
    "AssertionError: binary64 call on a binary32 record"
   ]
+ },
+ {
+  "label": "M12 (a record without storage / input_shapes is not refused: the predates-signatures check is off)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        if key not in plan:\n",
+  "new": "        if False and key not in plan:\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, text, f\"positional record without {key}\",",
+    "KeyError: 'storage'"
+  ]
+ },
+ {
+  "label": "M13 (the predates-signatures check covers storage only, not input_shapes)",
+  "task": "ln7-followup",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    for key in (\"storage\", \"input_shapes\"):\n",
+  "new": "    for key in (\"storage\",):\n",
+  "verifier": "evalplan_affine_smoke",
+  "runs": [
+    "float64"
+  ],
+  "expect": [
+    "    expect_refusal(ValueError, text, f\"positional record without {key}\",",
+    "KeyError: 'input_shapes'"
+  ]
  }
 ]

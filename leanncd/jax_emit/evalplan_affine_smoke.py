@@ -185,6 +185,16 @@ def check_input_signatures(f: dict) -> None:
     # A record whose shape list does not match its slot list is refused, not truncated.
     expect_refusal(ValueError, "plan has 2 input slots but 1 input shapes", "fewer shapes than slots",
                    lambda: rt.run_plan_positional({**two, "input_slots": [0, 1], "num_slots": 2}, [f64(2), f64(2)]))
+    # A record that predates the signature contract (no `storage` / no `input_shapes`) is refused with
+    # a defined error naming the missing key, at both entry points; the full record is the neighbour.
+    for key in ("storage", "input_shapes"):
+        old_two = {k: v for k, v in two.items() if k != key}
+        old_named = {k: v for k, v in named.items() if k != key}
+        text = f"plan record has no {key!r}: it predates input signatures and must be regenerated"
+        expect_refusal(ValueError, text, f"positional record without {key}",
+                       lambda old_two=old_two: rt.run_plan_positional(old_two, [f64(2)]))
+        expect_refusal(ValueError, text, f"named record without {key}",
+                       lambda old_named=old_named: rt.run_named(old_named, {"X": f64(2)}))
     # A real graph: the checked fixture accepts its own inputs and refuses each reshaped one.
     plan, xs = f["plan"], [reconstruct(e) for e in f["inputs"]]
     for i, x in enumerate(xs):
