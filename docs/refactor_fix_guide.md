@@ -27,6 +27,22 @@ numbers below are a locator; they drift, so find things by symbol.
 
 ---
 
+## Status log (update as packages land)
+
+| Package | Status | Commit (local `main`) | Notes |
+|---|---|---|---|
+| PY-1 | **Done** | `aefe5f0c6` | 16 tests (10 failed first). Leaves exact, composites prime-modulus, real `Power` hash. |
+| PY-2 | **Done, outcome differs** | `8ebdeedae` | The gate works, but the dropped term was hiding a missing capability: a sum whose terms have different axes (`A[j,x] + C[j]`) has no broadcast and cannot be lowered. These programs now **fail loudly** instead of returning a wrong value. Broadcast inside a sum is a separate feature (not planned). |
+| PY-3 | **Done, outcome differs** | `8ebdeedae` | `relu(H + Delta)` is fixed (operator kept, sequential path). A repeated state read (`H*H`, `H + H`, `H*A + H*B`) is now **refused** with `NotImplementedError`, not made to work: the scan passes each state to the step once, so supporting it needs the state passed once per occurrence (`Scan` + `ConstructedScan`, plus ACSet/display). Track as a follow-up feature if squared/self-additive recurrences are wanted. |
+| PY-4 | **Done** | `8ebdeedae` | n-ary `AdditionOp` handler. |
+| PY-5 | **Done** | `8ebdeedae` | Checked in `ConstructedReindex.__init__` (covers undeclared inputs); the build-time `_check_gather_bounds` is unchanged. |
+| LN-1 | **Done** (core + second pass, except README matrix) | `9c92149b9` | `LeanNCD.lean` overview, Bridge guide, Naperian record and indexed-experiment status marked dated, 7 JAX README links repaired. **Not done:** the support/verification matrix and quickstart for the root README, Lean entry guide and JAX README (needs judgement about what to claim). No Lean build was run for the `LeanNCD.lean` comment edit (no built `.lake` in the worktree); hygiene, build-coverage and live-manifest checks pass unchanged. |
+| LN-2 ... LN-7, PY-6, PY-7, PY-8 | Not started | | PY-6/PY-7b/LN-7 need a plan; PY-7b needs decision D2. |
+
+All of the above are on local `main`, which is ahead of `origin/main`; nothing from PY-1 onward has been pushed.
+
+---
+
 ## 1. Ground rules for every package
 
 These come from the repo's `CLAUDE.md`, `leanncd/docs/design_rules.md` and the slice-plan skill. They apply to
