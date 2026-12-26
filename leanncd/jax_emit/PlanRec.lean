@@ -86,15 +86,17 @@ inductive PlanNode where
   | node (n : NodeRec)
   | scan (s : ScanRec)
 
-/-- A plan's `("source name", slot)` bindings: `requiredInputs` then `materialized`. `storage` is the
-carrier every input tensor must hold and `inputShapes` the shape of each input, in `block.inputSlots`
-order: the checked signatures the runtime asserts before it binds an input. -/
+/-- A serialized affine plan: its `block`; `storage`, the carrier every input tensor must hold;
+`inputShapes`, the shape of each input in `block.inputSlots` order (the checked signatures the runtime
+asserts before it binds an input); and the optional `("source name", slot)` `bindings`
+(`requiredInputs` then `materialized`). -/
 structure PlanRec where
   block : Block PlanNode
   storage : LeanNCD.StorageKind
   inputShapes : Array (Array Nat)
   bindings : Option (Array (String × Nat) × Array (String × Nat))
 
+/-- The text of a storage carrier in the record's `"storage"` key. -/
 def storageName : LeanNCD.StorageKind → String
   | .float32 => "float32"
   | .float64 => "float64"

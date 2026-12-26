@@ -239,6 +239,8 @@ def check_grad_named(f: dict, wrt: str, expected_grad: list[float]) -> None:
 def main() -> None:
     if len(sys.argv) not in (2, 3):  # the optional leading PRECISION is the mutation runner's convention
         raise SystemExit(f"usage: {Path(sys.argv[0]).name} [PRECISION] GENERATED_MODULE")
+    if len(sys.argv) == 3 and sys.argv[1] != "float64":  # this smoke checks binary64 records only
+        raise SystemExit(f"{Path(sys.argv[0]).name}: PRECISION must be float64, got {sys.argv[1]!r}")
 
     # x64 dtype gate at the caller boundary, before any bit comparison.
     rt.require_x64()
