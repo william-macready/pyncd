@@ -174,6 +174,10 @@ def pack (plan : PreparedPlan) (env : NamedDenseEnv) :
     indistinguishable from a legitimately empty result. (`PreparedPlan.ofParts` now refuses such a
     sidecar at construction; this resolution is the second line.)
 
+    **The result store's tensors are trusted.** Only the store's ARITY is checked here; the shape and
+    storage of each tensor is whatever the caller (in practice the plan's own worker) produced, and
+    is published under its binding's name as given.
+
     The return type is `PlanRunCause` (not `PlanError`) precisely so a DIRECT `unpack` call reports
     the exact value `runPreparedDense` reports for the same malformation: that function now
     propagates this cause verbatim rather than re-tagging it.
