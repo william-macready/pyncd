@@ -779,3 +779,48 @@ def test_affine_scan_batches_each_input_into_its_slot(body):
     mod = _module(tl)
     assert any(getattr(m, '_has_affine', False) for m in mod.modules())
     torch.testing.assert_close(_call(mod, *inputs), _scan_loop(x0, step))
+
+
+# --- a scan slices each step input at one position of the iteration axis -------------------
+
+@pytest.mark.parametrize('body', ['sequential', 'affine', 'coupled', 'with_and_without_l'])
+def test_scan_input_read_with_the_iteration_axis_at_two_positions_is_rejected(body):
+    # Every read of G would be fed the slice taken at the first read's position of l, so
+    # G[i, l] + G[l, i] would compute G[:, s] + G[:, s].  Square G keeps both reads well-typed.
+    i, m, l = real_axis('i', 4), real_axis('m', 4), real_axis('l', 4)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    with pytest.raises(ValueError, match=r"Scan 'H' reads input 'G' .*same position"):
+        if body == 'sequential':
+            tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l] + tl.G[l, i])
+        elif body == 'affine':
+            tl.H[i, l + 1] = tl.G[i, l] * tl.H[i, l] + tl.G[l, i]
+        elif body == 'coupled':
+            tl.K[i, 0] = tl.Y[i]
+            tl.H[i, l + 1] = tl.H[i, l] + tl.G[i, l] + tl.G[l, i] * tl.K[i, l]
+            tl.K[i, l + 1] = tl.K[i, l] * tl.H[i, l]
+        else:
+            tl.H[i, l + 1] = relu(tl.H[i, l] + tl.G[i, l] + tl.G[i, m] * tl.V[m])
+        tl.to_morphism()
+
+
+@pytest.mark.parametrize('body', ['invariant_twice', 'coupled_l_first_twice'])
+def test_scan_input_read_twice_at_one_iteration_axis_position_is_legal(body):
+    # Neighbours of the rejection above: both reads agree on where l sits (or both omit it).
+    i, l = real_axis('i', 3), real_axis('l', 2)
+    x0, k0, c, g = _arange(3), _arange(3).flip(0), _arange(3) / 3.0, _arange(2, 3) / 5.0 - 0.5
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    if body == 'invariant_twice':
+        tl.H[i, l + 1] = relu(tl.H[i, l] + tl.C[i] + tl.C[i] * tl.G[l, i])
+        expected = _scan_loop(x0, lambda h, s: torch.relu(h + c + c * g[s]))
+        torch.testing.assert_close(_run(tl, x0, c, g), expected)
+        return
+    tl.K[i, 0] = tl.Y[i]
+    tl.H[i, l + 1] = tl.H[i, l] + tl.G[l, i] * tl.G[l, i] * tl.K[i, l]
+    tl.K[i, l + 1] = tl.K[i, l] * tl.H[i, l]
+    hs, ks = [x0], [k0]
+    for s in range(2):
+        hs, ks = hs + [hs[-1] + g[s] * g[s] * ks[-1]], ks + [ks[-1] * hs[-1]]
+    out = _module(tl)(x0, k0, g, g)
+    torch.testing.assert_close(tuple(out), (torch.stack(hs, -1), torch.stack(ks, -1)))

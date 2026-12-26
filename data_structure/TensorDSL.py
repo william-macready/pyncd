@@ -284,16 +284,24 @@ def _slot_names(value, linear_names):
     )
 
 
-def _l_position(value, name, l):
-    """Position of the iteration axis ``l`` in the first read of ``name``; None if absent."""
+def _l_position(value, name, l, scan_name):
+    """Position of the iteration axis ``l`` in the reads of ``name``; None if absent.
+
+    The scan slices each step input at one position of ``l``, so every read of ``name`` in the
+    body of scan ``scan_name`` must carry ``l`` at the same position, or all must omit it.
+    """
     factors = value.factors if hasattr(value, 'factors') else [
         f for term in value.terms for f in term.factors]
-    for f in factors:
-        if isinstance(f, IndexedTensor) and f.name == name:
-            for p, ax in enumerate(f.indices):
-                if getattr(ax, 'uid', None) == l.uid:
-                    return p
-    return None
+    positions = {
+        next((p for p, ax in enumerate(f.indices) if getattr(ax, 'uid', None) == l.uid), None)
+        for f in factors if isinstance(f, IndexedTensor) and f.name == name
+    }
+    if len(positions) > 1:
+        raise ValueError(
+            f"Scan '{scan_name}' reads input '{name.body}' with the iteration axis at different "
+            "positions; its reads must carry the iteration axis at the same position."
+        )
+    return positions.pop() if positions else None
 
 
 def _drop_norm_invariant_terms(value, norm_uid):
@@ -1339,7 +1347,8 @@ class TL:
                     args.append(n + len(own))
                     own.append(slot)
             step_args.append(tuple(args))
-            step_l_positions.append(tuple(_l_position(recur_value, nm_, l) for nm_ in own))
+            step_l_positions.append(
+                tuple(_l_position(recur_value, nm_, l, name_str) for nm_ in own))
 
         combined_step_out: tuple[sc.RawAxis, ...] = sum(step_outs, ())
         group_lhs = fd.DynamicName('__coupled_' + '_'.join(names))
@@ -1496,7 +1505,7 @@ class TL:
                 # l's position within each step input as the user wrote it (from
                 # the un-stripped recurrence); None marks a loop-invariant input.
                 _step_x_l_positions = (tuple(
-                    _l_position(recur_value, nm_, l) for nm_ in _step_external),)
+                    _l_position(recur_value, nm_, l, name_str) for nm_ in _step_external),)
 
             base_morph = self._build_step_morph(lhs_name, base_out, base_value, self._ctx)
 
