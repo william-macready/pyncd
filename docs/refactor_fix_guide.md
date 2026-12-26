@@ -50,10 +50,10 @@ numbers below are a locator; they drift, so find things by symbol.
 | PY-8 (diagram exit code) | **Parked: premise false** | | `minimum_working_example_tl_static.py` already exits 1 (four comparison failures, then `AttributeError: 'TensorProxy' object has no attribute 'selection'`), so the exit-code edit changes nothing. Nothing outside the docs references the script. Restoring parity or deleting the script is separate work (about 1-2 dispatches). |
 | PY-8 (display fall-through) | **Done** | `f5511f119` | Premise measured: `display_category` on a bare `Scatter` returned `None`. A final arm now raises `NotImplementedError` naming the variant type; pin plus a `Reindex` neighbour in `tests/test_display_category.py`; removing the arm fails the pin; `display/AGENTS.md` updated. Rendering `Scatter` remains a separate design choice (not planned). |
 | LN-7, PY-6 | Not started | | Both need a plan. |
-| PY-7b | Not started | | Needs decision D2; default is PY-7a only. |
+| PY-7b | **Deferred (D2 decided)** | | PY-7a is the contract. Revisit only when a real model needs a permuted read of a stored tensor; the workaround is fresh axes in the later equation. |
 | PY-8 (rest) | Not started | | WebSocket sender and threaded `dom/cod` stay conditional on a caller that needs them. |
 
-Everything through the Lean boundary batch was pushed (`origin/main` = `91cfcac04`). PY-7a and the PY-8 items above are on local `main` only.
+Pushed through `0f3b32222` (the Lean boundary batch, PY-7a and the first PY-8 items). The display fall-through fix and the D2 decision are on local `main` until the next push.
 
 ---
 
@@ -137,8 +137,9 @@ The Python and Lean tracks are independent and can run in parallel. Within a tra
   them to pay for one gate, but keep one commit per item.
 - LN-7 and PY-7b are the only items that need a design decision or a golden recapture. Do them last.
 - Both of the features the review discusses (Naperian/generalized domains and complex datatypes) should not start
-  before PY-1, PY-6, PY-7 and LN-7 land. They would otherwise build on lowering and export contracts that are
-  known wrong.
+  before PY-1, PY-6, PY-7a and LN-7 land. They would otherwise build on lowering and export contracts that are
+  known wrong. PY-7b is not a prerequisite: with D2 decided, PY-7a makes the silent wrong answer loud, and that
+  is the contract the new features build on.
 
 ---
 
@@ -350,9 +351,10 @@ appear in the same equation. This turns the silent form into a loud one. Tests: 
 a clear error; fresh-axes controls and the existing tests still pass; a permuted read where both dimensions have
 equal size.
 
-**PY-7b (Slice, after owner decision D2).** Keep storage extents and equation binders separate: a single owner
-for this logic instead of two copies, because composition currently *depends* on the axis merging. Do not start
-until D2 (section 5) is answered. Pin a rectangular transpose and its intentional-diagonal neighbour through the
+**PY-7b (Slice; deferred, D2 decided 2026-12-26).** Not scheduled: PY-7a is the contract, and the workaround for a
+permuted read of a stored tensor is fresh axes in the later equation. Start it only when a real model needs the
+permuted read. If it is started: keep storage extents and equation binders separate: a single owner
+for this logic instead of two copies, because composition currently *depends* on the axis merging. Pin a rectangular transpose and its intentional-diagonal neighbour through the
 public DSL and Torch.
 *Not checked:* the `to_program()` path; test both entry points.
 
@@ -526,7 +528,7 @@ so records are specializations.
 | ID | Question | Needed by | Default if unanswered |
 |---|---|---|---|
 | D1 | Should a false Iverson factor be a *strong zero* in all three executors (Dense, reference, JAX), making the reference a total oracle on nonfinite inputs? Costs a slice and a golden check. | after LN-2 | No: document the precondition (LN-2) and stop |
-| D2 | What is the binder model for stored-tensor reads in the Python DSL (storage extents versus equation binders)? | before PY-7b | Only PY-7a (the guard) |
+| D2 | What is the binder model for stored-tensor reads in the Python DSL (storage extents versus equation binders)? | before PY-7b | **Decided 2026-12-26: only PY-7a (the guard) is the contract.** PY-7b is deferred until a real model needs a permuted read of a stored tensor. Until then the workaround is a fresh set of axes in the later equation, which gives the correct result today. |
 | D3 | Composite numeric equality stays probabilistic (large prime modulus), as long as it is documented? | PY-1 | Yes |
 | D4 | Does the owner want the JAX record to stay a specialization (assert signatures) rather than become parametric? | before LN-7 | Specialization |
 | D5 | Scatter fill with `reduce='sum'`: reject, or fix so fill applies only to uncovered cells? | PY-8 | Reject |
