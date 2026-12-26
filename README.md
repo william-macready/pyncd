@@ -1,5 +1,76 @@
 # pyncd
 
+## Quickstart
+
+### Python
+
+From the repository root, use `uv` with Python 3.14:
+
+```bash
+uv run python tests/generate_cset_serialization.py
+uv run pytest -q
+```
+
+The CSV fixtures are generated, gitignored artifacts; on a fresh clone, [the CSV round-trip tests](tests/test_cset_roundtrip.py) fail until the generator runs.
+
+The [Tensor Logic example](minimum_working_example_tl.py) starts or reuses a local diagram server and prints an interactive menu; this smoke command selects Quit:
+
+```bash
+uv run python minimum_working_example_tl.py <<< q
+```
+
+### Lean (`leanncd/`)
+
+Documented in the [Lean guide](leanncd/AGENTS.md#invoking-lake) and its [gate table](leanncd/AGENTS.md#entry-points); the Python tests do not run these commands. From the repository root:
+
+In a worktree, first run `bash .claude/skills/new-slice/prepare-worktree.sh` (see the [worktree setup guide](.claude/skills/new-slice/)): a cold Mathlib build takes hours.
+
+- Build the default or named Lean targets: `bash leanncd/scripts/lake-build.sh /path/to/checkout/leanncd [target...]`
+- Run the full native build and static gates (not golden identity or JAX execution): `bash leanncd/scripts/full-build.sh <leanncd-dir>`
+- Check the static hygiene ratchets: `python3 -I leanncd/scripts/check-hygiene.py <leanncd-dir>`
+- Check golden identity: `bash leanncd/golden/golden.sh check`
+
+Use the absolute path to your `leanncd/` directory for the path placeholders; omit `[target...]` for the default targets.
+
+### JAX (`leanncd/jax_emit/`)
+
+From [the JAX runner directory](leanncd/jax_emit/), after the Lean worktree preparation above if applicable, use the [documented setup and smoke runner](leanncd/jax_emit/README.md#run-1); the Python tests do not run these commands:
+
+```bash
+./setup-python.sh
+./run-evalplan.sh
+```
+
+For the [ordered affine checks](leanncd/jax_emit/README.md#ordered-affine-reference-and-full-corpus), run `./run-evalplan-affine.sh` (curated fixtures) or `./run-evalplan-affine-corpus.sh` (generated corpus). The [binary32 full-corpus command](leanncd/jax_emit/README.md#binary32-orderedreference32-slice-f32-jax) is `./run-evalplan-affine32.sh 1 1`.
+
+## What is supported and how it is checked
+
+| Capability | Status | How it is checked | Source |
+| --- | --- | --- | --- |
+| Python `TL` to PyTorch, including scans and `where` masks on softmax and sum-normalization | Tested | `test_dsl_lowering_regressions.py` compares lowered scan fixtures using `where` with a plain PyTorch loop. | [Test module](tests/test_dsl_lowering_regressions.py): “Public-DSL lowering regressions: each case compiles through TL -> morphism -> torch and is checked against a value computed by hand or by a plain torch loop, so a lowering that silently changes the program (rather than failing) is caught.” [Masked scan test](tests/test_dsl_lowering_regressions.py): `@pytest.mark.parametrize('op', [softmax, normalize])`, `def test_where_inside_a_scan_sum_matches_plain_torch(op, mask):`. |
+| Python ACSet/CSV export and structural round trip | Tested | `test_cset_roundtrip.py` compares the CSV fixtures with freshly built ACSet instances. | [ACSet guide](acset/AGENTS.md#entry-points): “Write/read acset tables to/from CSV”. [Test module](tests/test_cset_roundtrip.py): “Load the CSV back into an SBrInstance. […] Rebuild the same TensorProgram from scratch and convert it freshly. […] Compare structural properties between the two instances.” |
+| Python terminal display of an affine `Reindex` | Tested | `test_display_category.py` checks the affine label in the rendered text. | [Rendering test](tests/test_display_category.py): `assert '1+y' in display_category(reindex).render()` |
+| Live browser diagrams via [tsncd](https://github.com/mit-zardini-lab/tsncd) (end-to-end verification) | Not claimed | The documented `make diagram-check` checks readiness, not rendered output. | [Viewing modes](README_DIAGRAMS.md#what-you-can-view): “Live browser rendering through tsncd (TypeScript frontend) via websocket.” [Readiness check](README_DIAGRAMS.md#makefile-targets): “Check whether websocket server (127.0.0.1:8765) and tsncd frontend (127.0.0.1:3000) are reachable.” |
+| Lean binary64 reference evaluator | Tested | `DifferentialTest.lean` compares `evalScheduled`, checked plans, and an independent scan-free oracle on scan fixtures. | [Lean plan guide](leanncd/LeanNCD/Eval/Plan/AGENTS.md#entry-points): “`scanParityCheck` (checked plan vs legacy vs scan-free oracle)” and “The 3,832-case scan-free and 17-case scan corpora are binary64 reference gates.” [Differential test](leanncd/test/Eval/Plan/DifferentialTest.lean): `let refReport ← match evalScheduled sched inputs with`. |
+| Lean reference evaluator agreement with Python `TL`/PyTorch execution | Not claimed | The cited differential check compares Lean evaluators, not the Python `TL` path. | [Differential test](leanncd/test/Eval/Plan/DifferentialTest.lean): “compiled checked Plan, legacy `evalScheduled`, and the independent `PropertyOracle.independentRun` unroller must agree on every materialized state, and scratch stays private on all three legs.” |
+| Lean checked-plan compiler and graph checker | Tested | `DifferentialTest.lean` compiles scheduled scan fixtures with `prepareEvalPlan`; `EvalPlanTest.lean` checks graph acceptance and a forward-read rejection. | [Compiler fixture](leanncd/test/Eval/Plan/DifferentialTest.lean): `let prepared ← match prepareEvalPlan sched (InputSignature.ofDenseInputs inputs) with`. [Checker fixtures](leanncd/test/Eval/Plan/EvalPlanTest.lean): `#guard isOk (checkPlan outerPlan)` and `#guard errOf (checkPlan forwardReadPlan) == some (Located.mk [.node 0, .term 0, .factor 0] (.plan (.forwardRead 2)))`. |
+| Lean-to-JAX affine plan export and named/positional runners | Specialised; Tested | Affine plan records carry checked storage and input shapes; the named and positional runners assert them at runtime. Runner checks cover curated fixtures and generated cases, not every admitted input. | **Specialised** — [Input signatures](leanncd/jax_emit/README.md#input-signatures): “Every affine plan record carries `"storage"` (`"float32"` or `"float64"`, the dtype every input must have) and `"input_shapes"` (the checked shape of each input, in `input_slots` order), read from the plan's own signature table.” “`run_plan_positional` and `run_named` assert both”. **Tested** — [Runner guide](leanncd/jax_emit/README.md#ordered-affine-reference-and-full-corpus): “`run-evalplan-affine.sh` checks 20 curated fixtures eagerly and under JIT.” [Binary32 fixtures](leanncd/jax_emit/README.md#binary32-orderedreference32-slice-f32-jax): “`EvalPlanAffineSmoke32.lean` and `evalplan_affine_smoke32.py` exercise four routes: the named `PreparedPlan` route (7 fixtures: the 6 spike fixtures plus `termSum64`), the corpus route (all `enumPrograms` cases retagged `.typedTensor .f32`), the standalone-assign route (8 fixtures, including `f32Identity` and the zero-pad `f32Pad`) and the positional-plan route (2 fixtures, `f32ProductChain` and `f32ReductionGraph`).” |
+| Lean CSV reader/encoder on its fixtures | Tested | `IoTest.lean` checks three CSV-text round trips on concrete instances. The CSV-text round trip is not a theorem; the field encoding assumes no embedded commas or quotes, and that assumption is unchecked. | [CSV fixture guards](leanncd/test/Acset/IoTest.lean): `#guard readSBr (wr inst) == .ok inst`, `#guard readSBr (wr emptyInst) == .ok emptyInst`, and `#guard readSBr (wr inst2) == .ok inst2`. [Lean ACSet guide](leanncd/LeanNCD/Acset/AGENTS.md#contracts): “No embedded commas/quotes assumed — acset CSV data is comma-split with no quoting […] a documented, **unchecked** assumption, not proved.” [Lean ACSet pitfalls](leanncd/LeanNCD/Acset/AGENTS.md#pitfalls): “The CSV-text round trip `readSBr (writeSBr inst) = .ok inst` is NOT a proven theorem anywhere in the repo”. |
+| Lean in-memory ACSet encoder-image round trip (not CSV text) | Proved | `toThreadedComposed_fromThreadedComposed` assumes `tc.WellFormed` and `tc.WellShaped` and states `toThreadedComposed (fromThreadedComposed tc) = tc`. | [Theorem statement](leanncd/LeanNCD/Bridge/AcsetCodec.lean): `theorem toThreadedComposed_fromThreadedComposed (tc : ThreadedComposed) (h : tc.WellFormed) (hs : tc.WellShaped) : toThreadedComposed (fromThreadedComposed tc) = tc`. [Bridge scope](leanncd/LeanNCD/Bridge/AGENTS.md#purpose): “a codec round trip, not CSV text or Python interop”. |
+| Python ↔ Lean CSV interoperability and native execution agreement through the bridge | Not claimed | The Bridge's in-memory round trip checks neither cross-language CSV nor native execution. | [Bridge guide](leanncd/LeanNCD/Bridge/AGENTS.md#contracts): “Round-trip fidelity here does not imply Python-CSV fidelity (`../Acset/`'s separate, weaker guarantee).” Its [agreement entry](leanncd/LeanNCD/Bridge/AGENTS.md#find-it-fast) says “not CSV text, not Python, not execution”. |
+
+**Tested**: exercised by the named repo tests. **Proved**: stated by the named Lean theorem under its stated hypotheses.<br>
+**Specialised**: the runner asserts the checked shapes and dtypes rather than generalising. **Not claimed**: no repo source backs the claim.
+
+### Known limits
+
+- Masked softmax and normalize require materializable `where` predicates. [PyTorch compiler guide](torch_compile/AGENTS.md#contracts)
+- `display_category` raises `NotImplementedError` for unrendered variants such as `Scatter`. [Display guide](display/AGENTS.md#pitfalls)
+- Reference/plan agreement under a guard holds only while the guard-false cells hold values the reader's annihilator absorbs. [Lean plan guide](leanncd/LeanNCD/Eval/Plan/AGENTS.md#contracts)
+- No theorem connects the formal `Semantics/Plan` language to the checked `Eval/Plan` backend. [Semantics plan guide](leanncd/LeanNCD/Semantics/Plan/AGENTS.md#pitfalls)
+- JAX CPU ordered-reference comparisons do not cover subnormals or JIT signed-zero behavior. [Lean plan guide](leanncd/LeanNCD/Eval/Plan/AGENTS.md#pitfalls)
+- Lean CSV assumes no embedded commas or quotes; it does not quote or unquote fields. [Lean ACSet guide](leanncd/LeanNCD/Acset/AGENTS.md#contracts)
+
 ## Diagram Usage Guide
 
 For a practical walkthrough of Makefile commands and HTML visualization workflows, see [README_DIAGRAMS.md](README_DIAGRAMS.md). This includes:
