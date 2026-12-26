@@ -9,7 +9,7 @@ import data_structure.ProductCategory as pc
 import data_structure.Numeric as nm
 import data_structure.StrideCategory as sc
 import data_structure.Operators as ops
-from data_structure.TensorLogic import TensorEquation, TensorProgram
+from data_structure.TensorLogic import TensorEquation, TensorProgram, _check_intermediate_axes
 from data_structure.TensorExpr import (
     TensorRef, IversonBinOp, IversonUnaryOp,
     IversonExpr,
@@ -425,6 +425,7 @@ class TL:
                 seen.add(tensor_name)
                 prior_axes = self._name_to_axes[tensor_name]
                 if len(prior_axes) == len(factor.axes):
+                    _check_intermediate_axes(eq, factor, prior_axes)
                     for prior_ax, eq_ax in zip(prior_axes, factor.axes):
                         self._ctx.append_iter((prior_ax, eq_ax))
         applied_eq = self._ctx.apply(eq)

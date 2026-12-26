@@ -6,11 +6,12 @@ from __future__ import annotations
 import pytest
 import torch
 
-from data_structure.TensorDSL import TL, norm_axis, real_axis, relu, normalize, softmax
+from data_structure.TensorDSL import TL, axes, norm_axis, real_axis, relu, normalize, softmax
+from data_structure.TensorLogic import TensorProgram
 from torch_compile.torch_compile import ConstructedModule
 
 
-def _run(tl: TL, *inputs: torch.Tensor) -> torch.Tensor:
+def _run(tl: TL | TensorProgram, *inputs: torch.Tensor) -> torch.Tensor:
     mod = ConstructedModule.construct(tl.to_morphism())
     out = mod(*inputs)
     return out[0] if isinstance(out, tuple) else out
@@ -171,3 +172,47 @@ def test_in_range_affine_reads_are_unchanged():
     tl = TL()
     tl.Y[i] = tl.X[i + 1]
     assert _run(tl, torch.tensor([10.0, 20.0, 30.0, 40.0])).tolist() == [20.0, 30.0, 40.0]
+
+
+# --- stored-tensor reads preserve distinct equation axes ------------------------------
+
+@pytest.fixture(params=[False, True], ids=['tl', 'tensor_program'])
+def stored_tensor_path(request):
+    def lower(x, *, fresh=False, permuted=True):
+        i, j = axes('i j')
+        producer = TL()
+        producer.A[i, j] = producer.X[i, j]
+        # Lower the equations separately so TL cannot perform the program's merge.
+        consumer = TL() if request.param else producer
+        if fresh:
+            i, j = axes('i j')
+        read = consumer.A[j, i] if permuted else consumer.A[i, j]
+        if x.shape[0] == x.shape[1]:
+            consumer.Y[i] = read
+        else:
+            consumer.Y[i, j] = read
+        if request.param:
+            return _run(TensorProgram(producer.to_program().equations
+                                      + consumer.to_program().equations), x)
+        return _run(producer, x)
+
+    return lower
+
+
+@pytest.mark.parametrize('width', [3, 2], ids=['column_sums', 'rectangular_transpose'])
+def test_permuted_stored_axes_cannot_merge_distinct_indices(stored_tensor_path, width):
+    x = torch.arange(3 * width, dtype=torch.float32).reshape(3, width)
+    with pytest.raises(ValueError, match=r'intermediate A.*axes i and j'):
+        stored_tensor_path(x)
+
+
+@pytest.mark.parametrize('width', [3, 2], ids=['column_sums', 'rectangular_transpose'])
+def test_permuted_stored_read_with_fresh_axes(stored_tensor_path, width):
+    x = torch.arange(3 * width, dtype=torch.float32).reshape(3, width)
+    expected = x.sum(dim=0) if width == 3 else x.T
+    torch.testing.assert_close(stored_tensor_path(x, fresh=True), expected)
+
+
+def test_stored_read_with_same_axes_in_same_order(stored_tensor_path):
+    x = torch.arange(9, dtype=torch.float32).reshape(3, 3)
+    torch.testing.assert_close(stored_tensor_path(x, permuted=False), x.sum(dim=1))

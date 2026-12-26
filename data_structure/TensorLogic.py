@@ -8,7 +8,10 @@ import data_structure.ProductCategory as pc
 import data_structure.StrideCategory as sc
 import data_structure.Numeric as nm
 import data_structure.Operators as ops
-from data_structure.TensorExpr import TensorRef, IversonBinOp, IversonUnaryOp, _factor_axes, _serialize_iverson
+from data_structure.TensorExpr import (
+    TensorRef, IversonBinOp, IversonUnaryOp,
+    _axis_label, _factor_axes, _iverson_axes, _serialize_iverson,
+)
 
 
 def _iverson_is_materializable(factor: IversonBinOp | IversonUnaryOp) -> bool:
@@ -301,13 +304,32 @@ def _split_nonlinearity(
         )
 
 
+def _check_intermediate_axes(
+    eq: TensorEquation,
+    factor: TensorRef,
+    prior_axes: tuple[sc.RawAxis, ...],
+) -> None:
+    equation_uids = eq.retained_uids()
+    equation_uids.update(ax.uid for ax in eq.contracted_axes())
+    if isinstance(eq.operator, (ops.SoftMax, ops.Normalize)):
+        equation_uids.update(
+            ax.uid for predicate in eq.operator.where_predicate for ax in _iverson_axes(predicate)
+        )
+    for prior_ax, read_ax in zip(prior_axes, factor.axes):
+        if prior_ax.uid != read_ax.uid and prior_ax.uid in equation_uids:
+            raise ValueError(
+                f"intermediate {factor.name.to_bodies()} cannot merge distinct equation "
+                f"axes {_axis_label(prior_ax)} and {_axis_label(read_ax)} "
+                f"(UIDs {prior_ax.uid._id} and {read_ax.uid._id})"
+            )
+
+
 # Collects a set of TensorEquation objects and converts them to a single
 # Composed morphism via to_morphism().
 #
-# The key problem: each TensorEquation is constructed with its own fresh Axis
-# objects. Two equations that both reference a tensor named 'Hidden' will use
-# different Python objects for its axes — they need to be unified so the
-# resulting Composed is coherent. to_morphism() solves this with a Context:
+# Equations can share axes or introduce fresh axes for a stored tensor.
+# to_morphism() uses a Context to align the stored tensor's axes without
+# identifying distinct indices in the same equation:
 #
 #   1. Topologically sort equations so each is processed after its dependencies.
 #
@@ -398,6 +420,7 @@ class TensorProgram(fd.Term):
                             f"axis rank mismatch for intermediate {tensor_name!r}: "
                             f"defined with rank {len(prior_axes)}, consumed with rank {len(input_axes)}"
                         )
+                    _check_intermediate_axes(eq, factor, prior_axes)
                     for prior_ax, eq_ax in zip(prior_axes, input_axes):
                         ctx.append_iter((prior_ax, eq_ax))
                 # Subsequent occurrences of the same intermediate tensor are
