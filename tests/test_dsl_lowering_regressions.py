@@ -242,6 +242,27 @@ def test_in_range_affine_reads_are_unchanged():
     assert _run(tl, torch.tensor([10.0, 20.0, 30.0, 40.0])).tolist() == [20.0, 30.0, 40.0]
 
 
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('extent', [2, 3], ids=['equal_extent', 'different_extent'])
+def test_where_rejects_contracted_axis_even_with_same_name(op, extent):
+    q, x, k = real_axis('q', 2), real_axis('x', 2), real_axis('x', extent)
+    tl = TL()
+    with pytest.raises(ValueError, match=r'x.*LHS.*Y'):
+        tl.Y[q, x] = op(tl.Q[q, k] * tl.K[x, k], where=(k > _ZERO))
+        _run(tl, torch.ones(2, extent), torch.ones(2, extent))
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+def test_causal_where_on_contraction_retains_lhs_shape_and_values(op):
+    q, x, k = real_axis('q', 2), real_axis('x', 2), real_axis('k', 3)
+    tl = TL()
+    tl.Y[q, x] = op(tl.Q[q, k] * tl.K[x, k], where=(x <= q))
+    torch.testing.assert_close(
+        _run(tl, torch.ones(2, 3), torch.ones(2, 3)),
+        torch.tensor([[1.0, 0.0], [0.5, 0.5]]),
+    )
+
+
 # --- stored-tensor reads preserve distinct equation axes ------------------------------
 
 @pytest.fixture(params=[False, True], ids=['tl', 'tensor_program'])

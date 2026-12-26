@@ -206,6 +206,8 @@ def _iverson_diagonal(
 def _compute_mask_alignment(
     iverson_factor,   # IversonBinOp | IversonUnaryOp
     lhs_indices: tuple,   # tuple of sc.RawAxis
+    *,
+    lhs_name: fd.DynamicName | None = None,
 ) -> tuple:
     """Compute axis permutation and broadcast count to align a materialised
     Iverson mask with the score tensor produced by an einsum.
@@ -226,9 +228,14 @@ def _compute_mask_alignment(
 
     perm therefore indexes the collapsed (distinct-UID) axes, not raw leaves.
     Axes that appear in lhs_indices but not in the Iverson contribute one
-    leading broadcast dimension each.
+    leading broadcast dimension each. Every predicate axis must occur on the LHS.
     """
     _diag_eqn, distinct_axes = _iverson_diagonal(iverson_factor)
+    lhs_uids = {ax.uid for ax in lhs_indices}
+    for ax in distinct_axes:
+        if ax.uid not in lhs_uids:
+            name = lhs_name.to_bodies() if lhs_name is not None else '<unnamed>'
+            raise ValueError(f"where axis {_axis_label(ax)!r} is not an LHS axis of equation {name}")
     uid_to_iverson_pos = {ax.uid: i for i, ax in enumerate(distinct_axes)}
 
     in_iverson = []   # (iverson_pos, lhs_pos)
@@ -283,7 +290,7 @@ def _split_nonlinearity(
                 datatype=datatype, array_datatypes=array_datatypes
             )
             alignments = tuple(
-                _compute_mask_alignment(factor, eq.lhs_indices)
+                _compute_mask_alignment(factor, eq.lhs_indices, lhs_name=eq.lhs_name)
                 for factor in op.where_predicate
             )
             return score_br @ ops.MaskedSoftMax.template(
@@ -304,7 +311,7 @@ def _split_nonlinearity(
                 datatype=datatype, array_datatypes=array_datatypes
             )
             alignments = tuple(
-                _compute_mask_alignment(factor, eq.lhs_indices)
+                _compute_mask_alignment(factor, eq.lhs_indices, lhs_name=eq.lhs_name)
                 for factor in op.where_predicate
             )
             return score_br @ ops.MaskedNormalize.template(
