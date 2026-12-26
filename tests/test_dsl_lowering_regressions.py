@@ -7,6 +7,8 @@ import pytest
 import torch
 
 from data_structure.TensorDSL import TL, axes, norm_axis, real_axis, relu, normalize, softmax
+from data_structure.Numeric import Integer
+from data_structure.TensorExpr import IversonConst
 from data_structure.TensorLogic import TensorProgram
 from torch_compile.torch_compile import ConstructedModule
 
@@ -178,6 +180,31 @@ def test_scan_relu_over_a_product_is_unchanged():
     x = torch.tensor([1.0])
     w = torch.tensor([[-3.0, 1.0]])
     assert torch.allclose(_run(tl, x, w), _scan_loop(x, lambda h, s: torch.relu(w[:, s] * h)))
+
+
+_ZERO = IversonConst(Integer(0))
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+@pytest.mark.parametrize('cause', ['no concrete size', 'Unknown Iverson node type'])
+def test_unmaterializable_where_is_rejected(op, cause):
+    unsized = cause == 'no concrete size'
+    x = real_axis('x') if unsized else real_axis('x', 2)
+    # A bare int is an unsupported Iverson node even when its axis has a size.
+    predicate = (x > _ZERO) if unsized else (x > 0)
+    tl = TL()
+    tl.Y[x] = op(tl.X[x], where=predicate)
+    with pytest.raises(ValueError, match=rf'{op.__name__}.*x.*{cause}') as error:
+        _run(tl, torch.ones(2))
+    assert isinstance(error.value.__cause__, ValueError)
+
+
+@pytest.mark.parametrize('op', [softmax, normalize])
+def test_sized_where_is_applied(op):
+    x = real_axis('x', 2)
+    tl = TL()
+    tl.Y[x] = op(tl.X[x], where=(x > _ZERO))
+    torch.testing.assert_close(_run(tl, torch.ones(2)), torch.tensor([0.0, 1.0]))
 
 
 # --- addition is n-ary ----------------------------------------------------------------

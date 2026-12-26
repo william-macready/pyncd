@@ -15,7 +15,9 @@ import data_structure.Numeric as nm
 import term_utilities.term_utilities as tutil
 import data_structure.Category as cat
 import data_structure.Operators as ops
-from data_structure.TensorExpr import TensorRef, IversonBinOp, IversonUnaryOp, _factor_axes
+from data_structure.TensorExpr import (
+    TensorRef, IversonBinOp, IversonUnaryOp, IversonExpr, _factor_axes, _serialize_iverson,
+)
 from torch_compile.materialise import materialise_iverson
 
 import data_structure.BrTyping as Br
@@ -594,6 +596,15 @@ class ConstructedNorm[B: cat.Datatype, A: cat.Axis](ConstructedModule, operation
         return x / x.sum(dim=self._dim, keepdim=True).clamp(min=1e-8)
 
 
+def _materialise_where_mask(factor: IversonExpr, operator: str) -> torch.Tensor:
+    try:
+        return materialise_iverson(factor)
+    except ValueError as e:
+        raise ValueError(
+            f"{operator} where predicate {_serialize_iverson(factor)} cannot be materialised: {e}"
+        ) from e
+
+
 class ConstructedMaskedSoftMax(
     ConstructedModule, operation_key=ops.MaskedSoftMax
 ):
@@ -617,21 +628,14 @@ class ConstructedMaskedSoftMax(
             for perm, n_broadcast in op.mask_alignments
         ]
         for i, factor in enumerate(op.iverson_factors):
-            try:
-                buf = materialise_iverson(factor)
-                # Collapse axes repeated within one predicate to a diagonal so
-                # the buffer carries one dim per distinct UID (matching the
-                # alignment perm computed by _compute_mask_alignment).
-                diag_eqn, _ = _iverson_diagonal(factor)
-                if diag_eqn:
-                    buf = torch.einsum(diag_eqn, buf)
-                self.register_buffer(f'_mask_{i}', buf)
-            except ValueError as e:
-                warnings.warn(
-                    f"MaskedSoftMax factor {i} has unsized axes and cannot "
-                    f"be auto-materialised; it will be skipped. ({e})",
-                    stacklevel=2,
-                )
+            buf = _materialise_where_mask(factor, 'softmax')
+            # Collapse axes repeated within one predicate to a diagonal so
+            # the buffer carries one dim per distinct UID (matching the
+            # alignment perm computed by _compute_mask_alignment).
+            diag_eqn, _ = _iverson_diagonal(factor)
+            if diag_eqn:
+                buf = torch.einsum(diag_eqn, buf)
+            self.register_buffer(f'_mask_{i}', buf)
 
     def forward(self, *xs: torch.Tensor) -> torch.Tensor:
         score = xs[0]
@@ -671,21 +675,14 @@ class ConstructedMaskedNormalize(
             for perm, n_broadcast in op.mask_alignments
         ]
         for i, factor in enumerate(op.iverson_factors):
-            try:
-                buf = materialise_iverson(factor)
-                # Collapse axes repeated within one predicate to a diagonal so
-                # the buffer carries one dim per distinct UID (matching the
-                # alignment perm computed by _compute_mask_alignment).
-                diag_eqn, _ = _iverson_diagonal(factor)
-                if diag_eqn:
-                    buf = torch.einsum(diag_eqn, buf)
-                self.register_buffer(f'_mask_{i}', buf)
-            except ValueError as e:
-                warnings.warn(
-                    f"MaskedNormalize factor {i} has unsized axes and cannot "
-                    f"be auto-materialised; it will be skipped. ({e})",
-                    stacklevel=2,
-                )
+            buf = _materialise_where_mask(factor, 'normalize')
+            # Collapse axes repeated within one predicate to a diagonal so
+            # the buffer carries one dim per distinct UID (matching the
+            # alignment perm computed by _compute_mask_alignment).
+            diag_eqn, _ = _iverson_diagonal(factor)
+            if diag_eqn:
+                buf = torch.einsum(diag_eqn, buf)
+            self.register_buffer(f'_mask_{i}', buf)
 
     def forward(self, *xs: torch.Tensor) -> torch.Tensor:
         x = xs[0]
