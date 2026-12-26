@@ -64,7 +64,7 @@ Does not own: category theory (consumes `data_structure/`, never defines it) or 
 ## Patterns
 - **Compile pipeline**: `construct()` recurses structurally (`Composed`→`nn.Sequential`, `ProductOfMorphisms`→`nn.ModuleList`, `ThreadedComposed`→keeps a growing `live` list, routing later steps to reuse any earlier output by index). A `Broadcasted` leaf dispatches to `operation_registry` (dedicated class) or `functions_registry` (`Lambda` + `broadcast_func`).
 - **`broadcast_func` branch order** (fastest→slowest): explicit `dim=` call → "implicit lower" fast path → semantic reshape (pure product shapes, no swaps) → `torch.vmap` composition (most general, slowest).
-- **`ConstructedScan`** always builds a correctness-preserving sequential loop (`_run_loop`, wrapped in `torch._dynamo.disable`), and additionally an O(log N) `associative_scan` path when the step is provably affine in the state.
+- **`ConstructedScan`** always builds a correctness-preserving sequential loop (`_run_loop`, wrapped in `torch._dynamo.disable`), and additionally an O(log N) `associative_scan` path when the step is provably affine in the state (`TensorDSL._recognize_affine`: one state-reading term, no LINEAR weight; a body that never reads its state runs the loop). Every path calls a step module with the arguments `Scan.step_args` lists, indexes each step input at its `Scan.step_x_l_positions` entry, and passes a loop-invariant input (`None`) whole.
 - **Iverson predicates are pre-evaluated once at construct time** into `{0,1}` buffers (`register_buffer`) when materializable. Ordinary RHS Iverson factors with unsized axes are caller-supplied runtime inputs; this fallback does not apply to `where`.
 
 ## Pitfalls

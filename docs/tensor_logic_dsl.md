@@ -413,9 +413,11 @@ assert H.shape == (3, 5)                          # (*state, N+1): base + N step
 assert torch.allclose(H[0], torch.tensor([1., 2., 3., 4., 5.]))
 ```
 
-**Calling convention.** Base-case inputs come first, then per-step inputs. Each
-per-step input carries the step count `N` as its **last** dimension. The output has
-shape `(*state, N+1)` — the base value plus one slice per step.
+**Calling convention.** Base-case inputs come first, then the step body's inputs. A
+per-step input carries the step count `N` on the axis where the body reads `l`
+(`Delta[i, l]` → last, `Delta[l, i]` → first). An input the body reads without `l`
+(a weight `W[i, j]`) is loop-invariant: it is passed once and every step reads it
+whole. The output has shape `(*state, N+1)` — the base value plus one slice per step.
 
 ### Coupled (multiple states, Jacobi)
 
@@ -503,7 +505,10 @@ assert torch.allclose(out, torch.tensor([4., 5., 6.]))
 When the recurrence is **affine in the state** — `H[l+1] = A_l · H[l] + b_l` — the
 uncoupled path is automatically lowered to `torch.associative_scan` (parallel prefix)
 instead of a sequential loop; otherwise it runs as a Python loop. This is detected at
-compile time; no user action is needed.
+compile time; no user action is needed. A step that never reads its state
+(`H[x, l+1] = softmax(W[x, j] * G[j, l])`) is legal and runs the loop: each step's
+output is the next state. So does a body with a `.linear()` weight, which stays one
+learned parameter.
 
 ---
 
