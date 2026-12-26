@@ -865,9 +865,9 @@ class ConstructedScan(ConstructedModule):
         in_dims = tuple(all_positions[j] for j in positions)
         if all(d is None for d in in_dims):
             # Every input is loop-invariant, so every step has the same value.
-            out = module(*inputs)
+            out = to_tuple(module(*inputs))[0]
             return out.expand(self.N, *out.shape)
-        return torch.vmap(module, in_dims=in_dims)(*inputs)
+        return to_tuple(torch.vmap(module, in_dims=in_dims)(*inputs))[0]
 
     def _assoc_scan_forward(
         self,

@@ -53,8 +53,8 @@ class ScanAffine:
     b_morphism: produces b_l for a single step.  None means zero bias.
     state_in_axes: index tuple of the state factor (e.g. (k,)), used by
                    ConstructedScan to build the combine and final-apply einsum.
-    a_positions: indices into the Scan's non-state step_xs for A_module inputs.
-    b_positions: indices into the Scan's non-state step_xs for b_module inputs.
+    a_positions: for each A_module caller slot, the index of its Scan step input.
+    b_positions: for each b_module caller slot, the index of its Scan step input.
     """
     A_morphism: object | None
     b_morphism: object | None
@@ -1073,10 +1073,16 @@ class TL:
         state_name_str: str,
         step_out: tuple[sc.RawAxis, ...],
         l: sc.RawAxis,
+        step_inputs: tuple[fd.DynamicName, ...],
     ) -> ScanAffine | None:
         """Try to decompose the recurrence as H[l+1] = A_l·H[l] + b_l.
 
-        Returns ScanAffine if the recurrence is affine in the state, else None.
+        Returns ScanAffine if exactly one term reads the state, linearly, and no factor is a
+        LINEAR-declared weight; else None, and the scan runs its step sequentially.  A body
+        that never reads the state has no affine form to accumulate: each step's output is
+        the next state.  A LINEAR weight would become a separate parameter in each of the
+        step, A and b modules.  a_positions/b_positions index ``step_inputs``, the Scan's
+        step inputs.
         """
         state_name_dn = fd.DynamicName(state_name_str)
         step_ctx = self._ctx.without(l.uid)
@@ -1105,28 +1111,12 @@ class TL:
         state_terms = [t for t in terms if has_state(t)]
         bias_terms  = [t for t in terms if not has_state(t)]
 
-        # Build ordered list of non-state factors across all terms (mirrors step module
-        # input order produced by _strip_iter_axis_from_value).
-        non_state_keys: list[tuple] = []
-        for term in terms:
-            for f in term.factors:
-                if isinstance(f, IndexedTensor) and f.name != state_name_dn:
-                    non_state_keys.append((f.name, tuple(ax.uid for ax in f.indices)))
-
-        if len(state_terms) > 1:
+        if len(state_terms) != 1:
             return None
-
-        if len(state_terms) == 0:
-            # Pure bias: A = identity, b = full RHS
-            b_value: RHSExpression | SumExpr = (
-                bias_terms[0] if len(bias_terms) == 1 else SumExpr(bias_terms)
-            )
-            b_morph = self._build_step_morph(state_name_dn, step_out, b_value, step_ctx)
-            b_positions = tuple(range(len(non_state_keys)))
-            return ScanAffine(
-                A_morphism=None, b_morphism=b_morph,
-                state_in_axes=(), a_positions=(), b_positions=b_positions,
-            )
+        linear_names = self._linear_names()
+        if any(isinstance(f, IndexedTensor) and f.name in linear_names
+               for t in terms for f in t.factors):
+            return None
 
         state_term = state_terms[0]
         if not isinstance(state_term.operator, ops.Identity):
@@ -1152,13 +1142,9 @@ class TL:
             f for f in state_term.factors
             if not (isinstance(f, IndexedTensor) and f.name == state_name_dn)
         ]
-        a_keys = [
-            (f.name, tuple(ax.uid for ax in f.indices))
-            for f in a_raw if isinstance(f, IndexedTensor)
-        ]
-        a_positions = tuple(non_state_keys.index(k) for k in a_keys)
-
         A_factors_stripped = [strip_l(f) for f in a_raw]
+        a_positions = tuple(step_inputs.index(n) for n in _slot_names(
+            RHSExpression(A_factors_stripped, ops.Identity()), linear_names))
         A_lhs = step_out + state_in_axes
         A_morph: object | None
         if A_factors_stripped:
@@ -1171,12 +1157,6 @@ class TL:
         b_morph: object | None = None
         b_positions: tuple[int, ...] = ()
         if bias_terms:
-            b_keys = [
-                (f.name, tuple(ax.uid for ax in f.indices))
-                for t in bias_terms
-                for f in t.factors if isinstance(f, IndexedTensor)
-            ]
-            b_positions = tuple(non_state_keys.index(k) for k in b_keys)
             stripped_bias = [
                 RHSExpression([strip_l(f) for f in t.factors], t.operator)
                 for t in bias_terms
@@ -1184,6 +1164,8 @@ class TL:
             b_value_expr: RHSExpression | SumExpr = (
                 stripped_bias[0] if len(stripped_bias) == 1 else SumExpr(stripped_bias)
             )
+            b_positions = tuple(
+                step_inputs.index(n) for n in _slot_names(b_value_expr, linear_names))
             b_morph = self._build_step_morph(state_name_dn, step_out, b_value_expr, step_ctx)
 
         return ScanAffine(
@@ -1504,7 +1486,8 @@ class TL:
                 _base_external = _external_names_from_value(base_value, _exclude)
                 _step_external = _external_names_from_value(step_value, _exclude)
                 _input_names = _base_external + _step_external
-                affine = self._recognize_affine(recur_value, name_str, step_out, l)
+                affine = self._recognize_affine(
+                    recur_value, name_str, step_out, l, _step_external)
 
                 # Slot 0 is the state; slot 1 + k is step input k.
                 _pool = (state_proxy_dn,) + _step_external
