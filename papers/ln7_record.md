@@ -115,7 +115,8 @@ Cases x classes after the slice. R = required (refuses), F = forbidden by constr
 | `jax.jit` of either entry | R at trace time (pin `named under jit`) | | | | | |
 
 Still silently ignored (parked, none introduced by this slice): header-less node records (trigger: a caller needs
-signatures on a store); einsum `forward` dtype (trigger: the einsum emitter gains float32). Closed by this slice: the
+signatures on a store). The einsum `forward` dtype item was dropped afterwards: the einsum lowering refuses binary32 by
+design (`einsumStorageAdmitted`), so generated code never reaches the einsum runtime with float32. Closed by this slice: the
 input-list length mismatch. Closed by the follow-up on the runtime guards: records from before LN-7, extra `run_named`
 names, a `required_inputs` set that is not a one-to-one cover of `input_slots`, a repeated input slot in the named entry.
 
