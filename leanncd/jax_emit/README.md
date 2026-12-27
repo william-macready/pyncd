@@ -21,6 +21,11 @@ or toolchain:
   checker-produced affine lookup tables -> the ordered JAX reference runtime.
 - **`run-evalplan-affine-corpus.sh`**: all 3,832 `PropertyOracle.enumPrograms` cases through the same
   affine reference, with eager full-output comparison and JIT feature representatives.
+- **`run-evalplan-einsum-corpus.sh`**: 3,928 plain-projection binary64 programs over three
+  distinct axis extents, including three diagonal reads. Checks `einsumOnly` acceptance, per-term `jnp.broadcast_to` calls, and
+  bit-for-bit agreement with every materialized Dense output on real JAX. Runs every accepted case
+  eagerly and one per structural class under JIT. `EINSUM_CORPUS_CORRUPT=1` deliberately flips one
+  expected output bit to check that the verifier fails.
 - **`run-evalplan-affine32.sh`**: the binary32 counterpart (slice F32-JAX): named, corpus,
   standalone-assign and positional fixtures retagged `.float32` through the same ordered runtime
   (`dtype=jnp.float32`, x64 disabled), compared bit for bit with the Lean binary32 reference.

@@ -5,7 +5,7 @@ changed line is a behaviour change; it is never "fixed" by re-capturing. `golden
 deliberate, marked (⚑) change and goes in the same commit as that change.
 
 ```
-bash leanncd/golden/golden.sh check              # ~4 min warm: Lean capture + the 8 JAX drivers
+bash leanncd/golden/golden.sh check              # Lean capture + the 9 JAX drivers
 bash leanncd/golden/golden.sh check --no-drivers # Lean capture only (~1 min warm)
 bash leanncd/golden/golden.sh capture            # rewrite baseline/ (deliberate behaviour change only)
 ```
@@ -24,7 +24,7 @@ bash leanncd/golden/golden.sh capture            # rewrite baseline/ (deliberate
 Corpus (3,897 entries): the 16 hand-built scan fixtures of `DifferentialTest`; the 7 CTC/reachability surface programs;
 17 `enumScanCases`; 7 `scanScatterPrograms`; 18 **pins** (the A0 probe programs: non-causal scans, look-ahead escapes,
 orphan bases, `Z__scatter` diagnostics, so the *known holes* are frozen too); and 3,832 `enumPrograms` (non-scan
-pointwise/contraction programs, for front-end refactors). Plus the sha256 of the 10 files the 8 JAX drivers emit.
+pointwise/contraction programs, for front-end refactors). Plus the sha256 of the 11 files the 9 JAX drivers emit.
 
 `baseline/hashes.tsv` holds a sha256 per entry and per driver output; `baseline/entries.txt` holds the full text of every
 entry except the `enumProgram/*` bulk (a failing check prints the changed names and a diff of the first three).
@@ -39,7 +39,7 @@ entry except the `enumProgram/*` bulk (a failing check prints the changed names 
 - `plan32` pins the binary32 plan's structure; `ref` and `run64` execute through the binary64 path. A hash here
   is therefore not evidence that binary32 execution is unchanged: that is pinned by the Float32 tests
   (`*Dense32Test`, `ScanDense32Test`) and the binary32 JAX runner (`jax_emit/run-evalplan-affine32.sh`).
-- The 10 driver hashes cover emitted text, not what the target computes from it. After a change to the emitter or
+- The 11 driver hashes cover emitted text, not what the target computes from it. After a change to the emitter or
   the Python runtime, run the JAX runners for the affected operation family in both precisions (`jax_emit/README.md`).
 - The capture rebuilds its imports first, so a stale `.olean` cannot give a false empty diff. If that build fails (a test `#guard` caught the change first), `golden.sh` stops there with the build error: fix or revert before expecting a diff report. Verified 2026-12-15: changing `(· - 1)` to `(· - 2)` at `Compile.lean:941` makes `check` exit 1 (here via the test guards); the diff reporter was verified separately on a corrupted baseline entry.
 - Adding a program to the corpus is a baseline change: re-capture in a commit of its own (no refactor in it).
