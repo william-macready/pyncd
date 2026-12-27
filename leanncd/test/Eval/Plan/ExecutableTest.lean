@@ -790,7 +790,7 @@ def testCachedStep0KernelRejectedAtStep1 : Bool :=
 whose term the einsum lowering cannot render AT ALL was still certified: the re-review reproduced a
 factor-free assignment as `validator=accepted; emitter=rejected emptyTerm 0 0`. The validator now
 also mirrors `EvalPlanCodegen.lean`'s `lowerTerm` preconditions (`einsumTermRenderable`): non-empty
-factors, rank within `einsumLabelLimit`, and complete iteration-position coverage.
+factors, rank within `einsumLabelLimit`, and no uncovered reduction position (an output one is broadcast).
 
 Each fixture below pairs the unrenderable term with an ACCEPTANCE SIBLING differing in exactly the
 one property under test, so a validator that merely rejected more would fail the sibling; and each
@@ -2321,5 +2321,83 @@ exactly that index (3: neither 0 nor the 7 used elsewhere, so a substituted cons
       match checkJaxAssignSupport boolDestSigs (some 3) checked with
       | .error e => e == JaxSupportError.destinationDType (some 3) 1 .bool
       | .ok _ => false)
+
+/-! ### An einsum candidate whose term lacks an output axis
+
+`Y[q, k] := a[q]` has output position 1 (`k`) on no operand. `jnp.einsum` cannot name such a label, but
+the emitter einsums over the labels the term covers and broadcasts the result to the term's output
+shape, so the validator must certify the candidate (it accepts exactly what `lowerAssign` renders;
+the emitter half is in `jax_emit/EvalPlanCodegenTest.lean`). `outputAxes` stays the term's FULL
+`outputPos`, broadcast positions included. An uncovered REDUCTION position is still refused. -/
+
+def bcSigs : Array TensorSignature :=
+  #[ { shape := #[2], dtype := .f64 }, { shape := #[2, 2], dtype := .f64 } ]
+
+def bcRead : ReadPlan :=
+  { sourceSlot := 0, map := { coeffs := #[#[1, 0]], bias := #[0] }
+  , sourceShape := #[2], oobPolicy := .zeroPad }
+
+def bcAssign : AssignPlan :=
+  { contextShape := #[], destinationSlot := 1, outputShape := #[2, 2]
+  , terms := #[{ iterationShape := #[2, 2], contextPos := #[], outputPos := #[0, 1]
+               , reductionPos := #[], factors := #[.read bcRead] }]
+  , algebra := admittedAlgebra }
+
+#guard (match checkAssign bcSigs bcAssign with | .ok _ => true | .error _ => false)
+#guard (match einsumOutcome bcSigs bcAssign #[#[0, 0]] #[0, 1] with | .ok none => true | _ => false)
+
+-- `outputAxes` must still be exactly `outputPos`: the transposed and the broadcast-dropping arrays are refused.
+#guard rejectedBy .invalidCandidate (einsumOutcome bcSigs bcAssign #[#[0, 0]] #[1, 0])
+#guard rejectedBy .invalidCandidate (einsumOutcome bcSigs bcAssign #[#[0, 0]] #[0])
+
+/-- Uncovered output AND uncovered reduction in one term (clone `bcAssign`: a rank-0 read, output `[0]`,
+    reduction `[1]`): the reduction cannot be rendered, so the candidate is refused. -/
+def bcRedSigs : Array TensorSignature :=
+  #[ { shape := #[], dtype := .f64 }, { shape := #[2], dtype := .f64 } ]
+
+def bcRedAssign : AssignPlan :=
+  { contextShape := #[], destinationSlot := 1, outputShape := #[2]
+  , terms := #[{ iterationShape := #[2, 2], contextPos := #[], outputPos := #[0]
+               , reductionPos := #[1], factors := #[.read scalarRead] }]
+  , algebra := admittedAlgebra }
+
+#guard (match checkAssign bcRedSigs bcRedAssign with | .ok _ => true | .error _ => false)
+#guard rejectedBy .invalidCandidate (einsumOutcome bcRedSigs bcRedAssign #[#[0]] #[0])
+
+/-- Uncovered output plus a zero-pad extent mismatch (clone `bcAssign`: `a` read at position 1, extent 2
+    against an iteration extent of 3): refused for the extents; the extent-3 sibling is certified. -/
+def bcPadSigs (srcExtent : Nat) : Array TensorSignature :=
+  #[ { shape := #[srcExtent], dtype := .f64 }, { shape := #[2, 3], dtype := .f64 } ]
+
+def bcPadAssign (srcExtent : Nat) : AssignPlan :=
+  { bcAssign with
+    outputShape := #[2, 3]
+    terms := #[{ iterationShape := #[2, 3], contextPos := #[], outputPos := #[0, 1]
+               , reductionPos := #[]
+               , factors := #[.read { bcRead with map := { coeffs := #[#[0, 1]], bias := #[0] }
+                                                , sourceShape := #[srcExtent] }] }] }
+
+#guard rejectedBy .invalidCandidate (einsumOutcome (bcPadSigs 2) (bcPadAssign 2) #[#[0, 1]] #[0, 1])
+#guard (match einsumOutcome (bcPadSigs 3) (bcPadAssign 3) #[#[0, 1]] #[0, 1] with
+  | .ok none => true | _ => false)
+
+/-- The verdict both sides call. A term whose every position is read is `complete`; one missing only
+    output positions is `broadcast`, listing them in `outputPos` order (not position order); one with an
+    uncovered non-output position is `uncoveredReduction`, naming the first such position even when an
+    uncovered output position comes earlier. -/
+def bcTerm : TermPlan := bcAssign.terms[0]!
+
+#guard einsumTermCoverage coveredAssign.terms[0]! == .complete
+#guard einsumTermCoverage bcTerm == .broadcast #[1]
+#guard einsumTermCoverage uncoveredAssign.terms[0]! == .uncoveredReduction 1
+#guard einsumTermCoverage bcRedAssign.terms[0]! == .uncoveredReduction 1
+-- `outputPos = #[2, 0, 1]` with only position 1 read: positions 2 then 0 are broadcast, in that order.
+#guard einsumTermCoverage
+    { bcTerm with iterationShape := #[2, 2, 2], outputPos := #[2, 0, 1]
+                  factors := #[.read { bcRead with map := { coeffs := #[#[0, 1, 0]], bias := #[0] } }] }
+  == .broadcast #[2, 0]
+-- a term with no factor covers nothing: every output position is broadcast (the emitter's `emptyTerm`
+-- refusal is a separate, earlier check).
+#guard einsumTermCoverage { bcTerm with factors := #[] } == .broadcast #[0, 1]
 
 end LeanNCD.Eval.Plan.ExecutableTest

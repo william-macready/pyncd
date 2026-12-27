@@ -6,6 +6,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 LEANNCD_ROOT=$(cd "$HERE/.." && pwd)
 CACHE_DIR="$HERE/.cache"
 GENERATED="$CACHE_DIR/generated_evalplan_smoke.py"
+GENERATED_SCORES="$CACHE_DIR/generated_evalplan_smoke_broadcast_scores.py"
+GENERATED_TRAILING="$CACHE_DIR/generated_evalplan_smoke_broadcast_trailing.py"
 LAKE="${LAKE:-$HOME/.elan/bin/lake}"
 PYTHON="${PYTHON:-$CACHE_DIR/python/bin/python}"
 
@@ -32,7 +34,7 @@ mkdir -p "$CACHE_DIR"
   cd "$LEANNCD_ROOT"
   "$LAKE" build LeanNCD
   "$LAKE" build JaxEmit
-  "$LAKE" env lean --run "$HERE/EvalPlanSmoke.lean" "$GENERATED"
+  "$LAKE" env lean --run "$HERE/EvalPlanSmoke.lean" "$GENERATED" "$GENERATED_SCORES" "$GENERATED_TRAILING"
 )
 
-"$PYTHON" "$HERE/evalplan_smoke.py" "$GENERATED"
+"$PYTHON" "$HERE/evalplan_smoke.py" "$GENERATED" "$GENERATED_SCORES" "$GENERATED_TRAILING"

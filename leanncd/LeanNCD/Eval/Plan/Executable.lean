@@ -50,8 +50,8 @@ Independently of that ownership question, `validateEinsum` recomputes every oper
 from the checked factor maps and requires exact `outputAxes = term.outputPos` equality, so a
 same-rank, in-range permutation or duplicate is not a valid candidate. It also mirrors the emitter's
 three TERM-level structural preconditions (`einsumTermRenderable`: non-empty factors, rank within
-`einsumLabelLimit`, complete iteration-position coverage), so acceptance here implies the einsum
-lowering actually renders. A factor-free, over-rank, or partially-covered candidate is refused.
+`einsumLabelLimit`, no uncovered reduction position: `einsumTermCoverage`), so acceptance here implies
+the einsum lowering renders. A factor-free, over-rank or uncovered-reduction candidate is refused.
 `einsumLabelLimit` (`Tables.lean`) is
 the size of the one subscript alphabet both sides use, so the limit cannot drift from the emitter.
 Renderability alone is not the standard — agreement is: `einsumTermLabelExtents` additionally
@@ -531,7 +531,7 @@ def validateAffineTable (sigs : Array TensorSignature)
 
     Split out of `expectedEinsumOperandRow` below because the same recomputation answers two
     different questions the emitter asks: which row this factor must lower to, and which iteration
-    positions it COVERS (`einsumTermRenderable`). -/
+    positions it COVERS (`einsumTermCoverage`). -/
 private def einsumFactorPositions (f : ReadPlan) : Option (Array Nat) :=
   if f.map.bias.all (· == 0) then
     f.map.coeffs.foldl
@@ -564,6 +564,47 @@ def einsumStorageAdmitted : LeanNCD.StorageKind → Bool
   | .float64 => true
   | .float32 => false
 
+/-- Which of one checked term's iteration positions its read factors cover, and what the einsum
+    lowering does about the ones they do not. `jnp.einsum` cannot name a label that appears on no
+    operand, so an uncovered position has to be handled outside the contraction:
+
+    * `complete` — every position is on some operand; the term is one `jnp.einsum`.
+    * `broadcast uncoveredOutput` — only OUTPUT positions are uncovered (listed in `outputPos` order,
+      so never empty). The term does not depend on those output axes: the lowering einsums over the
+      covered labels and broadcasts the result across the uncovered ones, which is what Dense and the
+      affine tables compute for `S[q, k] := Q[q, d] · K[k, d] + b[k]`'s `b[k]` term.
+    * `uncoveredReduction position` — a position that is not an output position is on no operand (the
+      first such, in position order; it wins over an earlier uncovered output position). The checked
+      plan means a repeat-and-reduce over it, which only the affine tables render: an einsum would
+      need a `* n` or a ones operand whose fold order differs from Dense's repeated sum, so it is
+      refused. A rank-0 output has no output position to broadcast, so every uncovered position
+      there is a reduction. -/
+inductive EinsumTermCoverage
+  | complete
+  | broadcast (uncoveredOutput : Array Nat)
+  | uncoveredReduction (position : Nat)
+  deriving DecidableEq, BEq, Repr, Inhabited
+
+/-- The coverage verdict for one checked term; see `EinsumTermCoverage`. PUBLIC because the emitter
+    (`EvalPlanCodegen.lean`'s `lowerTerm`) and `validateEinsum` must agree on it: both call this one
+    recomputation, from the CHECKED factors, rather than keeping a copy each. A factor that is not a
+    valid einsum operand (an Iverson predicate, a bias, a non-projection row) covers nothing here; each
+    of those has its own rejection on both sides. -/
+def einsumTermCoverage (term : TermPlan) : EinsumTermCoverage :=
+  let covered := term.factors.foldl
+    (fun (acc : Array Nat) factor => match factor with
+      | .read f => match einsumFactorPositions f with
+        | some ps => acc ++ ps
+        | none => acc
+      | .iverson _ => acc)
+    #[]
+  let uncovered := (List.range term.iterationShape.size).filter (fun p => !covered.contains p)
+  match uncovered.find? (fun p => !term.outputPos.contains p) with
+  | some p => .uncoveredReduction p
+  | none =>
+      if uncovered.isEmpty then .complete
+      else .broadcast (term.outputPos.filter (fun p => uncovered.contains p))
+
 /-- Every structural precondition `EvalPlanCodegen.lean`'s `lowerTerm` imposes on ONE checked term,
     over and above the per-factor row shape `expectedEinsumOperandRow` already recomputes. Each
     conjunct mirrors one located emitter rejection:
@@ -578,22 +619,19 @@ def einsumStorageAdmitted : LeanNCD.StorageKind → Bool
       before any of this runs — forces every coefficient row's width to equal `iterationShape.size`
       (`affineWidthMismatch`) and `positionsPartition` forces every `outputPos` entry below it, so
       no label position can exceed the limit once the rank does not.
-    * every iteration position is covered by some factor's projection — `.uncoveredPosition`. An
-      uncovered position is a free label appearing on no operand, which `jnp.einsum` cannot express
-      at all, whereas the checked plan means a genuine repeat/reduction over that axis (which the
-      affine-table path does honor). Recomputed from the CHECKED factors, like every other einsum
-      check here, never read off the candidate's stored operand rows. -/
+    * no iteration position outside the output is uncovered — `.uncoveredPosition`
+      (`einsumTermCoverage`). An uncovered REDUCTION position is a free label on no operand; the
+      checked plan means a genuine repeat/reduce over it, which `jnp.einsum` cannot express and the
+      affine-table path does honor. An uncovered OUTPUT position is renderable: the emitter
+      broadcasts it. Recomputed from the CHECKED factors, like every other einsum check here, never
+      read off the candidate's stored operand rows. -/
 private def einsumTermRenderable (term : TermPlan) : Bool :=
-  let covered := term.factors.foldl
-    (fun (acc : Array Nat) factor => match factor with
-      | .read f => match einsumFactorPositions f with
-        | some ps => acc ++ ps
-        | none => acc
-      | .iverson _ => acc)
-    #[]
   !term.factors.isEmpty &&
   term.iterationShape.size ≤ einsumLabelLimit &&
-  (List.range term.iterationShape.size).all (fun p => covered.contains p)
+  match einsumTermCoverage term with
+  | .complete => true
+  | .broadcast _ => true
+  | .uncoveredReduction _ => false
 
 /-- Per-term verdict on einsum LABEL EXTENTS: whether every read factor's SOURCE extents agree with
     the iteration extents of the labels it would be emitted with — source dimension `d`, whose
@@ -677,9 +715,9 @@ private def einsumTermLabelExtentsAgree (term : TermPlan) : Bool :=
     - the semantic source has exactly one term (which also subsumes the emitter's `.emptyAssign`)
     - `destination` matches the semantic assignment's own `destinationSlot`
     - the term itself is renderable at all (`einsumTermRenderable`): non-empty factors, rank within
-      the emitter's subscript alphabet, and complete iteration-position coverage — the three
-      structural preconditions `lowerTerm` imposes (`.emptyTerm`/`.rankTooLarge`/
-      `.uncoveredPosition`) that no per-factor row check can see
+      the emitter's subscript alphabet, and no uncovered REDUCTION position (an uncovered output
+      position is broadcast, so it is renderable) — the three structural preconditions `lowerTerm`
+      imposes (`.emptyTerm`/`.rankTooLarge`/`.uncoveredPosition`) that no per-factor row check can see
     - every factor's source extents agree with the iteration extents of the labels it is emitted
       with (`einsumTermLabelExtents`) — a zero-padded read whose source is shorter than the
       iteration basis renders a well-formed einsum string that returns a different-shaped result
@@ -691,7 +729,7 @@ private def einsumTermLabelExtentsAgree (term : TermPlan) : Bool :=
       leading-slot, in-range, zero-bias, and row-count checks — a nonzero bias or a non-projection
       row has NO expected row at all, and a wrong axis order or a repeated axis is a different array
     - `outputAxes` is EXACTLY the checked term's own `outputPos`, not merely a same-rank in-range
-      array
+      array (positions the emitter broadcasts are part of `outputPos`)
     Bounds and lengths alone are strictly weaker than exact
     recomputation: `#[slot, 1, 0]` (a transposed 2-D read), `outputAxes := #[1, 0]` (a transposed
     result), and `outputAxes := #[0, 0]` (a duplicated axis) are all same-rank and in-range, so all

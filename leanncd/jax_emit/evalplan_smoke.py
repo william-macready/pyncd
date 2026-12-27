@@ -68,9 +68,53 @@ def require_bit_identical(actual: jax.Array, expected: np.ndarray, label: str) -
         raise AssertionError(f"{label}: not bit-identical to Dense: {actual_np} vs {expected}")
 
 
+def require_broadcast_call(source: str) -> None:
+    """The broadcast lowering must really be a `jnp.broadcast_to(<einsum>.reshape(..), ..)` call:
+    numeric agreement alone would also be met by a lowering that never broadcast at all."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "broadcast_to"
+            and node.args
+            and isinstance(node.args[0], ast.Call)
+            and isinstance(node.args[0].func, ast.Attribute)
+            and node.args[0].func.attr == "reshape"
+        ):
+            return
+    raise AssertionError("no jnp.broadcast_to(<einsum>.reshape(...), ...) call in generated source")
+
+
+def check_broadcast_module(path: Path, trailing_uncovered_axis: bool) -> None:
+    """A term that lacks an output axis: eager and jit are bit-identical to Dense. With
+    `trailing_uncovered_axis`, the module is `Y[q, k] := a[q]` at q = k = 2, where numpy's trailing-axis
+    alignment of a bare `broadcast_to` would return the TRANSPOSE; the check also proves that fixture
+    separates the two readings, so a passing result cannot come from a symmetric case."""
+    source = path.read_text()
+    require_broadcast_call(source)
+    module = load_generated_module(path)
+    inputs = {
+        name: jnp.asarray(bits_to_float64(bits, module.INPUT_SHAPES[name]))
+        for name, bits in module.INPUT_BITS.items()
+    }
+    expected = bits_to_float64(module.EXPECTED_OUTPUT_BITS, module.EXPECTED_OUTPUT_SHAPE)
+    name = module.EXPECTED_OUTPUT_NAME
+    require_bit_identical(module.forward(inputs)[name], expected, f"{path.name} eager")
+    require_bit_identical(jax.jit(module.forward)(inputs)[name], expected, f"{path.name} jit")
+    if trailing_uncovered_axis:
+        a = np.asarray(inputs["a"])
+        bare = np.broadcast_to(a, expected.shape)  # numpy aligns `a` with the LAST axis
+        if np.array_equal(bare, expected):
+            raise AssertionError(f"{path.name}: fixture does not separate reshape from bare broadcast")
+    print(f"broadcast {path.name}: eager/jit {name} == Dense {expected.tolist()}")
+
+
 def main() -> None:
-    if len(sys.argv) != 2:
-        raise SystemExit(f"usage: {Path(sys.argv[0]).name} GENERATED_MODULE")
+    if len(sys.argv) not in (2, 4):
+        raise SystemExit(
+            f"usage: {Path(sys.argv[0]).name} GENERATED_MODULE [SCORES_BROADCAST_MODULE TRAILING_BROADCAST_MODULE]"
+        )
 
     generated_path = Path(sys.argv[1]).resolve()
     source = generated_path.read_text()
@@ -119,6 +163,11 @@ def main() -> None:
     print(f"eager/jit {expected_name}: {np.asarray(eager).tolist()}")
     print(f"grad(sum({expected_name}), W): {np.asarray(grad_w).tolist()}")
     print("Lean checked plan -> generated jnp.einsum -> JAX evaluation smoke test passed")
+
+    if len(sys.argv) == 4:
+        check_broadcast_module(Path(sys.argv[2]).resolve(), trailing_uncovered_axis=False)
+        check_broadcast_module(Path(sys.argv[3]).resolve(), trailing_uncovered_axis=True)
+        print("broadcast-term einsum modules match Dense")
 
 
 if __name__ == "__main__":
