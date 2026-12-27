@@ -906,7 +906,8 @@ class ConstructedScan(ConstructedModule):
         # Compute A_l and b_l for all N steps via batched vmap; shape (N, *a_dims) and (N, *out).
         if self.A_module is None:
             A_all = H0.new_ones(self.N)  # identity: a_dims is empty
-        elif self.a_unit_input:  # loop-invariant: its only input is the rank-0 unit
+        elif self.a_unit_input:  # loop-invariant: its only input is the rank-0 unit (an Iverson
+            # factor over the iteration axis is refused earlier, so A cannot vary with the step)
             A = to_tuple(self.A_module(H0.new_ones(())))[0]
             A_all = A.expand(self.N, *A.shape)
         else:
