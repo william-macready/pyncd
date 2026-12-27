@@ -45,22 +45,6 @@ def testAffineLoweringValid : Bool :=
 
 #guard testAffineLoweringValid
 
-/-- `loweringToEinsumCandidate` on the same (single-term, pure-projection) fixture also produces a
-    candidate `validateAndConstructKernel` accepts, even though this path is not wired into
-    `lowerCheckPlanToCandidate`. -/
-def testEinsumLoweringValid : Bool :=
-  match checkAssign idSigs idAssign with
-  | .error _ => false
-  | .ok checked =>
-      match loweringToEinsumCandidate idSigs 0 checked with
-      | .error _ => false
-      | .ok candidate =>
-        match validateAndConstructKernel idSigs (.einsum candidate) with
-        | .ok _ => true
-        | .error _ => false
-
-#guard testEinsumLoweringValid
-
 /-- `lowerCheckPlanToCandidate` on a minimal real `PreparedPlan` produces a candidate
     `validateAndConstructExecutable` accepts. -/
 def testLowerCheckPlanToCandidateValid : Bool :=
@@ -383,7 +367,7 @@ def testIversonAffineAccepted : Bool :=
 Every fixture here is ADMITTED by the checked backend and rejected only by this experimental
 backend. `ExecutableTest` covers the same policy at the validator/executable boundary; what is
 exercised here and NOT there is the emission surface: both rendering modes, both plan renderers,
-`buildAssignFixture`, both candidate conversions, and the located OUTER STEP INDEX that only a
+`buildAssignFixture`, the candidate conversion, and the located OUTER STEP INDEX that only a
 plan-level walk can produce. -/
 
 /-- Rejected with exactly `expected` (the value is irrelevant; only rejection and its locator are). -/
@@ -438,8 +422,7 @@ private def boolSourceError : JaxCodegenError := .unsupportedSourceDType (some 0
   | .ok checked =>
       rejectedWith boolSourceError (lowerAssign boolSourceSigs 0 checked) &&
       accepted (renderAffineAssign boolSourceSigs checked) &&
-      rejectedWith boolSourceError (loweringToAffineTableCandidate boolSourceSigs 0 checked) &&
-      rejectedWith boolSourceError (loweringToEinsumCandidate boolSourceSigs 0 checked))
+      rejectedWith boolSourceError (loweringToAffineTableCandidate boolSourceSigs 0 checked))
 
 -- Plan-level entries, each DERIVING the table from the checked/prepared plan — none of them can be
 -- handed a parallel all-real table by a caller.
@@ -511,7 +494,7 @@ def plainPrepared? : Option PreparedPlan :=
   | .error _ => false
   | .ok checked =>
       rejectedWith (.unaryFactor (some 0) 0 0) (loweringToAffineTableCandidate idSigs 0 checked) &&
-      rejectedWith (.unaryFactor (some 0) 0 0) (loweringToEinsumCandidate idSigs 0 checked))
+      rejectedWith (.unaryFactor (some 0) 0 0) (lowerAssign idSigs 0 checked))
 
 /-! #### Fixture 5 — the Iverson factor keeps its ORIGINAL all-factor index `1` through the new
 contextual candidate conversions, exactly as both rendering modes already report it
@@ -522,7 +505,7 @@ non-tautological: a reindexed read-only walk would report `0`. -/
   | .error _ => false
   | .ok checked =>
       rejectedWith (.iversonFactor 0 0 1) (loweringToAffineTableCandidate idSigs 0 checked) &&
-      rejectedWith (.iversonFactor 0 0 1) (loweringToEinsumCandidate idSigs 0 checked))
+      rejectedWith (.iversonFactor 0 0 1) (lowerAssign idSigs 0 checked))
 
 /-! #### Fixture 6 — a two-step plan whose step 1 (not step 0) has the Boolean destination. The
 rejection must name step `1`: the outer graph index, not "the first assignment" (`0`) and not the
@@ -597,8 +580,7 @@ private def contextError : JaxCodegenError :=
   | .ok checked =>
       rejectedWith contextError (lowerAssign mismatchedShapeSigs 0 checked) &&
       rejectedWith contextError (renderAffineAssign mismatchedShapeSigs checked) &&
-      rejectedWith contextError (loweringToAffineTableCandidate mismatchedShapeSigs 0 checked) &&
-      rejectedWith contextError (loweringToEinsumCandidate mismatchedShapeSigs 0 checked))
+      rejectedWith contextError (loweringToAffineTableCandidate mismatchedShapeSigs 0 checked))
 
 /-! (c) A two-step plan whose Boolean READ is only at step 1. Step 0 is fully supported, so a
 per-step decision that cached or reused step 0's context/result would accept the plan; the located
@@ -638,39 +620,25 @@ def step1BoolPrepared? : Option PreparedPlan :=
       rejectedWith (.unsupportedSourceDType (some 1) 0 0 .bool) (lowerCheckPlanToCandidate prepared)
   | _, _ => false)
 
-/-! ### Task 4.5 re-review — the einsum emitter's TERM-level preconditions, both halves agreeing
+/-! ### The einsum emitter's TERM-level preconditions
 
-The validator half of these three fixtures lives in `test/Eval/Plan/ExecutableTest.lean` (fixture
-12). What is exercised HERE is the emitter half plus the agreement itself: each assignment is
-checked, `lowerAssign` rejects it with its located error, and `validateEinsum` — which used to
-certify all three — now rejects the corresponding candidate too. Before the fix, every
-`einsumRenderAgrees` call below returned `false` on its `validateEinsum` conjunct while the located
-emitter rejection already held, which is exactly the validator/emitter disagreement the re-review
-reproduced (`validator=accepted; emitter=rejected emptyTerm 0 0`). -/
+Each assignment below is checked and `lowerAssign` either rejects it with its located error
+(`einsumRenderRejects`) or renders it (`einsumRenders`). The acceptance siblings are what keep the
+rejections from being satisfiable by an emitter that simply rejects everything. The einsum term
+verdicts the emitter calls are pinned in `test/Eval/Plan/ExecutableTest.lean`. -/
 
-/-- `lowerAssign` rejects with exactly `expected` AND `validateEinsum` rejects the candidate the
-    conversion builds for the same assignment: agreement, not merely two rejections. -/
-private def einsumRenderAgrees (sigs : Array TensorSignature) (a : AssignPlan)
+/-- The assignment checks and `lowerAssign` rejects it with exactly `expected`. -/
+private def einsumRenderRejects (sigs : Array TensorSignature) (a : AssignPlan)
     (expected : JaxCodegenError) : Bool :=
   match checkAssign sigs a with
   | .error _ => false
-  | .ok checked =>
-      rejectedWith expected (lowerAssign sigs 0 checked) &&
-      (match loweringToEinsumCandidate sigs 0 checked with
-       | .error _ => false  -- the conversion itself is total here; the VALIDATOR must be the gate
-       | .ok candidate => !(validateEinsum sigs candidate))
+  | .ok checked => rejectedWith expected (lowerAssign sigs 0 checked)
 
-/-- …and the mirror image: `lowerAssign` renders it and `validateEinsum` accepts the same
-    conversion's candidate. The acceptance siblings are what keep the guards above from being
-    satisfiable by a validator that simply rejects everything. -/
-private def einsumRenderAgreesAccepted (sigs : Array TensorSignature) (a : AssignPlan) : Bool :=
+/-- …and the mirror image: the assignment checks and `lowerAssign` renders it. -/
+private def einsumRenders (sigs : Array TensorSignature) (a : AssignPlan) : Bool :=
   match checkAssign sigs a with
   | .error _ => false
-  | .ok checked =>
-      (match lowerAssign sigs 0 checked with | .ok _ => true | .error _ => false) &&
-      (match loweringToEinsumCandidate sigs 0 checked with
-       | .error _ => false
-       | .ok candidate => validateEinsum sigs candidate)
+  | .ok checked => (match lowerAssign sigs 0 checked with | .ok _ => true | .error _ => false)
 
 -- (a) Factor-free term: `.emptyTerm 0 0` — the case the re-review reproduced.
 def scalarSigs : Array TensorSignature :=
@@ -687,8 +655,8 @@ def scalarFactorAssign : AssignPlan :=
   { factorFreeAssign with
     terms := #[{ factorFreeAssign.terms[0]! with factors := #[.read scalarRead] }] }
 
-#guard einsumRenderAgrees scalarSigs factorFreeAssign (.emptyTerm 0 0)
-#guard einsumRenderAgreesAccepted scalarSigs scalarFactorAssign
+#guard einsumRenderRejects scalarSigs factorFreeAssign (.emptyTerm 0 0)
+#guard einsumRenders scalarSigs scalarFactorAssign
 
 -- The affine mode still renders the factor-free term (empty factor list), so the tightening is
 -- einsum-scoped: the plan-level path and the corpus route through `affineReference`.
@@ -720,8 +688,8 @@ def coveredAssign : AssignPlan :=
   { uncoveredAssign with
     terms := #[{ uncoveredAssign.terms[0]! with factors := #[.read matRead] }] }
 
-#guard einsumRenderAgrees covSigs uncoveredAssign (.uncoveredPosition 0 0 1)
-#guard einsumRenderAgreesAccepted covSigs coveredAssign
+#guard einsumRenderRejects covSigs uncoveredAssign (.uncoveredPosition 0 0 1)
+#guard einsumRenders covSigs coveredAssign
 
 -- (c) Label-table overflow: rank 27 > `einsumLabelLimit`, every position covered, every row an exact
 -- single-`1` projection — only the rank separates it from the accepted rank-26 sibling.
@@ -746,33 +714,30 @@ def wideAssign (rank : Nat) : AssignPlan :=
                , factors := #[.read (wideRead rank)] }]
   , algebra := admittedAlgebra }
 
-#guard einsumRenderAgrees (wideSigs 27) (wideAssign 27) (.rankTooLarge 0 0 27)
-#guard einsumRenderAgreesAccepted (wideSigs 26) (wideAssign 26)
+#guard einsumRenderRejects (wideSigs 27) (wideAssign 27) (.rankTooLarge 0 0 27)
+#guard einsumRenders (wideSigs 26) (wideAssign 26)
 
 /-! ### Whole-branch review — label extents: the public einsum lowering must not emit a program it
 does not mean
 
 A zero-padded read whose source extent (2) is smaller than its own iteration extent (3) is a
-checked, Dense-executable assignment (`ExecutableTest`'s fixture 13 pins the three-element
+checked, Dense-executable assignment (`ExecutableTest`'s label-extent fixture pins the three-element
 zero-padded Dense result). The einsum string it lowers to, `a->a`, is perfectly well-formed — but
 `jnp.einsum` takes label `a`'s extent from the OPERAND, so the rendered kernel returns two elements
 where Dense returns three. It is a DIFFERENT function.
 
-Round 2 closed this at the evidence boundary only: `validateEinsum` refused to certify it while
-`lowerAssign` still rendered it, a deliberate one-sided disagreement pinned here by a fixture named
-`einsumRendersButNotCertified`. The whole-branch review ruled that insufficient — `lowerAssign` is
-itself a public entry, and `generateForward`/the plan renderers reach emitted Python through it, so
-returning the program at all hands a caller a semantically unsupported einsum. Both sides now reject,
-through the SAME recomputation (`LeanNCD.Eval.Plan.einsumTermLabelExtents`, called by the emitter,
-not copied), and the fixtures below pin the agreement plus the exact located emitter error.
+`lowerAssign` is a public entry, and `generateForward`/the plan renderers reach emitted Python
+through it, so returning the program at all would hand a caller a semantically unsupported einsum.
+It rejects, through `LeanNCD.Eval.Plan.einsumTermLabelExtents` (called by the emitter, not copied),
+and the fixtures below pin the exact located emitter error.
 
 The affine-reference mode still renders the mismatch, and must: its tables carry the zero-pad mask
 explicitly, so it computes what the checked plan means. -/
 
 
 -- The exact located rejection: term 0, factor 0, source dimension 0, iteration position 0, source
--- extent 2 against iteration extent 3 — and `validateEinsum` rejects the same conversion's candidate.
-#guard einsumRenderAgrees (padSigs 2) (padAssign 2)
+-- extent 2 against iteration extent 3.
+#guard einsumRenderRejects (padSigs 2) (padAssign 2)
   (.labelExtentMismatch 0 0 0 0 0 2 (some 3))
 
 -- …and the plan-level einsum entries inherit it, since every one routes each `.assign` step through
@@ -792,8 +757,8 @@ def padPrepared? : Option PreparedPlan :=
 
 -- The exact-match sibling differs in exactly one number (the source extent) and renders `a->a` —
 -- the SAME string the mismatch would have produced — so the rendering cannot be what separates
--- them; both halves accept it, and its plan renders end to end in einsum mode.
-#guard einsumRenderAgreesAccepted (padSigs 3) (padAssign 3)
+-- them; the emitter accepts it, and its plan renders end to end in einsum mode.
+#guard einsumRenders (padSigs 3) (padAssign 3)
 
 #guard (match checkAssign (padSigs 3) (padAssign 3) with
   | .error _ => false
@@ -815,7 +780,7 @@ def padOkPrepared? : Option PreparedPlan :=
   | none => false)
 
 -- The affine mode still renders the mismatch (its tables carry the zero-pad mask explicitly), so
--- the tightening is einsum-scoped, exactly as for fixture 12's three preconditions.
+-- the extent rule is einsum-scoped, exactly as for the three term preconditions above.
 #guard (match checkAssign (padSigs 2) (padAssign 2) with
   | .error _ => false
   | .ok checked => (match renderAffineAssign (padSigs 2) checked with
@@ -828,7 +793,7 @@ def padOkPrepared? : Option PreparedPlan :=
 
 /-! ### Task 4.5 closure — a CONTEXTFUL assignment has no rendering in EITHER mode
 
-The emission half of `test/Eval/Plan/ExecutableTest.lean`'s fixture 14. An `AssignPlan` with a
+The emission half of `test/Eval/Plan/ExecutableTest.lean`'s contextful-assignment fixture. An `AssignPlan` with a
 non-empty `contextShape` denotes a family of results indexed by a runtime context coordinate
 (`Dense.runDenseAssignAt` binds it at every term's `contextPos`), and neither mode here has a kernel
 parameter for that coordinate — nor did either notice: `einsumOnly` used to render the fixture below
@@ -880,18 +845,17 @@ def ctxStore : Array DenseTensor :=
 
 private def ctxError : JaxCodegenError := .unsupportedContext (some 0) #[2]
 
--- Every standalone entry — both rendering modes and both candidate conversions — rejects with the
+-- Every standalone entry — both rendering modes and the candidate conversion — rejects with the
 -- same located cause under the table the caller supplied as its semantic authority.
 #guard (match checkAssign ctxSigs ctxAssign with
   | .error _ => false
   | .ok checked =>
       rejectedWith ctxError (lowerAssign ctxSigs 0 checked) &&
       rejectedWith ctxError (renderAffineAssign ctxSigs checked) &&
-      rejectedWith ctxError (loweringToAffineTableCandidate ctxSigs 0 checked) &&
-      rejectedWith ctxError (loweringToEinsumCandidate ctxSigs 0 checked))
+      rejectedWith ctxError (loweringToAffineTableCandidate ctxSigs 0 checked))
 
--- The context-free sibling still renders in BOTH modes and is still certified through both
--- conversions, so the gate rejects the context, not the read.
+-- The context-free sibling still renders in BOTH modes and is still certified through the
+-- conversion, so the gate rejects the context, not the read.
 #guard (match checkAssign ctxFreeSigs ctxFreeAssign with
   | .error _ => false
   | .ok checked =>
@@ -902,7 +866,7 @@ private def ctxError : JaxCodegenError := .unsupportedContext (some 0) #[2]
              == #["a->a"]) &&
       (match renderAffineAssign ctxFreeSigs checked with | .ok _ => true | .error _ => false))
 
-#guard einsumRenderAgreesAccepted ctxFreeSigs ctxFreeAssign
+#guard einsumRenders ctxFreeSigs ctxFreeAssign
 
 #guard (match checkAssign ctxFreeSigs ctxFreeAssign with
   | .error _ => false
@@ -1009,8 +973,8 @@ def codegenErr (r : Except JaxCodegenError String) : Option JaxCodegenError :=
 
 The nonempty f32 plan `Y[i] := X[i]`. Every `einsumOnly` door still refuses it with the storage
 error — plan-level (`generateForward`, `generateNamed .einsumOnly`, `lowerPlan`,
-`renderInputConstants`) AND standalone (`lowerAssign`, `loweringToEinsumCandidate`). The standalone
-pair is the door that needs its OWN reason now: the support policy admits binary32, so without
+`renderInputConstants`) AND standalone (`lowerAssign`). The standalone
+door needs its OWN reason: the support policy admits binary32, so without
 `requireModeStorage .einsumOnly` there, nothing would stop a binary32 assignment reaching
 `jnp.einsum`. Every `affineReference` door renders it, and the candidate carries
 `orderedReference32`. -/
@@ -1038,15 +1002,12 @@ def f32NonemptyAssign? : Option (Array TensorSignature × CheckedAssignPlan) :=
        | .ok _ => false)
   | none => false)
 
--- The standalone einsum doors, refused for the storage kind ALONE: the same assignment passes the
+-- The standalone einsum door, refused for the storage kind ALONE: the same assignment passes the
 -- support policy (`requireJaxSupport` is `.ok`) and renders through the standalone affine door.
 #guard (match f32NonemptyAssign? with
   | some (sigs, a) =>
       (match requireJaxSupport sigs 0 a with | .ok _ => true | .error _ => false) &&
       (match lowerAssign sigs 0 a with
-       | .error e => e == .unsupportedStorageKind .float32
-       | .ok _ => false) &&
-      (match loweringToEinsumCandidate sigs 0 a with
        | .error e => e == .unsupportedStorageKind .float32
        | .ok _ => false) &&
       (match renderAffineAssign sigs a with | .ok _ => true | .error _ => false) &&
@@ -1201,8 +1162,7 @@ def f32CtxAssign : AssignPlan := retag32Assign ctxAssign
       checked.storageKind == .float32 &&
       rejectedWith ctxError (renderAffineAssign f32CtxSigs checked) &&
       rejectedWith ctxError (loweringToAffineTableCandidate f32CtxSigs 0 checked) &&
-      rejectedWith f32StorageError (lowerAssign f32CtxSigs 0 checked) &&
-      rejectedWith f32StorageError (loweringToEinsumCandidate f32CtxSigs 0 checked))
+      rejectedWith f32StorageError (lowerAssign f32CtxSigs 0 checked))
 
 
 #guard (match checkAssignF32 f32PadSigs f32PadAssign with
@@ -1926,7 +1886,7 @@ output label that is on no operand, so such a term is einsum'd over the labels i
 reshaped (a `1` at each uncovered output position) and broadcast to the term's output shape. The
 reshape is required: bare numpy broadcasting aligns trailing axes, so it is silently wrong whenever the
 uncovered axis is not the leading one (and a transposed result when the extents happen to be equal).
-An uncovered REDUCTION position stays refused. The validator half is in `ExecutableTest`. -/
+An uncovered REDUCTION position stays refused. The coverage verdict is pinned in `ExecutableTest`. -/
 
 private def hasText (s sub : String) : Bool := (s.splitOn sub).length == 2
 
@@ -2020,11 +1980,11 @@ private def bcMix : AssignPlan :=
       "optimize=False).reshape((1, 3)), (2, 3))")
   | none => false)
 
--- the single-term broadcasts are certified too: the validator accepts the candidate the emitter renders.
-#guard einsumRenderAgreesAccepted bcTrailSigs bcTrail
-#guard einsumRenderAgreesAccepted bcTwoSigs bcTwo
-#guard einsumRenderAgreesAccepted bcMidSigs bcMid
-#guard einsumRenderAgreesAccepted bcMixSigs bcMix
+-- the broadcasts also render through the standalone door (`lowerAssign`), not only the plan-level one.
+#guard einsumRenders bcTrailSigs bcTrail
+#guard einsumRenders bcTwoSigs bcTwo
+#guard einsumRenders bcMidSigs bcMid
+#guard einsumRenders bcMixSigs bcMix
 
 -- an uncovered REDUCTION is still refused, located at the reduction position even when an uncovered
 -- OUTPUT position comes first (`Y[q] := Σ_j c`, positions q = 0 uncovered output, j = 1 uncovered reduction).
@@ -2032,14 +1992,14 @@ private def bcScalarSigs : Array TensorSignature := #[f64Sig #[], f64Sig #[2]]
 private def bcRedMix : AssignPlan :=
   bcAssign 1 #[2] #[bcTerm #[2, 2] #[0] #[1] #[bcReadRows 0 #[] #[]]]
 
-#guard einsumRenderAgrees bcScalarSigs bcRedMix (.uncoveredPosition 0 0 1)
+#guard einsumRenderRejects bcScalarSigs bcRedMix (.uncoveredPosition 0 0 1)
 
 -- a rank-0 output has nothing to broadcast: its uncovered position is a reduction.
 private def bcRank0Sigs : Array TensorSignature := #[f64Sig #[], f64Sig #[]]
 private def bcRank0 : AssignPlan :=
   bcAssign 1 #[] #[bcTerm #[2] #[] #[0] #[bcReadRows 0 #[] #[]]]
 
-#guard einsumRenderAgrees bcRank0Sigs bcRank0 (.uncoveredPosition 0 0 0)
+#guard einsumRenderRejects bcRank0Sigs bcRank0 (.uncoveredPosition 0 0 0)
 
 -- priority: an uncovered output position does not hide a label-extent mismatch (`Y[q, k] := b[k]` with
 -- `b` of extent 2 against `k` of extent 3), and the SAME term with extent 3 renders.
@@ -2048,8 +2008,8 @@ private def bcPadSigs (srcExtent : Nat) : Array TensorSignature :=
 private def bcPad (srcExtent : Nat) : AssignPlan :=
   bcAssign 1 #[2, 3] #[bcTerm #[2, 3] #[0, 1] #[] #[bcRead 0 #[0, 1] #[srcExtent]]]
 
-#guard einsumRenderAgrees (bcPadSigs 2) (bcPad 2) (.labelExtentMismatch 0 0 0 0 1 2 (some 3))
-#guard einsumRenderAgreesAccepted (bcPadSigs 3) (bcPad 3)
+#guard einsumRenderRejects (bcPadSigs 2) (bcPad 2) (.labelExtentMismatch 0 0 0 0 1 2 (some 3))
+#guard einsumRenders (bcPadSigs 3) (bcPad 3)
 
 -- `outputPos` need not ascend: `Y[k, q] := a[q]` has `outputPos = #[1, 0]` over iteration `[q = 2, k = 3]`,
 -- so the uncovered position (1, `k`) comes FIRST in output order. `reshape` and `target` follow
@@ -2062,7 +2022,7 @@ private def bcPerm : AssignPlan :=
   | some s => hasText s ("n0_term0 = jnp.broadcast_to(jnp.einsum(\"a->a\", slots[0], optimize=False)" ++
       ".reshape((1, 2)), (3, 2))")
   | none => false)
-#guard einsumRenderAgreesAccepted bcPermSigs bcPerm
+#guard einsumRenders bcPermSigs bcPerm
 
 -- every output position uncovered, through a rank-0 operand (`Y[k] := c`): an empty contraction
 -- subscript, reshaped to `(1,)`.
@@ -2074,6 +2034,6 @@ private def bcScalarOperand : AssignPlan :=
   | some s => hasText s ("n0_term0 = jnp.broadcast_to(jnp.einsum(\"->\", slots[0], optimize=False)" ++
       ".reshape((1,)), (3,))")
   | none => false)
-#guard einsumRenderAgreesAccepted bcScalarOperandSigs bcScalarOperand
+#guard einsumRenders bcScalarOperandSigs bcScalarOperand
 
 end JaxBridge

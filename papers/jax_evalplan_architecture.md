@@ -3,6 +3,13 @@
 > **Status (2026-12-14):** Part I is the design that `Eval/Plan` and `experiments/jax_bridge` follow (what is actually built: `LeanNCD/Eval/Plan/AGENTS.md`). Part II's
 > "not adopted" candidates are exactly that: none was built unless the corresponding record in `papers/semantics/` or `papers/jax_*_record.md` says so.
 > For the current architecture assessment and which of these ideas are worth reviving, see `leanncd/docs/lean_architecture_assessment.md`.
+>
+> **Superseded 2026-12-27 (einsum kernel):** the einsum kernel candidate, its validator (`validateEinsum`) and
+> `loweringToEinsumCandidate` were deleted. `einsumOnly` remains an emitter mode that illustrates the generated JAX and
+> `affineReference` is the exact reference mode; both render from the checked `PreparedPlan`. Every passage below that
+> describes an einsum kernel, an einsum candidate, or `optimizationExperiment` as the evidence einsum inhabits is the
+> design as it was then: `JaxKernelCandidate` now has only the affine-table arm, and `einsumOnly` output carries no evidence
+> record (it is checked by the emitter's pins and by the real-JAX-versus-Dense runs). The spec text is left as written.
 
 
 ## Table of contents

@@ -294,6 +294,8 @@ Each step keeps the old function name as a thin wrapper, so mutants anchored on 
 - (i) render *from* `JaxExecutable`/candidates, so the emitted artifact carries its evidence (assign-only today), or
 - (ii) declare the candidate path a validator experiment, stop calling it from drivers except one dedicated test, and drop `loweringToEinsumCandidate` (test-only).
 
+**Done 2026-12-27 (the einsum half of (ii)):** `loweringToEinsumCandidate`, the einsum kernel candidate and `validateEinsum` (with `einsumTermRenderable`, `expectedEinsumOperandRow`, `einsumTermLabelExtentsAgree`) are deleted; `einsumOnly` stays as an emitter mode and shares the verdict functions (`einsumTermCoverage`, `einsumTermLabelExtents`, `einsumStorageAdmitted`, `einsumLabelLimit`). The affine-table candidate path is unchanged. The review text above describes the tree as it was when written.
+
 Acceptance: one lowering of an assignment's tables, against two today.
 
 **P2-c. Module split** (pure moves after P1; M, low risk). In `experiments/jax_bridge/Codegen/`:

@@ -8,14 +8,14 @@ import LeanNCD.Eval.Plan.Tables
 This module owns validation of public kernel and executable candidates into private,
 evidence-indexed executables over checked positional plans:
 `CheckedEvalPlan` → `PreparedPlan` → `JaxExecutableCandidate` → (`validateAndConstructExecutable`)
-→ `JaxExecutable`. Real validators (`validateAffineTable`/`validateEinsum`, dispatched through
+→ `JaxExecutable`. Real validators (`validateAffineTable`, dispatched through
 `kernelWellFormedBool`, plus the plan-level `JaxExecutableWellFormed`) back both private
 constructors (`JaxKernel`/`JaxExecutable`) — a candidate whose tables don't match its own semantic
-source, or whose einsum lowering silently dropped an axis or a nonzero affine bias, is rejected,
-not merely shape-checked.
+source is rejected, not merely shape-checked. The only kernel kind is the ordered affine table;
+the `einsumOnly` renderer is not a kernel candidate, it emits straight from the checked plan.
 
 Lowering lives in `EvalPlanCodegen.lean`'s `einsumOnly`/`affineReference` modes and its
-`loweringToAffineTableCandidate`/`loweringToEinsumCandidate`/`lowerCheckPlanToCandidate`.
+`loweringToAffineTableCandidate`/`lowerCheckPlanToCandidate`.
 This module imports `LeanNCD.Eval.Plan.Tables` for `validateAffineTable`'s recomputation check: the
 SAME `buildFactorTable` the emitter builds a candidate's table with, so the validator's semantic
 source and the builder are one function — no JAX/source-name/codegen concept is introduced here.
@@ -31,7 +31,7 @@ The support gate and signature-context ownership enforce these boundaries:
   plus the Boolean-reachability statements, and only the `affineReference` renderers pass them.
   Rejection happens BEFORE any candidate, evidence label,
   or Python emission.
-* A standalone entry (`validateAffineTable`/`validateEinsum`/`kernelWellFormedBool`/
+* A standalone entry (`validateAffineTable`/`kernelWellFormedBool`/
   `validateAndConstructKernel`, and the experimental renderers/conversions) takes ONE explicit
   complete `Array TensorSignature` and treats it as its semantic authority: the assignment checker
   matching the evidence's own storage kind (`checkAssign` / `checkAssignF32`) is re-run under it, so
@@ -46,22 +46,18 @@ The support gate and signature-context ownership enforce these boundaries:
 * `candidateEvidenceLabel` and the context-free geometry helpers are private; the label is derived
   only inside `validateAndConstructKernel`, after validation.
 
-Independently of that ownership question, `validateEinsum` recomputes every operand axis exactly
-from the checked factor maps and requires exact `outputAxes = term.outputPos` equality, so a
-same-rank, in-range permutation or duplicate is not a valid candidate. It also mirrors the emitter's
-three TERM-level structural preconditions (`einsumTermRenderable`: non-empty factors, rank within
-`einsumLabelLimit`, no uncovered reduction position: `einsumTermCoverage`), so acceptance here implies
-the einsum lowering renders. A factor-free, over-rank or uncovered-reduction candidate is refused.
-`einsumLabelLimit` (`Tables.lean`) is
-the size of the one subscript alphabet both sides use, so the limit cannot drift from the emitter.
-Renderability alone is not the standard — agreement is: `einsumTermLabelExtents` additionally
-requires every source extent to equal the iteration extent of the label it is emitted with, because
-a zero-padded read shorter than its iteration basis renders perfectly well (`a->a`) and returns a
-result of a different SHAPE than the checked plan means (`jnp.einsum` takes each label's extent from
-the operand, the checked plan takes it from `iterationShape` and zero-pads the rest). That check is
-PUBLIC and LOCATED, and the emitter's public `lowerAssign` calls it too rather than re-deriving it,
-so the extent rule rejects on both sides of the same recomputation — the validator refuses the
-evidence and the lowering refuses to emit the program.
+The `einsumOnly` emitter (`EvalPlanCodegen.lean`) takes its decisions about a checked term from
+this module's public verdicts, recomputed from the CHECKED factors: `einsumTermCoverage` (which
+iteration positions the factors cover, and so whether the term is one `jnp.einsum`, is broadcast
+across uncovered output axes, or has an uncovered reduction position it refuses),
+`einsumTermLabelExtents` (every source extent must equal the iteration extent of the label it is
+emitted with: a zero-padded read shorter than its iteration basis renders perfectly well (`a->a`)
+and returns a result of a different SHAPE than the checked plan means, since `jnp.einsum` takes each
+label's extent from the operand while the checked plan takes it from `iterationShape` and zero-pads
+the rest) and `einsumStorageAdmitted` (binary64 only). `einsumLabelLimit` (`Tables.lean`) is the
+size of the one subscript alphabet the emitter uses. The emitted program is checked by the emitter's
+own pins and the real-JAX-versus-Dense runs (`jax_emit/README.md`), not by an evidence-carrying
+validator.
 
 Spec: `papers/jax_evalplan_architecture.md` §4.3, §7.1 rows 5–6, Appendix D.
 
@@ -75,7 +71,11 @@ namespace LeanNCD.Eval.Plan
     - `orderedReference32`: affine-table path over a `.float32` plan, bit-exact against the checked
       binary32 left fold (`runPreparedDense32`). A separate label, never a
       reinterpretation of `orderedReference64`: the two claims name different reference workers
-    - `optimizationExperiment`: einsum or other optimization, no reference claim
+    - `optimizationExperiment`: a kernel that makes no reference claim, and the aggregate of a step
+      list that is not entirely the plan's own ordered-reference label (`aggregateEvidenceList`).
+      No validated kernel carries it today (the affine table is the only kernel kind); its next
+      producer is a kernel kind with a weaker claim (a `lax.scan` kernel, a tolerance-labelled
+      einsum), which adds its `JaxKernelCandidate` constructor and its validator
 
     Both reference claims are MEASURED on XLA CPU, not proved, and for normal-range values only:
     XLA flushes subnormals to zero, and under `jax.jit` drops a `+0` reduction seed (a `-0` then
@@ -110,25 +110,17 @@ structure OrderedAffineTableKernelCandidate where
   semanticAssignment : CheckedAssignPlan  -- the source this refines
   tables : Array (Array AffineTableReadCandidate)  -- one per term, then per factor
 
-/-- Einsum experiment kernel candidate (public, not executable).
-    Retains semantic source; no proof of projection-only restriction or label limits yet.
--/
-structure EinsumExperimentKernelCandidate where
-  semanticAssignment : CheckedAssignPlan  -- the source this refines
-  destination : TensorSlot
-  operands : Array (Array Nat)  -- one per term factor: source slot, axes (encoded as positions)
-  outputAxes : Array Nat
-
-/-- Union of kernel candidates. Evidence is derived, not indexed.
+/-- Union of kernel candidates. Evidence is derived, not indexed. The only kind is the ordered
+    affine table; `einsumOnly` output is not a kernel candidate (it is rendered straight from the
+    checked plan), and a later kernel kind (a `lax.scan` kernel, a tolerance-labelled einsum) adds
+    its constructor here together with its validator.
 -/
 inductive JaxKernelCandidate where
   | affineTable (kernel : OrderedAffineTableKernelCandidate) : JaxKernelCandidate
-  | einsum (kernel : EinsumExperimentKernelCandidate) : JaxKernelCandidate
 
-/-- The checked assignment a candidate of either kind refines. -/
+/-- The checked assignment a candidate refines. -/
 private def candidateAssignment : JaxKernelCandidate → CheckedAssignPlan
   | .affineTable k => k.semanticAssignment
-  | .einsum k => k.semanticAssignment
 
 /-- Derive the evidence label from a candidate (pure inspection, no validation).
 
@@ -140,7 +132,6 @@ private def candidateAssignment : JaxKernelCandidate → CheckedAssignPlan
     it directly. -/
 private def candidateEvidenceLabel : JaxKernelCandidate → ExecutionEvidence
   | .affineTable k => orderedReferenceFor k.semanticAssignment.storageKind
-  | .einsum _ => ExecutionEvidence.optimizationExperiment
 
 /-! ## JAX support policy
 
@@ -321,12 +312,12 @@ private def JaxRenderProfile.admitsStateInit (profile : JaxRenderProfile) (init 
     term/assignment disagreement is therefore rejected by the `checkAssign` re-run as
     `invalidSignatureContext` carrying the checker's own `PlanError` — NOT conflated into this
     rejection — which the fixtures pin. Same judgement (and same reason: mutation cannot reach a
-    conjunct nothing can construct the state for) that `einsumFactorLabelExtentsAgree` records for
-    its own absent size tie.
+    conjunct nothing can construct the state for) that `EinsumLabelExtents` records for its own
+    absent size tie.
 
     `allowUnary` (default `false`) is the one opt-in for an inline unary read: only the
     `affineReference` assignment renderer passes `true` (its runtime applies the function after the
-    zero-pad). Every other caller — `einsumOnly`, both candidate conversions, the production
+    zero-pad). Every other caller — `einsumOnly`, the candidate conversions, the production
     validators, scatter — keeps the default and so keeps the located `unaryFactor` refusal. The
     declared order is unchanged: source dtype is still checked before the unary.
 
@@ -529,9 +520,9 @@ def validateAffineTable (sigs : Array TensorSignature)
     any bias entry is nonzero, exactly the two shapes that
     function rejects as `.nonProjectionRow`/`.nonzeroAffineBias`.
 
-    Split out of `expectedEinsumOperandRow` below because the same recomputation answers two
-    different questions the emitter asks: which row this factor must lower to, and which iteration
-    positions it COVERS (`einsumTermCoverage`). -/
+    The one recomputation behind the term verdicts the einsum emitter asks of the checked factors:
+    which iteration positions a factor COVERS (`einsumTermCoverage`) and which label extents it is
+    emitted with (`einsumTermLabelExtents`). -/
 private def einsumFactorPositions (f : ReadPlan) : Option (Array Nat) :=
   if f.map.bias.all (· == 0) then
     f.map.coeffs.foldl
@@ -542,23 +533,11 @@ private def einsumFactorPositions (f : ReadPlan) : Option (Array Nat) :=
   else
     none
 
-/-- The EXACT einsum operand row one checked read factor must lower to: its own source slot,
-    followed by the single projection target of EVERY coefficient row, in coefficient-row order
-    (`einsumFactorPositions`). `none` exactly when that recomputation has no answer.
-
-    This is a recomputation from the CHECKED factor, not an inspection of the candidate's stored row:
-    `validateEinsum` compares the stored row against this one for exact equality, so a same-rank,
-    in-range permutation (`#[slot, 1, 0]` for an identity read) or a duplicate (`#[slot, 0, 0]`) is
-    rejected — neither is the row this factor means. -/
-private def expectedEinsumOperandRow (f : ReadPlan) : Option (Array Nat) :=
-  (einsumFactorPositions f).map (fun ps => #[f.sourceSlot] ++ ps)
-
 /-- Whether the `einsumOnly` lowering may render an assignment checked under storage kind `kind`.
     Binary64 only: `jnp.einsum`'s XLA reduction/contraction lowering is not
     bit-exact against the checked binary32 left fold (`papers/f32_jax_spike_results.md`: up to 122
     ULP on a 64×64 contraction, identically eager and under `jax.jit`), and no tolerance-based label
-    exists. Shared by `validateEinsum` here and `EvalPlanCodegen.lean`'s einsum emitter gate, so the
-    validator's "acceptance implies `lowerAssign` renders" invariant also covers the storage kind.
+    exists. Called by `EvalPlanCodegen.lean`'s einsum emitter gate.
     No wildcard arm: a later carrier must decide here. -/
 def einsumStorageAdmitted : LeanNCD.StorageKind → Bool
   | .float64 => true
@@ -586,10 +565,10 @@ inductive EinsumTermCoverage
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- The coverage verdict for one checked term; see `EinsumTermCoverage`. PUBLIC because the emitter
-    (`EvalPlanCodegen.lean`'s `lowerTerm`) and `validateEinsum` must agree on it: both call this one
-    recomputation, from the CHECKED factors, rather than keeping a copy each. A factor that is not a
-    valid einsum operand (an Iverson predicate, a bias, a non-projection row) covers nothing here; each
-    of those has its own rejection on both sides. -/
+    (`EvalPlanCodegen.lean`'s `lowerTerm`) lives in `jax_emit`, which depends on `LeanNCD`, never the
+    reverse. It is recomputed from the CHECKED factors. A factor that is not a valid einsum operand
+    (an Iverson predicate, a bias, a non-projection row) covers nothing here; each of those has its
+    own located emitter rejection. -/
 def einsumTermCoverage (term : TermPlan) : EinsumTermCoverage :=
   let covered := term.factors.foldl
     (fun (acc : Array Nat) factor => match factor with
@@ -604,34 +583,6 @@ def einsumTermCoverage (term : TermPlan) : EinsumTermCoverage :=
   | none =>
       if uncovered.isEmpty then .complete
       else .broadcast (term.outputPos.filter (fun p => uncovered.contains p))
-
-/-- Every structural precondition `EvalPlanCodegen.lean`'s `lowerTerm` imposes on ONE checked term,
-    over and above the per-factor row shape `expectedEinsumOperandRow` already recomputes. Each
-    conjunct mirrors one located emitter rejection:
-
-    * `factors` is non-empty — `.emptyTerm`. `checkAssign` genuinely admits a factor-free term
-      (nothing in `Check.lean` requires a factor), Dense executes it as the algebra's factor
-      identity, and the affine-table path renders it as `"factors": []`; einsum has no operand list
-      to emit at all. This is the precondition whose absence let a factor-free candidate be
-      certified `optimizationExperiment` for a lowering that rejects it.
-    * `iterationShape.size ≤ einsumLabelLimit` — `.rankTooLarge`. This also covers the emitter's
-      per-label `.labelTableExhausted`: `checkAssign` — re-run under `sigs` by the support gate
-      before any of this runs — forces every coefficient row's width to equal `iterationShape.size`
-      (`affineWidthMismatch`) and `positionsPartition` forces every `outputPos` entry below it, so
-      no label position can exceed the limit once the rank does not.
-    * no iteration position outside the output is uncovered — `.uncoveredPosition`
-      (`einsumTermCoverage`). An uncovered REDUCTION position is a free label on no operand; the
-      checked plan means a genuine repeat/reduce over it, which `jnp.einsum` cannot express and the
-      affine-table path does honor. An uncovered OUTPUT position is renderable: the emitter
-      broadcasts it. Recomputed from the CHECKED factors, like every other einsum check here, never
-      read off the candidate's stored operand rows. -/
-private def einsumTermRenderable (term : TermPlan) : Bool :=
-  !term.factors.isEmpty &&
-  term.iterationShape.size ≤ einsumLabelLimit &&
-  match einsumTermCoverage term with
-  | .complete => true
-  | .broadcast _ => true
-  | .uncoveredReduction _ => false
 
 /-- Per-term verdict on einsum LABEL EXTENTS: whether every read factor's SOURCE extents agree with
     the iteration extents of the labels it would be emitted with — source dimension `d`, whose
@@ -648,30 +599,25 @@ private def einsumTermRenderable (term : TermPlan) : Bool :=
     which returns two. Requiring exact equality is what makes the zero-pad region empty, and only
     then does the rendered einsum mean the same function as the checked plan.
 
-    PUBLIC and LOCATED, unlike the `Bool` conjuncts around it, because it has two consumers that must
-    not drift: `validateEinsum` below (which only needs the yes/no) and `EvalPlanCodegen.lean`'s
-    `lowerAssign` (which must REJECT the mismatch it would otherwise render happily, with a located
-    error naming the offending factor/dimension/position). The emitter calls this recomputation
-    rather than growing a third private copy of it — `jax_emit` depends on `LeanNCD`,
-    never the reverse, so that direction is the only one available and it is also the right one: one
-    recomputation, one answer, no possibility of the validator and the emitter disagreeing about
-    which candidates have compatible extents.
+    PUBLIC and LOCATED because `EvalPlanCodegen.lean`'s `lowerAssign` must REJECT the mismatch it
+    would otherwise render happily, with a located error naming the offending
+    factor/dimension/position. `jax_emit` depends on `LeanNCD`, never the reverse, so the recomputation
+    lives here and the emitter calls it.
 
     `noOperand` is the fail-closed verdict for a factor that has no einsum operand at ALL — an
     `.iverson` predicate, a nonzero affine bias, a non-projection coefficient row, or fewer
     coefficient rows than source dimensions. There are no labels to compare extents for, and each of
-    those shapes already has its own rejection on both sides (`validateEinsum`'s `hasIverson` and
-    exact `expectedEinsumOperandRow` equality; `lowerTerm`'s `.iversonFactor` and `lowerFactor`'s
-    located `.nonzeroAffineBias`/`.nonProjectionRow`), so this verdict never needs to invent one.
+    those shapes already has its own rejection in the emitter (`lowerTerm`'s `.iversonFactor` and
+    `lowerFactor`'s located `.nonzeroAffineBias`/`.nonProjectionRow`), so this verdict never needs
+    to invent one.
 
     No explicit `positions.size = sourceShape.size` tie is coded: the iteration is over the source
     dimensions, so a SHORT projection array already answers `noOperand` (`positions[d]? = none`), and
-    a long one is unreachable — `checkAssign`, which both consumers re-run under their signature
-    table before calling this, forces `map.coeffs.size = sourceShape.size` (`affineRankMismatch`).
-    Coding the tie anyway would be dead logic no fixture can reach — confirmed by mutation rather
-    than assumed: bypassing such a tie broke no guard, because nothing can construct the state it
-    excludes. Same judgement `einsumTermRenderable` records for the emitter's
-    `.labelTableExhausted`. -/
+    a long one is unreachable — `checkAssign`, which the emitter's support gate re-runs under the
+    plan's signature table before calling this, forces `map.coeffs.size = sourceShape.size`
+    (`affineRankMismatch`). Coding the tie anyway would be dead logic no fixture can reach —
+    confirmed by mutation rather than assumed: bypassing such a tie broke no guard, because nothing
+    can construct the state it excludes. -/
 inductive EinsumLabelExtents
   | agree
   | noOperand (factorIndex : Nat)
@@ -698,77 +644,11 @@ def einsumTermLabelExtents (term : TermPlan) : EinsumLabelExtents := Id.run do
             | _, _ => return .noOperand fi
   return .agree
 
-/-- `Bool` view of `einsumTermLabelExtents` for `validateEinsum`'s conjunct chain: anything other
-    than `.agree` — including every `noOperand` shape — is a rejection, exactly as the per-factor
-    predicate this replaced was. -/
-private def einsumTermLabelExtentsAgree (term : TermPlan) : Bool :=
-  einsumTermLabelExtents term == .agree
-
-/-- Validate an einsum kernel candidate against its own semantic source AND against the
-    caller-supplied complete signature table, this standalone entry's semantic authority: as in
-    `validateAffineTable`, `checkJaxAssignSupport` re-runs `checkAssign` under `sigs` and applies the
-    JAX support policy before any structural check.
-    `EinsumExperimentKernelCandidate` has one flat `operands`/`outputAxes` pair with no per-term
-    dimension, so it can only faithfully represent a SINGLE-TERM `AssignPlan` (see
-    `EvalPlanCodegen.lean`'s `loweringToEinsumCandidate` doc comment for the full ruling this
-    reflects). Checks:
-    - the semantic source has exactly one term (which also subsumes the emitter's `.emptyAssign`)
-    - `destination` matches the semantic assignment's own `destinationSlot`
-    - the term itself is renderable at all (`einsumTermRenderable`): non-empty factors, rank within
-      the emitter's subscript alphabet, and no uncovered REDUCTION position (an uncovered output
-      position is broadcast, so it is renderable) — the three structural preconditions `lowerTerm`
-      imposes (`.emptyTerm`/`.rankTooLarge`/`.uncoveredPosition`) that no per-factor row check can see
-    - every factor's source extents agree with the iteration extents of the labels it is emitted
-      with (`einsumTermLabelExtents`) — a zero-padded read whose source is shorter than the
-      iteration basis renders a well-formed einsum string that returns a different-shaped result
-      than the checked plan means
-    - `operands.size` matches that term's factor count, one operand row per factor
-    - each operand row is EXACTLY the row that factor's own affine map means
-      (`expectedEinsumOperandRow`): the factor's `sourceSlot` followed by the single projection
-      target of every coefficient row, in coefficient-row order. This subsumes
-      leading-slot, in-range, zero-bias, and row-count checks — a nonzero bias or a non-projection
-      row has NO expected row at all, and a wrong axis order or a repeated axis is a different array
-    - `outputAxes` is EXACTLY the checked term's own `outputPos`, not merely a same-rank in-range
-      array (positions the emitter broadcasts are part of `outputPos`)
-    Bounds and lengths alone are strictly weaker than exact
-    recomputation: `#[slot, 1, 0]` (a transposed 2-D read), `outputAxes := #[1, 0]` (a transposed
-    result), and `outputAxes := #[0, 0]` (a duplicated axis) are all same-rank and in-range, so all
-    three satisfy bounds and lengths even though `einsumOnly` would emit a different
-    contraction. Recomputing from the checked factor maps is what distinguishes them.
-
-    Acceptance here implies `lowerAssign` renders, and every conjunct above is mirrored by an
-    emitter rejection: the support gate covers `requireJaxSupport`, `hasIverson` covers
-    `.iversonFactor`, `einsumTermRenderable` covers `.emptyTerm`/`.rankTooLarge`/
-    `.uncoveredPosition`, exact row recomputation covers the bias/projection pair, and the extent
-    conjunct covers `.labelExtentMismatch` — which the emitter decides by calling this module's own
-    `einsumTermLabelExtents`, not a copy of it. A public lowering entry must not return a
-    semantically unsupported program merely because it is well-formed einsum. -/
-def validateEinsum (sigs : Array TensorSignature)
-    (kernel : EinsumExperimentKernelCandidate) : Bool :=
-  let terms := kernel.semanticAssignment.plan.terms
-  jaxSupportOk sigs kernel.semanticAssignment &&
-  einsumStorageAdmitted kernel.semanticAssignment.storageKind &&
-  kernel.destination == kernel.semanticAssignment.plan.destinationSlot &&
-  terms.size == 1 &&
-  match terms[0]? with
-  | none => false
-  | some term =>
-      -- `hasIverson` is the real guard, not the `operands.size` coincidence below (see
-      -- `affineTermTablesValid`'s doc comment for why the two must not be conflated).
-      !term.hasIverson &&
-      einsumTermRenderable term &&
-      einsumTermLabelExtentsAgree term &&
-      kernel.operands.size == term.factors.size &&
-      (term.factors.zip kernel.operands).all (fun (factor, opRow) => match factor with
-        | .iverson _ => false  -- a predicate factor has no einsum operand; not an einsum candidate
-        | .read f => expectedEinsumOperandRow f == some opRow) &&
-      kernel.outputAxes == term.outputPos
-/-- Combined kernel-candidate validity check: dispatches to
-    `validateAffineTable`/`validateEinsum` per candidate kind. Bool-valued so it can be used inside
-    `JaxExecutableWellFormed`'s `Array.all` below, which needs a `Bool`-returning predicate. -/
+/-- Combined kernel-candidate validity check: dispatches to `validateAffineTable` per candidate
+    kind. Bool-valued so it can be used inside `JaxExecutableWellFormed`'s `Array.all` below, which
+    needs a `Bool`-returning predicate. -/
 def kernelWellFormedBool (sigs : Array TensorSignature) : JaxKernelCandidate → Bool
   | .affineTable kernel => validateAffineTable sigs kernel
-  | .einsum kernel => validateEinsum sigs kernel
 
 /-- Real well-formedness predicate for a kernel candidate UNDER one complete signature table:
     `kernelWellFormedBool sigs candidate = true`. The table is part of the proposition, not an

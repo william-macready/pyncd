@@ -48,8 +48,8 @@
    "JaxEmit"
   ],
   "expect": [
-   "jax_emit/EvalPlanCodegenTest.lean:1763:0: Expression",
-   "jax_emit/EvalPlanCodegenTest.lean:1764:0: Expression"
+   "jax_emit/EvalPlanCodegenTest.lean:1723:0: Expression",
+   "jax_emit/EvalPlanCodegenTest.lean:1724:0: Expression"
   ]
  },
  {
@@ -75,7 +75,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "jax_emit/EvalPlanCodegenTest.lean:1789:0: Expression"
+   "jax_emit/EvalPlanCodegenTest.lean:1749:0: Expression"
   ]
  },
  {
@@ -88,7 +88,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "jax_emit/EvalPlanCodegenTest.lean:1703:0: Expression"
+   "jax_emit/EvalPlanCodegenTest.lean:1663:0: Expression"
   ]
  },
  {
@@ -101,7 +101,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "jax_emit/EvalPlanCodegenTest.lean:1703:0: Expression"
+   "jax_emit/EvalPlanCodegenTest.lean:1663:0: Expression"
   ]
  },
  {

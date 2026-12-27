@@ -67,9 +67,8 @@ inductive JaxCodegenError
   -- `iterationShape = #[3]` renders `a->a` and returns TWO elements where Dense returns three.
   -- Located at the offending factor's source dimension and the iteration position it projects onto,
   -- carrying both extents (`iterationExtent = none` when the position is outside the iteration
-  -- basis). Decided by `LeanNCD.Eval.Plan.einsumTermLabelExtents` — the production validator's OWN
-  -- recomputation, called rather than copied, so `validateEinsum` and this emitter cannot disagree
-  -- about which candidates have compatible extents.
+  -- basis). Decided by `LeanNCD.Eval.Plan.einsumTermLabelExtents`, the one recomputation of
+  -- label-extent agreement, called rather than copied.
   | labelExtentMismatch   (nodeIndex termIndex factorIndex sourceDim position sourceExtent : Nat)
                           (iterationExtent : Option Nat)
   | invalidBindings       (cause : PreparedBindingsError)
@@ -171,8 +170,7 @@ inductive LoweringMode
     tables are dtype-free and the ordered runtime folds in the input's own precision, measured
     bit-exact against the binary32 left fold (`papers/f32_jax_spike_results.md`, 12/12).
     `einsumOnly` defers to production `einsumStorageAdmitted` (binary64 only — `jnp.einsum` is not
-    bit-exact in binary32), the same predicate `validateEinsum` conjoins, so emitter and validator
-    cannot disagree. No wildcard arm on the affine side: a later carrier must decide here. -/
+    bit-exact in binary32). No wildcard arm on the affine side: a later carrier must decide here. -/
 def modeAdmitsStorage : LoweringMode → LeanNCD.StorageKind → Bool
   | .einsumOnly, k => einsumStorageAdmitted k
   | .affineReference, .float64 => true
@@ -210,7 +208,7 @@ def requireJaxSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
   | .ok _ => .ok ()
   | .error e => .error (codegenErrorOfSupport e)
 
-/-- The candidate conversions' own Iverson gate, carrying the ORIGINAL all-factor index (never a
+/-- The candidate conversion's own Iverson gate, carrying the ORIGINAL all-factor index (never a
     reindexed read-only one) — the same located `iversonFactor` the einsum lowering throws.
     Without it a candidate conversion would silently `filterMap` the predicate factor away and hand
     the shortened table array to a validator, which rejects it (`hasIverson`) but with no location
@@ -247,9 +245,8 @@ def pyTensorEntry (t : DenseTensor) : String :=
 /-! ## 3. `einsumOnly`: projection-row recognition and subscript construction -/
 
 -- Subscript letters (`einsumLabels`) and the projection-row recognizer (`rowProjectionTarget`) are
--- production (`Tables.lean`): `Executable.lean`'s `validateEinsum` certifies exactly the ranks that
--- alphabet can label and recomputes every operand row with the same recognizer, so the validator
--- and this lowering cannot drift apart.
+-- production (`Tables.lean`): `Executable.lean`'s `einsumFactorPositions` (behind
+-- `einsumTermCoverage` and `einsumTermLabelExtents`) uses the same recognizer this lowering does.
 
 /-- One factor's derived `einsum` input subscript (one label per source dimension). Fails loud on any
     nonzero bias or non-projection row. Which iteration positions the labels cover is decided once,
@@ -345,15 +342,13 @@ structure NodeLowering where
     function an unchecked assignment at all.
 
     **Label extents (whole-branch review).** After each term lowers, its source extents must agree
-    with the iteration extents of the labels it was emitted with — `einsumTermLabelExtents`, the
-    production validator's own recomputation (`Eval/Plan/Executable.lean`), imported rather than
-    re-derived. This gate exists because renderability is NOT the standard for a public lowering
+    with the iteration extents of the labels it was emitted with — `einsumTermLabelExtents`
+    (`Eval/Plan/Executable.lean`), imported rather than re-derived. This gate exists because renderability is NOT the standard for a public lowering
     entry: a zero-padded read shorter than its own iteration basis renders a perfectly well-formed
     `a->a`, which `jnp.einsum` then evaluates at the OPERAND's extent and returns a shorter result
-    than the checked plan means. `validateEinsum` already refused to certify such a candidate, but
-    this function is itself a public entry (and `generateForward`/the plan renderers reach Python
-    through it), so returning the program at all would hand a caller a semantically unsupported
-    einsum. It runs AFTER `lowerTerm` so every pre-existing located rejection — `.emptyTerm`,
+    than the checked plan means. This function is a public entry (and `generateForward`/the plan
+    renderers reach Python through it), so returning the program at all would hand a caller a
+    semantically unsupported einsum. It runs AFTER `lowerTerm` so every pre-existing located rejection — `.emptyTerm`,
     `.rankTooLarge`, `.uncoveredPosition` (an uncovered REDUCTION position), `.nonzeroAffineBias`,
     `.nonProjectionRow`, `.iversonFactor` — keeps strict priority over it, and so that
     `einsumTermLabelExtents`'
@@ -577,7 +572,7 @@ private def lowerAffineFactor (iterationShape : Array Nat) (f : ReadPlan) (semir
 /-- PRIVATE (Task 4.5): lowers one term's semantics; same gate. An Iverson factor lowers to its static
     include table in every admitted algebra (real sum-product, tropical, Boolean): the runtime folds
     `where(include, factor, reduce_id)`, i.e. guard-false contributions are evaluated and annihilated.
-    (The einsum candidate path still refuses Iverson through `requireNoIverson`.) -/
+    (`einsumOnly` and the affine-table candidate conversion still refuse Iverson.) -/
 private def lowerAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (semiring : Semiring) :
     Except JaxCodegenError TermRec := do
   let mut facs : Array FactorRec := #[]
@@ -689,7 +684,7 @@ private def lowerAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
 
 /-- One assignment node's static data: destination slot, output shape, and every term's precomputed
     tables in checked term-array order. Lowers an Iverson factor to its include table in any algebra
-    (via `lowerAffineTerm`); only the einsum candidate path refuses it.
+    (via `lowerAffineTerm`); only `einsumOnly` and the affine-table candidate conversion refuse it.
 
     PRIVATE (Task 4.5), and the single contextual gate of the whole `affineReference` mode: every
     public affine emitter — both plan renderers and the standalone `renderAffineAssign` — reaches a
@@ -879,7 +874,7 @@ def renderScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCod
     and for a masked axiswise step the static `include` table — the checker that produced the
     evidence already ran under this very `tensorSigs`, so a re-run would add nothing); a `.scan` node
     renders as ONE record (`lowerScanNode`, behind `checkJaxScanSupport`): a scan the gate refuses
-    fails with that located error. `einsumOnly`, both candidate conversions and the evidence path
+    fails with that located error. `einsumOnly`, the candidate conversion and the evidence path
     keep rejecting a scan with `unsupportedStep`. -/
 private def lowerPlanNodes (c : CheckedEvalPlan) : Except JaxCodegenError (Block PlanNode) := do
   let sigs := c.raw.tensorSigs
@@ -995,11 +990,10 @@ def generateNamed (mode : LoweringMode) (plan : PreparedPlan) :
 
 /-! ## 8. Candidate routing (Thread 5, Tasks 4–5)
 
-Routes each checked assignment through the two existing lowering modes to produce the
-`Candidate` types from `LeanNCD.Eval.Plan.Executable`, instead of the raw dict-shaped output
-above. Task 4 added the stub signatures; Task 5 fills in the real extraction logic (pulling
-tables/operands out of the existing `affineReference`/`einsumOnly` builders above) — see each
-function's own doc comment for the two Task 5 signature/scope rulings this reflects.
+Routes each checked assignment through `affineReference`'s table builder to produce the
+`OrderedAffineTableKernelCandidate` of `LeanNCD.Eval.Plan.Executable`, instead of the raw
+dict-shaped output above, and assembles those candidates into a plan-level executable. `einsumOnly`
+has no candidate form: it is rendered straight from the checked plan.
 -/
 
 /-- Convert `affineReference` lowering to `OrderedAffineTableKernelCandidate`: reuse
@@ -1025,47 +1019,6 @@ def loweringToAffineTableCandidate (sigs : Array TensorSignature) (nodeIndex : N
       | .iverson _ => none))
   return { semanticAssignment := assign, tables }
 
-/-- Convert `einsumOnly` lowering to `EinsumExperimentKernelCandidate`, reusing
-    `rowProjectionTarget` (§3) to recognize each factor's pure-projection rows the same way
-    `lowerFactor` does.
-
-    Ruling (Thread 5 Task 5, conflict 2 — see the plan/brief pre-flight analysis):
-    `EinsumExperimentKernelCandidate` has one flat `operands`/`outputAxes` pair with no per-term
-    dimension, so it can only faithfully represent a SINGLE-TERM `AssignPlan` — the existing
-    `einsumOnly` mode already sums multiple per-term `jnp.einsum` calls for a multi-term assign
-    (`NodeLowering`/`renderNodeLines` above), which this flat candidate shape cannot express. This
-    function therefore lowers only `assign.plan.terms[0]?`; `Executable.validateEinsum` separately
-    and independently rejects any candidate whose semantic source has other than exactly one term,
-    so a multi-term assign accidentally routed through this function still cannot pass validation.
-    `lowerCheckPlanToCandidate` below does NOT call this function — it routes every supported
-    assignment through `loweringToAffineTableCandidate` only. This lowering is real and available,
-    just not yet wired into the plan-level path.
-
-    Total (not `Except`-wrapped, unlike `lowerFactor`), so it cannot reject a non-projection row or
-    nonzero bias the way `lowerFactor` does: `rowProjectionTarget` already returns `none` for such a
-    row (any nonzero bias is not itself detected here, matching `rowProjectionTarget`'s own
-    contract — only the coefficient row is inspected), and `Array.filterMap` silently drops it from
-    that factor's axis list rather than failing. The empty-term case (an assign with no terms, which
-    `checkAssign` never actually admits — `einsumOnly`'s own `emptyAssign`/`emptyTerm` reject it —
-    but this function is total over the type, so it still needs a defined answer) returns empty
-    `operands`/`outputAxes`.
--/
-def loweringToEinsumCandidate (sigs : Array TensorSignature) (nodeIndex : Nat)
-    (assign : CheckedAssignPlan) : Except JaxCodegenError EinsumExperimentKernelCandidate := do
-  requireModeStorage .einsumOnly assign.storageKind
-  requireJaxSupport sigs nodeIndex assign
-  requireNoIverson nodeIndex assign.plan
-  match assign.plan.terms[0]? with
-  | none =>
-      return { semanticAssignment := assign, destination := assign.plan.destinationSlot
-             , operands := #[], outputAxes := #[] }
-  | some term =>
-      let operands := term.factors.filterMap (fun f => match f with
-        | .read r => some (#[r.sourceSlot] ++ r.map.coeffs.filterMap rowProjectionTarget)
-        | .iverson _ => none)
-      return { semanticAssignment := assign, destination := assign.plan.destinationSlot
-             , operands, outputAxes := term.outputPos }
-
 /-- Lower a checked plan to an executable candidate.
 
     Ruling (Thread 5 Task 5, conflict 1 — see the plan/brief pre-flight analysis): parameter is
@@ -1076,8 +1029,8 @@ def loweringToEinsumCandidate (sigs : Array TensorSignature) (nodeIndex : Nat)
 
     Routes each `.assign` step through `loweringToAffineTableCandidate` only (reference evidence) —
     matching the "Routes each assignment through affineReference (reference evidence)" doc comment
-    already on this function from Task 4; `loweringToEinsumCandidate` is deliberately not called
-    here (see its own doc comment for why). Iterates `plan.plan.checkedNodes` (each a
+    already on this function from Task 4; `einsumOnly` output is rendered straight from the checked
+    plan and has no kernel candidate. Iterates `plan.plan.checkedNodes` (each a
     `CheckedPlanStepEvidence`) in checked-node order, which is exactly raw-graph order by
     `CheckedEvalPlan`'s own construction invariant. A `.scatter`/`.pointwise`/`.axiswise`/`.scan`
     step has no

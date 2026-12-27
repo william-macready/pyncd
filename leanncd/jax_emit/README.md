@@ -192,8 +192,8 @@ needs the upstream `Jax` module fetched by `run.sh` and does not elaborate stand
 
 `affineReference` also runs binary32 plans, under its own label `orderedReference32`. The scope is
 the same as binary64's: assign-only and context-free, with the rejection table below unchanged.
-`einsumOnly` stays binary64-only and refuses every `.float32` plan: the codegen doors with
-`unsupportedStorageKind .float32`, the validator door (`validateEinsum`) with `invalidCandidate`: a spike (`papers/f32_jax_spike_results.md`) found `jnp.einsum`
+`einsumOnly` stays binary64-only and refuses every `.float32` plan at every door with
+`unsupportedStorageKind .float32` (`einsumStorageAdmitted`): a spike (`papers/f32_jax_spike_results.md`) found `jnp.einsum`
 diverging from the Lean binary32 left fold by up to 122 ULP on a 64x64 contraction, identically
 eager and under `jit`, while the affine tables matched exactly.
 
@@ -246,7 +246,9 @@ The checked Dense backend admits more than any individual JAX entry point. Unsup
 are rejected with a located, typed error before that entry emits Python or constructs evidence.
 Rendering support is not an `ExecutionEvidence` claim: candidates and einsum retain their strict
 real-only defaults, while `affineReference` explicitly opts into max-plus and Boolean-reachability
-rendering (the `.booleanReach` profile, a superset of `.maxPlus`).
+rendering (the `.booleanReach` profile, a superset of `.maxPlus`). Only the affine-table kernel
+carries evidence. `einsumOnly` output carries none: it is rendered straight from the checked plan
+and checked by the emitter's own pins and by the real-JAX-versus-Dense runs of `run-evalplan.sh`.
 
 | Assignment feature | Dense checked plan | JAX render | JAX candidate evidence |
 |---|---|---|---|
@@ -261,7 +263,7 @@ rendering (the `.booleanReach` profile, a superset of `.maxPlus`).
 | Iverson factor in a Boolean-algebra node | required | `affineReference`: required (static `include` table, `iversonIncludeTable`); `einsumOnly`: forbidden (its Boolean destination is refused first) | forbidden |
 | Iverson factor in a real, max-plus or min-plus node | required | `affineReference`: required (static `include` table, guard-false contributions evaluated and annihilated); `einsumOnly` and the candidate conversions: forbidden (`iversonFactor`, original all-factor index) | forbidden |
 | contextful assignment (`AssignPlan.contextShape` non-empty) | required | forbidden (`unsupportedContext`) | forbidden |
-| zero-padded read shorter than its iteration basis | required | `einsumOnly` forbidden (`labelExtentMismatch`); `affineReference` required | einsum forbidden, affine required |
+| zero-padded read shorter than its iteration basis | required | `einsumOnly` forbidden (`labelExtentMismatch`); `affineReference` required | affine required (einsum has no candidate) |
 
 Every row holds unchanged under a `.float32` plan for `affineReference` (same located errors; the
 max-plus and min-plus rows use `admittedAlgebraF32Max` / `admittedAlgebraF32Min`, the table's `f64` naming the binary64 case), and
@@ -290,10 +292,8 @@ Three further restrictions are `einsumOnly`-ONLY, and are structural rather than
 algebra: a term must have at least one factor (`emptyTerm`), its iteration rank must fit the 26-letter
 subscript alphabet (`rankTooLarge`), and no REDUCTION position may be read by no factor
 (`uncoveredPosition`). `affineReference` renders all three shapes, which is why the curated
-affine corpus can and does contain empty-factor/empty-term cases. `Executable.lean`'s `validateEinsum`
-mirrors exactly these preconditions (`einsumTermRenderable`; `einsumLabelLimit` is the size of the
-one alphabet `einsumLabels`, both in `Tables.lean`), so an einsum candidate is certified only if `lowerAssign` really
-renders it — before the Task 4.5 re-review it could be certified and then rejected at emission.
+affine corpus can and does contain empty-factor/empty-term cases. `einsumLabelLimit` is the size of
+the one alphabet `einsumLabels` (both in `Tables.lean`).
 
 An OUTPUT position that no factor reads is not refused: `S[q, k] := Q[q, d] · K[k, d] + b[k]` has a
 `b[k]` term with no `q`, and Dense and `affineReference` both broadcast it across `q`. `jnp.einsum`
@@ -304,8 +304,8 @@ broadcasting aligns trailing axes, so a bare `broadcast_to` is wrong whenever th
 the leading one (and returns the transpose when the extents happen to be equal). Terms whose positions
 are all covered emit exactly the plain `jnp.einsum` they always did. An uncovered REDUCTION position
 (`Y[i] := V[i + j - j]` with `j` summed) is still refused: rendering it would need a `* n` or a ones
-operand whose fold order differs from Dense's repeated sum. Both lowerings and `validateEinsum` call
-the one verdict `einsumTermCoverage` (`Executable.lean`: `complete`, `broadcast`, `uncoveredReduction`).
+operand whose fold order differs from Dense's repeated sum. The emitter decides this by the one
+verdict `einsumTermCoverage` (`Executable.lean`: `complete`, `broadcast`, `uncoveredReduction`).
 `run-evalplan.sh` executes two broadcast modules on JAX against Dense (scores plus bias, and a trailing
 uncovered axis at equal extents).
 
@@ -314,15 +314,12 @@ zero-padded read whose source extent is smaller than its own iteration extent (s
 `sourceShape = #[2]` against `iterationShape = #[3]`) is a checked, Dense-executable assignment whose
 einsum string, `a->a`, is perfectly well-formed — but `jnp.einsum` takes label `a`'s extent from the
 operand, so the rendered kernel returns two elements where Dense returns three (the third the zero
-pad). It is a DIFFERENT function. The Task 4.5 re-review closed this at the evidence boundary only
-(`validateEinsum` refused to certify it while `lowerAssign` still rendered it — the one deliberate
-validator/emitter disagreement); the whole-branch review ruled that insufficient, because
-`lowerAssign` is itself a public entry and `generateForward`/the plan renderers reach emitted Python
-through it. Both sides now reject, through the SAME recomputation: `Executable.lean`'s public,
-located `einsumTermLabelExtents` decides, `validateEinsum` consumes its `Bool` view, and this
-emitter maps its `.mismatch` verdict to the located `labelExtentMismatch` (node, term, factor, source
-dimension, iteration position, and both extents). `affineReference` renders and validates it either
-way — its tables carry the zero-pad mask explicitly — so the restriction stays einsum-scoped.
+pad). It is a DIFFERENT function, and `lowerAssign` is a public entry that `generateForward`/the plan
+renderers reach emitted Python through, so the emitter refuses it: `Executable.lean`'s public,
+located `einsumTermLabelExtents` decides, and the emitter maps its `.mismatch` verdict to the located
+`labelExtentMismatch` (node, term, factor, source dimension, iteration position, and both extents).
+`affineReference` renders and validates it either way — its tables carry the zero-pad mask
+explicitly — so the restriction stays einsum-scoped.
 
 The gate is `LeanNCD.Eval.Plan.checkJaxAssignSupport`, applied in declared order (destination dtype,
 algebra, context shape, then factors in original term/factor order: source dtype before unary) — the
@@ -339,8 +336,8 @@ rejection — `checkAssign` rejects it first as `contextProjectionMismatch`, so 
 for it exists to reach the gate. Signature-context
 ownership follows the completed spike's selection (GO B,
 `papers/jax_signature_evidence_ownership_spike_results.md`): a STANDALONE entry — `lowerAssign`,
-`renderAffineAssign`, `buildAssignFixture`, both candidate conversions, both candidate validators,
-`validateAndConstructKernel` — takes one explicit complete `Array TensorSignature` and treats it as
+`renderAffineAssign`, `buildAssignFixture`, the affine-table candidate conversion, the affine-table
+validator, `validateAndConstructKernel` — takes one explicit complete `Array TensorSignature` and treats it as
 its semantic authority, re-running `checkAssign` under it (a structurally incompatible table is
 rejected as `invalidSignatureContext`). A PLAN-level entry — `lowerPlan`, `generateForward`, both
 plan renderers, `generateNamed`, `lowerCheckPlanToCandidate` — takes no such parameter and derives
@@ -511,7 +508,7 @@ unspecified for duplicates). A Boolean scratch tensor inside a scan is never ref
 (`admittedAlgebrasFor` / `admittedAlgebrasForF32` yield only `admittedAlgebraBool`), so a Boolean destination
 under any other algebra is rejected by the checker before the JAX gate runs. An Iverson (predicate) factor inside a scan block assignment of a real, max-plus or Boolean node passes the gate and the emitter
 lowers it to a static `include` table (the Iverson lift; `ScanIversonRefusalTest` pins both blocks and the cross-algebra state-read
-refusals, see "Iverson factors in real and max-plus scans" below). `einsumOnly`, both candidate
+refusals, see "Iverson factors in real and max-plus scans" below). `einsumOnly`, the candidate
 conversions and the evidence path still refuse a scan with `unsupportedStep`.
 
 Fixtures (in `run-evalplan-nonlin.sh`'s differential): `transformer_scan` / `transformer_scan32`, a two-layer
