@@ -988,7 +988,7 @@ def generateNamed (mode : LoweringMode) (plan : PreparedPlan) :
   | .einsumOnly       => generateForward plan
   | .affineReference  => renderAffinePlanNamed plan
 
-/-! ## 8. Candidate routing (Thread 5, Tasks 4–5)
+/-! ## 8. Candidate routing
 
 Routes each checked assignment through `affineReference`'s table builder to produce the
 `OrderedAffineTableKernelCandidate` of `LeanNCD.Eval.Plan.Executable`, instead of the raw
@@ -1021,15 +1021,12 @@ def loweringToAffineTableCandidate (sigs : Array TensorSignature) (nodeIndex : N
 
 /-- Lower a checked plan to an executable candidate.
 
-    Ruling (Thread 5 Task 5, conflict 1 — see the plan/brief pre-flight analysis): parameter is
-    `PreparedPlan`, not the stub's original bare `CheckedEvalPlan` — `JaxExecutableCandidate.source`
-    (Task 3) is a `PreparedPlan`, which carries `bindings`/`warnings` that cannot be derived from a
-    bare `CheckedEvalPlan`. There were zero existing callers of this function at the time of the
-    signature fix (verified by grep), so the change is safe and contained.
+    The parameter is a `PreparedPlan`, not a bare `CheckedEvalPlan`: `JaxExecutableCandidate.source`
+    is a `PreparedPlan`, which carries `bindings`/`warnings` that cannot be derived from a
+    bare `CheckedEvalPlan`.
 
-    Routes each `.assign` step through `loweringToAffineTableCandidate` only (reference evidence) —
-    matching the "Routes each assignment through affineReference (reference evidence)" doc comment
-    already on this function from Task 4; `einsumOnly` output is rendered straight from the checked
+    Routes each `.assign` step through `loweringToAffineTableCandidate` only (reference evidence),
+    the table builder of `affineReference`; `einsumOnly` output is rendered straight from the checked
     plan and has no kernel candidate. Iterates `plan.plan.checkedNodes` (each a
     `CheckedPlanStepEvidence`) in checked-node order, which is exactly raw-graph order by
     `CheckedEvalPlan`'s own construction invariant. A `.scatter`/`.pointwise`/`.axiswise`/`.scan`

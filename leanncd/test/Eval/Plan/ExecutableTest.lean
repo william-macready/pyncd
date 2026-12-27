@@ -2,17 +2,17 @@ import LeanNCD.Eval.Plan.Executable
 import Eval.Plan.ScanTest
 
 /-!
-# Thread 5 (Tasks 1-5) — `ExecutionEvidence` / kernel-candidate / executable tests
+# `ExecutionEvidence` / kernel-candidate / executable tests
 
 Tests for `LeanNCD.Eval.Plan.Executable`'s full pipeline: `ExecutionEvidence`'s constructors,
 the candidate types (`AffineTableReadCandidate`, `OrderedAffineTableKernelCandidate`,
 `JaxKernelCandidate`), `candidateEvidenceLabel`, private
-constructor discipline (`JaxKernel`/`JaxExecutable`, Task 2/3), evidence aggregation, and the real
-Task 5 validator (`validateAffineTable`), plus the einsum term verdicts the emitter calls
+constructor discipline (`JaxKernel`/`JaxExecutable`), evidence aggregation, and the
+affine-table validator (`validateAffineTable`), plus the einsum term verdicts the emitter calls
 (`einsumTermCoverage`, `einsumTermLabelExtents`). No `sorry` anywhere in this file — every
-fixture below is built through real `checkAssign`/`checkPlan`/`checkBindings` entry points, per
-Task 5's guidance against literal `sorry` in test bodies (the earlier Task-1-era sketches that did
-use `sorry` were removed once Task 5 supplied real fixtures over the same types).
+fixture below is built through real `checkAssign`/`checkPlan`/`checkBindings` entry points, never
+a literal `sorry` in a test body, so each fixture has the type the production code builds
+and the pipeline is exercised end to end.
 -/
 
 namespace LeanNCD.Eval.Plan.ExecutableTest
@@ -340,32 +340,32 @@ def testMalformedPlanCandidateRejected : Bool :=
 -- aggregation (`optimizationExperiment`) is pinned by `testAggregateMixed` above on a hand-built
 -- `Array ExecutionEvidence`.
 
-def mixedSigs : Array TensorSignature :=
+def twoStepSigs : Array TensorSignature :=
   #[ { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 } ]
 
-def mixedRead12 : ReadPlan :=
+def twoStepRead12 : ReadPlan :=
   { sourceSlot := 1, map := { coeffs := #[#[1]], bias := #[0] }
   , sourceShape := #[3], oobPolicy := .zeroPad }
 
 -- `Z[i] := Y[i]`: reads slot 1 (`Y`, step 0's destination), writes slot 2.
-def mixedAssign1 : AssignPlan :=
+def twoStepAssign1 : AssignPlan :=
   { contextShape := #[], destinationSlot := 2, outputShape := #[3]
   , terms := #[{ iterationShape := #[3], contextPos := #[], outputPos := #[0], reductionPos := #[]
-               , factors := #[.read mixedRead12] }]
+               , factors := #[.read twoStepRead12] }]
   , algebra := admittedAlgebra }
 
--- Step 0 reuses `idAssign` (`Y[i] := X[i]`, slot 0 → slot 1) unchanged; step 1 is `mixedAssign1`
+-- Step 0 reuses `idAssign` (`Y[i] := X[i]`, slot 0 → slot 1) unchanged; step 1 is `twoStepAssign1`
 -- (`Z[i] := Y[i]`, slot 1 → slot 2).
-def mixedRaw : RawEvalPlan :=
-  { tensorSigs := mixedSigs, inputSlots := #[0]
-  , steps := #[.local (.assign idAssign), .local (.assign mixedAssign1)] }
+def twoStepRaw : RawEvalPlan :=
+  { tensorSigs := twoStepSigs, inputSlots := #[0]
+  , steps := #[.local (.assign idAssign), .local (.assign twoStepAssign1)] }
 
 /-- Step 1's table: the identity read of slot 1 (`Z[i] := Y[i]`). -/
-def mixedTable1 : AffineTableReadCandidate :=
+def twoStepTable1 : AffineTableReadCandidate :=
   { source := 1, safeIndex := #[0, 1, 2], validMask := #[true, true, true] }
 
-def testMixedKernelPlanEvidence : Bool :=
-  match checkPlan mixedRaw with
+def testTwoStepKernelPlanEvidence : Bool :=
+  match checkPlan twoStepRaw with
   | .error _ => false
   | .ok checkedPlan =>
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence),
@@ -387,9 +387,9 @@ def testMixedKernelPlanEvidence : Bool :=
           { semanticAssignment := checkedAssign0, tables := #[#[affineTable]] }
         -- Step 1: affine-table kernel for `Z[i] := Y[i]`.
         let affineKernel1 : OrderedAffineTableKernelCandidate :=
-          { semanticAssignment := checkedAssign1, tables := #[#[mixedTable1]] }
-        match validateAndConstructKernel mixedSigs (.affineTable affineKernel),
-              validateAndConstructKernel mixedSigs (.affineTable affineKernel1) with
+          { semanticAssignment := checkedAssign1, tables := #[#[twoStepTable1]] }
+        match validateAndConstructKernel twoStepSigs (.affineTable affineKernel),
+              validateAndConstructKernel twoStepSigs (.affineTable affineKernel1) with
         | .ok some0, .ok some1 =>
           let steps := #[some0, some1]
           let candidate : JaxExecutableCandidate :=
@@ -402,7 +402,7 @@ def testMixedKernelPlanEvidence : Bool :=
         | _, _ => false
     | _, _ => false
 
-#guard testMixedKernelPlanEvidence
+#guard testTwoStepKernelPlanEvidence
 
 /-! ## Task 4.5 — JAX support policy, contextual validation, and plan authority
 
@@ -1145,7 +1145,7 @@ received real executable evidence. `checkPreparedBindings` (`Executable.lean`) i
 `preparedBindingsTied` is the `Bool` the proposition itself conjoins — so the fixtures below hit both
 the reported error and the proposition.
 
-Two donors: `mixedRaw` (3 slots, one input at 0, destinations 1 and 2) for the MATERIALIZED half,
+Two donors: `twoStepRaw` (3 slots, one input at 0, destinations 1 and 2) for the MATERIALIZED half,
 and a two-input plan below for the REQUIRED half (one input is not enough to distinguish a
 reordering from a substitution). -/
 
@@ -1162,7 +1162,7 @@ def twoInAssign : AssignPlan :=
   , algebra := admittedAlgebra }
 
 def twoInRaw : RawEvalPlan :=
-  { tensorSigs := mixedSigs, inputSlots := #[0, 1], steps := #[.local (.assign twoInAssign)] }
+  { tensorSigs := twoStepSigs, inputSlots := #[0, 1], steps := #[.local (.assign twoInAssign)] }
 
 def idTable : AffineTableReadCandidate :=
   { source := 0, safeIndex := #[0, 1, 2], validMask := #[true, true, true] }
@@ -1184,7 +1184,7 @@ def twoInExecutableWith (bindings : PlanBindings) :
     | some (.local (.assign checkedAssign)) =>
       let kernel : OrderedAffineTableKernelCandidate :=
         { semanticAssignment := checkedAssign, tables := #[#[idTable, twoInTable1]] }
-      match validateAndConstructKernel mixedSigs (.affineTable kernel) with
+      match validateAndConstructKernel twoStepSigs (.affineTable kernel) with
       | .error _ => none
       | .ok someKernel =>
         let steps := #[someKernel]
@@ -1268,11 +1268,11 @@ def twoInVerdict (inputSlots : Array TensorSlot) (required materialized : Array 
   | .error (.duplicateName nm) => nm == "x"
   | _ => false
 
-/-! #### The materialized half, over `mixedRaw` (3 slots, input at 0, destinations 1 and 2) -/
+/-! #### The materialized half, over `twoStepRaw` (3 slots, input at 0, destinations 1 and 2) -/
 
-def mixedExecutableWith (bindings : PlanBindings) :
+def twoStepExecutableWith (bindings : PlanBindings) :
     Option (Except JaxExecutableValidationError SomeJaxExecutable) :=
-  match checkPlan mixedRaw with
+  match checkPlan twoStepRaw with
   | .error _ => none
   | .ok checkedPlan =>
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence),
@@ -1281,9 +1281,9 @@ def mixedExecutableWith (bindings : PlanBindings) :
       let affineKernel : OrderedAffineTableKernelCandidate :=
         { semanticAssignment := checkedAssign0, tables := #[#[idTable]] }
       let affineKernel1 : OrderedAffineTableKernelCandidate :=
-        { semanticAssignment := checkedAssign1, tables := #[#[mixedTable1]] }
-      match validateAndConstructKernel mixedSigs (.affineTable affineKernel),
-            validateAndConstructKernel mixedSigs (.affineTable affineKernel1) with
+        { semanticAssignment := checkedAssign1, tables := #[#[twoStepTable1]] }
+      match validateAndConstructKernel twoStepSigs (.affineTable affineKernel),
+            validateAndConstructKernel twoStepSigs (.affineTable affineKernel1) with
       | .ok some0, .ok some1 =>
         let steps := #[some0, some1]
         match PreparedPlan.ofParts checkedPlan bindings [] with
@@ -1296,42 +1296,42 @@ def mixedExecutableWith (bindings : PlanBindings) :
       | _, _ => none
     | _, _ => none
 
-def mixedVerdict (materialized : Array SlotBinding) :
+def twoStepVerdict (materialized : Array SlotBinding) :
     Option (Except JaxExecutableValidationError SomeJaxExecutable) :=
-  (bindingsWith #[0] #[{ name := "x", slot := 0 }] materialized).bind mixedExecutableWith
+  (bindingsWith #[0] #[{ name := "x", slot := 0 }] materialized).bind twoStepExecutableWith
 
 -- VALID: the plan's own publications, in `prepareEvalPlan`'s order.
-#guard match mixedVerdict #[{ name := "y", slot := 1 }, { name := "z", slot := 2 }] with
+#guard match twoStepVerdict #[{ name := "y", slot := 1 }, { name := "z", slot := 2 }] with
   | some (.ok _) => true
   | _ => false
 
 -- VALID sibling: a name REASSIGNED — the same name twice, at two increasing slots. This is a
 -- hand-built shape (a repeated source assignment now publishes one collected name). The order
 -- rule constrains slots, not names.
-#guard match mixedVerdict #[{ name := "y", slot := 1 }, { name := "y", slot := 2 }] with
+#guard match twoStepVerdict #[{ name := "y", slot := 1 }, { name := "y", slot := 2 }] with
   | some (.ok _) => true
   | _ => false
 
 -- ATTACK: the finding's own case — a materialized slot outside the plan's signature table. Reported
 -- through the shared resolution path, so the value is the same `PlanError.slotOutOfRange`
 -- `materializedSignatures` and `Adapter.unpack` report for it.
-#guard match mixedVerdict #[{ name := "y", slot := 99 }] with
+#guard match twoStepVerdict #[{ name := "y", slot := 99 }] with
   | some (.error (.invalidBindings (.materializedSlot (.slotOutOfRange 99 3)))) => true
   | _ => false
 
 -- ATTACK: in range, but naming an INPUT slot — an output name publishing an input's own tensor.
-#guard match mixedVerdict #[{ name := "y", slot := 0 }] with
+#guard match twoStepVerdict #[{ name := "y", slot := 0 }] with
   | some (.error (.invalidBindings (.publicationSlots #[1, 2] #[0]))) => true
   | _ => false
 
 -- ATTACK: in range and past the inputs, but DESCENDING — not the fresh-slot publication order
 -- `prepareEvalPlan` produces.
-#guard match mixedVerdict #[{ name := "z", slot := 2 }, { name := "y", slot := 1 }] with
+#guard match twoStepVerdict #[{ name := "z", slot := 2 }, { name := "y", slot := 1 }] with
   | some (.error (.invalidBindings (.publicationSlots #[1, 2] #[2, 1]))) => true
   | _ => false
 
 -- ATTACK: the same destination slot published twice — the non-strict edge of the same rule.
-#guard match mixedVerdict #[{ name := "y", slot := 1 }, { name := "z", slot := 1 }] with
+#guard match twoStepVerdict #[{ name := "y", slot := 1 }, { name := "z", slot := 1 }] with
   | some (.error (.invalidBindings (.publicationSlots #[1, 2] #[1, 1]))) => true
   | _ => false
 
@@ -1344,8 +1344,8 @@ conjunct (step count, per-step tie, aggregation) holds, and the positive control
 does produce a candidate (satisfying the whole of `JaxExecutableWellFormed`) when the bindings are
 the plan's own. -/
 
-def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutableCandidate :=
-  match checkPlan mixedRaw with
+def twoStepCandidateWith (materialized : Array SlotBinding) : Option JaxExecutableCandidate :=
+  match checkPlan twoStepRaw with
   | .error _ => none
   | .ok checkedPlan =>
     match (checkedPlan.checkedNodes[0]? : Option CheckedPlanStepEvidence),
@@ -1355,9 +1355,9 @@ def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutable
       let affineKernel : OrderedAffineTableKernelCandidate :=
         { semanticAssignment := checkedAssign0, tables := #[#[idTable]] }
       let affineKernel1 : OrderedAffineTableKernelCandidate :=
-        { semanticAssignment := checkedAssign1, tables := #[#[mixedTable1]] }
-      match validateAndConstructKernel mixedSigs (.affineTable affineKernel),
-            validateAndConstructKernel mixedSigs (.affineTable affineKernel1) with
+        { semanticAssignment := checkedAssign1, tables := #[#[twoStepTable1]] }
+      match validateAndConstructKernel twoStepSigs (.affineTable affineKernel),
+            validateAndConstructKernel twoStepSigs (.affineTable affineKernel1) with
       | .ok some0, .ok some1 =>
         let steps := #[some0, some1]
         match PreparedPlan.ofParts checkedPlan
@@ -1372,7 +1372,7 @@ def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutable
 
 -- The malformed bindings never reach a candidate: `ofParts` refuses them with the located cause
 -- (asserted directly, so a builder failing for any OTHER reason cannot satisfy it).
-#guard match checkPlan mixedRaw, checkBindings #[0] #[{ name := "x", slot := 0 }] with
+#guard match checkPlan twoStepRaw, checkBindings #[0] #[{ name := "x", slot := 0 }] with
   | .ok checkedPlan, .ok requiredInputs =>
       match PreparedPlan.ofParts checkedPlan
           { requiredInputs, materializedNames := #[{ name := "y", slot := 99 }] } [] with
@@ -1382,7 +1382,7 @@ def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutable
 
 -- The same builder with the plan's own bindings satisfies the WHOLE proposition — so the guard
 -- above is about the bindings, not about some other part of the fixture.
-#guard match mixedCandidateWith #[{ name := "y", slot := 1 }, { name := "z", slot := 2 }] with
+#guard match twoStepCandidateWith #[{ name := "y", slot := 1 }, { name := "z", slot := 2 }] with
   | some c =>
       preparedBindingsTied c.source == true &&
       decide (JaxExecutableWellFormed c) == true &&

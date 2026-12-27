@@ -2036,4 +2036,8 @@ private def bcScalarOperand : AssignPlan :=
   | none => false)
 #guard einsumRenders bcScalarOperandSigs bcScalarOperand
 
+-- The standalone einsum door refuses a Boolean destination under `einsumOnly`'s real-only profile
+-- (the plan-level door's refusal of the same assignment is pinned above, at `mixedBoolDestRaw`).
+#guard einsumRenderRejects mixedBoolDestSigs mixedBoolDestAssign (.unsupportedDestDType (some 0) 2 .bool)
+
 end JaxBridge
