@@ -78,6 +78,9 @@ inductive JaxCodegenError
                           (expected : Array Nat) (actual : List Nat)
   | fixtureStorageMismatch (name : String) (slot : TensorSlot)
                            (shape : List Nat) (dataSize : Nat)
+  -- Unreachable for a `CheckedAssignPlan`: `checkAssign` rejects out-of-basis projections by
+  -- `affineWidthMismatch` (reads) or `positionsNotPartition` (outputs), and lowering rejects
+  -- `rankTooLarge`. This is the codegen's own backstop for the partial `einsumLabels[p]?` lookup.
   | labelTableExhausted   (nodeIndex termIndex position : Nat)
   -- The one located rejection for any checked step this JAX backend cannot lower to a supported
   -- kernel: a `.scatter`, `.pointwise`, `.axiswise`, or `.scan` node (Thread 4 / Wave F) has no
@@ -319,9 +322,10 @@ private def lowerTerm (nodeIndex termIndex : Nat) (t : TermPlan) :
       | none => throw (.labelTableExhausted nodeIndex termIndex p)
   let broadcast : Option OutputBroadcast :=
     if uncoveredOutput.isEmpty then none
-    else some { reshape := t.outputPos.filterMap (fun p =>
-                  if uncoveredOutput.contains p then some 1 else t.iterationShape[p]?)
-              , target := t.outputProjection }
+    else
+      let target := t.outputProjection
+      some { reshape := (t.outputPos.zip target).map fun (p, n) => if uncoveredOutput.contains p then 1 else n
+           , target }
   return { factorSubscripts := factorSubs, factorSlots
          , outputSubscript := String.ofList outLabels.toList, broadcast }
 
