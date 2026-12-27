@@ -566,7 +566,7 @@ inductive EinsumTermCoverage
 
 /-- The coverage verdict for one checked term; see `EinsumTermCoverage`. PUBLIC because the emitter
     (`EvalPlanCodegen.lean`'s `lowerTerm`) lives in `jax_emit`, which depends on `LeanNCD`, never the
-    reverse. It is recomputed from the CHECKED factors. A factor that is not a valid einsum operand
+    reverse, so the one verdict has to live here. It is computed from the CHECKED factors. A factor that is not a valid einsum operand
     (an Iverson predicate, a bias, a non-projection row) covers nothing here; each of those has its
     own located emitter rejection. -/
 def einsumTermCoverage (term : TermPlan) : EinsumTermCoverage :=
