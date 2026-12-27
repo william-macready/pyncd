@@ -20,7 +20,7 @@
     "J1 (einsumStorageAdmitted admits float32) @ EvalPlanCodegenTest.lean:994:0": "#guard (match f32NonemptyPrepared? with",
     "J11 (affineReference refuses float32) @ EvalPlanCodegenTest.lean:1019:0": "#guard (match f32NonemptyPrepared? with",
     "J11 (affineReference refuses float32) @ EvalPlanCodegenTest.lean:1039:0": "#guard (match f32NonemptyPrepared?,",
-    "J12 (lowerCheckPlanToCandidate aggregates under binary64) @ EvalPlanCodegen.lean:1073:25": "         , aggregated := rfl }",
+    "J12 (lowerCheckPlanToCandidate aggregates under binary64) @ EvalPlanCodegen.lean:1070:25": "         , aggregated := rfl }",
     "J13 (bool source admitted under float32 evidence) @ EvalPlanCodegenTest.lean:1132:0": "#guard (match f32BoolSourcePrepared? with",
     "J14 (context check skipped for float32 evidence) @ EvalPlanCodegenTest.lean:1159:0": "#guard (match checkAssignF32 f32CtxSigs f32CtxAssign with",
     "J15 (requireNoIverson: the einsum-candidate Iverson rejection dropped) @ EvalPlanCodegenTest.lean:1146:0": "#guard (match f32IversonPrepared? with",
