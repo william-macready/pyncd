@@ -288,12 +288,26 @@ step (`topLevelContextNotEmpty`), so this reaches the backend only through the s
 
 Three further restrictions are `einsumOnly`-ONLY, and are structural rather than about dtypes or
 algebra: a term must have at least one factor (`emptyTerm`), its iteration rank must fit the 26-letter
-subscript alphabet (`rankTooLarge`), and every iteration position must be covered by some factor's
-projection (`uncoveredPosition`). `affineReference` renders all three shapes, which is why the curated
+subscript alphabet (`rankTooLarge`), and no REDUCTION position may be read by no factor
+(`uncoveredPosition`). `affineReference` renders all three shapes, which is why the curated
 affine corpus can and does contain empty-factor/empty-term cases. `Executable.lean`'s `validateEinsum`
 mirrors exactly these preconditions (`einsumTermRenderable`; `einsumLabelLimit` is the size of the
 one alphabet `einsumLabels`, both in `Tables.lean`), so an einsum candidate is certified only if `lowerAssign` really
 renders it — before the Task 4.5 re-review it could be certified and then rejected at emission.
+
+An OUTPUT position that no factor reads is not refused: `S[q, k] := Q[q, d] · K[k, d] + b[k]` has a
+`b[k]` term with no `q`, and Dense and `affineReference` both broadcast it across `q`. `jnp.einsum`
+cannot name an output label that is on no operand, so that term is einsum'd over the labels it covers
+and then reshaped (a `1` at each uncovered output position) and broadcast to the term's output shape:
+`jnp.broadcast_to(jnp.einsum("b->b", b, ...).reshape((1, 3)), (2, 3))`. The reshape is required — numpy
+broadcasting aligns trailing axes, so a bare `broadcast_to` is wrong whenever the uncovered axis is not
+the leading one (and returns the transpose when the extents happen to be equal). Terms whose positions
+are all covered emit exactly the plain `jnp.einsum` they always did. An uncovered REDUCTION position
+(`Y[i] := V[i + j - j]` with `j` summed) is still refused: rendering it would need a `* n` or a ones
+operand whose fold order differs from Dense's repeated sum. Both lowerings and `validateEinsum` call
+the one verdict `einsumTermCoverage` (`Executable.lean`: `complete`, `broadcast`, `uncoveredReduction`).
+`run-evalplan.sh` executes two broadcast modules on JAX against Dense (scores plus bias, and a trailing
+uncovered axis at equal extents).
 
 A fourth `einsumOnly`-only restriction is about MEANING rather than structure: label extents. A
 zero-padded read whose source extent is smaller than its own iteration extent (say

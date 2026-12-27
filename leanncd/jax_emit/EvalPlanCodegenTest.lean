@@ -1919,4 +1919,161 @@ private def recScan (stateInit : Option (Array String)) : ScanRec :=
       , inputSlots := #[0, 2] }).getD "").splitOn
     "\"input_slots\": [0, 2], \"storage\": \"float64\", \"input_shapes\": [[2, 3], [3]], \"nodes\"").length == 2
 
+/-! ### `einsumOnly` broadcasts a term that lacks an output axis
+
+`S[q, k] := Q[q, d] · K[k, d] + b[k]` has a second term that reads no `q`. `jnp.einsum` cannot name an
+output label that is on no operand, so such a term is einsum'd over the labels it covers and then
+reshaped (a `1` at each uncovered output position) and broadcast to the term's output shape. The
+reshape is required: bare numpy broadcasting aligns trailing axes, so it is silently wrong whenever the
+uncovered axis is not the leading one (and a transposed result when the extents happen to be equal).
+An uncovered REDUCTION position stays refused. The validator half is in `ExecutableTest`. -/
+
+private def hasText (s sub : String) : Bool := (s.splitOn sub).length == 2
+
+/-- The `einsumOnly` module text of a one-assignment plan; `none` when the plan does not prepare or
+    the generator refuses it. -/
+private def bcText (sigs : Array TensorSignature) (inputSlots : Array Nat) (a : AssignPlan) :
+    Option String :=
+  let raw : RawEvalPlan :=
+    { tensorSigs := sigs, inputSlots, steps := #[PlanStep.local (.assign a)] }
+  let inputs := inputSlots.map (fun s => ({ name := s!"in{s}", slot := s } : SlotBinding))
+  match preparedOf raw inputs #[{ name := "y", slot := a.destinationSlot }] with
+  | some p => (generateNamed .einsumOnly p).toOption
+  | none => none
+
+private def bcRead (slot : Nat) (row : Array Int) (src : Array Nat) : ReadPlan :=
+  { sourceSlot := slot, map := { coeffs := #[row], bias := #[0] }
+  , sourceShape := src, oobPolicy := .zeroPad }
+
+private def bcReadRows (slot : Nat) (rows : Array (Array Int)) (src : Array Nat) : ReadPlan :=
+  { sourceSlot := slot, map := { coeffs := rows, bias := rows.map (fun _ => 0) }
+  , sourceShape := src, oobPolicy := .zeroPad }
+
+private def bcTerm (iter out red : Array Nat) (fs : Array ReadPlan) : TermPlan :=
+  { iterationShape := iter, contextPos := #[], outputPos := out, reductionPos := red
+  , factors := fs.map .read }
+
+private def bcAssign (dest : Nat) (outShape : Array Nat) (terms : Array TermPlan) : AssignPlan :=
+  { contextShape := #[], destinationSlot := dest, outputShape := outShape, terms
+  , algebra := admittedAlgebra }
+
+private def f64Sig (shape : Array Nat) : TensorSignature := { shape, dtype := .f64 }
+
+-- scores + bias (two terms; Q = slot 0, K = slot 1, b = slot 2, S = slot 3): term 0 is complete and
+-- keeps today's text byte for byte; term 1 is `b[k]`, which reads no `q`.
+private def bcScoresSigs : Array TensorSignature :=
+  #[f64Sig #[2, 2], f64Sig #[3, 2], f64Sig #[3], f64Sig #[2, 3]]
+private def bcScores : AssignPlan :=
+  bcAssign 3 #[2, 3]
+    #[ bcTerm #[2, 3, 2] #[0, 1] #[2]
+         #[bcReadRows 0 #[#[1, 0, 0], #[0, 0, 1]] #[2, 2], bcReadRows 1 #[#[0, 1, 0], #[0, 0, 1]] #[3, 2]]
+     , bcTerm #[2, 3] #[0, 1] #[] #[bcRead 2 #[0, 1] #[3]] ]
+
+#guard (match bcText bcScoresSigs #[0, 1, 2] bcScores with
+  | some s => hasText s "n0_term0 = jnp.einsum(\"ac,bc->ab\", slots[0], slots[1], optimize=False)" &&
+      hasText s ("n0_term1 = jnp.broadcast_to(jnp.einsum(\"b->b\", slots[2], optimize=False)" ++
+        ".reshape((1, 3)), (2, 3))") &&
+      hasText s "slots[3] = n0_term0 + n0_term1"
+  | none => false)
+
+-- trailing uncovered position, EQUAL extents (`Y[q, k] := a[q]`, q = k = 2): without the reshape
+-- numpy would align `a` with `k` and return the transpose.
+private def bcTrailSigs : Array TensorSignature := #[f64Sig #[2], f64Sig #[2, 2]]
+private def bcTrail : AssignPlan :=
+  bcAssign 1 #[2, 2] #[bcTerm #[2, 2] #[0, 1] #[] #[bcRead 0 #[1, 0] #[2]]]
+
+#guard (match bcText bcTrailSigs #[0] bcTrail with
+  | some s => hasText s ("n0_term0 = jnp.broadcast_to(jnp.einsum(\"a->a\", slots[0], optimize=False)" ++
+      ".reshape((2, 1)), (2, 2))")
+  | none => false)
+
+-- two uncovered output positions, both leading (`Y[p, q, k] := b[k]`).
+private def bcTwoSigs : Array TensorSignature := #[f64Sig #[3], f64Sig #[2, 2, 3]]
+private def bcTwo : AssignPlan :=
+  bcAssign 1 #[2, 2, 3] #[bcTerm #[2, 2, 3] #[0, 1, 2] #[] #[bcRead 0 #[0, 0, 1] #[3]]]
+
+#guard (match bcText bcTwoSigs #[0] bcTwo with
+  | some s => hasText s ("n0_term0 = jnp.broadcast_to(jnp.einsum(\"c->c\", slots[0], optimize=False)" ++
+      ".reshape((1, 1, 3)), (2, 2, 3))")
+  | none => false)
+
+-- an uncovered position BETWEEN two covered ones (`Y[p, q, k] := a[p] · c[k]`).
+private def bcMidSigs : Array TensorSignature := #[f64Sig #[2], f64Sig #[3], f64Sig #[2, 2, 3]]
+private def bcMid : AssignPlan :=
+  bcAssign 2 #[2, 2, 3]
+    #[bcTerm #[2, 2, 3] #[0, 1, 2] #[] #[bcRead 0 #[1, 0, 0] #[2], bcRead 1 #[0, 0, 1] #[3]]]
+
+#guard (match bcText bcMidSigs #[0, 1] bcMid with
+  | some s => hasText s ("n0_term0 = jnp.broadcast_to(jnp.einsum(\"a,c->ac\", slots[0], slots[1], " ++
+      "optimize=False).reshape((2, 1, 3)), (2, 2, 3))")
+  | none => false)
+
+-- an uncovered output position AND a contraction in one term (`Y[q, k] := K[k, d] · x[d]`).
+private def bcMixSigs : Array TensorSignature := #[f64Sig #[3, 2], f64Sig #[2], f64Sig #[2, 3]]
+private def bcMix : AssignPlan :=
+  bcAssign 2 #[2, 3]
+    #[bcTerm #[2, 3, 2] #[0, 1] #[2]
+        #[bcReadRows 0 #[#[0, 1, 0], #[0, 0, 1]] #[3, 2], bcRead 1 #[0, 0, 1] #[2]]]
+
+#guard (match bcText bcMixSigs #[0, 1] bcMix with
+  | some s => hasText s ("n0_term0 = jnp.broadcast_to(jnp.einsum(\"bc,c->b\", slots[0], slots[1], " ++
+      "optimize=False).reshape((1, 3)), (2, 3))")
+  | none => false)
+
+-- the single-term broadcasts are certified too: the validator accepts the candidate the emitter renders.
+#guard einsumRenderAgreesAccepted bcTrailSigs bcTrail
+#guard einsumRenderAgreesAccepted bcTwoSigs bcTwo
+#guard einsumRenderAgreesAccepted bcMidSigs bcMid
+#guard einsumRenderAgreesAccepted bcMixSigs bcMix
+
+-- an uncovered REDUCTION is still refused, located at the reduction position even when an uncovered
+-- OUTPUT position comes first (`Y[q] := Σ_j c`, positions q = 0 uncovered output, j = 1 uncovered reduction).
+private def bcScalarSigs : Array TensorSignature := #[f64Sig #[], f64Sig #[2]]
+private def bcRedMix : AssignPlan :=
+  bcAssign 1 #[2] #[bcTerm #[2, 2] #[0] #[1] #[bcReadRows 0 #[] #[]]]
+
+#guard einsumRenderAgrees bcScalarSigs bcRedMix (.uncoveredPosition 0 0 1)
+
+-- a rank-0 output has nothing to broadcast: its uncovered position is a reduction.
+private def bcRank0Sigs : Array TensorSignature := #[f64Sig #[], f64Sig #[]]
+private def bcRank0 : AssignPlan :=
+  bcAssign 1 #[] #[bcTerm #[2] #[] #[0] #[bcReadRows 0 #[] #[]]]
+
+#guard einsumRenderAgrees bcRank0Sigs bcRank0 (.uncoveredPosition 0 0 0)
+
+-- priority: an uncovered output position does not hide a label-extent mismatch (`Y[q, k] := b[k]` with
+-- `b` of extent 2 against `k` of extent 3), and the SAME term with extent 3 renders.
+private def bcPadSigs (srcExtent : Nat) : Array TensorSignature :=
+  #[f64Sig #[srcExtent], f64Sig #[2, 3]]
+private def bcPad (srcExtent : Nat) : AssignPlan :=
+  bcAssign 1 #[2, 3] #[bcTerm #[2, 3] #[0, 1] #[] #[bcRead 0 #[0, 1] #[srcExtent]]]
+
+#guard einsumRenderAgrees (bcPadSigs 2) (bcPad 2) (.labelExtentMismatch 0 0 0 0 1 2 (some 3))
+#guard einsumRenderAgreesAccepted (bcPadSigs 3) (bcPad 3)
+
+-- `outputPos` need not ascend: `Y[k, q] := a[q]` has `outputPos = #[1, 0]` over iteration `[q = 2, k = 3]`,
+-- so the uncovered position (1, `k`) comes FIRST in output order. `reshape` and `target` follow
+-- `outputPos`, not position order: `(1, 2)` and `(3, 2)`, not `(2, 1)`.
+private def bcPermSigs : Array TensorSignature := #[f64Sig #[2], f64Sig #[3, 2]]
+private def bcPerm : AssignPlan :=
+  bcAssign 1 #[3, 2] #[bcTerm #[2, 3] #[1, 0] #[] #[bcRead 0 #[1, 0] #[2]]]
+
+#guard (match bcText bcPermSigs #[0] bcPerm with
+  | some s => hasText s ("n0_term0 = jnp.broadcast_to(jnp.einsum(\"a->a\", slots[0], optimize=False)" ++
+      ".reshape((1, 2)), (3, 2))")
+  | none => false)
+#guard einsumRenderAgreesAccepted bcPermSigs bcPerm
+
+-- every output position uncovered, through a rank-0 operand (`Y[k] := c`): an empty contraction
+-- subscript, reshaped to `(1,)`.
+private def bcScalarOperandSigs : Array TensorSignature := #[f64Sig #[], f64Sig #[3]]
+private def bcScalarOperand : AssignPlan :=
+  bcAssign 1 #[3] #[bcTerm #[3] #[0] #[] #[bcReadRows 0 #[] #[]]]
+
+#guard (match bcText bcScalarOperandSigs #[0] bcScalarOperand with
+  | some s => hasText s ("n0_term0 = jnp.broadcast_to(jnp.einsum(\"->\", slots[0], optimize=False)" ++
+      ".reshape((1,)), (3,))")
+  | none => false)
+#guard einsumRenderAgreesAccepted bcScalarOperandSigs bcScalarOperand
+
 end JaxBridge

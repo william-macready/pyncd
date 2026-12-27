@@ -54,6 +54,9 @@ inductive JaxCodegenError
   | emptyAssign           (nodeIndex : Nat)
   | nonzeroAffineBias     (nodeIndex termIndex factorIndex rowIndex : Nat) (biasVal : Int)
   | nonProjectionRow      (nodeIndex termIndex factorIndex rowIndex : Nat) (row : Array Int)
+  -- A REDUCTION position that no factor reads (`Y[i] := V[i + j - j]`, `j` summed): `jnp.einsum`
+  -- cannot express a repeated sum over a label on no operand. An uncovered OUTPUT position is not
+  -- this error — the emitter broadcasts it (`einsumTermCoverage`, `Executable.lean`).
   | uncoveredPosition     (nodeIndex termIndex position : Nat)
   | rankTooLarge          (nodeIndex termIndex rank : Nat)
   -- Whole-branch review — the term's SOURCE extents disagree with the iteration extents of the
@@ -248,16 +251,16 @@ def pyTensorEntry (t : DenseTensor) : String :=
 -- alphabet can label and recomputes every operand row with the same recognizer, so the validator
 -- and this lowering cannot drift apart.
 
-/-- One factor's derived `einsum` input subscript (one label per source dimension) and the set of
-    iteration-basis positions it covers. Fails loud on any nonzero bias or non-projection row.
+/-- One factor's derived `einsum` input subscript (one label per source dimension). Fails loud on any
+    nonzero bias or non-projection row. Which iteration positions the labels cover is decided once,
+    by `einsumTermCoverage`, not here.
 
     PRIVATE (Task 4.5): an assignment-semantic helper reachable only behind the contextual
     `lowerAssign` gate, so no caller can lower a factor's meaning without first establishing the
     signature context that decides whether the surrounding assignment is supported at all. -/
 private def lowerFactor (nodeIndex termIndex factorIndex : Nat) (f : ReadPlan) :
-    Except JaxCodegenError (Array Char × Array Nat) := do
+    Except JaxCodegenError (Array Char) := do
   let mut labels : Array Char := #[]
-  let mut covered : Array Nat := #[]
   let mut rowIndex : Nat := 0
   for (row, biasVal) in f.map.coeffs.zip f.map.bias do
     unless biasVal == 0 do
@@ -266,18 +269,30 @@ private def lowerFactor (nodeIndex termIndex factorIndex : Nat) (f : ReadPlan) :
     | none => throw (.nonProjectionRow nodeIndex termIndex factorIndex rowIndex row)
     | some p =>
         match einsumLabels[p]? with
-        | some c =>
-            labels := labels.push c
-            covered := covered.push p
+        | some c => labels := labels.push c
         | none => throw (.labelTableExhausted nodeIndex termIndex p)
     rowIndex := rowIndex + 1
-  return (labels, covered)
+  return labels
 
-/-- One term's derived `einsum` lowering. -/
+/-- How a term whose output positions are not all on an operand reaches its output shape: the
+    contraction's result carries only the covered output labels, `reshape` puts a `1` at each uncovered
+    output position (in `outputPos` order), and the result is broadcast to `target`, the term's whole
+    output projection (`TermPlan.outputProjection`). The reshape is not optional: numpy broadcasting
+    aligns TRAILING axes, so without it an uncovered position anywhere but the front silently lands on
+    the wrong axis. -/
+structure OutputBroadcast where
+  reshape : Array Nat
+  target  : Array Nat
+  deriving Repr
+
+/-- One term's derived `einsum` lowering. `outputSubscript` names only the output positions an operand
+    covers; `broadcast` is `some` exactly when `einsumTermCoverage` is `.broadcast`, and absent for every
+    complete term (whose rendering is the bare `jnp.einsum`). -/
 structure TermLowering where
   factorSubscripts : Array String
   factorSlots      : Array TensorSlot
   outputSubscript  : String
+  broadcast        : Option OutputBroadcast := none
   deriving Repr
 
 /-- One term's derived `einsum` lowering. PRIVATE for the same reason as `lowerFactor`. -/
@@ -288,25 +303,30 @@ private def lowerTerm (nodeIndex termIndex : Nat) (t : TermPlan) :
     throw (.rankTooLarge nodeIndex termIndex t.iterationShape.size)
   let mut factorSubs : Array String := #[]
   let mut factorSlots : Array TensorSlot := #[]
-  let mut coveredAll : Array Bool := Array.replicate t.iterationShape.size false
   for h : fi in [0 : t.factors.size] do
     match t.factors[fi] with
     | .iverson _ => throw (.iversonFactor nodeIndex termIndex fi)
     | .read f =>
-      let (labels, covered) ← lowerFactor nodeIndex termIndex fi f
+      let labels ← lowerFactor nodeIndex termIndex fi f
       factorSubs := factorSubs.push (String.ofList labels.toList)
       factorSlots := factorSlots.push f.sourceSlot
-      for p in covered do
-        coveredAll := coveredAll.set! p true
-  for h : p in [0 : coveredAll.size] do
-    unless coveredAll[p] do throw (.uncoveredPosition nodeIndex termIndex p)
+  let uncoveredOutput ← match einsumTermCoverage t with
+    | .uncoveredReduction p => throw (.uncoveredPosition nodeIndex termIndex p)
+    | .complete => pure #[]
+    | .broadcast ps => pure ps
   let mut outLabels : Array Char := #[]
   for p in t.outputPos do
-    match einsumLabels[p]? with
-    | some c => outLabels := outLabels.push c
-    | none => throw (.labelTableExhausted nodeIndex termIndex p)
+    unless uncoveredOutput.contains p do
+      match einsumLabels[p]? with
+      | some c => outLabels := outLabels.push c
+      | none => throw (.labelTableExhausted nodeIndex termIndex p)
+  let broadcast : Option OutputBroadcast :=
+    if uncoveredOutput.isEmpty then none
+    else some { reshape := t.outputPos.filterMap (fun p =>
+                  if uncoveredOutput.contains p then some 1 else t.iterationShape[p]?)
+              , target := t.outputProjection }
   return { factorSubscripts := factorSubs, factorSlots
-         , outputSubscript := String.ofList outLabels.toList }
+         , outputSubscript := String.ofList outLabels.toList, broadcast }
 
 /-! ## 4. `einsumOnly`: assignment-node emission, in checked graph order -/
 
@@ -334,8 +354,9 @@ structure NodeLowering where
     this function is itself a public entry (and `generateForward`/the plan renderers reach Python
     through it), so returning the program at all would hand a caller a semantically unsupported
     einsum. It runs AFTER `lowerTerm` so every pre-existing located rejection — `.emptyTerm`,
-    `.rankTooLarge`, `.uncoveredPosition`, `.nonzeroAffineBias`, `.nonProjectionRow`,
-    `.iversonFactor` — keeps strict priority over it, and so that `einsumTermLabelExtents`'
+    `.rankTooLarge`, `.uncoveredPosition` (an uncovered REDUCTION position), `.nonzeroAffineBias`,
+    `.nonProjectionRow`, `.iversonFactor` — keeps strict priority over it, and so that
+    `einsumTermLabelExtents`'
     `noOperand` verdict is unreachable here: it names exactly the factor shapes `lowerTerm` has
     already rejected with a locator of its own (plus a coefficient/source rank disagreement, which
     the support gate's `checkAssign` re-run rules out via `affineRankMismatch`). The affine-reference
@@ -385,7 +406,12 @@ private def renderTermLine (indent : String) (tl : TermLowering) (varName : Stri
   let subs := String.intercalate "," tl.factorSubscripts.toList
   let sig := pyStrLit (subs ++ "->" ++ tl.outputSubscript)
   let args := String.intercalate ", " (tl.factorSlots.toList.map (fun s => s!"slots[{s}]"))
-  s!"{indent}{varName} = jnp.einsum({sig}, {args}, optimize=False)"
+  let contraction := s!"jnp.einsum({sig}, {args}, optimize=False)"
+  match tl.broadcast with
+  | none => s!"{indent}{varName} = {contraction}"
+  | some b =>
+      s!"{indent}{varName} = jnp.broadcast_to({contraction}.reshape({pyShapeTuple b.reshape}), \
+{pyShapeTuple b.target})"
 
 /-- PRIVATE (Task 4.5): emits the destination write from publicly constructible IR; same gate. -/
 private def renderNodeLines (indent : String) (n : NodeLowering) : Array String :=
