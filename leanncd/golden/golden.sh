@@ -5,7 +5,7 @@
 #   golden.sh check   [--no-drivers]   compare the current tree with golden/baseline/; exit 1 on any difference
 #
 # Captures (1) golden/GoldenCapture.lean, the plan/error/value text for the fixed corpus, and (2) the
-# sha256 of each file the eight JAX drivers emit (via check-lean-drivers.sh; skipped by --no-drivers,
+# sha256 of each file the nine JAX drivers emit (via check-lean-drivers.sh; skipped by --no-drivers,
 # which then compares only the Lean capture). `capture` is for a DELIBERATE behaviour change (a marked
 # program item) and goes in the same commit as the change; never to make a refactor's diff disappear.
 # It rebuilds the modules the capture imports first: a stale .olean would otherwise report a false
