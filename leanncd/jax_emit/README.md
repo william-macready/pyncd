@@ -192,8 +192,8 @@ needs the upstream `Jax` module fetched by `run.sh` and does not elaborate stand
 
 `affineReference` also runs binary32 plans, under its own label `orderedReference32`. The scope is
 the same as binary64's: assign-only and context-free, with the rejection table below unchanged.
-`einsumOnly` stays binary64-only and refuses every `.float32` plan: the codegen doors with
-`unsupportedStorageKind .float32`, the validator door (`validateEinsum`) with `invalidCandidate`: a spike (`papers/f32_jax_spike_results.md`) found `jnp.einsum`
+`einsumOnly` stays binary64-only and refuses every `.float32` plan at every door with
+`unsupportedStorageKind .float32` (`einsumStorageAdmitted`): a spike (`papers/f32_jax_spike_results.md`) found `jnp.einsum`
 diverging from the Lean binary32 left fold by up to 122 ULP on a 64x64 contraction, identically
 eager and under `jit`, while the affine tables matched exactly.
 
@@ -246,7 +246,9 @@ The checked Dense backend admits more than any individual JAX entry point. Unsup
 are rejected with a located, typed error before that entry emits Python or constructs evidence.
 Rendering support is not an `ExecutionEvidence` claim: candidates and einsum retain their strict
 real-only defaults, while `affineReference` explicitly opts into max-plus and Boolean-reachability
-rendering (the `.booleanReach` profile, a superset of `.maxPlus`).
+rendering (the `.booleanReach` profile, a superset of `.maxPlus`). Only the affine-table kernel
+carries evidence. `einsumOnly` output carries none: it is rendered straight from the checked plan
+and checked by the emitter's own pins and by the real-JAX-versus-Dense runs of `run-evalplan.sh`.
 
 | Assignment feature | Dense checked plan | JAX render | JAX candidate evidence |
 |---|---|---|---|
@@ -261,7 +263,7 @@ rendering (the `.booleanReach` profile, a superset of `.maxPlus`).
 | Iverson factor in a Boolean-algebra node | required | `affineReference`: required (static `include` table, `iversonIncludeTable`); `einsumOnly`: forbidden (its Boolean destination is refused first) | forbidden |
 | Iverson factor in a real, max-plus or min-plus node | required | `affineReference`: required (static `include` table, guard-false contributions evaluated and annihilated); `einsumOnly` and the candidate conversions: forbidden (`iversonFactor`, original all-factor index) | forbidden |
 | contextful assignment (`AssignPlan.contextShape` non-empty) | required | forbidden (`unsupportedContext`) | forbidden |
-| zero-padded read shorter than its iteration basis | required | `einsumOnly` forbidden (`labelExtentMismatch`); `affineReference` required | einsum forbidden, affine required |
+| zero-padded read shorter than its iteration basis | required | `einsumOnly` forbidden (`labelExtentMismatch`); `affineReference` required | affine required (einsum has no candidate) |
 
 Every row holds unchanged under a `.float32` plan for `affineReference` (same located errors; the
 max-plus and min-plus rows use `admittedAlgebraF32Max` / `admittedAlgebraF32Min`, the table's `f64` naming the binary64 case), and
@@ -290,10 +292,8 @@ Three further restrictions are `einsumOnly`-ONLY, and are structural rather than
 algebra: a term must have at least one factor (`emptyTerm`), its iteration rank must fit the 26-letter
 subscript alphabet (`rankTooLarge`), and no REDUCTION position may be read by no factor
 (`uncoveredPosition`). `affineReference` renders all three shapes, which is why the curated
-affine corpus can and does contain empty-factor/empty-term cases. `Executable.lean`'s `validateEinsum`
-mirrors exactly these preconditions (`einsumTermRenderable`; `einsumLabelLimit` is the size of the
-one alphabet `einsumLabels`, both in `Tables.lean`), so an einsum candidate is certified only if `lowerAssign` really
-renders it — before the Task 4.5 re-review it could be certified and then rejected at emission.
+affine corpus can and does contain empty-factor/empty-term cases. `einsumLabelLimit` is the size of
+the one alphabet `einsumLabels` (both in `Tables.lean`).
 
 An OUTPUT position that no factor reads is not refused: `S[q, k] := Q[q, d] · K[k, d] + b[k]` has a
 `b[k]` term with no `q`, and Dense and `affineReference` both broadcast it across `q`. `jnp.einsum`
@@ -304,8 +304,8 @@ broadcasting aligns trailing axes, so a bare `broadcast_to` is wrong whenever th
 the leading one (and returns the transpose when the extents happen to be equal). Terms whose positions
 are all covered emit exactly the plain `jnp.einsum` they always did. An uncovered REDUCTION position
 (`Y[i] := V[i + j - j]` with `j` summed) is still refused: rendering it would need a `* n` or a ones
-operand whose fold order differs from Dense's repeated sum. Both lowerings and `validateEinsum` call
-the one verdict `einsumTermCoverage` (`Executable.lean`: `complete`, `broadcast`, `uncoveredReduction`).
+operand whose fold order differs from Dense's repeated sum. The emitter decides this by the one
+verdict `einsumTermCoverage` (`Executable.lean`: `complete`, `broadcast`, `uncoveredReduction`).
 `run-evalplan.sh` executes two broadcast modules on JAX against Dense (scores plus bias, and a trailing
 uncovered axis at equal extents).
 
@@ -314,15 +314,12 @@ zero-padded read whose source extent is smaller than its own iteration extent (s
 `sourceShape = #[2]` against `iterationShape = #[3]`) is a checked, Dense-executable assignment whose
 einsum string, `a->a`, is perfectly well-formed — but `jnp.einsum` takes label `a`'s extent from the
 operand, so the rendered kernel returns two elements where Dense returns three (the third the zero
-pad). It is a DIFFERENT function. The Task 4.5 re-review closed this at the evidence boundary only
-(`validateEinsum` refused to certify it while `lowerAssign` still rendered it — the one deliberate
-validator/emitter disagreement); the whole-branch review ruled that insufficient, because
-`lowerAssign` is itself a public entry and `generateForward`/the plan renderers reach emitted Python
-through it. Both sides now reject, through the SAME recomputation: `Executable.lean`'s public,
-located `einsumTermLabelExtents` decides, `validateEinsum` consumes its `Bool` view, and this
-emitter maps its `.mismatch` verdict to the located `labelExtentMismatch` (node, term, factor, source
-dimension, iteration position, and both extents). `affineReference` renders and validates it either
-way — its tables carry the zero-pad mask explicitly — so the restriction stays einsum-scoped.
+pad). It is a DIFFERENT function, and `lowerAssign` is a public entry that `generateForward`/the plan
+renderers reach emitted Python through, so the emitter refuses it: `Executable.lean`'s public,
+located `einsumTermLabelExtents` decides, and the emitter maps its `.mismatch` verdict to the located
+`labelExtentMismatch` (node, term, factor, source dimension, iteration position, and both extents).
+`affineReference` renders and validates it either way — its tables carry the zero-pad mask
+explicitly — so the restriction stays einsum-scoped.
 
 The gate is `LeanNCD.Eval.Plan.checkJaxAssignSupport`, applied in declared order (destination dtype,
 algebra, context shape, then factors in original term/factor order: source dtype before unary) — the
@@ -339,8 +336,8 @@ rejection — `checkAssign` rejects it first as `contextProjectionMismatch`, so 
 for it exists to reach the gate. Signature-context
 ownership follows the completed spike's selection (GO B,
 `papers/jax_signature_evidence_ownership_spike_results.md`): a STANDALONE entry — `lowerAssign`,
-`renderAffineAssign`, `buildAssignFixture`, both candidate conversions, both candidate validators,
-`validateAndConstructKernel` — takes one explicit complete `Array TensorSignature` and treats it as
+`renderAffineAssign`, `buildAssignFixture`, the affine-table candidate conversion, the affine-table
+validator, `validateAndConstructKernel` — takes one explicit complete `Array TensorSignature` and treats it as
 its semantic authority, re-running `checkAssign` under it (a structurally incompatible table is
 rejected as `invalidSignatureContext`). A PLAN-level entry — `lowerPlan`, `generateForward`, both
 plan renderers, `generateNamed`, `lowerCheckPlanToCandidate` — takes no such parameter and derives
@@ -511,7 +508,7 @@ unspecified for duplicates). A Boolean scratch tensor inside a scan is never ref
 (`admittedAlgebrasFor` / `admittedAlgebrasForF32` yield only `admittedAlgebraBool`), so a Boolean destination
 under any other algebra is rejected by the checker before the JAX gate runs. An Iverson (predicate) factor inside a scan block assignment of a real, max-plus or Boolean node passes the gate and the emitter
 lowers it to a static `include` table (the Iverson lift; `ScanIversonRefusalTest` pins both blocks and the cross-algebra state-read
-refusals, see "Iverson factors in real and max-plus scans" below). `einsumOnly`, both candidate
+refusals, see "Iverson factors in real and max-plus scans" below). `einsumOnly`, the candidate
 conversions and the evidence path still refuse a scan with `unsupportedStep`.
 
 Fixtures (in `run-evalplan-nonlin.sh`'s differential): `transformer_scan` / `transformer_scan32`, a two-layer
@@ -713,7 +710,7 @@ submodules and does not require `Foo.lean`. A missing `Foo` for `Foo.*` is repor
 
 ### Iverson factors in real and max-plus scans (the Iverson lift)
 
-`lowerAffineTerm` and the runtime's `_check_factors` no longer refuse an Iverson factor outside a Boolean node: the record is the same static 0/1 `include` table (one entry per iteration coordinate, stacked step-major in a scan step block) and the runtime folds `where(include, factor_id, reduce_id)` (real `1`/`0`, max-plus `0`/`-inf`, min-plus `0`/`+inf`). A guard-false contribution is EVALUATED and annihilated (`0 * stored`, `-inf + stored`), not skipped, so the Lean causality checker (`termCausalityGuards`) certifies a state read under an Iverson guard only for BARE reads whose captured state starts at finite `zero` or the reading algebra's own `0_K`; a real reader of a max-plus history, or a max-plus reader of a min-plus history, is refused (`stateReadNotCausal` at `prepareEvalPlan`; the min-plus history has no legal source spelling, the DSL's `sortCastUnsupported` refuses first; `causalityFailure` for a raw plan; see `ScanIversonRefusalTest`). The einsum candidate path (`einsumOnly`, `requireNoIverson`) still refuses Iverson. Min-plus is admitted on the affine-reference path as of the min-plus slice (see "Min-plus on JAX" below); a min-plus reader of a min-plus or of a real-written history under an Iverson guard is accepted and renders, a REAL reader of a min-plus history is refused (`stateReadNotCausal`), and a min-plus reader of a max-plus history is a `sourceInvariant` refusal. Fixtures (nonlin differential, `evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE` for a ~80 s run per precision (observed 78.7 s float64 with 24 fixtures; 78.5 s float64, 78.0 s float32 with the earlier 21, run in parallel) over only the twenty-four Iverson-lift fixtures `kv_hist`, `lin_hist`, `dp_segment`, `kv_nat`, `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`, `kv_nat_empty`, `kv_nat_win`, `kv_nat_zero`, `kv_mh`, `kv_mh_inl`, `kv_mh_dep`, `kv_nrm`, `kv_l2`, `kv_nrm_win`, `kv_l2_win`, `kv_nrm_inl`, `kv_l2_inl`, `dp_realhist`, `dp_empty`, `dp_min_segment`, `dp_min_realhist`, `dp_min_empty` (the first three were its original scope; it also runs `kv_nat_pins`, `kv_mh_pins`, `kv_norm_pins`, `dp_grad_pins`, `kv_nat_zero_pins`, `dp_realhist_pins`, `dp_empty_pins`, `dp_min_segment_pins`, `dp_min_realhist_pins` and `dp_min_empty_pins`); it needs the symlinks `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py` to the generated nonlin modules): `kv_hist` (natural history `Kh[k, t+1] := Kn[t, k]`, masked softmax over `s <= t`; no production change), `lin_hist` (real `Y[v, t+1] := Kh[k,s] . Qr[t,k] . [s <= t and s > t - 3] . Vh[v,s]`; the window cuts nonzero history, so the runtime's guard is value-visible), `dp_segment` (max-plus prefix DP, window 3 via `s <= t and s > t - 3`, `iter t = 7` runs 6 steps, one absorbing `-inf` row; its `-inf` cells are accepted by `require_close` for this fixture only). Value pins against independent numpy models; `jax.grad` through the emitted scan is finite for the max-plus DP (no NaN from `where` + `-inf`) and equals a pure-JAX model and central differences for the real fixtures. Record: [`papers/jax_iverson_lift_record.md`](../../papers/jax_iverson_lift_record.md) (written at landing). The later fixtures `kv_nat` / `kv_nat_win` (natural softmax KV cache with values; the `[s <= t]` factor on the value read exists only for the causality certificate; since the `propagateStepMasks` phase `kv_nat` omits it and the pass appends the producer's mask, while `kv_nat_win` keeps it written; see the record's 2026-11-30 (2) addendum) are described in the record's addendum "Addendum 2026-11-29: kv_nat natural KV cache fixtures"; `kv_mh` (guard omitted, supplied by `propagateStepMasks`) / `kv_mh_dep` (two heads, masked shape `[2, 6]`, the first fixtures that read the step-mask row at rank 2; pinned by `kv_mh_pins`, with the layout-transposing mutant P9 in the mutation manifest) in "Addendum 2026-11-30: multi-head step-mask fixtures".
+`lowerAffineTerm` and the runtime's `_check_factors` no longer refuse an Iverson factor outside a Boolean node: the record is the same static 0/1 `include` table (one entry per iteration coordinate, stacked step-major in a scan step block) and the runtime folds `where(include, factor_id, reduce_id)` (real `1`/`0`, max-plus `0`/`-inf`, min-plus `0`/`+inf`). A guard-false contribution is EVALUATED and annihilated (`0 * stored`, `-inf + stored`), not skipped, so the Lean causality checker (`termCausalityGuards`) certifies a state read under an Iverson guard only for BARE reads whose captured state starts at finite `zero` or the reading algebra's own `0_K`; a real reader of a max-plus history, or a max-plus reader of a min-plus history, is refused (`stateReadNotCausal` at `prepareEvalPlan`; the min-plus history has no legal source spelling, the DSL's `sortCastUnsupported` refuses first; `causalityFailure` for a raw plan; see `ScanIversonRefusalTest`). `einsumOnly` and the affine-table candidate conversion (`requireNoIverson`) still refuse Iverson. Min-plus is admitted on the affine-reference path as of the min-plus slice (see "Min-plus on JAX" below); a min-plus reader of a min-plus or of a real-written history under an Iverson guard is accepted and renders, a REAL reader of a min-plus history is refused (`stateReadNotCausal`), and a min-plus reader of a max-plus history is a `sourceInvariant` refusal. Fixtures (nonlin differential, `evalplan_nonlin_ivlift_fast.py float64|float32 GENERATED_MODULE` for a ~80 s run per precision (observed 78.7 s float64 with 24 fixtures; 78.5 s float64, 78.0 s float32 with the earlier 21, run in parallel) over only the twenty-four Iverson-lift fixtures `kv_hist`, `lin_hist`, `dp_segment`, `kv_nat`, `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`, `kv_nat_empty`, `kv_nat_win`, `kv_nat_zero`, `kv_mh`, `kv_mh_inl`, `kv_mh_dep`, `kv_nrm`, `kv_l2`, `kv_nrm_win`, `kv_l2_win`, `kv_nrm_inl`, `kv_l2_inl`, `dp_realhist`, `dp_empty`, `dp_min_segment`, `dp_min_realhist`, `dp_min_empty` (the first three were its original scope; it also runs `kv_nat_pins`, `kv_mh_pins`, `kv_norm_pins`, `dp_grad_pins`, `kv_nat_zero_pins`, `dp_realhist_pins`, `dp_empty_pins`, `dp_min_segment_pins`, `dp_min_realhist_pins` and `dp_min_empty_pins`); it needs the symlinks `.cache/generated_evalplan_nonlin_ivlift_fast{64,32}.py` to the generated nonlin modules): `kv_hist` (natural history `Kh[k, t+1] := Kn[t, k]`, masked softmax over `s <= t`; no production change), `lin_hist` (real `Y[v, t+1] := Kh[k,s] . Qr[t,k] . [s <= t and s > t - 3] . Vh[v,s]`; the window cuts nonzero history, so the runtime's guard is value-visible), `dp_segment` (max-plus prefix DP, window 3 via `s <= t and s > t - 3`, `iter t = 7` runs 6 steps, one absorbing `-inf` row; its `-inf` cells are accepted by `require_close` for this fixture only). Value pins against independent numpy models; `jax.grad` through the emitted scan is finite for the max-plus DP (no NaN from `where` + `-inf`) and equals a pure-JAX model and central differences for the real fixtures. Record: [`papers/jax_iverson_lift_record.md`](../../papers/jax_iverson_lift_record.md) (written at landing). The later fixtures `kv_nat` / `kv_nat_win` (natural softmax KV cache with values; the `[s <= t]` factor on the value read exists only for the causality certificate; since the `propagateStepMasks` phase `kv_nat` omits it and the pass appends the producer's mask, while `kv_nat_win` keeps it written; see the record's 2026-11-30 (2) addendum) are described in the record's addendum "Addendum 2026-11-29: kv_nat natural KV cache fixtures"; `kv_mh` (guard omitted, supplied by `propagateStepMasks`) / `kv_mh_dep` (two heads, masked shape `[2, 6]`, the first fixtures that read the step-mask row at rank 2; pinned by `kv_mh_pins`, with the layout-transposing mutant P9 in the mutation manifest) in "Addendum 2026-11-30: multi-head step-mask fixtures".
 
 ### Boolean reachability on JAX
 

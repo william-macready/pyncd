@@ -4,11 +4,12 @@ import Eval.Plan.ScanTest
 /-!
 # Thread 5 (Tasks 1-5) — `ExecutionEvidence` / kernel-candidate / executable tests
 
-Tests for `LeanNCD.Eval.Plan.Executable`'s full pipeline: `ExecutionEvidence`'s two constructors,
+Tests for `LeanNCD.Eval.Plan.Executable`'s full pipeline: `ExecutionEvidence`'s constructors,
 the candidate types (`AffineTableReadCandidate`, `OrderedAffineTableKernelCandidate`,
-`EinsumExperimentKernelCandidate`, `JaxKernelCandidate`), `candidateEvidenceLabel`, private
+`JaxKernelCandidate`), `candidateEvidenceLabel`, private
 constructor discipline (`JaxKernel`/`JaxExecutable`, Task 2/3), evidence aggregation, and the real
-Task 5 validators (`validateAffineTable`/`validateEinsum`). No `sorry` anywhere in this file — every
+Task 5 validator (`validateAffineTable`), plus the einsum term verdicts the emitter calls
+(`einsumTermCoverage`, `einsumTermLabelExtents`). No `sorry` anywhere in this file — every
 fixture below is built through real `checkAssign`/`checkPlan`/`checkBindings` entry points, per
 Task 5's guidance against literal `sorry` in test bodies (the earlier Task-1-era sketches that did
 use `sorry` were removed once Task 5 supplied real fixtures over the same types).
@@ -140,7 +141,7 @@ def testValidateExecutable (plan : PreparedPlan) : Bool :=
 -- `checkAssign`/`checkPlan`/`checkBindings` entry points — no `sorry` placeholders anywhere below,
 -- per Task 5's guidance against literal `sorry` in test bodies. This file only imports
 -- `LeanNCD.Eval.Plan.Executable` (a default-build production module), so it deliberately does NOT
--- exercise `EvalPlanCodegen.lean`'s new `loweringToAffineTableCandidate`/`loweringToEinsumCandidate`/
+-- exercise `EvalPlanCodegen.lean`'s new `loweringToAffineTableCandidate`/
 -- `lowerCheckPlanToCandidate` (those live in the non-default `JaxEmit` library and are tested
 -- there instead, inline in `EvalPlanCodegen.lean` itself) — candidates here are hand-built to the
 -- same shape those lowering functions would themselves produce for this fixture.
@@ -195,26 +196,11 @@ def testMalformedAffineCandidateRejected : Bool :=
 
 #guard testMalformedAffineCandidateRejected
 
--- Well-formed einsum candidate for the same fixture: the identity read is a pure projection
--- (coefficient row `#[1]`, zero bias) onto iteration position 0, so factor 0's operand row is
--- `#[sourceSlot, coveredPosition] = #[0, 0]`, and the single output position is `#[0]`.
-def testValidEinsumCandidate : Bool :=
-  match checkAssign idSigs idAssign with
-  | .error _ => false
-  | .ok checked =>
-      let kernel : EinsumExperimentKernelCandidate :=
-        { semanticAssignment := checked, destination := 1
-        , operands := #[#[0, 0]], outputAxes := #[0] }
-      match validateAndConstructKernel idSigs (.einsum kernel) with
-      | .ok _ => true
-      | .error _ => false
-
-#guard testValidEinsumCandidate
-
 -- === Task 5.1: candidate validators exclude Iverson factors ===
 --
--- An Iverson predicate factor is not a read: `validateAffineTable`/`validateEinsum` must reject any
--- candidate whose term carries one. These plans are hand-built (source Iverson stays rejected) but
+-- An Iverson predicate factor is not a read: `validateAffineTable` must reject any
+-- candidate whose term carries one (the einsum emitter's `.iversonFactor` refusal is pinned in
+-- `jax_emit/EvalPlanCodegenTest.lean`). These plans are hand-built (source Iverson stays rejected) but
 -- pass `checkAssign` (their predicate leaf has width 1 == `iterationShape.size`). The validator code
 -- itself is unchanged in shape from a diff's view for a read-only term — these assertions are the
 -- only regression guard that the `.read`-only restriction bites.
@@ -243,21 +229,6 @@ def testIversonAffineCandidateRejected : Bool :=
       | .error _ => true    -- correctly rejected
 
 #guard testIversonAffineCandidateRejected
-
--- `validateEinsum` rejects: the operand-row count matches the factor count, but the second factor is
--- an Iverson predicate with no einsum operand.
-def testIversonEinsumCandidateRejected : Bool :=
-  match checkAssign idSigs idAssignIverson with
-  | .error _ => false
-  | .ok checked =>
-      let kernel : EinsumExperimentKernelCandidate :=
-        { semanticAssignment := checked, destination := 1
-        , operands := #[#[0, 0], #[0]], outputAxes := #[0] }
-      match validateAndConstructKernel idSigs (.einsum kernel) with
-      | .ok _ => false      -- must NOT validate
-      | .error _ => true    -- correctly rejected
-
-#guard testIversonEinsumCandidateRejected
 
 -- Plan-level: a real `PreparedPlan` (via `checkPlan` + `checkBindings`, no `sorry`), wrapping the
 -- single validated affine kernel above into a `JaxExecutableCandidate`; the plan-level validator
@@ -361,14 +332,13 @@ def testMalformedPlanCandidateRejected : Bool :=
 
 #guard testMalformedPlanCandidateRejected
 
--- === Fix wave: mixed-kernel plan-level evidence (review finding 4) ===
+-- === Plan-level evidence of a two-kernel plan ===
 --
--- A real two-step plan (`Y[i] := X[i]`, then `Z[i] := Y[i]`) whose step 0 gets a validated
--- AFFINE kernel and step 1 gets a validated EINSUM kernel instead — deliberately, to exercise
--- `aggregateEvidenceList` at the PLAN level with a genuine mix. `testAggregateMixed` (Task 3, above)
--- only exercises the aggregation function directly on a bare `Array ExecutionEvidence`; no existing
--- test built an actual `JaxExecutableCandidate` from two real, differently-evidenced kernels and
--- inspected the resulting `.evidence`.
+-- A real two-step plan (`Y[i] := X[i]`, then `Z[i] := Y[i]`), each step with its own validated
+-- affine-table kernel, exercising `aggregateEvidenceList` at the PLAN level on real kernels.
+-- The affine table is the only kernel kind, so no real plan mixes evidence labels: the mixed
+-- aggregation (`optimizationExperiment`) is pinned by `testAggregateMixed` above on a hand-built
+-- `Array ExecutionEvidence`.
 
 def mixedSigs : Array TensorSignature :=
   #[ { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .f64 } ]
@@ -389,6 +359,10 @@ def mixedAssign1 : AssignPlan :=
 def mixedRaw : RawEvalPlan :=
   { tensorSigs := mixedSigs, inputSlots := #[0]
   , steps := #[.local (.assign idAssign), .local (.assign mixedAssign1)] }
+
+/-- Step 1's table: the identity read of slot 1 (`Z[i] := Y[i]`). -/
+def mixedTable1 : AffineTableReadCandidate :=
+  { source := 1, safeIndex := #[0, 1, 2], validMask := #[true, true, true] }
 
 def testMixedKernelPlanEvidence : Bool :=
   match checkPlan mixedRaw with
@@ -411,77 +385,24 @@ def testMixedKernelPlanEvidence : Bool :=
           { source := 0, safeIndex := #[0, 1, 2], validMask := #[true, true, true] }
         let affineKernel : OrderedAffineTableKernelCandidate :=
           { semanticAssignment := checkedAssign0, tables := #[#[affineTable]] }
-        -- Step 1: einsum kernel (`optimizationExperiment`) for `Z[i] := Y[i]` — the identity read
-        -- is a pure projection (coefficient row `#[1]`, zero bias) onto position 0, so the operand
-        -- row is `#[sourceSlot, coveredPosition] = #[1, 0]`.
-        let einsumKernel : EinsumExperimentKernelCandidate :=
-          { semanticAssignment := checkedAssign1, destination := 2
-          , operands := #[#[1, 0]], outputAxes := #[0] }
+        -- Step 1: affine-table kernel for `Z[i] := Y[i]`.
+        let affineKernel1 : OrderedAffineTableKernelCandidate :=
+          { semanticAssignment := checkedAssign1, tables := #[#[mixedTable1]] }
         match validateAndConstructKernel mixedSigs (.affineTable affineKernel),
-              validateAndConstructKernel mixedSigs (.einsum einsumKernel) with
-        | .ok someAffine, .ok someEinsum =>
-          let steps := #[someAffine, someEinsum]
+              validateAndConstructKernel mixedSigs (.affineTable affineKernel1) with
+        | .ok some0, .ok some1 =>
+          let steps := #[some0, some1]
           let candidate : JaxExecutableCandidate :=
             { source := prepared, steps
             , evidence := aggregateEvidenceList prepared.plan.storageKind (steps.map (·.evidence))
             , aggregated := rfl }
           match validateAndConstructExecutable candidate with
-          | .ok _ => candidate.evidence == .optimizationExperiment
+          | .ok _ => candidate.evidence == .orderedReference64
           | .error _ => false
         | _, _ => false
     | _, _ => false
 
 #guard testMixedKernelPlanEvidence
-
--- === Task 4.5 fixture 10: exact einsum operand/output axis recomputation ===
---
--- A two-dimensional single-term identity candidate, cloned from `NonlinDenseTest.idNode22`
--- (`Y[i, j] := X[i, j]` over `#[2,2]`, coefficient rows `#[1,0]`/`#[0,1]`, `outputPos := #[0,1]`).
--- Rank 2 is what makes the mutations below observable at all: at rank 1 there is no distinct
--- permutation of `#[0]`, so the previous bounds-and-length checks and exact recomputation cannot be
--- told apart. All four candidates here are SAME-RANK and IN-RANGE — only exact recomputation from
--- the checked factor maps (`expectedEinsumOperandRow`) and exact `outputAxes == term.outputPos`
--- equality separate the one correct lowering from the three wrong ones.
-
-def sigs22 : Array TensorSignature :=
-  #[ { shape := #[2, 2], dtype := .f64 }, { shape := #[2, 2], dtype := .f64 } ]
-
-def read22 : ReadPlan :=
-  { sourceSlot := 0, map := { coeffs := #[#[1, 0], #[0, 1]], bias := #[0, 0] }
-  , sourceShape := #[2, 2], oobPolicy := .zeroPad }
-
-def assign22 : AssignPlan :=
-  { contextShape := #[], destinationSlot := 1, outputShape := #[2, 2]
-  , terms := #[{ iterationShape := #[2, 2], contextPos := #[], outputPos := #[0, 1]
-               , reductionPos := #[], factors := #[.read read22] }]
-  , algebra := admittedAlgebra }
-
-/-- Validate a 2-D einsum candidate with the given operand rows and output axes against the checked
-    `assign22`. -/
-def einsum22Accepted (operands : Array (Array Nat)) (outputAxes : Array Nat) : Bool :=
-  match checkAssign sigs22 assign22 with
-  | .error _ => false
-  | .ok checked =>
-      let kernel : EinsumExperimentKernelCandidate :=
-        { semanticAssignment := checked, destination := 1, operands, outputAxes }
-      match validateAndConstructKernel sigs22 (.einsum kernel) with
-      | .ok _ => true
-      | .error _ => false
-
--- Baseline: the exact operand row `#[sourceSlot, 0, 1]` and output axes `#[0, 1]` pass.
-#guard einsum22Accepted #[#[0, 0, 1]] #[0, 1]
-
--- Only the operand axes are permuted (`#[1, 0]` instead of `#[0, 1]`): a transposed read, same rank,
--- both entries in range.
-#guard !(einsum22Accepted #[#[0, 1, 0]] #[0, 1])
-
--- Only the output axes are permuted: a transposed result, same rank, both entries in range.
-#guard !(einsum22Accepted #[#[0, 0, 1]] #[1, 0])
-
--- Only the output axes are duplicated: same rank, both entries in range, but not the term's
--- `outputPos`.
-#guard !(einsum22Accepted #[#[0, 0, 1]] #[0, 0])
-
 
 /-! ## Task 4.5 — JAX support policy, contextual validation, and plan authority
 
@@ -516,13 +437,6 @@ private def affineOutcome (sigs : Array TensorSignature) (a : AssignPlan)
     (tables : Array (Array AffineTableReadCandidate)) :
     Except (Located PlanError) (Option JaxKernelValidationError) :=
   jaxOutcome sigs a (fun checked => .affineTable { semanticAssignment := checked, tables })
-
-private def einsumOutcome (sigs : Array TensorSignature) (a : AssignPlan)
-    (operands : Array (Array Nat)) (outputAxes : Array Nat) :
-    Except (Located PlanError) (Option JaxKernelValidationError) :=
-  jaxOutcome sigs a (fun checked =>
-    .einsum { semanticAssignment := checked, destination := a.destinationSlot
-            , operands, outputAxes })
 
 /-- The checked backend accepted and the JAX gate rejected with exactly `expected`. -/
 private def rejectedBy (expected : JaxKernelValidationError) :
@@ -583,8 +497,6 @@ def boolDestRaw : RawEvalPlan :=
 
 #guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
   (affineOutcome boolDestSigs boolDestAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
-  (einsumOutcome boolDestSigs boolDestAssign #[#[0, 0]] #[0])
 
 /-- Executable construction: no kernel can be validated for the Boolean-destination step at all, so
     the only way to attempt an executable is to substitute a kernel validated elsewhere — and the
@@ -620,8 +532,6 @@ def boolSourceRaw : RawEvalPlan :=
 
 #guard rejectedBy (.unsupported (.sourceDType none 0 0 .bool))
   (affineOutcome boolSourceSigs idAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.sourceDType none 0 0 .bool))
-  (einsumOutcome boolSourceSigs idAssign #[#[0, 0]] #[0])
 
 -- The Bool-valued validators and the contextual proposition agree with the constructor gate.
 def boolSourceAffineCandidate? : Option JaxKernelCandidate :=
@@ -661,12 +571,8 @@ def minAlgebraAssign : AssignPlan := { idAssign with algebra := admittedAlgebraM
 
 #guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMax))
   (affineOutcome idSigs maxAlgebraAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMax))
-  (einsumOutcome idSigs maxAlgebraAssign #[#[0, 0]] #[0])
 #guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMin))
   (affineOutcome idSigs minAlgebraAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.unsupportedAlgebra none admittedAlgebraMin))
-  (einsumOutcome idSigs minAlgebraAssign #[#[0, 0]] #[0])
 
 /-! ### Fixture 4 (validator half) — an inline unary read (`ReadPlan.unary`) is a located rejection.
 `checkAssign` and Dense both implement it (`gatherFactorWith` applies the function after the OOB
@@ -681,8 +587,6 @@ def unaryAssign : AssignPlan :=
 
 #guard rejectedBy (.unsupported (.unaryFactor none 0 0))
   (affineOutcome idSigs unaryAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.unaryFactor none 0 0))
-  (einsumOutcome idSigs unaryAssign #[#[0, 0]] #[0])
 
 -- The shared gate's opt-in: the default refuses (as above), `allowUnary := true` admits the same
 -- plan. Only the `affineReference` assignment renderer passes it.
@@ -708,8 +612,6 @@ def boolBothSigs : Array TensorSignature :=
 
 #guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
   (affineOutcome boolBothSigs boolDestAssign #[#[idTable3]])
-#guard rejectedBy (.unsupported (.destinationDType none 1 .bool))
-  (einsumOutcome boolBothSigs boolDestAssign #[#[0, 0]] #[0])
 
 /-! ### Fixture 11 — plan authority attacks (executable half)
 
@@ -784,24 +686,15 @@ def testCachedStep0KernelRejectedAtStep1 : Bool :=
 
 #guard testCachedStep0KernelRejectedAtStep1
 
-/-! ### Re-review fixture 12 — the einsum emitter's three TERM-level preconditions
+/-! ### Terms the einsum emitter's three TERM-level preconditions refuse
 
-`validateEinsum` used to check only per-factor operand rows and exact output axes, so a candidate
-whose term the einsum lowering cannot render AT ALL was still certified: the re-review reproduced a
-factor-free assignment as `validator=accepted; emitter=rejected emptyTerm 0 0`. The validator now
-also mirrors `EvalPlanCodegen.lean`'s `lowerTerm` preconditions (`einsumTermRenderable`): non-empty
-factors, rank within `einsumLabelLimit`, and no uncovered reduction position (an output one is broadcast).
-
-Each fixture below pairs the unrenderable term with an ACCEPTANCE SIBLING differing in exactly the
-one property under test, so a validator that merely rejected more would fail the sibling; and each
-rejection is `.invalidCandidate` (the structural verdict), never `.unsupported` — these assignments
-are fully supported semantics, they simply have no einsum rendering. Every one of them is still
-admitted by `checkAssign`, executed by Dense, and — crucially — still renderable and validatable on
-the AFFINE path, which is the path `lowerCheckPlanToCandidate` and the whole 3,832-case corpus
-actually use; the guards below pin that scoping. The emitter half (the located
-`.emptyTerm`/`.uncoveredPosition`/`.rankTooLarge` each fixture draws, and the two halves agreeing)
-is asserted inline in `jax_emit/EvalPlanCodegen.lean`, which this default-build module
-cannot import. -/
+`EvalPlanCodegen.lean`'s `lowerTerm` refuses a term with no factors (`.emptyTerm`), a term whose rank
+exceeds `einsumLabelLimit` (`.rankTooLarge`) and a term with an uncovered reduction position
+(`.uncoveredPosition`). Each fixture below is such a term, admitted by `checkAssign`, executed by
+Dense, and still renderable and validatable on the AFFINE path, which is the path
+`lowerCheckPlanToCandidate` and the whole 3,832-case corpus actually use; the guards below pin that
+scoping. The emitter half (the located refusals each fixture draws) is asserted in
+`jax_emit/EvalPlanCodegenTest.lean`, which this default-build module cannot import. -/
 
 /-- (a) A factor-free term. `Check.lean` requires no factor at all, so `Y := <empty product>` is a
     checked, Dense-executable assignment (the algebra's factor identity); einsum has no operand list
@@ -828,12 +721,8 @@ def scalarFactorAssign : AssignPlan :=
 #guard (match checkAssign scalarSigs factorFreeAssign with | .ok _ => true | .error _ => false)
 #guard (match checkAssign scalarSigs scalarFactorAssign with | .ok _ => true | .error _ => false)
 
-#guard rejectedBy .invalidCandidate (einsumOutcome scalarSigs factorFreeAssign #[] #[])
-#guard (match einsumOutcome scalarSigs scalarFactorAssign #[#[0]] #[] with
-  | .ok none => true | _ => false)
-
 -- Scoping: the SAME factor-free assignment is a valid affine-table candidate (that path renders it
--- as an empty factor list), so the new einsum conjuncts did not tighten the reference path.
+-- as an empty factor list); only the einsum emitter refuses it (`.emptyTerm`).
 #guard (match affineOutcome scalarSigs factorFreeAssign #[#[]] with | .ok none => true | _ => false)
 
 /-- (b) An uncovered iteration position: `Y[i] := Σ_j V[i]` reads only slot 1 through position 0,
@@ -867,24 +756,6 @@ def coveredAssign : AssignPlan :=
 #guard (match checkAssign covSigs uncoveredAssign with | .ok _ => true | .error _ => false)
 #guard (match checkAssign covSigs coveredAssign with | .ok _ => true | .error _ => false)
 
-#guard rejectedBy .invalidCandidate (einsumOutcome covSigs uncoveredAssign #[#[1, 0]] #[0])
-#guard (match einsumOutcome covSigs coveredAssign #[#[0, 0, 1]] #[0] with
-  | .ok none => true | _ => false)
-
-/-- The nearest public `Bool`/`Prop` validators agree with the constructor gate for the uncovered
-    candidate (the operand row is exactly the one `vecRead` means, and `outputAxes` is exactly
-    `outputPos` — only renderability rejects it). -/
-def uncoveredEinsumCandidate? : Option JaxKernelCandidate :=
-  match checkAssign covSigs uncoveredAssign with
-  | .error _ => none
-  | .ok checked =>
-      some (.einsum { semanticAssignment := checked, destination := 2
-                    , operands := #[#[1, 0]], outputAxes := #[0] })
-
-#guard (match uncoveredEinsumCandidate? with
-  | some c => !(kernelWellFormedBool covSigs c) && !(decide (JaxKernelWellFormed covSigs c))
-  | none => false)
-
 /-- The correct affine table for `vecRead` over the `#[2, 2]` basis: row-major coordinates
     `(0,0) (0,1) (1,0) (1,1)` gather source indices `0 0 1 1`, all in bounds. -/
 def uncoveredVecTable : AffineTableReadCandidate :=
@@ -893,8 +764,8 @@ def uncoveredVecTable : AffineTableReadCandidate :=
 def uncoveredRaw : RawEvalPlan :=
   { tensorSigs := covSigs, inputSlots := #[0, 1], steps := #[.local (.assign uncoveredAssign)] }
 
-/-- Executable construction over the uncovered plan still SUCCEEDS through the affine path: the
-    einsum tightening rejects an einsum candidate, not the assignment, and the plan-level path
+/-- Executable construction over the uncovered plan SUCCEEDS through the affine path: the einsum
+    emitter refuses the term, not the assignment, and the plan-level path
     (`lowerCheckPlanToCandidate`, the corpus) routes every step through affine tables. -/
 def testUncoveredAffineExecutableAccepted : Bool :=
   match preparedOf uncoveredRaw #[{ name := "m", slot := 0 }, { name := "v", slot := 1 }]
@@ -911,65 +782,25 @@ def testUncoveredAffineExecutableAccepted : Bool :=
 
 #guard testUncoveredAffineExecutableAccepted
 
-/-- (c) Label-table overflow: a rank-`n` term over an all-`1` iteration basis whose single read
-    projects position `p` with coefficient row `p`. Every position is covered and every row is an
-    exact single-`1` projection, so rank is the ONLY thing separating the accepted `n = 26` sibling
-    from the rejected `n = 27` — the emitter has exactly 26 subscript letters. -/
-def wideShape (rank : Nat) : Array Nat := Array.replicate rank 1
-
-def wideRow (rank p : Nat) : Array Int :=
-  (List.range rank).toArray.map (fun q => if q == p then 1 else 0)
-
-def wideRead (rank : Nat) : ReadPlan :=
-  { sourceSlot := 0
-  , map := { coeffs := (List.range rank).toArray.map (wideRow rank)
-           , bias := Array.replicate rank (0 : Int) }
-  , sourceShape := wideShape rank, oobPolicy := .zeroPad }
-
-def wideSigs (rank : Nat) : Array TensorSignature :=
-  #[ { shape := wideShape rank, dtype := .f64 }, { shape := #[1], dtype := .f64 } ]
-
-def wideAssign (rank : Nat) : AssignPlan :=
-  { contextShape := #[], destinationSlot := 1, outputShape := #[1]
-  , terms := #[{ iterationShape := wideShape rank, contextPos := #[], outputPos := #[0]
-               , reductionPos := ((List.range rank).drop 1).toArray
-               , factors := #[.read (wideRead rank)] }]
-  , algebra := admittedAlgebra }
-
-/-- The exact operand row `wideRead rank` means: its source slot, then positions `0 … rank-1`. -/
-def wideOperands (rank : Nat) : Array (Array Nat) := #[#[0] ++ (List.range rank).toArray]
-
+-- (c) Label-table overflow: the emitter has exactly 26 subscript letters (`einsumLabelLimit`); its
+-- rank-26 acceptance and rank-27 `.rankTooLarge` refusal are pinned in `jax_emit/EvalPlanCodegenTest.lean`.
 #guard einsumLabelLimit == 26
 
-#guard (match checkAssign (wideSigs 26) (wideAssign 26) with | .ok _ => true | .error _ => false)
-#guard (match checkAssign (wideSigs 27) (wideAssign 27) with | .ok _ => true | .error _ => false)
+/-! ### Einsum label extents must equal the checked iteration extents
 
-#guard (match einsumOutcome (wideSigs 26) (wideAssign 26) (wideOperands 26) #[0] with
-  | .ok none => true | _ => false)
-#guard rejectedBy .invalidCandidate
-  (einsumOutcome (wideSigs 27) (wideAssign 27) (wideOperands 27) #[0])
-
-/-! ### Re-review fixture 13 — einsum label extents must equal the checked iteration extents
-
-Fixture 12 made acceptance imply the emitter RENDERS the term; it did not make the rendering MEAN
-the same function. The re-review reproduced the remaining gap with a zero-padded read whose source
-is shorter than its own iteration basis: `Y[i] := V[i]` with `sourceShape = #[2]` and
-`iterationShape = outputShape = #[3]` is admitted by `checkAssign` (`.zeroPad` is the ONLY policy it
-admits) and executed by Dense to THREE values, the third the zero pad. `lowerTerm` renders it
-without complaint as `a->a` — and `jnp.einsum` takes label `a`'s extent from the OPERAND, so the
-rendered kernel returns two. `validateEinsum` requires every source extent to equal the iteration
-extent of the label it is emitted with, so no `ExecutionEvidence` is issued for it.
-
-The whole-branch review closed the other half: the extent recomputation is now the PUBLIC, located
-`einsumTermLabelExtents`, and `EvalPlanCodegen.lean`'s public `lowerAssign` calls it (rather than
-copying it) and refuses to emit the program at all, with a located `.labelExtentMismatch`. The
-guards below pin this module's half — the verdict values and the validator's rejection; the emitter
-half and the two-sided agreement are asserted inline in that file. -/
+A zero-padded read whose source is shorter than its own iteration basis: `Y[i] := V[i]` with
+`sourceShape = #[2]` and `iterationShape = outputShape = #[3]` is admitted by `checkAssign`
+(`.zeroPad` is the ONLY policy it admits) and executed by Dense to THREE values, the third the zero
+pad. An einsum lowering would render it as `a->a` — and `jnp.einsum` takes label `a`'s extent from
+the OPERAND, so the rendered result has two elements. The extent recomputation is the PUBLIC, located
+`einsumTermLabelExtents`; `EvalPlanCodegen.lean`'s public `lowerAssign` calls it and refuses to emit
+the program, with a located `.labelExtentMismatch`. The guards below pin this module's half — the
+verdict values; the emitter half is asserted in that file. -/
 
 /-- `Y[i] := V[i]` over a `#[3]` iteration/output basis, reading a source of extent `srcExtent`.
     `srcExtent = 3` is the exact-match acceptance sibling, `srcExtent = 2` the zero-padded mismatch;
     nothing else differs between them — same affine map, same policy, same destination, same output
-    shape, same operand row, same output axes. -/
+    shape. -/
 def padSigs (srcExtent : Nat) : Array TensorSignature :=
   #[ { shape := #[srcExtent], dtype := .f64 }, { shape := #[3], dtype := .f64 } ]
 
@@ -1009,37 +840,15 @@ def padDenseResult : Option (List Nat × Array Float) :=
 #guard (padAssign 3).terms.map einsumTermLabelExtents == #[EinsumLabelExtents.agree]
 
 -- The fail-closed verdict: an `.iverson` factor has no einsum operand at all, so it is `noOperand`
--- (never `agree`) — the shape `validateEinsum`'s `hasIverson` conjunct and `lowerTerm`'s
--- `.iversonFactor` each reject with their own diagnostic.
+-- (never `agree`) — the shape `lowerTerm`'s `.iversonFactor` rejects with its own diagnostic.
 #guard (match (padAssign 3).terms[0]? with
   | some t => einsumTermLabelExtents { t with factors := t.factors.push (.iverson iversonPred1) }
       == .noOperand 1
   | none => false)
 
--- The operand row is EXACTLY the one `padRead` means (`#[sourceSlot, 0]`) and `outputAxes` is
--- exactly the term's `outputPos`, so extent agreement is the only thing separating the two.
-#guard rejectedBy .invalidCandidate (einsumOutcome (padSigs 2) (padAssign 2) #[#[0, 0]] #[0])
-#guard (match einsumOutcome (padSigs 3) (padAssign 3) #[#[0, 0]] #[0] with
-  | .ok none => true | _ => false)
-
-/-- The nearest public `Bool`/`Prop` validators agree with the constructor gate for the mismatch. -/
-def padEinsumCandidate? (srcExtent : Nat) : Option JaxKernelCandidate :=
-  match checkAssign (padSigs srcExtent) (padAssign srcExtent) with
-  | .error _ => none
-  | .ok checked =>
-      some (.einsum { semanticAssignment := checked, destination := 1
-                    , operands := #[#[0, 0]], outputAxes := #[0] })
-
-#guard (match padEinsumCandidate? 2 with
-  | some c => !(kernelWellFormedBool (padSigs 2) c) && !(decide (JaxKernelWellFormed (padSigs 2) c))
-  | none => false)
-#guard (match padEinsumCandidate? 3 with
-  | some c => kernelWellFormedBool (padSigs 3) c && decide (JaxKernelWellFormed (padSigs 3) c)
-  | none => false)
-
 /-- The correct affine table for the mismatch read over the `#[3]` basis: coordinate 2 falls outside
     the extent-2 source, so it is masked invalid with index `0` — the zero-pad einsum cannot express
-    but the reference path does. Scoping guard: the new conjunct is einsum-only. -/
+    but the reference path does. Scoping guard: the extent rule is einsum-only. -/
 def padTable : AffineTableReadCandidate :=
   { source := 0, safeIndex := #[0, 1, 0], validMask := #[true, true, false] }
 
@@ -1066,27 +875,26 @@ def testExtentMismatchAffineExecutableAccepted : Bool :=
 
 #guard testExtentMismatchAffineExecutableAccepted
 
-/-- The exact-match sibling's einsum kernel IS validated, so `optimizationExperiment` evidence
-    genuinely exists — for it. -/
-def padOkEinsumKernel? : Option SomeJaxKernel :=
+/-- The exact-match sibling's affine kernel (identity table over the extent-3 source) IS validated. -/
+def padOkAffineKernel? : Option SomeJaxKernel :=
   match checkAssign (padSigs 3) (padAssign 3) with
   | .error _ => none
   | .ok checked =>
       match validateAndConstructKernel (padSigs 3)
-          (.einsum { semanticAssignment := checked, destination := 1
-                   , operands := #[#[0, 0]], outputAxes := #[0] }) with
+          (.affineTable { semanticAssignment := checked
+                        , tables := #[#[{ source := 0, safeIndex := #[0, 1, 2]
+                                        , validMask := #[true, true, true] }]] }) with
       | .ok k => some k
       | .error _ => none
 
-#guard (match padOkEinsumKernel? with
-  | some k => k.evidence == .optimizationExperiment | none => false)
+#guard (match padOkAffineKernel? with
+  | some k => k.evidence == .orderedReference64 | none => false)
 
-/-- Executable construction cannot receive that evidence for the MISMATCH step: no einsum kernel can
-    be validated for it at all, so the only remaining attempt is to substitute the sibling's — and
-    the per-step tie rejects it (its stored context is not this plan's signature table, and its
-    candidate assignment is not this step's checked assignment). -/
+/-- Executable construction cannot receive the sibling's kernel for the MISMATCH step: the per-step
+    tie rejects it (its stored context is not this plan's signature table, and its candidate
+    assignment is not this step's checked assignment). -/
 def testExtentMismatchExecutableRejected : Bool :=
-  match padPrepared?, padOkEinsumKernel? with
+  match padPrepared?, padOkAffineKernel? with
   | some prepared, some k => !(executableAccepted prepared #[k])
   | _, _ => false
 
@@ -1179,27 +987,21 @@ def ctxTable2 : AffineTableReadCandidate :=
 
 #guard rejectedBy (.unsupported (.contextualAssignment none #[2]))
   (affineOutcome ctxSigs ctxAssign #[#[ctxTable2]])
-#guard rejectedBy (.unsupported (.contextualAssignment none #[2]))
-  (einsumOutcome ctxSigs ctxAssign #[#[0, 0]] #[])
 
--- The `Bool`/`Prop` validators agree with the constructor gate, for both candidate kinds.
-def ctxCandidates? : Option (JaxKernelCandidate × JaxKernelCandidate) :=
+-- The `Bool`/`Prop` validators agree with the constructor gate.
+def ctxCandidate? : Option JaxKernelCandidate :=
   match checkAssign ctxSigs ctxAssign with
   | .error _ => none
   | .ok checked =>
-      some (.affineTable { semanticAssignment := checked, tables := #[#[ctxTable2]] },
-            .einsum { semanticAssignment := checked, destination := 1
-                    , operands := #[#[0, 0]], outputAxes := #[] })
+      some (.affineTable { semanticAssignment := checked, tables := #[#[ctxTable2]] })
 
-#guard (match ctxCandidates? with
-  | some (aff, ein) =>
-      !(kernelWellFormedBool ctxSigs aff) && !(decide (JaxKernelWellFormed ctxSigs aff)) &&
-      !(kernelWellFormedBool ctxSigs ein) && !(decide (JaxKernelWellFormed ctxSigs ein))
+#guard (match ctxCandidate? with
+  | some aff => !(kernelWellFormedBool ctxSigs aff) && !(decide (JaxKernelWellFormed ctxSigs aff))
   | none => false)
 
-/-- The context-free sibling's SAME table and SAME operand row are accepted, and its affine kernel
-    really does carry `orderedReference64` — so the rejection above is the context talking, not a
-    structural defect in either candidate. -/
+/-- The context-free sibling's SAME table is accepted, and its affine kernel really does carry
+    `orderedReference64` — so the rejection above is the context talking, not a structural defect in
+    the candidate. -/
 def ctxFreeAffineKernel? : Option SomeJaxKernel :=
   match checkAssign ctxFreeSigs ctxFreeAssign with
   | .error _ => none
@@ -1211,15 +1013,13 @@ def ctxFreeAffineKernel? : Option SomeJaxKernel :=
 
 #guard (match ctxFreeAffineKernel? with
   | some k => k.evidence == .orderedReference64 | none => false)
-#guard (match einsumOutcome ctxFreeSigs ctxFreeAssign #[#[0, 0]] #[0] with
-  | .ok none => true | _ => false)
 
 /-! #### Executable construction
 
 Two independent reasons a contextful step can never reach a validated executable, both pinned:
 
 * no kernel exists to put in `JaxExecutableCandidate.steps` — `validateAndConstructKernel` refuses
-  to build one for either lowering (guards above), and `steps : Array SomeJaxKernel` admits nothing
+  to build one (guards above), and `steps : Array SomeJaxKernel` admits nothing
   else; and
 * the plan level cannot even pose the question — `checkPlan` rejects a contextful top-level step
   with `topLevelContextNotEmpty`, so no `PreparedPlan` naming one exists to be the candidate's
@@ -1480,13 +1280,12 @@ def mixedExecutableWith (bindings : PlanBindings) :
     | some (.local (.assign checkedAssign0)), some (.local (.assign checkedAssign1)) =>
       let affineKernel : OrderedAffineTableKernelCandidate :=
         { semanticAssignment := checkedAssign0, tables := #[#[idTable]] }
-      let einsumKernel : EinsumExperimentKernelCandidate :=
-        { semanticAssignment := checkedAssign1, destination := 2
-        , operands := #[#[1, 0]], outputAxes := #[0] }
+      let affineKernel1 : OrderedAffineTableKernelCandidate :=
+        { semanticAssignment := checkedAssign1, tables := #[#[mixedTable1]] }
       match validateAndConstructKernel mixedSigs (.affineTable affineKernel),
-            validateAndConstructKernel mixedSigs (.einsum einsumKernel) with
-      | .ok someAffine, .ok someEinsum =>
-        let steps := #[someAffine, someEinsum]
+            validateAndConstructKernel mixedSigs (.affineTable affineKernel1) with
+      | .ok some0, .ok some1 =>
+        let steps := #[some0, some1]
         match PreparedPlan.ofParts checkedPlan bindings [] with
         | .error e => some (.error (.invalidBindings e))
         | .ok source =>
@@ -1555,13 +1354,12 @@ def mixedCandidateWith (materialized : Array SlotBinding) : Option JaxExecutable
     | some (.local (.assign checkedAssign0)), some (.local (.assign checkedAssign1)), .ok requiredInputs =>
       let affineKernel : OrderedAffineTableKernelCandidate :=
         { semanticAssignment := checkedAssign0, tables := #[#[idTable]] }
-      let einsumKernel : EinsumExperimentKernelCandidate :=
-        { semanticAssignment := checkedAssign1, destination := 2
-        , operands := #[#[1, 0]], outputAxes := #[0] }
+      let affineKernel1 : OrderedAffineTableKernelCandidate :=
+        { semanticAssignment := checkedAssign1, tables := #[#[mixedTable1]] }
       match validateAndConstructKernel mixedSigs (.affineTable affineKernel),
-            validateAndConstructKernel mixedSigs (.einsum einsumKernel) with
-      | .ok someAffine, .ok someEinsum =>
-        let steps := #[someAffine, someEinsum]
+            validateAndConstructKernel mixedSigs (.affineTable affineKernel1) with
+      | .ok some0, .ok some1 =>
+        let steps := #[some0, some1]
         match PreparedPlan.ofParts checkedPlan
             { requiredInputs, materializedNames := materialized } [] with
         | .error _ => none
@@ -1938,10 +1736,9 @@ backend's reference64-only policy. Both outcomes reject; only one is true, and t
 entries' whole contract is that the supplied table is the caller's SEMANTIC AUTHORITY — an
 `invalidSignatureContext` here is an accusation against the caller, not a capability statement.
 
-Slice F32-JAX then ADMITTED this assignment (`jaxRealCarrier`): the guards after the two checker
-guards below are re-pointed to require support, `orderedReference32` on the affine kernel, and a
-refused einsum kernel; the located-refusal claim moves to the Boolean-destination binary32 fixture
-that follows them. -/
+The policy ADMITS this assignment (`jaxRealCarrier`): the guards after the two checker guards below
+require support and `orderedReference32` on the affine kernel; the located-refusal claim lives in the
+Boolean-destination binary32 fixture that follows them. -/
 
 def f32DestSigs : Array TensorSignature :=
   #[ { shape := #[3], dtype := .f32 }    -- slot 0 — the identity read's source
@@ -1983,28 +1780,8 @@ def f32DestAssign : AssignPlan :=
       | .ok k => k.evidence == .orderedReference32
       | .error _ => false)
 
--- ... and its einsum kernel is REFUSED (`einsumStorageAdmitted`): `einsumOnly` stays binary64-only
--- because `jnp.einsum` is not bit-exact against the binary32 left fold. The operand row
--- `#[0, 0]`/`outputAxes #[0]` is exactly the identity read's correct einsum shape (the binary64
--- control below validates the same row over `idAssign`), so the storage kind is the only reason.
-#guard (match checkAssignF32 f32DestSigs f32DestAssign with
-  | .error _ => false
-  | .ok checked =>
-      match validateAndConstructKernel f32DestSigs
-          (.einsum { semanticAssignment := checked, destination := 2
-                   , operands := #[#[0, 0]], outputAxes := #[0] }) with
-      | .error e => e == JaxKernelValidationError.invalidCandidate
-      | .ok _ => false)
-
--- Binary64 control for the einsum refusal: the identical operand row over `idAssign` validates.
-#guard (match checkAssign idSigs idAssign with
-  | .error _ => false
-  | .ok checked =>
-      match validateAndConstructKernel idSigs
-          (.einsum { semanticAssignment := checked, destination := 1
-                   , operands := #[#[0, 0]], outputAxes := #[0] }) with
-      | .ok k => k.evidence == .optimizationExperiment
-      | .error _ => false)
+-- The einsum renderer's binary64-only storage gate (`einsumStorageAdmitted`) is pinned by the
+-- emitter's tests in `jax_emit/EvalPlanCodegenTest.lean`.
 
 /-! ### F32-JAX: the shape restrictions stay refused under the binary32 carrier
 
@@ -2322,13 +2099,12 @@ exactly that index (3: neither 0 nor the 7 used elsewhere, so a substituted cons
       | .error e => e == JaxSupportError.destinationDType (some 3) 1 .bool
       | .ok _ => false)
 
-/-! ### An einsum candidate whose term lacks an output axis
+/-! ### Coverage verdict of a term that lacks an output axis
 
 `Y[q, k] := a[q]` has output position 1 (`k`) on no operand. `jnp.einsum` cannot name such a label, but
 the emitter einsums over the labels the term covers and broadcasts the result to the term's output
-shape, so the validator must certify the candidate (it accepts exactly what `lowerAssign` renders;
-the emitter half is in `jax_emit/EvalPlanCodegenTest.lean`). `outputAxes` stays the term's FULL
-`outputPos`, broadcast positions included. An uncovered REDUCTION position is still refused. -/
+shape (the emitter half is in `jax_emit/EvalPlanCodegenTest.lean`). An uncovered REDUCTION position is
+refused by the emitter. -/
 
 def bcSigs : Array TensorSignature :=
   #[ { shape := #[2], dtype := .f64 }, { shape := #[2, 2], dtype := .f64 } ]
@@ -2344,14 +2120,9 @@ def bcAssign : AssignPlan :=
   , algebra := admittedAlgebra }
 
 #guard (match checkAssign bcSigs bcAssign with | .ok _ => true | .error _ => false)
-#guard (match einsumOutcome bcSigs bcAssign #[#[0, 0]] #[0, 1] with | .ok none => true | _ => false)
-
--- `outputAxes` must still be exactly `outputPos`: the transposed and the broadcast-dropping arrays are refused.
-#guard rejectedBy .invalidCandidate (einsumOutcome bcSigs bcAssign #[#[0, 0]] #[1, 0])
-#guard rejectedBy .invalidCandidate (einsumOutcome bcSigs bcAssign #[#[0, 0]] #[0])
 
 /-- Uncovered output AND uncovered reduction in one term (clone `bcAssign`: a rank-0 read, output `[0]`,
-    reduction `[1]`): the reduction cannot be rendered, so the candidate is refused. -/
+    reduction `[1]`): the reduction cannot be rendered. -/
 def bcRedSigs : Array TensorSignature :=
   #[ { shape := #[], dtype := .f64 }, { shape := #[2], dtype := .f64 } ]
 
@@ -2362,26 +2133,8 @@ def bcRedAssign : AssignPlan :=
   , algebra := admittedAlgebra }
 
 #guard (match checkAssign bcRedSigs bcRedAssign with | .ok _ => true | .error _ => false)
-#guard rejectedBy .invalidCandidate (einsumOutcome bcRedSigs bcRedAssign #[#[0]] #[0])
 
-/-- Uncovered output plus a zero-pad extent mismatch (clone `bcAssign`: `a` read at position 1, extent 2
-    against an iteration extent of 3): refused for the extents; the extent-3 sibling is certified. -/
-def bcPadSigs (srcExtent : Nat) : Array TensorSignature :=
-  #[ { shape := #[srcExtent], dtype := .f64 }, { shape := #[2, 3], dtype := .f64 } ]
-
-def bcPadAssign (srcExtent : Nat) : AssignPlan :=
-  { bcAssign with
-    outputShape := #[2, 3]
-    terms := #[{ iterationShape := #[2, 3], contextPos := #[], outputPos := #[0, 1]
-               , reductionPos := #[]
-               , factors := #[.read { bcRead with map := { coeffs := #[#[0, 1]], bias := #[0] }
-                                                , sourceShape := #[srcExtent] }] }] }
-
-#guard rejectedBy .invalidCandidate (einsumOutcome (bcPadSigs 2) (bcPadAssign 2) #[#[0, 1]] #[0, 1])
-#guard (match einsumOutcome (bcPadSigs 3) (bcPadAssign 3) #[#[0, 1]] #[0, 1] with
-  | .ok none => true | _ => false)
-
-/-- The verdict both sides call. A term whose every position is read is `complete`; one missing only
+/-- The coverage verdict the emitter calls. A term whose every position is read is `complete`; one missing only
     output positions is `broadcast`, listing them in `outputPos` order (not position order); one with an
     uncovered non-output position is `uncoveredReduction`, naming the first such position even when an
     uncovered output position comes earlier. -/

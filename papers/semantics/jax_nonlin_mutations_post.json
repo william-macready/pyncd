@@ -9,8 +9,8 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1417:0: Expression",
-   "error: jax_emit/EvalPlanCodegenTest.lean:1429:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1377:0: Expression",
+   "error: jax_emit/EvalPlanCodegenTest.lean:1389:0: Expression"
   ]
  },
  {
@@ -23,8 +23,8 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1417:0: Expression",
-   "error: jax_emit/EvalPlanCodegenTest.lean:1429:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1377:0: Expression",
+   "error: jax_emit/EvalPlanCodegenTest.lean:1389:0: Expression"
   ]
  },
  {
@@ -37,7 +37,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1417:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1377:0: Expression"
   ]
  },
  {
@@ -50,7 +50,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1417:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1377:0: Expression"
   ]
  },
  {
@@ -63,7 +63,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1412:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1372:0: Expression"
   ]
  },
  {
@@ -76,7 +76,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1412:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1372:0: Expression"
   ]
  },
  {
@@ -89,7 +89,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1417:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1377:0: Expression"
   ]
  },
  {
@@ -102,7 +102,7 @@
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/EvalPlanCodegenTest.lean:1447:0: Expression"
+   "error: jax_emit/EvalPlanCodegenTest.lean:1407:0: Expression"
   ]
  }
 ]

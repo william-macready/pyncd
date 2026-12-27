@@ -9,8 +9,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2254:0: Expression",
-      "ExecutableTest.lean:2279:0: Expression"
+      "ExecutableTest.lean:2031:0: Expression",
+      "ExecutableTest.lean:2056:0: Expression"
     ]
   },
   {
@@ -23,8 +23,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2142:0: Expression",
-      "ExecutableTest.lean:2143:0: Expression"
+      "ExecutableTest.lean:1919:0: Expression",
+      "ExecutableTest.lean:1920:0: Expression"
     ]
   },
   {
@@ -101,7 +101,7 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "Executable.lean:247:71: unsolved goals"
+      "Executable.lean:238:71: unsolved goals"
     ]
   },
   {
@@ -114,11 +114,11 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2238:0: Expression",
-      "ExecutableTest.lean:2239:0: Expression",
-      "ExecutableTest.lean:2247:0: Expression",
-      "ExecutableTest.lean:2248:0: Expression",
-      "ExecutableTest.lean:2279:0: Expression"
+      "ExecutableTest.lean:2015:0: Expression",
+      "ExecutableTest.lean:2016:0: Expression",
+      "ExecutableTest.lean:2024:0: Expression",
+      "ExecutableTest.lean:2025:0: Expression",
+      "ExecutableTest.lean:2056:0: Expression"
     ]
   },
   {
@@ -132,16 +132,14 @@
       "JaxEmit"
     ],
     "expect": [
-      "ExecutableTest.lean:662:0: Expression",
-      "ExecutableTest.lean:664:0: Expression",
-      "ExecutableTest.lean:666:0: Expression",
-      "ExecutableTest.lean:668:0: Expression",
-      "ExecutableTest.lean:1273:0: Expression",
-      "ExecutableTest.lean:1696:0: Expression",
-      "ExecutableTest.lean:1747:0: Expression",
-      "ExecutableTest.lean:1749:0: Expression",
-      "ExecutableTest.lean:2033:0: Expression",
-      "ExecutableTest.lean:2095:0: Expression"
+      "ExecutableTest.lean:572:0: Expression",
+      "ExecutableTest.lean:574:0: Expression",
+      "ExecutableTest.lean:1073:0: Expression",
+      "ExecutableTest.lean:1494:0: Expression",
+      "ExecutableTest.lean:1545:0: Expression",
+      "ExecutableTest.lean:1547:0: Expression",
+      "ExecutableTest.lean:1810:0: Expression",
+      "ExecutableTest.lean:1872:0: Expression"
     ]
   },
   {
@@ -154,8 +152,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2142:0: Expression",
-      "ExecutableTest.lean:2143:0: Expression"
+      "ExecutableTest.lean:1919:0: Expression",
+      "ExecutableTest.lean:1920:0: Expression"
     ]
   },
   {
@@ -170,7 +168,7 @@
     "expect": [
       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
       "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
-      "EvalPlanCodegenTest.lean:1703:0: Expression"
+      "EvalPlanCodegenTest.lean:1663:0: Expression"
     ]
   },
   {
@@ -185,7 +183,7 @@
     "expect": [
       "MAX-T1-NODE-KEYS: a checked max-plus assignment must carry the max_plus tags once and bool_to_tropical on each read",
       "MIN-T1-SCAN-MIXED: a max-plus and a min-plus state render per state",
-      "EvalPlanCodegenTest.lean:1703:0: Expression"
+      "EvalPlanCodegenTest.lean:1663:0: Expression"
     ]
   },
   {
@@ -236,12 +234,12 @@
       "JaxEmit"
     ],
     "expect": [
-      "ExecutableTest.lean:1696:0: Expression",
-      "ExecutableTest.lean:1747:0: Expression",
-      "ExecutableTest.lean:1749:0: Expression",
-      "ExecutableTest.lean:1757:0: Expression",
-      "ExecutableTest.lean:1783:0: Expression",
-      "EvalPlanCodegenTest.lean:1799:0: Expression"
+      "ExecutableTest.lean:1494:0: Expression",
+      "ExecutableTest.lean:1545:0: Expression",
+      "ExecutableTest.lean:1547:0: Expression",
+      "ExecutableTest.lean:1555:0: Expression",
+      "ExecutableTest.lean:1581:0: Expression",
+      "EvalPlanCodegenTest.lean:1759:0: Expression"
     ]
   },
   {
