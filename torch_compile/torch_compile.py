@@ -6,6 +6,7 @@ from typing import (
     Callable,
 )
 import math
+import string
 from abc import ABC
 
 import warnings
@@ -21,7 +22,7 @@ from data_structure.TensorExpr import (
 from torch_compile.materialise import materialise_iverson
 
 import data_structure.BrTyping as Br
-from data_structure.TensorDSL import Scan, Slice, Reindex, Scatter
+from data_structure.TensorDSL import AffineRole, Scan, ScanAffine, Slice, Reindex, Scatter
 
 import torch
 import torch.nn as nn
@@ -708,6 +709,31 @@ def _at_step(
     )
 
 
+def _affine_equations(affine: ScanAffine) -> tuple[str, str, str]:
+    """einsum equations of the affine scan: compose A2·A1, apply A2 to b1, apply prefixes to H0.
+
+    State position p has out label o_p and in label i_p; for a PAIRED or ROW position they
+    differ and the composition sums over a middle label m_p.  Positions reading the same in
+    axis share its i and m labels, so einsum takes the diagonal.  A carries the labels
+    ``a_dims`` lists; a label A lacks is broadcast (FREE) or summed alone (ROW's in axis).
+    """
+    roles, first = affine.roles, affine.in_axis_of
+    labels = iter(string.ascii_letters)
+    out = [next(labels) for _ in roles]
+    split = [r in (AffineRole.PAIRED, AffineRole.ROW) for r in roles]
+    inn = [next(labels) if s and first[p] == p else out[p] for p, s in enumerate(split)]
+    mid = [next(labels) if s and first[p] == p else out[p] for p, s in enumerate(split)]
+    inn = [inn[first[p]] for p in range(len(roles))]
+    mid = [mid[first[p]] for p in range(len(roles))]
+    n = next(labels)
+    a_dims = affine.a_dims
+    a_left = ''.join(mid[p] if is_in else out[p] for p, is_in in a_dims)
+    a_right = ''.join(inn[p] if is_in else mid[p] for p, is_in in a_dims)
+    a_new = ''.join(inn[p] if is_in else out[p] for p, is_in in a_dims)
+    o, i, m = ''.join(out), ''.join(inn), ''.join(mid)
+    return (f'{a_left},{a_right}->{a_new}', f'{a_left},{m}->{o}', f'{n}{a_new},{i}->{n}{o}')
+
+
 class ConstructedScan(ConstructedModule):
     """Iterative scan: sequential loop (always) with optional associative_scan fast path.
 
@@ -769,7 +795,8 @@ class ConstructedScan(ConstructedModule):
             )
             self.a_positions: tuple[int, ...] = affine.a_positions
             self.b_positions: tuple[int, ...] = affine.b_positions
-            self._state_matrix = len(affine.state_in_axes) > 0
+            self.a_unit_input: bool = affine.a_unit_input
+            self._affine_eqs = _affine_equations(affine)
 
         # The step module's caller slots: 0 is the state, 1 + k is step input k.
         # Empty => a pre-built step taking (state, *step_inputs).
@@ -876,29 +903,26 @@ class ConstructedScan(ConstructedModule):
         H0: torch.Tensor,
         step_xs: tuple[torch.Tensor, ...],
     ) -> torch.Tensor:
-        # Compute A_l and b_l for all N steps via batched vmap; shape (N, *out).
-        if self.A_module is not None:
-            A_all = self._batch_module(self.A_module, self.a_positions, step_xs)
+        # Compute A_l and b_l for all N steps via batched vmap; shape (N, *a_dims) and (N, *out).
+        if self.A_module is None:
+            A_all = H0.new_ones(self.N)  # identity: a_dims is empty
+        elif self.a_unit_input:  # loop-invariant: its only input is the rank-0 unit
+            A = to_tuple(self.A_module(H0.new_ones(())))[0]
+            A_all = A.expand(self.N, *A.shape)
         else:
-            A_all = torch.ones(self.N, *H0.shape, device=H0.device, dtype=H0.dtype)
+            A_all = self._batch_module(self.A_module, self.a_positions, step_xs)
 
         if self.b_module is not None:
             b_all = self._batch_module(self.b_module, self.b_positions, step_xs)
         else:
             b_all = torch.zeros(self.N, *H0.shape, device=H0.device, dtype=H0.dtype)
 
-        is_matrix = self._state_matrix
+        eq_a, eq_b, eq_apply = self._affine_eqs
 
         def combine(s1: tuple, s2: tuple) -> tuple:
             A1, b1 = s1
             A2, b2 = s2
-            if is_matrix:
-                A_new = torch.einsum('ij,jk->ik', A2, A1)
-                b_new = torch.einsum('ij,j->i', A2, b1) + b2
-            else:
-                A_new = A2 * A1
-                b_new = A2 * b1 + b2
-            return A_new, b_new
+            return torch.einsum(eq_a, A2, A1), torch.einsum(eq_b, A2, b1) + b2
 
         # Scan along dim=0 (l-first layout); both A_all and b_all start with N.
         A_prefix, b_prefix = _associative_scan(
@@ -908,10 +932,7 @@ class ConstructedScan(ConstructedModule):
         )
 
         # Apply cumulative affine maps to H0; A_prefix/b_prefix have shape (N, ...).
-        if is_matrix:
-            H_seq = torch.einsum('nij,j->ni', A_prefix, H0) + b_prefix  # (N, out)
-        else:
-            H_seq = A_prefix * H0 + b_prefix  # (N, *state)
+        H_seq = torch.einsum(eq_apply, A_prefix, H0) + b_prefix  # (N, *state)
 
         # Prepend H0 as the step-0 state, then convert to l-last (*state, N+1).
         H_lf = torch.cat([H0.unsqueeze(0), H_seq], dim=0)  # (N+1, *state)
