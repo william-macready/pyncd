@@ -1454,6 +1454,19 @@ def test_a_sum_term_lacking_an_output_axis_is_broadcast(build):
         torch.testing.assert_close(g, wg, atol=1e-4, rtol=1e-4)
 
 
+def test_a_broadcast_counts_its_axis_from_the_end_under_leading_batch_dims():
+    # The batch size equals the size of the missing axis i, so an axis counted from the front
+    # would lay the batch along i and still produce a tensor of the right shape.
+    R = _randn(36)
+    i, k = real_axis('i', 3), real_axis('k', 4)
+    tl = TL()
+    tl.Y[i, k] = tl.P[k] + tl.Q[i, k]
+    P, Q = R(3, 4), R(3, 3, 4)
+    out = _module(tl)(P, Q)
+    out = out[0] if isinstance(out, tuple) else out
+    torch.testing.assert_close(out, P[:, None, :] + Q, atol=1e-5, rtol=1e-5)
+
+
 def test_a_broadcast_along_an_unsized_axis_is_refused():
     # Nothing says how long the axis is, so the broadcast cannot be built; a size-1 axis would be
     # silently wrong when no other term supplies the extent.

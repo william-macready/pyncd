@@ -511,8 +511,8 @@ class ConstructedTensorEquation[B: cat.Datatype, A: cat.Axis](
         for k in uncovered_degree_positions(target):
             if not isinstance(degree[k]._size, nm.Integer):
                 raise ValueError(
-                    f"output axis {degree[k]} appears on no operand of this equation, so its "
-                    f"values are broadcast along it, which needs a concrete size")
+                    f"output axis {k} (of {len(degree)}) appears on no operand of this "
+                    f"equation, so its values are broadcast along it, which needs a concrete size")
             self._broadcast += ((k, degree[k]._size._value),)
         self.demote = isinstance(target.output_weaves[0].datatype, cat.Bool)
 
