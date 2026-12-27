@@ -352,8 +352,10 @@ def broadcast_func(
 ## STATIC ##
 ############
 
-def generate_tensor_equation_signature(target: cat.Broadcasted) -> str:
-    """Build an einops contraction string from a TensorEquation-operator Broadcasted.
+def _tensor_equation_segments(
+    target: cat.Broadcasted,
+) -> tuple[tuple[str, ...], list[list[str]]]:
+    """The degree tags ``y0, y1, ...`` and one tag list per einsum operand of a TensorEquation.
 
     Reads contracted axes from weave _shape directly: concrete RawAxis slots are
     contracted, WeaveMode.TILED slots are retained (degree). A UID→tag dict
@@ -377,14 +379,14 @@ def generate_tensor_equation_signature(target: cat.Broadcasted) -> str:
                 if uid not in contracted_tag:
                     contracted_tag[uid] = f'x{tag_counter}'
                     tag_counter += 1
-    input_segments = list(
-        weave.imprint_axes(
+    input_segments = [
+        list(weave.imprint_axes(
             (degree_tags[i] for i in tutil.get_mapping(eta)),
             (contracted_tag[slot.uid] for slot in weave._shape
              if not isinstance(slot, cat.WeaveMode)),
-        )
+        ))
         for weave, eta in zip(target.input_weaves, target.reindexings)
-    )
+    ]
     # Append segments for sized-Iverson buffer factors excluded from input_weaves.
     # Their ordering here must match the buffer_inputs ordering in forward().
     #
@@ -407,11 +409,33 @@ def generate_tensor_equation_signature(target: cat.Broadcasted) -> str:
                             tag_counter += 1
                         segment.append(contracted_tag[ax.uid])
                 input_segments.append(segment)
+    return degree_tags, input_segments
+
+
+def uncovered_degree_positions(target: cat.Broadcasted) -> tuple[int, ...]:
+    """Positions of the equation's output axes that no operand carries.
+
+    Such an axis is not in the einsum (einops rejects an output label on no operand); the
+    result is constant along it, and ``ConstructedTensorEquation`` broadcasts it back.
+    """
+    degree_tags, input_segments = _tensor_equation_segments(target)
+    used = {tag for segment in input_segments for tag in segment}
+    return tuple(k for k, tag in enumerate(degree_tags) if tag not in used)
+
+
+def generate_tensor_equation_signature(target: cat.Broadcasted) -> str:
+    """Build an einops contraction string from a TensorEquation-operator Broadcasted.
+
+    The output lists the degree axes some operand carries, in degree order
+    (``uncovered_degree_positions`` are left out).
+    """
+    degree_tags, input_segments = _tensor_equation_segments(target)
+    uncovered = set(uncovered_degree_positions(target))
     input_signature = ', '.join(
         '... ' + ' '.join(segment)
         for segment in input_segments
     )
-    output_signature = ' '.join(degree_tags)
+    output_signature = ' '.join(tag for k, tag in enumerate(degree_tags) if k not in uncovered)
     return f'{input_signature} -> ... {output_signature}'
 
 
@@ -479,6 +503,17 @@ class ConstructedTensorEquation[B: cat.Datatype, A: cat.Axis](
                 f'{nonlinearity!r}; compose it as a separate Broadcasted step.'
             )
         self.signature = generate_tensor_equation_signature(target)
+        # (position, extent) of each output axis no operand carries: the einsum result is
+        # constant along it, so forward() expands the result there.
+        degree = tuple(target.degree())
+        self._degree_rank = len(degree)
+        self._broadcast: tuple[tuple[int, int], ...] = ()
+        for k in uncovered_degree_positions(target):
+            if not isinstance(degree[k]._size, nm.Integer):
+                raise ValueError(
+                    f"output axis {degree[k]} appears on no operand of this equation, so its "
+                    f"values are broadcast along it, which needs a concrete size")
+            self._broadcast += ((k, degree[k]._size._value),)
         self.demote = isinstance(target.output_weaves[0].datatype, cat.Bool)
 
         # _factor_slots[i] is a buffer name if the factor is a fixed Iverson
@@ -511,6 +546,15 @@ class ConstructedTensorEquation[B: cat.Datatype, A: cat.Axis](
         # in generate_tensor_equation_signature (domain factors, then buffer factors).
         buffer_inputs = [getattr(self, s) for s in self._factor_slots if s is not None]
         result = einops.einsum(*xs, *buffer_inputs, self.signature)  # type: ignore
+        # Highest position first: each unsqueeze counts from the end, where the later axes
+        # are already in their final places.
+        for k, _ in reversed(self._broadcast):
+            result = result.unsqueeze(k - self._degree_rank)
+        if self._broadcast:
+            shape = list(result.shape)
+            for k, extent in self._broadcast:
+                shape[k - self._degree_rank] = extent
+            result = result.expand(shape)
         if self.demote:
             return (result > 0).to(result.dtype)
         return result

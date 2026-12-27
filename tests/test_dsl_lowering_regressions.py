@@ -73,26 +73,24 @@ _C = torch.ones(3)
 
 
 def test_normalize_does_not_silently_drop_a_term_constant_along_the_norm_axis():
-    # Sum-normalisation is not shift invariant: the answer would be (A + C) / sum(A + C), never
-    # A / sum(A) = [.25, .75]. A sum whose terms have different axes cannot be lowered at all (no
-    # broadcast inside a sum), so the program is refused instead of returning the shifted-away
-    # value. If broadcasting in sums is ever added, replace this with the value assertion.
+    # Sum-normalisation is not shift invariant: the answer is (A + C) / sum(A + C) = [1/3, 2/3],
+    # never A / sum(A) = [.25, .75]. C[j] has no x, so it is broadcast along the norm axis.
     j = real_axis('j', 3)
     x = norm_axis('x', 2)
     tl = TL()
     tl.Y[j, x] = normalize(tl.A[j, x] + tl.C[j])
-    with pytest.raises(Exception):
-        _run(tl, _A, _C)
+    shifted = _A + _C[:, None]
+    torch.testing.assert_close(_run(tl, _A, _C), shifted / shifted.sum(-1, keepdim=True))
 
 
 def test_plain_sum_with_a_norm_axis_lhs_does_not_silently_drop_a_term():
-    # Before the fix this returned A unchanged ([1, 3]) with C silently dropped.
+    # Before the broadcast this returned A unchanged ([1, 3]) with C silently dropped, then it
+    # was refused; the answer is A + C[j] = [2, 4].
     j = real_axis('j', 3)
     x = norm_axis('x', 2)
     tl = TL()
     tl.Y[j, x] = tl.A[j, x] + tl.C[j]
-    with pytest.raises(Exception):
-        _run(tl, _A, _C)
+    torch.testing.assert_close(_run(tl, _A, _C), _A + _C[:, None])
 
 
 def test_normalize_over_terms_that_all_carry_the_norm_axis_is_exact():
@@ -1295,6 +1293,28 @@ def _case_repeated_in_axis():
             X, lambda h, s: _ein('ikj,j->ik', A, torch.diagonal(h)) + G[..., s])
 
 
+@_affine_case()  # a bias term with no state axis is broadcast along it
+def _case_bias_lacking_the_state_axis():
+    R = _randn(25)
+    i, l = real_axis('i', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.a[i, l] * tl.H[i, l] + tl.s[l]
+    return tl, [R(3), R(3, _STEPS) * .8, R(_STEPS)], \
+        lambda X, a, s: _recurrence(X, lambda h, st: a[:, st] * h + s[st])
+
+
+@_affine_case()
+def _case_matrix_with_a_bias_lacking_the_state_axis():
+    R = _randn(26)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.A[i, j] * tl.H[j, l] + tl.s[l]
+    return tl, [R(3), R(3, 3) * .5, R(_STEPS)], \
+        lambda X, A, s: _recurrence(X, lambda h, st: A @ h + s[st])
+
+
 def _affine_params():
     return [pytest.param(build, id=name + ('' if neighbour else ' (failed before)'))
             for name, (build, neighbour) in _AFFINE_CASES.items()]
@@ -1319,24 +1339,8 @@ def test_affine_scan_takes_the_fast_path_and_matches_a_plain_loop(build):
             torch.testing.assert_close(g, wg, atol=1e-4, rtol=1e-4)
 
 
-# Programs the sequential step refuses: the fast path must not accept them, so it reports the
+# A program the sequential step refuses: the fast path must not accept it, so it reports the
 # very error the loop does (a recognised role layout must not turn a refusal into a value).
-
-def _refused_no_coefficient_for_the_contracted_axis():
-    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
-    tl = TL()
-    tl.H[i, 0] = tl.X[i]
-    tl.H[i, l + 1] = tl.H[j, l] + tl.b[i, l]
-    return tl, [torch.randn(3), torch.randn(3, _STEPS)]
-
-
-def _refused_coefficient_lacks_the_output_axis():
-    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
-    tl = TL()
-    tl.H[i, 0] = tl.X[i]
-    tl.H[i, l + 1] = tl.a[j, l] * tl.H[j, l] + tl.b[i, l]
-    return tl, [torch.randn(3), torch.randn(3, _STEPS), torch.randn(3, _STEPS)]
-
 
 def _refused_state_read_of_the_wrong_rank():
     i, j, k, l = real_axis('i', 3), real_axis('j', 3), real_axis('k', 2), real_axis('l', _STEPS)
@@ -1354,16 +1358,107 @@ def _outcome(build_module, inputs):
     return 'VALUE'
 
 
-@pytest.mark.parametrize('build', [
-    _refused_no_coefficient_for_the_contracted_axis,
-    _refused_coefficient_lacks_the_output_axis,
-    _refused_state_read_of_the_wrong_rank,
-])
-def test_affine_scan_refuses_what_the_sequential_step_refuses(build, monkeypatch):
-    inputs = build()[1]
-    got = _outcome(lambda: _module(build()[0]), inputs)
+def test_affine_scan_refuses_what_the_sequential_step_refuses(monkeypatch):
+    inputs = _refused_state_read_of_the_wrong_rank()[1]
+    got = _outcome(lambda: _module(_refused_state_read_of_the_wrong_rank()[0]), inputs)
     with monkeypatch.context() as m:
         m.setattr(TL, '_recognize_affine', lambda *a, **k: None)
-        want = _outcome(lambda: _module(build()[0]), inputs)
+        want = _outcome(lambda: _module(_refused_state_read_of_the_wrong_rank()[0]), inputs)
     assert want != 'VALUE'
     assert got == want
+
+
+# --- a sum term that lacks an output axis is broadcast along it --------------------------------
+#
+# `Y[i] := a[j]*X[j] + b[i]`: the first term contracts j and has no i, so the same value is added
+# at every i (the Lean evaluator's per-term Einstein scoping, and the JAX affine reference, give
+# the same numbers).  Sizes differ per axis so a broadcast placed on the wrong axis errors.
+
+_BROADCAST_CASES: dict[str, tuple] = {}
+
+
+def _broadcast_case(build):
+    _BROADCAST_CASES[build.__name__.removeprefix('_bcast_')] = build
+    return build
+
+
+@_broadcast_case
+def _bcast_sum_with_a_contracted_term():
+    R = _randn(30)
+    i, j = real_axis('i', 3), real_axis('j', 5)
+    tl = TL()
+    tl.Y[i] = tl.a[j] * tl.X[j] + tl.b[i]
+    return tl, [R(5), R(5), R(3)], lambda a, X, b: (a * X).sum() + b
+
+
+@_broadcast_case
+def _bcast_single_term_without_the_output_axis():
+    R = _randn(31)
+    i, j = real_axis('i', 3), real_axis('j', 5)
+    tl = TL()
+    tl.Y[i] = tl.a[j] * tl.X[j]
+    return tl, [R(5), R(5)], lambda a, X: (a * X).sum().expand(3)
+
+
+@_broadcast_case
+def _bcast_middle_axis_missing():
+    R = _randn(32)
+    i, k, m = real_axis('i', 3), real_axis('k', 2), real_axis('m', 4)
+    tl = TL()
+    tl.Y[i, k, m] = tl.P[i, m] + tl.Q[i, k, m]
+    return tl, [R(3, 4), R(3, 2, 4)], lambda P, Q: P[:, None, :] + Q
+
+
+@_broadcast_case
+def _bcast_two_axes_missing():
+    R = _randn(33)
+    i, k, j = real_axis('i', 3), real_axis('k', 2), real_axis('j', 5)
+    tl = TL()
+    tl.Y[i, k] = tl.a[j] * tl.X[j] + tl.B[i, k]
+    return tl, [R(5), R(5), R(3, 2)], lambda a, X, B: (a * X).sum() + B
+
+
+@_broadcast_case
+def _bcast_scan_state_term_without_the_output_axis():
+    R = _randn(34)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.a[j, l] * tl.H[j, l] + tl.b[i, l]
+    return tl, [R(3), R(3, _STEPS) * .3, R(3, _STEPS)], \
+        lambda X, a, b: _recurrence(X, lambda h, s: (a[:, s] * h).sum() + b[:, s])
+
+
+@_broadcast_case
+def _bcast_scan_state_sum_without_the_output_axis():
+    R = _randn(35)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[j, l] + tl.b[i, l]
+    return tl, [R(3), R(3, _STEPS)], lambda X, b: _recurrence(X, lambda h, s: h.sum() + b[:, s])
+
+
+@pytest.mark.parametrize('build', _BROADCAST_CASES.values(), ids=_BROADCAST_CASES.keys())
+def test_a_sum_term_lacking_an_output_axis_is_broadcast(build):
+    tl, inputs, reference = build()
+    xs = [t.clone().requires_grad_(True) for t in inputs]
+    ys = [t.clone().requires_grad_(True) for t in inputs]
+    out, want = _module(tl)(*xs), reference(*ys)
+    out = out[0] if isinstance(out, tuple) else out
+    torch.testing.assert_close(out, want, atol=1e-4, rtol=1e-4)
+    w = torch.randn(out.shape, generator=torch.Generator().manual_seed(7))
+    got_grads = torch.autograd.grad((out * w).sum(), xs, allow_unused=True)
+    want_grads = torch.autograd.grad((want * w).sum(), ys, allow_unused=True)
+    for g, wg in zip(got_grads, want_grads):
+        torch.testing.assert_close(g, wg, atol=1e-4, rtol=1e-4)
+
+
+def test_a_broadcast_along_an_unsized_axis_is_refused():
+    # Nothing says how long the axis is, so the broadcast cannot be built; a size-1 axis would be
+    # silently wrong when no other term supplies the extent.
+    i, j = real_axis('i'), real_axis('j', 5)
+    tl = TL()
+    tl.Y[i] = tl.a[j] * tl.X[j]
+    with pytest.raises(ValueError, match='concrete size'):
+        _module(tl)(torch.ones(5), torch.ones(5))
