@@ -1167,9 +1167,10 @@ class TL:
 
         Returns ScanAffine if exactly one term reads the state, linearly, and no factor is a
         LINEAR-declared weight, and shared state axes are positionally aligned;
-        else None, and the scan runs its step sequentially.  A state read of the wrong rank,
-        or a state term lacking an output axis, also gives None: the step module refuses
-        both, so the sequential path reports them.  Each state position gets an AffineRole
+        else None, and the scan runs its step sequentially.  A state read of the wrong rank
+        (the step module refuses it, so the sequential path reports it), or a state term
+        lacking an output axis (the step broadcasts it; no AffineRole lays A out over it),
+        also gives None.  Each state position gets an AffineRole
         from axis UIDs, and A is built over the axes ``ScanAffine.a_dims`` lists.  A body
         that never reads the state has no affine form to accumulate: each step's output is
         the next state.  A LINEAR weight would become a separate parameter in each of the
@@ -1245,7 +1246,7 @@ class TL:
             if out_ax.uid == in_ax.uid:
                 roles.append(AffineRole.SHARED if out_ax.uid in coef_uids else AffineRole.FREE)
             elif out_ax.uid not in coef_uids:
-                return None  # the state term lacks this output axis; the step module refuses it
+                return None  # the state term lacks this output axis: the step broadcasts it
             else:
                 roles.append(AffineRole.PAIRED if in_ax.uid in coef_uids else AffineRole.ROW)
         in_axis_of = tuple(

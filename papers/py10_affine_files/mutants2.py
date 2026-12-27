@@ -38,12 +38,32 @@ MUTANTS = [
     ('M11 diagonal: in axis repeated in A', DSL,
      'if r is AffineRole.PAIRED and in_axis_of[p] == p))', 'if r is AffineRole.PAIRED))'),
     ('M12 uncovered output axis accepted as ROW', DSL,
-     'return None  # the state term lacks this output axis; the step module refuses it',
+     'return None  # the state term lacks this output axis: the step broadcasts it',
      'roles.append(AffineRole.ROW)'),
     ('M13 rank check dropped', DSL,
      'return None  # a state read of the wrong rank; the step module refuses it', 'pass'),
     ('M14 alignment compared by name (not UID)', DSL,
      'if out_ax.uid == in_ax.uid:', 'if out_ax.name == in_ax.name:'),
+    # Broadcast of an output axis no operand carries (ConstructedTensorEquation).
+    ('B1 broadcast skipped (axis left out of the result)', TCF,
+     '        if self._broadcast:\n            shape = list(result.shape)',
+     '        if False:\n            shape = list(result.shape)'),
+    ('B2 unsqueeze in ascending order', TCF,
+     'for k, _ in reversed(self._broadcast):', 'for k, _ in self._broadcast:'),
+    ('B3 unsqueeze at the end instead of position k', TCF,
+     'result = result.unsqueeze(k - self._degree_rank)', 'result = result.unsqueeze(-1)'),
+    ('B4 broadcast to extent 1', TCF,
+     'shape[k - self._degree_rank] = extent', 'shape[k - self._degree_rank] = 1'),
+    ('B5 uncovered axes never detected', TCF,
+     'return tuple(k for k, tag in enumerate(degree_tags) if tag not in used)', 'return ()'),
+    ('B6 uncovered axis kept in the einsum output', TCF,
+     "output_signature = ' '.join(tag for k, tag in enumerate(degree_tags) if k not in uncovered)",
+     "output_signature = ' '.join(degree_tags)"),
+    ('B7 unsized axis skipped instead of refused', TCF,
+     '''                raise ValueError(
+                    f"output axis {degree[k]} appears on no operand of this equation, so its "
+                    f"values are broadcast along it, which needs a concrete size")''',
+     '                continue'),
 ]
 
 for label, path, old, new in MUTANTS:
@@ -55,9 +75,9 @@ for label, path, old, new in MUTANTS:
     try:
         r = subprocess.run(
             [sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '--tb=no', '-rf',
-             'tests/test_dsl_lowering_regressions.py', '-k', 'affine_scan'],
+             'tests/test_dsl_lowering_regressions.py'],
             capture_output=True, text=True, timeout=900, cwd=P)
-        killers = [re.sub(r'.*\[(.*)\].*', r'\1', ln.split(' - ')[0]) for ln in r.stdout.splitlines()
+        killers = [ln.split(' - ')[0].split('::', 1)[-1] for ln in r.stdout.splitlines()
                    if ln.startswith('FAILED')]
         print('==', label, '|', 'KILLED by' if killers else 'SURVIVED', len(killers), 'pin(s)')
         for k in killers:
