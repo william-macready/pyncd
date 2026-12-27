@@ -43,24 +43,64 @@ class TensorDeclaration:
 # Scan morphism types
 # ---------------------------------------------------------------------------
 
+class AffineRole(Enum):
+    """How the coefficient A acts on one state position p (out axis step_out[p], in axis H[p]).
+
+    SHARED: the same axis on both sides, carried by A: A multiplies elementwise along it.
+    FREE:   the same axis on both sides, absent from A: A is broadcast along it.
+    PAIRED: distinct out and in axes, both carried by A: A contracts the in axis.
+    ROW:    distinct out and in axes, only the out axis carried by A: A is constant along
+            the in axis, so the in axis is summed.
+    """
+    SHARED = 'shared'
+    FREE = 'free'
+    PAIRED = 'paired'
+    ROW = 'row'
+
+
+def _affine_a_dims(
+    roles: tuple[AffineRole, ...], in_axis_of: tuple[int, ...],
+) -> tuple[tuple[int, bool], ...]:
+    """Layout of A_l: one (state position, is_in_axis) per dimension.
+
+    Out axes of every non-FREE position in position order, then the in axis of each PAIRED
+    position that is the first to read it.
+    """
+    return (tuple((p, False) for p, r in enumerate(roles) if r is not AffineRole.FREE)
+            + tuple((p, True) for p, r in enumerate(roles)
+                    if r is AffineRole.PAIRED and in_axis_of[p] == p))
+
+
+# The rank-0 input of an A_morphism whose coefficient has no tensor factor (see ScanAffine).
+# Not a Python identifier, so no TL tensor can share the name.
+_AFFINE_UNIT = fd.DynamicName('<affine unit>')
+
+
 @dataclass(frozen=True)
 class ScanAffine:
     """Affine decomposition of a recurrence: H[l+1] = A_l · H[l] + b_l.
 
-    A_morphism: produces A_l for a single step; built with lhs = step_out +
-                state_in_axes so the state contraction axis k survives as a
-                free output axis.  None means identity.
-    b_morphism: produces b_l for a single step.  None means zero bias.
-    state_in_axes: index tuple of the state factor (e.g. (k,)), used by
-                   ConstructedScan to build the combine and final-apply einsum.
+    A_morphism: produces A_l for a single step, laid out as ``a_dims``.  None means identity.
+    b_morphism: produces b_l for a single step, over the state's axes.  None means zero bias.
+    roles: one AffineRole per state position; ConstructedScan builds every einsum from them.
+    in_axis_of: for each state position, the first position whose state axis has the same UID
+                (a diagonal read such as H[j,j] repeats an in axis).
     a_positions: for each A_module caller slot, the index of its Scan step input.
     b_positions: for each b_module caller slot, the index of its Scan step input.
+    a_unit_input: A's coefficient has no tensor factor (Iverson factors only), so A_morphism
+                  takes one extra rank-0 input, its last slot, which the caller feeds 1.
     """
     A_morphism: object | None
     b_morphism: object | None
-    state_in_axes: tuple[sc.RawAxis, ...]
+    roles: tuple[AffineRole, ...]
+    in_axis_of: tuple[int, ...]
     a_positions: tuple[int, ...]
     b_positions: tuple[int, ...]
+    a_unit_input: bool
+
+    @property
+    def a_dims(self) -> tuple[tuple[int, bool], ...]:
+        return _affine_a_dims(self.roles, self.in_axis_of)
 
 
 @dataclass(frozen=True)
@@ -1127,7 +1167,10 @@ class TL:
 
         Returns ScanAffine if exactly one term reads the state, linearly, and no factor is a
         LINEAR-declared weight, and shared state axes are positionally aligned;
-        else None, and the scan runs its step sequentially.  A body
+        else None, and the scan runs its step sequentially.  A state read of the wrong rank,
+        or a state term lacking an output axis, also gives None: the step module refuses
+        both, so the sequential path reports them.  Each state position gets an AffineRole
+        from axis UIDs, and A is built over the axes ``ScanAffine.a_dims`` lists.  A body
         that never reads the state has no affine form to accumulate: each step's output is
         the next state.  A LINEAR weight would become a separate parameter in each of the
         step, A and b modules.  a_positions/b_positions index ``step_inputs``, the Scan's
@@ -1185,24 +1228,42 @@ class TL:
                for pos, ax in enumerate(state_axes)):
             return None
 
-        # state_in_axes: indices of the state factor that are CONTRACTED (absent
-        # from step_out).  Free axes shared with step_out are not matrix axes.
-        state_in_axes = tuple(
-            ax for ax in state_axes if ax.uid not in step_out_positions
-        )
+        if len(state_axes) != len(step_out):
+            return None  # a state read of the wrong rank; the step module refuses it
 
         a_raw = [
             f for f in state_term.factors
             if not (isinstance(f, IndexedTensor) and f.name == state_name_dn)
         ]
         A_factors_stripped = [strip_l(f) for f in a_raw]
+        coef_uids = {
+            ax.uid for f in A_factors_stripped
+            for ax in (f.indices if isinstance(f, IndexedTensor) else _iverson_axes(f))
+        }
+        roles: list[AffineRole] = []
+        for out_ax, in_ax in zip(step_out, state_axes):
+            if out_ax.uid == in_ax.uid:
+                roles.append(AffineRole.SHARED if out_ax.uid in coef_uids else AffineRole.FREE)
+            elif out_ax.uid not in coef_uids:
+                return None  # the state term lacks this output axis; the step module refuses it
+            else:
+                roles.append(AffineRole.PAIRED if in_ax.uid in coef_uids else AffineRole.ROW)
+        in_axis_of = tuple(
+            next(q for q, other in enumerate(state_axes) if other.uid == ax.uid)
+            for ax in state_axes)
+        a_axes = tuple((state_axes if is_in else step_out)[p]
+                       for p, is_in in _affine_a_dims(tuple(roles), in_axis_of))
+
         a_positions = tuple(step_inputs.index(n) for n in _slot_names(
             RHSExpression(A_factors_stripped, ops.Identity()), linear_names))
-        A_lhs = step_out + state_in_axes
+        a_unit_input = bool(A_factors_stripped) and not any(
+            isinstance(f, IndexedTensor) for f in A_factors_stripped)
+        if a_unit_input:  # Iverson factors alone give A no input to size it by
+            A_factors_stripped.append(IndexedTensor(_AFFINE_UNIT, ()))
         A_morph: object | None
         if A_factors_stripped:
             A_morph, _ = self._build_rhs_morphism_with_ctx(
-                None, A_lhs, RHSExpression(A_factors_stripped, ops.Identity()), step_ctx
+                None, a_axes, RHSExpression(A_factors_stripped, ops.Identity()), step_ctx
             )
         else:
             A_morph = None  # pure identity (no coefficient)
@@ -1223,8 +1284,9 @@ class TL:
 
         return ScanAffine(
             A_morphism=A_morph, b_morphism=b_morph,
-            state_in_axes=state_in_axes,
+            roles=tuple(roles), in_axis_of=in_axis_of,
             a_positions=a_positions, b_positions=b_positions,
+            a_unit_input=a_unit_input,
         )
 
     def _register_iter_recur(

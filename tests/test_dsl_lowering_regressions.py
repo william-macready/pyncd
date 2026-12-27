@@ -993,3 +993,377 @@ def test_coupled_scan_base_reading_one_input_twice_gets_it_in_both_slots():
     for delta in g.unbind(-1):
         hs, ks = hs + [torch.relu(hs[-1] + delta)], ks + [ks[-1] * hs[-1]]
     torch.testing.assert_close(_module(tl)(x, y, g), (torch.stack(hs, -1), torch.stack(ks, -1)))
+
+
+# --- the affine scan fast path covers every legal state/coefficient role layout -------------
+#
+# Each case is a recurrence H[l+1] = A_l . H[l] + b_l, run through the compiled module and a
+# plain-torch loop.  Sizes: i = j = 3, k = m = 2, b = 4, and 5 steps, so a step count never lines
+# up with a state size and an unbroadcast axis errors instead of passing.  The id names the role
+# layout; a case without "(failed before)" already took the fast path before the roles existed
+# (the nearest legal neighbours) and must keep it.
+
+_STEPS = 5
+_AFFINE_CASES: dict[str, tuple] = {}
+
+
+def _affine_case(neighbour: bool = False):
+    def register(build):
+        _AFFINE_CASES[build.__name__.removeprefix('_case_')] = (build, neighbour)
+        return build
+    return register
+
+
+def _randn(seed):
+    g = torch.Generator().manual_seed(seed)
+    return lambda *shape: torch.randn(*shape, generator=g)
+
+
+def _recurrence(h0: torch.Tensor, step) -> torch.Tensor:
+    hs = [h0]
+    for s in range(_STEPS):
+        hs.append(step(hs[-1], s))
+    return torch.stack(hs, dim=-1)
+
+
+_ein = torch.einsum
+_LOWER = torch.tril(torch.ones(3, 3), -1)
+_MASK = (torch.arange(3) > 0).float()
+
+
+@_affine_case(neighbour=True)
+def _case_rank0_state():
+    R = _randn(1)
+    k, l = real_axis('k', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[0] = tl.V[k] * tl.W[k]
+    tl.H[l + 1] = tl.a[l] * tl.H[l] + tl.c[l]
+    return tl, [R(3), R(3), R(_STEPS) * .8, R(_STEPS)], \
+        lambda V, W, a, c: _recurrence(V @ W, lambda h, s: a[s] * h + c[s])
+
+
+@_affine_case(neighbour=True)
+def _case_shared_diagonal():
+    R = _randn(2)
+    i, l = real_axis('i', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.a[i, l] * tl.H[i, l] + tl.b[i, l]
+    return tl, [R(3), R(3, _STEPS) * .8, R(3, _STEPS)], \
+        lambda X, a, b: _recurrence(X, lambda h, s: a[:, s] * h + b[:, s])
+
+
+@_affine_case()  # corpus u18_affine_scalar_coef: the coefficient lacks the state axis
+def _case_free_axis_scalar_coefficient():
+    R = _randn(3)
+    i, l = real_axis('i', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.a[l] * tl.H[i, l] + tl.b[i, l]
+    return tl, [R(3), R(_STEPS) * .8, R(3, _STEPS)], \
+        lambda X, a, b: _recurrence(X, lambda h, s: a[s] * h + b[:, s])
+
+
+@_affine_case(neighbour=True)
+def _case_invariant_vector():
+    R = _randn(4)
+    i, l = real_axis('i', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.a[i] * tl.H[i, l] + tl.b[i, l]
+    return tl, [R(3), R(3) * .8, R(3, _STEPS)], \
+        lambda X, a, b: _recurrence(X, lambda h, s: a * h + b[:, s])
+
+
+@_affine_case(neighbour=True)
+def _case_rank2_diagonal():
+    R = _randn(5)
+    i, k, l = real_axis('i', 3), real_axis('k', 2), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, k, 0] = tl.X[i, k]
+    tl.H[i, k, l + 1] = tl.a[i, k, l] * tl.H[i, k, l] + tl.G[i, k, l]
+    return tl, [R(3, 2), R(3, 2, _STEPS) * .8, R(3, 2, _STEPS)], \
+        lambda X, a, G: _recurrence(X, lambda h, s: a[..., s] * h + G[..., s])
+
+
+@_affine_case()  # corpus t03_affine_rank2_state_matrix_left: a free axis beside a paired one
+def _case_free_axis_beside_matrix():
+    R = _randn(6)
+    i, j, k, l = real_axis('i', 3), real_axis('j', 3), real_axis('k', 2), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, k, 0] = tl.X[i, k]
+    tl.H[i, k, l + 1] = tl.A[i, j] * tl.H[j, k, l] + tl.G[i, k, l]
+    return tl, [R(3, 2), R(3, 3) * .5, R(3, 2, _STEPS)], \
+        lambda X, A, G: _recurrence(X, lambda h, s: A @ h + G[..., s])
+
+
+@_affine_case()  # corpus u24_rank2_state_batch_matrix: the free axis comes first
+def _case_free_axis_before_matrix():
+    R = _randn(7)
+    b, i, j, l = real_axis('b', 2), real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[b, i, 0] = tl.X[b, i]
+    tl.H[b, i, l + 1] = tl.A[i, j] * tl.H[b, j, l] + tl.G[b, i, l]
+    return tl, [R(2, 3), R(3, 3) * .5, R(2, 3, _STEPS)], \
+        lambda X, A, G: _recurrence(X, lambda h, s: h @ A.T + G[..., s])
+
+
+@_affine_case()  # corpus v26_affine_batch_coef_missing_axis
+def _case_free_axis_before_shared_diagonal():
+    R = _randn(8)
+    b, i, l = real_axis('b', 2), real_axis('i', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[b, i, 0] = tl.X[b, i]
+    tl.H[b, i, l + 1] = tl.a[i, l] * tl.H[b, i, l] + tl.G[b, i, l]
+    return tl, [R(2, 3), R(3, _STEPS), R(2, 3, _STEPS)], \
+        lambda X, a, G: _recurrence(X, lambda h, s: a[:, s] * h + G[..., s])
+
+
+@_affine_case()  # A has rank 3 or more: the combine's two-index einsum cannot take it
+def _case_shared_beside_paired():
+    R = _randn(9)
+    b, i, j, l = real_axis('b', 4), real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[b, i, 0] = tl.X[b, i]
+    tl.H[b, i, l + 1] = tl.A[b, i, j, l] * tl.H[b, j, l] + tl.G[b, i, l]
+    return tl, [R(4, 3), R(4, 3, 3, _STEPS) * .5, R(4, 3, _STEPS)], \
+        lambda X, A, G: _recurrence(X, lambda h, s: _ein('bij,bj->bi', A[..., s], h) + G[..., s])
+
+
+@_affine_case()
+def _case_paired_then_shared():
+    R = _randn(10)
+    i, j, k, l = real_axis('i', 3), real_axis('j', 3), real_axis('k', 2), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, k, 0] = tl.X[i, k]
+    tl.H[i, k, l + 1] = tl.A[i, k, j] * tl.H[j, k, l] + tl.G[i, k, l]
+    return tl, [R(3, 2), R(3, 2, 3) * .5, R(3, 2, _STEPS)], \
+        lambda X, A, G: _recurrence(X, lambda h, s: _ein('ikj,jk->ik', A, h) + G[..., s])
+
+
+@_affine_case()
+def _case_two_paired_positions():
+    R = _randn(11)
+    i, j, k, m, l = (real_axis(n, s) for n, s in
+                     (('i', 3), ('j', 3), ('k', 2), ('m', 2), ('l', _STEPS)))
+    tl = TL()
+    tl.H[i, k, 0] = tl.X[i, k]
+    tl.H[i, k, l + 1] = tl.A[i, k, j, m, l] * tl.H[j, m, l] + tl.G[i, k, l]
+    return tl, [R(3, 2), R(3, 2, 3, 2, _STEPS) * .3, R(3, 2, _STEPS)], \
+        lambda X, A, G: _recurrence(X, lambda h, s: _ein('ikjm,jm->ik', A[..., s], h) + G[..., s])
+
+
+@_affine_case(neighbour=True)
+def _case_iverson_beside_tensor():
+    R = _randn(12)
+    i, l = real_axis('i', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = (i > _ZERO) * tl.a[i, l] * tl.H[i, l] + tl.G[i, l]
+    return tl, [R(3), R(3, _STEPS) * .8, R(3, _STEPS)], \
+        lambda X, a, G: _recurrence(X, lambda h, s: _MASK * a[:, s] * h + G[:, s])
+
+
+@_affine_case()  # corpus v09_iverson_in_coefficient: no tensor factor, so A has no input to size it
+def _case_iverson_only_coefficient():
+    R = _randn(13)
+    i, l = real_axis('i', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = (i > _ZERO) * tl.H[i, l] + tl.G[i, l]
+    return tl, [R(3), R(3, _STEPS)], lambda X, G: _recurrence(X, lambda h, s: _MASK * h + G[:, s])
+
+
+@_affine_case()  # the coefficient carries the out axis only: the in axis is summed on its own
+def _case_row_coefficient():
+    R = _randn(14)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.c[i, l] * tl.H[j, l] + tl.b[i, l]
+    return tl, [R(3) * .3, R(3, _STEPS) * .5, R(3, _STEPS)], \
+        lambda X, c, b: _recurrence(X, lambda h, s: c[:, s] * h.sum() + b[:, s])
+
+
+@_affine_case(neighbour=True)
+def _case_invariant_matrix():
+    R = _randn(15)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.A[i, j] * tl.H[j, l] + tl.G[i, l]
+    return tl, [R(3), R(3, 3) * .5, R(3, _STEPS)], \
+        lambda X, A, G: _recurrence(X, lambda h, s: A @ h + G[:, s])
+
+
+@_affine_case(neighbour=True)
+def _case_time_varying_matrix():
+    R = _randn(16)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.A[i, j, l] * tl.H[j, l] + tl.G[i, l]
+    return tl, [R(3), R(3, 3, _STEPS) * .5, R(3, _STEPS)], \
+        lambda X, A, G: _recurrence(X, lambda h, s: A[..., s] @ h + G[:, s])
+
+
+@_affine_case(neighbour=True)
+def _case_no_bias_diagonal():
+    R = _randn(17)
+    i, l = real_axis('i', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.a[i, l] * tl.H[i, l]
+    return tl, [R(3), R(3, _STEPS) * .8], lambda X, a: _recurrence(X, lambda h, s: a[:, s] * h)
+
+
+@_affine_case(neighbour=True)
+def _case_no_bias_matrix():
+    R = _randn(18)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.A[i, j, l] * tl.H[j, l]
+    return tl, [R(3), R(3, 3, _STEPS) * .5], lambda X, A: _recurrence(X, lambda h, s: A[..., s] @ h)
+
+
+@_affine_case()
+def _case_shared_free_paired():
+    R = _randn(19)
+    b, i, j, k, l = (real_axis(n, s) for n, s in
+                     (('b', 4), ('i', 3), ('j', 3), ('k', 2), ('l', _STEPS)))
+    tl = TL()
+    tl.H[b, i, k, 0] = tl.X[b, i, k]
+    tl.H[b, i, k, l + 1] = tl.A[b, i, j] * tl.H[b, j, k, l] + tl.G[b, i, k, l]
+    return tl, [R(4, 3, 2), R(4, 3, 3) * .5, R(4, 3, 2, _STEPS)], \
+        lambda X, A, G: _recurrence(X, lambda h, s: _ein('bij,bjk->bik', A, h) + G[..., s])
+
+
+@_affine_case()
+def _case_free_before_paired_with_scalar():
+    R = _randn(20)
+    i, j, k, l = real_axis('i', 3), real_axis('j', 3), real_axis('k', 2), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[k, i, 0] = tl.X[k, i]
+    tl.H[k, i, l + 1] = tl.a[l] * tl.A[i, j] * tl.H[k, j, l] + tl.G[k, i, l]
+    return tl, [R(2, 3), R(_STEPS) * .8, R(3, 3) * .5, R(2, 3, _STEPS)], \
+        lambda X, a, A, G: _recurrence(X, lambda h, s: a[s] * _ein('ij,kj->ki', A, h) + G[..., s])
+
+
+@_affine_case()  # an Iverson-only coefficient over a paired out/in pair
+def _case_iverson_only_paired_pair():
+    R = _randn(21)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = (j > _ZERO) * tl.c[i] * tl.H[j, l] + tl.G[i, l]
+    return tl, [R(3) * .3, R(3) * .5, R(3, _STEPS)], \
+        lambda X, c, G: _recurrence(X, lambda h, s: c * (_MASK @ h) + G[:, s])
+
+
+@_affine_case()
+def _case_iverson_only_rank2_diagonal():
+    R = _randn(22)
+    i, k, l = real_axis('i', 3), real_axis('k', 2), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, k, 0] = tl.X[i, k]
+    tl.H[i, k, l + 1] = (k > _ZERO) * tl.H[i, k, l] + tl.G[i, k, l]
+    keep = (torch.arange(2) > 0).float()
+    return tl, [R(3, 2), R(3, 2, _STEPS)], \
+        lambda X, G: _recurrence(X, lambda h, s: keep * h + G[..., s])
+
+
+@_affine_case()  # an Iverson-only coefficient whose out and in axes differ: strictly lower triangle
+def _case_iverson_only_lower_triangle():
+    R = _randn(23)
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = (i > j) * tl.H[j, l] + tl.G[i, l]
+    return tl, [R(3), R(3, _STEPS)], lambda X, G: _recurrence(X, lambda h, s: _LOWER @ h + G[:, s])
+
+
+@_affine_case()  # H[j, j] reads one in axis twice: the diagonal of the state
+def _case_repeated_in_axis():
+    R = _randn(24)
+    i, j, k, l = real_axis('i', 3), real_axis('j', 3), real_axis('k', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, k, 0] = tl.X[i, k]
+    tl.H[i, k, l + 1] = tl.A[i, k, j] * tl.H[j, j, l] + tl.G[i, k, l]
+    return tl, [R(3, 3), R(3, 3, 3) * .3, R(3, 3, _STEPS)], \
+        lambda X, A, G: _recurrence(
+            X, lambda h, s: _ein('ikj,j->ik', A, torch.diagonal(h)) + G[..., s])
+
+
+def _affine_params():
+    return [pytest.param(build, id=name + ('' if neighbour else ' (failed before)'))
+            for name, (build, neighbour) in _AFFINE_CASES.items()]
+
+
+@pytest.mark.parametrize('build', _affine_params())
+def test_affine_scan_takes_the_fast_path_and_matches_a_plain_loop(build):
+    tl, inputs, reference = build()
+    mod = _module(tl)
+    assert any(getattr(m, '_has_affine', False) for m in mod.modules())
+    xs = [t.clone().requires_grad_(True) for t in inputs]
+    ys = [t.clone().requires_grad_(True) for t in inputs]
+    out, want = mod(*xs), reference(*ys)
+    out = out[0] if isinstance(out, tuple) else out
+    torch.testing.assert_close(out, want, atol=1e-4, rtol=1e-4)
+    w = torch.randn(out.shape, generator=torch.Generator().manual_seed(7))
+    got_grads = torch.autograd.grad((out * w).sum(), xs, allow_unused=True)
+    want_grads = torch.autograd.grad((want * w).sum(), ys, allow_unused=True)
+    for g, wg in zip(got_grads, want_grads):
+        assert (g is None) == (wg is None)
+        if g is not None:
+            torch.testing.assert_close(g, wg, atol=1e-4, rtol=1e-4)
+
+
+# Programs the sequential step refuses: the fast path must not accept them, so it reports the
+# very error the loop does (a recognised role layout must not turn a refusal into a value).
+
+def _refused_no_coefficient_for_the_contracted_axis():
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.H[j, l] + tl.b[i, l]
+    return tl, [torch.randn(3), torch.randn(3, _STEPS)]
+
+
+def _refused_coefficient_lacks_the_output_axis():
+    i, j, l = real_axis('i', 3), real_axis('j', 3), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.a[j, l] * tl.H[j, l] + tl.b[i, l]
+    return tl, [torch.randn(3), torch.randn(3, _STEPS), torch.randn(3, _STEPS)]
+
+
+def _refused_state_read_of_the_wrong_rank():
+    i, j, k, l = real_axis('i', 3), real_axis('j', 3), real_axis('k', 2), real_axis('l', _STEPS)
+    tl = TL()
+    tl.H[i, 0] = tl.X[i]
+    tl.H[i, l + 1] = tl.A[i, j, k] * tl.H[j, k, l] + tl.b[i, l]
+    return tl, [torch.randn(3), torch.randn(3, 3, 2), torch.randn(3, _STEPS)]
+
+
+def _outcome(build_module, inputs):
+    try:
+        build_module()(*inputs)
+    except Exception as e:  # noqa: BLE001 - the message is what is compared
+        return f'{type(e).__name__}: {str(e)[:60]}'
+    return 'VALUE'
+
+
+@pytest.mark.parametrize('build', [
+    _refused_no_coefficient_for_the_contracted_axis,
+    _refused_coefficient_lacks_the_output_axis,
+    _refused_state_read_of_the_wrong_rank,
+])
+def test_affine_scan_refuses_what_the_sequential_step_refuses(build, monkeypatch):
+    inputs = build()[1]
+    got = _outcome(lambda: _module(build()[0]), inputs)
+    with monkeypatch.context() as m:
+        m.setattr(TL, '_recognize_affine', lambda *a, **k: None)
+        want = _outcome(lambda: _module(build()[0]), inputs)
+    assert want != 'VALUE'
+    assert got == want
