@@ -41,11 +41,11 @@ structure AssignRec where
   terms : Array TermRec
   semiring : Option (String × String)
 
-/-- A node of a plan or of a scan block. `stepContext` prints `"context_pos": [0]` (a scan step
-block's assignment or scatter). -/
+/-- A node of a plan or of a scan block. `contextPos = some p` prints `"context_pos": p` (a scan step
+block's assignment or scatter; `p` is the scan's step context positions, `scanStepContextPos`). -/
 inductive NodeRec where
-  | assign (a : AssignRec) (stepContext : Bool)
-  | scatter (a : AssignRec) (destShape destFlatIndex : Array Nat) (stepContext : Bool)
+  | assign (a : AssignRec) (contextPos : Option (Array Nat))
+  | scatter (a : AssignRec) (destShape destFlatIndex : Array Nat) (contextPos : Option (Array Nat))
   | pointwise (source dest : Nat) (shape : Array Nat) (fn : String)
   | axiswise (source dest : Nat) (shape : Array Nat) (axisPos : Nat) (fn : String)
       (includeTable : Option (Array Nat)) (maskContextRank : Nat)
@@ -75,6 +75,7 @@ structure ScanRec where
   /-- One marker per state; present exactly when some state's init is not zero. -/
   stateInit : Option (Array String)
   stepCount : Nat
+  stepOrder : Option (Array Nat)
   base : Block NodeRec
   baseCaptures : Array CaptureRec
   baseWrites : Array WriteRec
@@ -126,13 +127,18 @@ def AssignRec.entries (a : AssignRec) : List (String × PyLit) :=
     | none => []
     | some (algebra, semantics) => [("algebra", .str algebra), ("semantics", .str semantics)])
 
+/-- The `"context_pos"` entry of a scan step block node; none for any other node. -/
+def contextPosEntries : Option (Array Nat) → List (String × PyLit)
+  | none => []
+  | some p => [("context_pos", .nats p)]
+
 def NodeRec.encode : NodeRec → PyLit
-  | .assign a stepContext =>
-      .dict (a.entries ++ if stepContext then [("context_pos", .list [.int 0])] else [])
-  | .scatter a destShape destFlatIndex stepContext =>
+  | .assign a contextPos =>
+      .dict (a.entries ++ contextPosEntries contextPos)
+  | .scatter a destShape destFlatIndex contextPos =>
       .dict ([("kind", .str "scatter")] ++ a.entries ++
         [("dest_shape", .nats destShape), ("dest_flat_index", .nats destFlatIndex)] ++
-        if stepContext then [("context_pos", .list [.int 0])] else [])
+        contextPosEntries contextPos)
   | .pointwise source dest shape fn =>
       .dict [("kind", .str "pointwise"), ("source", .int source), ("dest", .int dest),
         ("shape", .nats shape), ("fn", .str fn)]
@@ -166,8 +172,11 @@ def ScanRec.encode (s : ScanRec) : PyLit :=
       | none => []
       | some ms => [("state_init", .list (ms.toList.map PyLit.str)),
           ("semantics", .str "ordered_scan_v1")])
-    ++ [("step_count", .int s.stepCount),
-      ("base", s.base.encode NodeRec.encode []),
+    ++ [("step_count", .int s.stepCount)]
+    ++ (match s.stepOrder with
+      | none => []
+      | some rows => [("step_order", .nats rows)])
+    ++ [("base", s.base.encode NodeRec.encode []),
       ("base_captures", .list (s.baseCaptures.toList.map CaptureRec.encode)),
       ("base_writes", .list (s.baseWrites.toList.map WriteRec.encode)),
       ("step", s.step.encode NodeRec.encode []),

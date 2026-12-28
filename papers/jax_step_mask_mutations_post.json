@@ -56,8 +56,8 @@
     "label": "J5 (step contexts off by one: step r reads context r + 1)",
     "task": "T1",
     "file": "jax_emit/EvalPlanCodegen.lean",
-    "old": "  let step ← lowerScanBlock nodeIndex (some stepCtxs) raw.stepBlock checked.checkedStep",
-    "new": "  let step ← lowerScanBlock nodeIndex (some (stepCtxs.map (·.map (· + 1)))) raw.stepBlock checked.checkedStep",
+    "old": "  let step ← lowerScanBlock nodeIndex stepAxes (some stepCtxs) raw.stepBlock checked.checkedStep",
+    "new": "  let step ← lowerScanBlock nodeIndex stepAxes (some (stepCtxs.map (·.map (· + 1)))) raw.stepBlock checked.checkedStep",
     "targets": [
       "ScanAffineEmitTest"
     ],

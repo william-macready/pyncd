@@ -4837,8 +4837,7 @@ def ctc_pins(by: dict, sfx: str) -> None:
 
 def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     """A MALFORMED scratch-scatter node in a scan step block is rejected by the Python runtime (eager and jit) with its own message: an
-    out-of-range (== size) or negative destination index, a placement table shorter than the source, a `context_pos` other than `[0]`. Parked: a MISSING
-    `context_pos` is not validated by the runtime (it fails inside JAX with a TypeError on the step-stacked tables)."""
+    bad destination index, short placement table, malformed context positions or misplaced visit order."""
     fx = by["scan_scratch_collide" + sfx]
     inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
 
@@ -4850,8 +4849,12 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
          "scan step scatter: index outside"),
         ("negative destination index", lambda s: scat(s)["dest_flat_index"].__setitem__(0, -1), "scan step scatter: index outside [0, 30)"),
         ("table length != source cells", lambda s: scat(s)["dest_flat_index"].pop(), "scan step scatter table is not one entry per source coordinate"),
-        ("context_pos not [0]", lambda s: scat(s).update(context_pos=[1]), "step assignment needs a step slicer and context_pos [0]"),
+        ("single-axis order", lambda s: s.update(step_order=list(range(s["step_count"]))), "step_order needs a multi-axis"),
+        ("missing marker", lambda s: scat(s).pop("context_pos"), "step assignment needs a step slicer and context_pos"),
     ]
+    for pos in ([1], [0, 2], [1, 0], []):
+        cases.append((f"context_pos {pos}", lambda s, p=pos: scat(s).update(context_pos=p),
+                      "step assignment needs a step slicer and context_pos"))
     for label, mutate, reason in cases:
         for jit in (False, True):
             plan = copy.deepcopy(fx["plan"])
@@ -4864,6 +4867,41 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
                 continue
             raise AssertionError(f"scan step scatter node {label} ({'jit' if jit else 'eager'}): accepted")
     print(f"scan step scatter node pins: {len(cases)} malformed scratch-scatter nodes rejected (eager + jit)")
+
+
+def grid_values(f: dict) -> None:
+    """Exact Dense differential, including signed zeros and infinity signs but not NaN payloads."""
+    plan = f["plan"]
+    inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
+    run = lambda xs: rt.run_named(plan, xs, JDT)
+    for mode, outputs in (("eager", run(inputs)), ("jit", jax.jit(run)(inputs))):
+        for name, entry in f["expected"].items():
+            got, want = np.asarray(outputs[name]), lean_array(entry)
+            assert got.shape == want.shape and got.dtype == want.dtype, (f["name"], mode, name)
+            same = (bits(got) == bits(want)) | (np.isnan(got) & np.isnan(want))
+            assert same.all(), (f["name"], mode, name, got, want)
+    print(f"{f['name']}: exact Dense eager + jit")
+
+
+def scan_order_pins(by: dict, sfx: str) -> None:
+    fx = by["grid_order" + sfx]
+    assert np.isnan(lean_array(fx["expected"]["G"])[1, 2])
+    finite = copy.deepcopy(by["grid_finite" + sfx])
+    assert np.isfinite(lean_array(finite["expected"]["G"])).all()
+    finite["plan"]["nodes"][0].pop("step_order")
+    grid_values(finite)
+    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+    for order in ([0, 1, 2], [0, 1, 1, 3], [0, 1, 2, 4], [0, 1, 2, 3.0], [False, 1, 2, 3]):
+        plan = copy.deepcopy(fx["plan"])
+        plan["nodes"][0]["step_order"] = order
+        run = lambda xs: rt.run_named(plan, xs, JDT)
+        for jit in (False, True):
+            try:
+                (jax.jit(run) if jit else run)(inputs)
+            except ValueError as err:
+                assert "step_order must be a permutation" in str(err), (order, jit, str(err))
+                continue
+            raise AssertionError(f"accepted malformed step_order {order}, jit={jit}")
 
 
 def _zero_scan_checks(by, sfx, cases, accepts):
@@ -6555,9 +6593,17 @@ def main() -> None:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     by = {f["name"]: f for f in mod.FIXTURES}
+    sfx = "" if _DT == "float64" else "32"
+    grids = ("order", "finite", "rc6", "rc8", "rc10", "rc10m", "a1", "a2", "a3", "a4", "b1", "b2", "d1")
+    grid_names = ["grid_" + tag + sfx for tag in grids]
     for f in mod.FIXTURES:
+        if f["name"] in grid_names:
+            continue
         run_fixture(f)
-    print(f"{len(mod.FIXTURES)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
+    for name in grid_names:
+        grid_values(by[name])
+    scan_order_pins(by, sfx)
+    print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
           f"of Lean (eager + jit)")
     covered = set(STATS)
     want = {"relu", "sigmoid", "tanh", "gelu", "leakyrelu", "softmax", "normalize", "l2normalize"}
@@ -6567,7 +6613,6 @@ def main() -> None:
         rel, ab, ex, tot = STATS[fn]
         print(f"  {fn:12s} max rel {rel:.3e}  max abs {ab:.3e}  bit-identical {ex}/{tot}")
 
-    sfx = "" if _DT == "float64" else "32"
     # Tolerance self-test: a 1e-3 relative perturbation of a real fixture output must be rejected.
     e = by["aw_plain" + sfx]["expected"]["Sm"]
     w = lean_array(e)

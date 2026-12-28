@@ -1,5 +1,25 @@
 [
  {
+  "label": "JS-MA-M3 (drop just one leading step axis)",
+  "task": "scan",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "return _run_node(node, store, dtype, slicer, _step_axes(node))",
+  "new": "return _run_node(node, store, dtype, slicer, 1)",
+  "runs": ["float64", "float32"],
+  "expect": ["cannot reshape array", "grid_values"]
+ },
+ {
+  "label": "JS-MA-M6 (accept non-leading step context positions)",
+  "task": "scan",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "or pos != list(range(len(pos)))",
+  "new": "or False",
+  "runs": ["float64", "float32"],
+  "expect": ["scan step scatter node context_pos [1] (eager): accepted"]
+ },
+ {
   "label": "JS-P-01 (step block state captures bound to the post-base states, not the carry)",
   "task": "scan",
   "verifier": "evalplan_nonlin_smoke",
@@ -55,16 +75,16 @@
   "task": "scan",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "    final, _ = jax.lax.scan(body, tuple(states), jnp.arange(steps))\n    return list(final)",
-  "new": "    zero = [jnp.zeros(tuple(s), dtype=dtype) for s in node[\"state_shapes\"]]\n    final, _ = jax.lax.scan(body, tuple(zero), jnp.arange(steps))\n    final = list(final)\n    for w in node[\"base_writes\"]:\n        if w[\"index\"]:\n            final[w[\"state\"]] = _place(final[w[\"state\"]], jnp.asarray(w[\"index\"], dtype=_index_dtype()), local[w[\"output_slot\"]])\n    return final",
+  "old": "    final, _ = jax.lax.scan(body, tuple(states), xs)\n    return list(final)",
+  "new": "    zero = [jnp.zeros(tuple(s), dtype=dtype) for s in node[\"state_shapes\"]]\n    final, _ = jax.lax.scan(body, tuple(zero), xs)\n    final = list(final)\n    for w in node[\"base_writes\"]:\n        if w[\"index\"]:\n            final[w[\"state\"]] = _place(final[w[\"state\"]], jnp.asarray(w[\"index\"], dtype=_index_dtype()), local[w[\"output_slot\"]])\n    return final",
   "runs": [
    "float64",
    "float32"
   ],
   "expect": [
    "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
-   "AssertionError: transformer_scan eager H",
-   "AssertionError: transformer_scan32 eager H"
+   "AssertionError: scan_scratch_unary eager Z",
+   "AssertionError: scan_scratch_unary32 eager Z"
   ]
  },
  {

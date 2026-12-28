@@ -187,9 +187,6 @@ inductive JaxSupportError
   -- `stateInitNotAdmitted`). Located at the scan's outer step index
   -- and the state's index in `RawScanPlan.states`.
   | scanNonRealState       (nodeIndex stateIndex : Nat)
-  -- A scan over more (or fewer) than one history axis: the scan runtime steps ONE axis. Located at
-  -- the scan's outer step index.
-  | scanMultiAxis          (nodeIndex : Nat)
   deriving DecidableEq, BEq, Repr
 
 /-- The one real dtype and the one real sum-product algebra this backend renders for a plan of
@@ -325,7 +322,7 @@ private def JaxRenderProfile.admitsStateInit (profile : JaxRenderProfile) (init 
 
     `allowContext` (default `false`) is the one opt-in for a contextful assignment: only
     `checkJaxScanSupport` below passes `true`, for the assignments of a scan's two blocks (the step
-    block's assignments are contextful by construction; the scan runtime binds the step axis). Every
+    block's assignments are contextful by construction; the scan runtime binds the step axes). Every
     other caller keeps the located `contextualAssignment` refusal. -/
 private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Option Nat)
     (kind : LeanNCD.StorageKind) (a : AssignPlan) (allowUnary : Bool := false)
@@ -429,13 +426,8 @@ def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Option Na
   | .ok _ => pure ()
   jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute allowUnary allowContext profile
 
-/-- The scan runtime steps exactly one history axis. Its own predicate so it is testable on a raw
-    plan too (`ScanJaxGateTest` also pins it on the compiled two-axis `coupledSched`). -/
-def jaxScanSingleAxis (raw : RawScanPlan) : Bool := raw.historyExtents.size == 1
-
 /-- The scan counterpart of `checkJaxAssignSupport`: one verdict for a checked scan node, decided in
-    this declared order (only state-before-assign is pinned): the history-axis count (`scanMultiAxis`, unless there is
-    exactly one), each state's `initValue` in state order (`scanNonRealState`, unless
+    this declared order: each state's `initValue` in state order (`scanNonRealState`, unless
     `JaxRenderProfile.admitsStateInit` admits it: `.zero` always), then
     every `.assign` step of the BASE block followed by every one of the STEP block, each through the
     same re-run + private policy as an outer assignment but under the BLOCK's own `tensorSigs` (the
@@ -451,8 +443,6 @@ def checkJaxScanSupport (nodeIndex : Nat) (checked : CheckedScanPlan)
     (profile : JaxRenderProfile := .realOnly) :
     Except JaxSupportError Unit := do
   let raw := checked.raw
-  unless jaxScanSingleAxis raw do
-    throw (.scanMultiAxis nodeIndex)
   for h : si in [0 : raw.states.size] do
     unless profile.admitsStateInit raw.states[si].initValue do
       throw (.scanNonRealState nodeIndex si)

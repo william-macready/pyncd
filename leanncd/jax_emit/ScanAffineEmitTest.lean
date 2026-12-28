@@ -94,10 +94,10 @@ def has (s sub : String) : Bool := (s.splitOn sub).length > 1
 -- (a) one node record per block step, in both blocks, and every record appears in the scan record.
 #guard withScan fun i c =>
   let r := rendered i c
-  (match lowerScanBlockNodes i none c.checkedBase with
+  (match lowerScanBlockNodes i c.stepExtents.size none c.checkedBase with
     | .ok ns => ns.size == c.raw.baseBlock.steps.size && ns.all (fun n => has r n.encode.print)
     | .error _ => false) &&
-  (match lowerScanBlockNodes i (some [[0], [1]]) c.checkedStep with
+  (match lowerScanBlockNodes i c.stepExtents.size (some [[0], [1]]) c.checkedStep with
     | .ok ns => ns.size == c.raw.stepBlock.steps.size && ns.size > 1 && ns.all (fun n => has r n.encode.print)
     | .error _ => false)
 
@@ -306,18 +306,62 @@ def smGateAgrees (p : TLProgram) (env : NamedDenseEnv) : Bool :=
       | _ => true
 #guard smGateAgrees smStepProg smEnv && smGateAgrees smOutputProg smEnv && smGateAgrees smZeroProg smEnv
 
--- Multi-axis: a two-axis scan is refused by the gate's single-axis rule (`unsupportedScanAxes`) before
--- any table is built, whatever its masks; this program carries a step-aware mask (`where r ≤ c`), and
--- the renderer agrees with the gate. The pin is about the refusal, not the mask: it would pass with the
--- mask deleted, and the stacking order across several axes stays unobservable until the rule is lifted.
+-- The rectangular grid stacks the mask and writes by row, with two local entries per step.
 def smGridProg : TLProgram := tlprog!{ iter r = 3, c = 4
   tensor f64 X(j, r), G(j, r, c)
   G[j, r, 0]          := X[j, r]
   G[j., r +1, c +1]   := softmax(where r ≤ c)(G[j, r, c]) }
 def smGridEnv : NamedDenseEnv := HashMap.ofList [("X", ⟨[2, 3], #[0.0, 1.0, 5.0, 1.0, 2.0, 7.0]⟩)]
-#guard match (brPrepared? smGridProg smGridEnv false).map renderAffinePlanNamed with
-  | some (.error (.unsupportedScanAxes _)) => true
-  | _ => false
+#guard match smRendered? smGridProg smGridEnv with
+  | some s => has s "\"index\": [5, 17, 6, 18, 7, 19, 9, 21, 10, 22, 11, 23]"
+  | none => false
 #guard smGateAgrees smGridProg smGridEnv
+
+def rc2Record := smRendered? (tlprog!{ iter l = 3
+  tensor f64 S(j,l), X0(j), W(j,k)
+  S[j,0] := X0[j]
+  S[j,l +1] := relu(S[j,l] · W[j,k]) })
+  (HashMap.ofList [("X0", ⟨[1], #[1]⟩), ("W", ⟨[1,1], #[1]⟩)])
+#guard rc2Record == some r#"{"num_slots": 3, "input_slots": [0, 1], "storage": "float64", "input_shapes": [[1], [1, 1]], "required_inputs": [("X0", 0), ("W", 1)], "materialized": [("S", 2)], "nodes": [{"kind": "scan", "dests": [2], "state_shapes": [[1, 3]], "step_count": 2, "base": {"num_slots": 2, "input_slots": [0], "nodes": [{"dest": 1, "output_shape": [1], "terms": [{"iteration_shape": [1], "output_pos": [0], "reduction_pos": [], "factors": [{"source_slot": 0, "safe_index": [0], "mask": [True]}]}]}]}, "base_captures": [{"input_slot": 0, "external": 0}], "base_writes": [{"output_slot": 1, "state": 0, "index": [0]}], "step": {"num_slots": 4, "input_slots": [0, 1], "nodes": [{"dest": 2, "output_shape": [1], "terms": [{"iteration_shape": [2, 1, 1], "output_pos": [1], "reduction_pos": [2], "factors": [{"source_slot": 0, "safe_index": [0, 1], "mask": [True, True]}, {"source_slot": 1, "safe_index": [0, 0], "mask": [True, True]}]}], "context_pos": [0]}, {"kind": "pointwise", "source": 2, "dest": 3, "shape": [1], "fn": "relu"}]}, "step_captures": [{"input_slot": 0, "state": 0}, {"input_slot": 1, "external": 1}], "step_writes": [{"output_slot": 3, "state": 0, "index": [1, 2]}]}]}"#
+
+def cubeProg : TLProgram := tlprog!{ iter a = 2, b = 2, d = 2
+  tensor f64 S(a,b), T(a,b,d), G(a,b,d)
+  G[a,b,0] := S[a,b]
+  G[a +1,b +1,d +1] := G[a,b,d] + T[a,b,d] }
+def cubeEnv : NamedDenseEnv := HashMap.ofList [("S", zeros [2,2]), ("T", zeros [2,2,2])]
+
+#guard match smRendered? smGridProg smGridEnv with
+  | some s => has s "\"step_count\": 6" && has s "\"context_pos\": [0, 1]" &&
+      has s "\"include\": [1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1], \"mask_context_rank\": 2"
+  | none => false
+#guard match smRendered? cubeProg cubeEnv with
+  | some s => smGateAgrees cubeProg cubeEnv && has s "\"step_count\": 1" &&
+      has s "\"context_pos\": [0, 1, 2]" && !has s "\"step_order\"" &&
+      brCount s "\"safe_index\": [0]" == 2
+  | none => false
+
+-- A tropical grid must report the state, before inspecting its step assignment.
+#guard match brPrepared? (tlprog!{ iter r = 2, c = 2
+    tensor f64 Z(r), W(r,c,k), G(r,c)
+    G[r,0] := Z[r]
+    G[r +1,c +1] := maxreduce(G[r,c] · W[r,c,k]) })
+    (HashMap.ofList [("Z", zeros [2]), ("W", zeros [2,2,2])]) false with
+  | none => false
+  | some pp => (renderAffinePlanNamed pp).toOption.isSome && pp.plan.checkedNodes.any fun
+    | .scan c => match checkJaxScanSupport 5 c .realOnly with
+      | .error e => e == .scanNonRealState 5 0
+      | .ok () => false
+    | .local _ => false
+
+-- G[2,1] overflows before the false Iverson factor reads it for G[1,2].
+#guard match smRendered? (tlprog!{ iter r = 3, c = 3
+    axis s : ℕ = 3
+    tensor f64 G(r,c), Z(r), A(r,c)
+    G[r,0] := Z[r]
+    G[r +1,c +1] := G[s,c] · [s ≤ r] + A[r,c] · A[r,c] })
+    (HashMap.ofList [("Z", zeros [3]), ("A", ⟨[3,3], #[1,1,1,1.0e200,1,1,1,1,1]⟩)]) with
+  | some s => has s "\"step_count\": 4, \"step_order\": [0, 2, 1, 3]" &&
+      has s "\"include\": [1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0]"
+  | none => false
 
 end ScanAffineEmitTest

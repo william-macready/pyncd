@@ -140,15 +140,12 @@ inductive JaxCodegenError
   -- The scan support gate (`checkJaxScanSupport`): a scan state whose cells start at an `initValue`
   -- the active profile does not admit (`.zero` always; a `TropicalDir.initValue`, `.negInf` for max-plus
   -- and `.posInf` for min-plus, only under a tropical-admitting profile: `.maxPlus` and its superset
-  -- `.booleanReach`, which `lowerScanNode` passes; the default `.realOnly` refuses both), and a scan over other
-  -- than exactly one history axis. Both located at the scan's outer step index (the state's index
-  -- too for the first).
+  -- `.booleanReach`, which `lowerScanNode` passes; the default `.realOnly` refuses both).
+  -- Located at the scan's outer step index and the state's index.
   | unsupportedScanState   (nodeIndex stateIndex : Nat)
-  | unsupportedScanAxes    (nodeIndex : Nat)
   -- The emitter's own backstops for a scan (`lowerScanNode`). A state write's placement would land
   -- OUTSIDE the complete state (unreachable for a `CheckedScanPlan`; the table is never emitted with
-  -- such an entry), and a step-block assignment term whose context position is not exactly `#[0]`
-  -- (the runtime reads stacked tables as step-major over a leading step axis).
+  -- such an entry), and a step-block term whose context positions are not the leading step axes.
   | scanWriteOutOfRange    (nodeIndex stateIndex : Nat) (coord : List Int)
   -- Two output coordinates of ONE step's write (or of one base write) land on the same flat offset:
   -- the runtime's `.at[idx].set` is unspecified for duplicates (Lean's `commitWrite` is last-wins).
@@ -198,7 +195,6 @@ def codegenErrorOfSupport : JaxSupportError → JaxCodegenError
   | .unaryFactor n ti fi             => .unaryFactor n ti fi
   | .invalidSignatureContext n cause => .invalidSignatureContext n cause
   | .scanNonRealState n si           => .unsupportedScanState n si
-  | .scanMultiAxis n                 => .unsupportedScanAxes n
 
 /-- The one shared support gate every semantic entry point in this module runs first: the supplied
     complete table is the assignment's authority (`checkAssign` is re-run under it), then the JAX
@@ -629,12 +625,12 @@ def buildScatterPlacement (nodeIndex : Nat) (s : ScatterPlan) :
     .scatterPlacementOutOfRange nodeIndex dc sc
 
 /-- The gate-free scatter record shared by an outer scatter (`lowerScatterNode`) and a scan block's
-    scratch scatter (`lowerScanBlockNodes`, which sets `stepContext`, its `"context_pos"` field). The
+    scratch scatter (`lowerScanBlockNodes`, which sets `contextPos`, its `"context_pos"` field). The
     placement table is context-free: the placement map's domain is the SOURCE coordinate only. -/
-private def lowerScatterRecord (nodeIndex : Nat) (s : ScatterPlan) (stepContext : Bool := false) :
-    Except JaxCodegenError NodeRec := do
+private def lowerScatterRecord (nodeIndex : Nat) (s : ScatterPlan)
+    (contextPos : Option (Array Nat) := none) : Except JaxCodegenError NodeRec := do
   let idxs ← buildScatterPlacement nodeIndex s
-  return .scatter (← lowerAffineFields nodeIndex s.compute) s.destShape idxs stepContext
+  return .scatter (← lowerAffineFields nodeIndex s.compute) s.destShape idxs contextPos
 
 /-- One scatter node's static record: `"kind": "scatter"`, the compute half's fields (so the runtime
     evaluates the SOURCE-shaped tensor with the unchanged assignment machinery), `"dest_shape"`, and
@@ -700,7 +696,7 @@ private def lowerAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
 private def lowerAffineNode (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedAssignPlan) : Except JaxCodegenError NodeRec := do
   requireJaxSupport sigs nodeIndex checked (allowUnary := true) (profile := .booleanReach)
-  return .assign (← lowerAffineFields nodeIndex checked.plan) false
+  return .assign (← lowerAffineFields nodeIndex checked.plan) none
 
 /-- A scan write's static placement table (`scanWriteIndices`, `Tables.lean`, which owns the order,
     the `commitWrite` composition and the per-slice injectivity rule). An out-of-range placement is
@@ -714,27 +710,35 @@ def buildScanWriteIndex (nodeIndex stateIndex : Nat) (stateShape outShape : List
     | .outOfRange coord => .scanWriteOutOfRange nodeIndex stateIndex coord
     | .collision flat => .scanWriteCollision nodeIndex stateIndex flat
 
+/-- The iteration positions of a scan step term that bind the scan's `axes` step axes: they lead the
+    iteration basis, in `stepExtents` order (`Compile.lean`'s `contextPos := Array.range ...`). The one
+    definition shared by the emitter's layout check and the `"context_pos"` the record prints; the
+    runtime validates the same list. -/
+def scanStepContextPos (axes : Nat) : Array Nat := Array.range axes
+
 /-- The node records of one scan block, in block-step order. Assignments lower through the SAME
     `lowerAffineFields` path as an outer assignment (gate-free: `checkJaxScanSupport` already ran);
-    a STEP block assignment additionally carries `"context_pos": [0]` and must in fact have every
-    term bound to the one step axis at iteration position `0`, else the located `scanContextPos`
+    a STEP block assignment additionally carries `"context_pos": [0, ..., n-1]` and must have every
+    term bound to those leading positions in `stepExtents` order, else the located `scanContextPos`
     (the runtime reads a stacked table as step-major, which holds only for that layout).
     Pointwise/axiswise steps render as at the outer level, except that a STEP block (`stepCtxs = some
     ctxs`, the scan's step contexts in step order; `none` for the base block) hands `ctxs` to an
     axiswise step, so a step-aware mask lowers its stacked include table (`lowerAxiswiseNode`).
     A scratch scatter lowers as the outer scatter record (`lowerScatterRecord`: compute half plus
     its static `dest_flat_index` placement table); in a STEP block its compute half also carries
-    `"context_pos": [0]` (the same `ctxField` check as a step assignment). The scatter case is
+    `"context_pos": [0, ..., n-1]` (the same `ctxField` check as a step assignment). The scatter case is
     admitted only after `checkJaxScanSupport`. -/
-private def lowerScanBlockNodes (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
-    (ev : CheckedPlanBlock) : Except JaxCodegenError (Array NodeRec) := do
-  -- a STEP block's assignment or scatter compute half: every term at context position `0`.
-  let ctxField (a : AssignPlan) : Except JaxCodegenError Bool := do
-    if stepCtxs.isNone then return false
+private def lowerScanBlockNodes (nodeIndex : Nat) (stepAxes : Nat)
+    (stepCtxs : Option (List (List Int))) (ev : CheckedPlanBlock) :
+    Except JaxCodegenError (Array NodeRec) := do
+  -- a STEP block's assignment or scatter compute half: every term at the scan's step context positions.
+  let ctxField (a : AssignPlan) : Except JaxCodegenError (Option (Array Nat)) := do
+    if stepCtxs.isNone then return none
+    let positions := scanStepContextPos stepAxes
     for h : ti in [0 : a.terms.size] do
-      unless a.terms[ti].contextPos == #[0] do
+      unless a.terms[ti].contextPos == positions do
         throw (.scanContextPos nodeIndex ti a.terms[ti].contextPos)
-    return true
+    return some positions
   let mut nodes : Array NodeRec := #[]
   for e in ev.checkedNodes do
     match e with
@@ -746,11 +750,11 @@ private def lowerScanBlockNodes (nodeIndex : Nat) (stepCtxs : Option (List (List
     | .scatter s => nodes := nodes.push (← lowerScatterRecord nodeIndex s.plan (← ctxField s.plan.compute))
   return nodes
 
-private def lowerScanBlock (nodeIndex : Nat) (stepCtxs : Option (List (List Int)))
+private def lowerScanBlock (nodeIndex : Nat) (stepAxes : Nat) (stepCtxs : Option (List (List Int)))
     (block : RawPlanBlock) (ev : CheckedPlanBlock) :
     Except JaxCodegenError (Block NodeRec) := do
   return { numSlots := block.tensorSigs.size, inputSlots := block.inputs,
-           nodes := ← lowerScanBlockNodes nodeIndex stepCtxs ev }
+           nodes := ← lowerScanBlockNodes nodeIndex stepAxes stepCtxs ev }
 
 private def lowerScanCapture (c : BlockCapture) : CaptureRec :=
   { inputSlot := c.inputSlot
@@ -779,13 +783,14 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     {"kind": "scan",
      "dests": [outer destination slot of each state, in states order],
      "state_shapes": [[extent, ...] of each state, from the outer signature table],
-     "step_count": T,                       -- product of `stepExtents` = historyExtents[0] - 1
+     "step_count": T,                       -- product of `stepExtents`
+     "step_order": [row, ...],              -- omitted exactly for identity visits
      "base": BLOCK, "base_captures": [CAPTURE, ...], "base_writes": [WRITE, ...],
      "step": BLOCK, "step_captures": [CAPTURE, ...], "step_writes": [WRITE, ...]}
     BLOCK   = {"num_slots": block-local slot count, "input_slots": [block input slots, sorted],
                "nodes": [NODE, ...]}           -- block-local slot numbers throughout
     NODE    = an outer-format node record (assign: "dest"/"output_shape"/"terms"; pointwise;
-              axiswise), plus, for a STEP-block assign only, "context_pos": [0], and, for a
+              axiswise), plus, for a STEP-block assign or scatter, "context_pos": [0, ..., n-1], and, for a
               STEP-block axiswise node with a step-aware mask only, "mask_context_rank": n after its
               "include", whose table is then stacked step-major (T × prod(shape) entries)
     CAPTURE = {"input_slot": s, "external": outer slot} | {"input_slot": s, "state": state index}
@@ -836,12 +841,13 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     Semantics the runtime mirrors (`runDenseScanOf`): states start at `0`, except a `"neg_inf"` state (max-plus's start, `TropicalDir.initValue`)
     at `-inf` and a `"pos_inf"` state (min-plus's) at `+inf` (the identities of the ordered max/min, as `0` is of the real sum); the base block runs once
     (no context) and each base write places its output tensor at `index` (one entry per output
-    coordinate, `allCoords` order); then for `r = 0 .. T-1` the step block runs on the PRE-step
-    states with step coordinate `r`, and every step write places into the NEXT states at
-    `index[r * outSize + j]` (step-major, then output coordinate `j`). A step-block assign term's
-    `iteration_shape` has the step axis at position `0` (extent `T`), so every `safe_index`/`mask`
-    table of a step-block factor is STACKED, step-major: entry `r * local + j` is the lookup at
-    step `r`, local iteration coordinate `j`, `local = prod(iteration_shape[1:])`. Dtype is not
+    coordinate, `allCoords` order). The n step axes lead `iteration_shape` in `stepExtents` order;
+    the runtime validates their `context_pos`. All factor, write and mask tables stack step rows
+    in `allCoords` order (last axis fastest): factor entry `r * local + j` uses row r and local
+    coordinate j, `local = prod(iteration_shape[n:])`. Each visit reads the PRE-step snapshot and
+    writes the NEXT states at `index[r * outSize + j]`. `step_order` visits these rows in Dense's
+    axis-0-fastest order (`flatIndex` of each `mixedRadixUnrank`), implicitly sequential if absent.
+    The real-JAX differential against Dense pins this order with an overflowing guarded read. Dtype is not
     emitted (the caller supplies it, as for every other node). -/
 def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCodegenError ScanRec := do
   match checkJaxScanSupport nodeIndex checked (profile := .booleanReach) with
@@ -853,17 +859,25 @@ def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCode
     let some sig := checked.sigs[st.destSlot]?
       | throw (.invalidSignatureContext (some nodeIndex) (.here (.slotOutOfRange st.destSlot checked.sigs.size)))
     stateShapes := stateShapes.push sig.shape
-  let stepCtxs := (List.range (mixedRadixDomainSize checked.stepExtents)).map fun r =>
-    (mixedRadixUnrank checked.stepExtents r).toList.map Int.ofNat
-  let base ← lowerScanBlock nodeIndex none raw.baseBlock checked.checkedBase
-  let step ← lowerScanBlock nodeIndex (some stepCtxs) raw.stepBlock checked.checkedStep
+  -- Step order: row-major (last scan axis fastest), the order `buildFactorTable` stacks every step
+  -- term's tables in (`allCoords` over the iteration basis, step axes leading). The write tables and an
+  -- axiswise step mask follow the same list, so one step index addresses the same coordinate in all.
+  let stepCtxs := allCoords checked.stepExtents.toList
+  let stepCount := mixedRadixDomainSize checked.stepExtents
+  let rows := Array.range stepCount
+  let visits := rows.map fun i =>
+    flatIndex checked.stepExtents.toList (mixedRadixUnrank checked.stepExtents i).toList
+  let stepAxes := checked.stepExtents.size
+  let base ← lowerScanBlock nodeIndex stepAxes none raw.baseBlock checked.checkedBase
+  let step ← lowerScanBlock nodeIndex stepAxes (some stepCtxs) raw.stepBlock checked.checkedStep
   let baseWrites ← lowerScanWrites nodeIndex stateShapes raw.baseBlock raw.baseWrites [[]]
   let stepWrites ← lowerScanWrites nodeIndex stateShapes raw.stepBlock raw.stepWrites stepCtxs
   let nonZeroInit := raw.states.any (fun st => st.initValue != .zero)
   return { dests := raw.states.map (·.destSlot), stateShapes
            stateInit := if nonZeroInit then some (raw.states.map fun st => stateInitMarker st.initValue)
              else none
-           stepCount := mixedRadixDomainSize checked.stepExtents
+           stepCount := stepCount
+           stepOrder := if visits == rows then none else some visits
            base, baseCaptures := raw.baseCaptures.map lowerScanCapture, baseWrites
            step, stepCaptures := raw.stepCaptures.map lowerScanCapture, stepWrites }
 
@@ -982,7 +996,7 @@ def buildAssignFixture (name : String) (sigs : Array TensorSignature) (a : Assig
     (`.booleanReach`) Boolean-reachability fragment described at the top of this file (plain/unary
     reads, Boolean-source reads, Boolean-destination assignments with Iverson include tables,
     scatters (real, max-plus, min-plus and Boolean-destination compute halves),
-    pointwise/axiswise steps and single-axis scans, no outer contextual
+    pointwise/axiswise steps and scans, no outer contextual
     assignment); every unsupported category fails loud with its located `JaxCodegenError`. -/
 def generateNamed (mode : LoweringMode) (plan : PreparedPlan) :
     Except JaxCodegenError String := do

@@ -1823,13 +1823,13 @@ private def recAssign (semiring : Option (String × String)) : AssignRec :=
   { dest := 1, outputShape := #[2], terms := #[], semiring }
 
 -- an assignment node has no `"kind"`; a real node has no semiring keys; `"context_pos"` comes last.
-#guard (NodeRec.assign (recAssign none) false).encode.print ==
+#guard (NodeRec.assign (recAssign none) none).encode.print ==
   "{\"dest\": 1, \"output_shape\": [2], \"terms\": []}"
-#guard (NodeRec.assign (recAssign (some ("max_plus", "ordered_max_plus_v1"))) true).encode.print ==
+#guard (NodeRec.assign (recAssign (some ("max_plus", "ordered_max_plus_v1"))) (some #[0])).encode.print ==
   "{\"dest\": 1, \"output_shape\": [2], \"terms\": [], \"algebra\": \"max_plus\", " ++
   "\"semantics\": \"ordered_max_plus_v1\", \"context_pos\": [0]}"
 -- a scatter's `"kind"` comes first and its `"context_pos"` after `"dest_flat_index"`.
-#guard (NodeRec.scatter (recAssign none) #[3] #[0, 2] true).encode.print ==
+#guard (NodeRec.scatter (recAssign none) #[3] #[0, 2] (some #[0])).encode.print ==
   "{\"kind\": \"scatter\", \"dest\": 1, \"output_shape\": [2], \"terms\": [], " ++
   "\"dest_shape\": [3], \"dest_flat_index\": [0, 2], \"context_pos\": [0]}"
 -- an unmasked axiswise step has no `"include"`; the rank marker needs a table and a nonzero rank.
@@ -1860,7 +1860,7 @@ private def recAssign (semiring : Option (String × String)) : AssignRec :=
   "{\"output_slot\": 1, \"state\": 0, \"index\": [4, 5]}"
 
 private def recScan (stateInit : Option (Array String)) : ScanRec :=
-  { dests := #[1], stateShapes := #[#[2]], stateInit, stepCount := 3,
+  { dests := #[1], stateShapes := #[#[2]], stateInit, stepCount := 3, stepOrder := none,
     base := { numSlots := 2, inputSlots := #[0], nodes := #[] }
     baseCaptures := #[{ inputSlot := 0, source := .external 0 }], baseWrites := #[]
     step := { numSlots := 2, inputSlots := #[0], nodes := #[] }

@@ -145,7 +145,7 @@
       "JaxEmit"
     ],
     "expect": [
-      "EvalPlanCodegen.lean:1076:25: Type mismatch"
+      "EvalPlanCodegen.lean:1090:25: Type mismatch"
     ]
   },
   {
