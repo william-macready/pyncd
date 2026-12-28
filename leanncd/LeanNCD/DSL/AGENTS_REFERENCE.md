@@ -92,7 +92,7 @@ Contracted/unbound axes and a base statement's pinned iteration axis fail maskAx
 Post-scan masks over a free scan axis and a prior scan axis free in a later state are legal.
 An Iverson factor or a data-mask input is separate from the axiswise where-mask form.
 EvalPlan records maskContextRank and JAX stacks live-step include tables; hand-built contextual masks with no
-step context remain refused. Multi-axis JAX scans remain outside admission.
+step context remain refused. Multi-axis `affineReference` scans visit step rows in Dense order.
 StructuralTest fixtures include maskBaseAtOne/maskContractedAxis/maskUnboundAxis,
 maskInterScanAxis/maskStepScanAxis/maskOwnAxisAfterScan; ScanCompileTest.seededAxisZero pins live-coordinate use.
 

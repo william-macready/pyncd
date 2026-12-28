@@ -1856,7 +1856,7 @@ assignment, one accepted Boolean scan). The verdict is `none` for accept, `some 
 
 def scanVerdict (sigs : Array TensorSignature) (raw : RawScanPlan) : Option JaxSupportError :=
   match checkScanPlan sigs raw with
-  | .error _ => some (.scanMultiAxis 999)  -- sentinel: the donor itself must check (guarded below)
+  | .error _ => some (.scanNonRealState 999 0)  -- sentinel: the donor itself must check (guarded below)
   | .ok c => match checkJaxScanSupport 5 c with
     | .ok _ => none
     | .error e => some e
@@ -1896,14 +1896,14 @@ def tropicalScan : RawScanPlan :=
 #guard scanChecks outerSigs tropicalScan
 #guard scanVerdict outerSigs tropicalScan == some (.scanNonRealState 5 0)
 
--- Refusal 3 (multi-axis): the gate's predicate `jaxScanSingleAxis` is pinned on the raw plan here:
--- the donor passes; the donor with ONLY `historyExtents := #[3, 3]` (or `#[]`) fails. The `throw`
--- wiring in `checkJaxScanSupport` is pinned on a real compiled two-axis scan in
--- `ScanJaxGateTest.lean` (`ScanCompileTest.coupledSched`); a hand-built checked two-axis plan is not
--- constructible from `ScanTest`'s donors, and `CheckedScanPlan` has a private constructor.
-#guard jaxScanSingleAxis linearScan
-#guard !jaxScanSingleAxis { linearScan with historyExtents := #[3, 3] }
-#guard !jaxScanSingleAxis { linearScan with historyExtents := #[] }
+-- Axis geometry belongs to the scan checker. Changing only the donor's history extents
+-- does not make a valid grid: the state's advancing dimensions must match. The compiled
+-- two-axis neighbour in `ScanJaxGateTest` passes both the checker and the JAX gate.
+#guard !scanChecks outerSigs { linearScan with historyExtents := #[3, 3] }
+
+-- A zero-axis plan cannot reach the renderer, even when the rest of the donor is valid.
+#guard !scanChecks outerSigs { linearScan with historyExtents := #[] }
+#guard scanChecks outerSigs linearScan
 
 -- Refusal 2 (assignment gate, BASE block): the accepted Boolean scan's base assignment writes a
 -- Boolean slot, refused at the outer step index, slot 1 (the base block's own signature table).
@@ -1917,7 +1917,7 @@ The compiled Boolean-reachability scan (the accept neighbour) is pinned in `Scan
 def scanVerdictP (profile : JaxRenderProfile) (sigs : Array TensorSignature) (raw : RawScanPlan) :
     Option JaxSupportError :=
   match checkScanPlan sigs raw with
-  | .error _ => some (.scanMultiAxis 999)  -- sentinel: the donor itself must check (guarded below)
+  | .error _ => some (.scanNonRealState 999 0)  -- sentinel: the donor itself must check (guarded below)
   | .ok c => match checkJaxScanSupport 5 c profile with
     | .ok _ => none
     | .error e => some e
@@ -1963,13 +1963,13 @@ Every pin is an accept/refuse pair: the accept neighbour is the nearest legal pr
 read), `boolDestAssign`/`boolDestSigs` (Boolean destination, REAL source: Fixture 1 above) and
 `boolSourceSigs` (Boolean source, real destination: Fixture 2 above). The default profile
 (`.realOnly`) pins earlier in this file are the unchanged control. The verdict is `none` for accept,
-`some e` for the gate's located refusal; the sentinel `.scanMultiAxis 999` means the donor itself
+`some e` for the gate's located refusal; the sentinel `.scanNonRealState 999 0` means the donor itself
 failed its checker (and is guarded to check separately). -/
 
 def profVerdict (profile : JaxRenderProfile) (f32 : Bool) (sigs : Array TensorSignature)
     (a : AssignPlan) : Option JaxSupportError :=
   match (if f32 then checkAssignF32 sigs a else checkAssign sigs a) with
-  | .error _ => some (.scanMultiAxis 999)
+  | .error _ => some (.scanNonRealState 999 0)
   | .ok c => match checkJaxAssignSupport sigs (some 7) c (profile := profile) with
     | .ok _ => none
     | .error e => some e
@@ -2032,7 +2032,7 @@ def boolCastAssign : AssignPlan :=
 -- refuses it as `invalidSignatureContext`, under every profile.
 #guard !profChecks false boolBoolSigs { boolDestAssign with algebra := admittedAlgebraMax }
 #guard (match profVerdict .booleanReach false boolBoolSigs { boolDestAssign with algebra := admittedAlgebraMax } with
-  | some (.scanMultiAxis 999) => true | _ => false)
+  | some (.scanNonRealState 999 0) => true | _ => false)
 -- The tropical half of the superset, in BOTH directions: a max-plus or min-plus statement, over a
 -- real source or a Boolean source (a `boolToTropical` read, spellable in the DSL for either
 -- direction), is admitted by `.maxPlus` AND `.booleanReach` and refused by `.realOnly` at the algebra.
@@ -2085,7 +2085,7 @@ def closedAssign32 : AssignPlan := { idAssign with algebra := admittedAlgebraF32
 #guard profVerdict .booleanReach true boolDestSigs32 boolDestAssign == some (.sourceDType (some 7) 0 0 .f32)
 #guard !profChecks true boolDestSigs boolDestAssign
 #guard profVerdict .booleanReach true boolSourceSigs32 { closedAssign32 with algebra := admittedAlgebra }
-  == some (.scanMultiAxis 999)
+  == some (.scanNonRealState 999 0)
 
 -- Pin 8 (`TropicalDir.all` exhaustiveness). The compiler checks every `match` on `TropicalDir` but not the
 -- list literal `TropicalDir.all`, which the gate (`admitsStateInit`) scans: a direction missing from it would

@@ -13,11 +13,11 @@
   ]
  },
  {
-  "label": "JS-L-g2 (scan gate: the jaxScanSingleAxis check replaced by true)",
+  "label": "JS-MA-M1 (scan gate: refuse multiple history axes)",
   "task": "scan",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
-  "old": "  unless jaxScanSingleAxis raw do",
-  "new": "  unless true do",
+  "old": "  let raw := checked.raw\n  for h : si in [0 : raw.states.size] do",
+  "new": "  let raw := checked.raw\n  unless raw.historyExtents.size == 1 do throw (.scanNonRealState nodeIndex 0)\n  for h : si in [0 : raw.states.size] do",
   "targets": [
    "Eval.Plan.ScanJaxGateTest"
   ],
@@ -92,10 +92,10 @@
   ]
  },
  {
-  "label": "JS-L-e3 (step-block context_pos check #[0] -> #[1])",
+  "label": "JS-L-e3 (step-block context_pos check against #[1])",
   "task": "scan",
   "file": "jax_emit/EvalPlanCodegen.lean",
-  "old": "unless a.terms[ti].contextPos == #[0] do",
+  "old": "unless a.terms[ti].contextPos == positions do",
   "new": "unless a.terms[ti].contextPos == #[1] do",
   "targets": [
    "JaxEmit"
@@ -105,16 +105,16 @@
   ]
  },
  {
-  "label": "JS-L-e4 (renderScanNode: the scan gate call dropped)",
+  "label": "JS-L-e4 (renderScanNode: scan gate uses realOnly)",
   "task": "scan",
   "file": "jax_emit/EvalPlanCodegen.lean",
   "old": "  match checkJaxScanSupport nodeIndex checked (profile := .booleanReach) with\n  | .ok _ => pure ()\n  | .error e => throw (codegenErrorOfSupport e)\n",
-  "new": "",
+  "new": "  match checkJaxScanSupport nodeIndex checked (profile := .realOnly) with\n  | .ok _ => pure ()\n  | .error e => throw (codegenErrorOfSupport e)\n",
   "targets": [
    "JaxEmit"
   ],
   "expect": [
-   "error: jax_emit/ScanAffineEmitTest.lean:318:0: Expression"
+   "error: jax_emit/ScanAffineEmitTest.lean:344:0: Expression"
   ]
  },
  {

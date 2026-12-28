@@ -293,15 +293,15 @@ def _run_term(
     term: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None, shift: int = 0,
     algebra: Any = None,
 ) -> jax.Array:
-    """One term over its iteration box. `slicer`/`shift` serve a scan step block only: `shift = 1` drops
-    the leading step axis (never an output or reduction axis) from the shape and the position lists, and
+    """One term over its iteration box. `slicer`/`shift` serve a scan step block only: `shift = n` drops
+    the leading step axes (never output or reduction axes) from the shape and the position lists, and
     `slicer(factor)` returns that factor's `(safe_index, mask)` for the current step, already sliced to
     the local box. Without them (`slicer is None`, `shift = 0`) the tables are the record's own lists."""
     iter_shape = tuple(term["iteration_shape"][shift:])
     output_pos = [p - shift for p in term["output_pos"]]
     reduction_pos = [p - shift for p in term["reduction_pos"]]
     if min(output_pos + reduction_pos, default=0) < 0:
-        raise ValueError(f"term uses position {shift - 1} (the step axis) as an output or reduction axis")
+        raise ValueError(f"term uses one of the first {shift} step positions as an output or reduction axis")
     factors = term["factors"]
     factor_op, factor_id, reduce_op, reduce_id, tropical = algebra or _algebra({}, dtype)
 
@@ -404,12 +404,23 @@ def _run_node(
 
 def _run_compute(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:
     """An assignment, or a scatter's compute half. With `context_pos` (a scan STEP block node) its
-    tables are stacked step-major with the step axis at position 0, and row r is taken by `slicer`."""
+    tables are stacked step-major with the n step axes at positions 0..n-1, and row r is taken by `slicer`."""
     if "context_pos" in node:
-        if slicer is None or list(node["context_pos"]) != [0]:
-            raise ValueError(f"step assignment needs a step slicer and context_pos [0], got {node.get('context_pos')!r}")
-        return _run_node(node, store, dtype, slicer, 1)
+        if slicer is None:
+            raise ValueError(f"step assignment needs a step slicer and context_pos range(n), got {node['context_pos']!r}")
+        return _run_node(node, store, dtype, slicer, _step_axes(node))
     return _run_node(node, store, dtype)
+
+
+def _step_axes(node: dict[str, Any]) -> int:
+    """The number n of scan step axes of a step block node: its `context_pos` must be exactly [0, .., n-1]
+    (the step axes lead the iteration basis, in `stepExtents` order), n >= 1."""
+    # The checker rejects zero-axis scans with noAdvancingAxes.
+    pos = node.get("context_pos")
+    if (not isinstance(pos, list) or not pos or any(type(i) is not int for i in pos)
+            or pos != list(range(len(pos)))):
+        raise ValueError(f"step assignment needs a step slicer and context_pos range(n), got {pos!r}")
+    return len(pos)
 
 
 def _run_scatter_node(
@@ -712,12 +723,19 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
     # Step block: the carry is the pre-step snapshot. Tables are STACKED step-major, so they are reshaped
     # to (T, local) once, closed over (constants of the trace), and row r is taken inside the body.
     stacked: dict[int, tuple[jax.Array, jax.Array]] = {}
+    step_axes = None
     for n in step["nodes"]:
         if "mask_context_rank" in n and steps:  # validated above; avoid the ambiguous reshape (0, -1)
             stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n["include"], dtype=bool), (steps, -1)))
-        for t in n.get("terms", []):
-            local_size = _prod(list(t["iteration_shape"][1:]))
-            if not t["iteration_shape"] or t["iteration_shape"][0] != steps:
+        if n.get("kind", "assign") not in ("assign", "scatter"):
+            continue
+        axes = _step_axes(n)
+        if step_axes is not None and step_axes != axes:
+            raise ValueError("inconsistent scan step context_pos ranks")
+        step_axes = axes
+        for t in n["terms"]:
+            local_size = _prod(list(t["iteration_shape"][axes:]))
+            if len(t["iteration_shape"]) < axes or _prod(list(t["iteration_shape"][:axes])) != steps:
                 raise ValueError(f"step term iteration_shape {t['iteration_shape']} has step extent != {steps}")
             for f in t["factors"]:
                 if f.get("tag") == "iverson":  # include table, stacked step-major like safe_index/mask
@@ -733,6 +751,13 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
                         jnp.reshape(jnp.asarray(f["safe_index"], dtype=_index_dtype()), (steps, local_size)),
                         jnp.reshape(jnp.asarray(f["mask"], dtype=bool), (steps, local_size)),
                     )
+    order = node.get("step_order")
+    if "step_order" in node:
+        if step_axes is None or step_axes < 2:
+            raise ValueError("step_order needs a multi-axis context_pos")
+        if (not isinstance(order, list) or len(order) != steps or any(type(i) is not int for i in order)
+                or sorted(order) != list(range(steps))):
+            raise ValueError("step_order must be a permutation of range(step_count)")
     write_idx: list[jax.Array | None] = []
     for w in node["step_writes"]:
         _check_write_slots(w, step, states, "step write")
@@ -768,7 +793,8 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
                 nxt[w["state"]] = _place(nxt[w["state"]], row, blk[w["output_slot"]])
         return tuple(nxt), None
 
-    final, _ = jax.lax.scan(body, tuple(states), jnp.arange(steps))
+    xs = jnp.arange(steps) if order is None else jnp.asarray(order)
+    final, _ = jax.lax.scan(body, tuple(states), xs)
     return list(final)
 
 

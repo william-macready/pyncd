@@ -151,7 +151,7 @@ Gating is uneven between the outer level and scan blocks:
 
 ### F11. Boundary leaks into production privates [verified]
 - `open private axiswiseIncluded from LeanNCD.Eval.Plan.Nonlin` (722). The experiment reaches into a production private to build stacked step-mask tables.
-- Seven helpers on the Python side of the contract live in `Executable.lean` but are named and documented in terms of the experimental emitter: `einsumLabelLimit`, `einsumStorageAdmitted`, `jaxScanSingleAxis`, `TropicalDir`, `JaxRenderProfile`, and the `checkJax*` gates. Production therefore depends conceptually on the experiment.
+- Helpers on the Python side of the contract live in `Executable.lean` but are named and documented in terms of the experimental emitter: `einsumLabelLimit`, `einsumStorageAdmitted`, `TropicalDir`, `JaxRenderProfile`, and the `checkJax*` gates. Production therefore depends conceptually on the experiment.
 
 ## 3. Category-theoretic / functional restructuring
 

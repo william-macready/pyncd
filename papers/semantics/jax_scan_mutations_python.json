@@ -55,8 +55,8 @@
   "task": "scan",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "    final, _ = jax.lax.scan(body, tuple(states), jnp.arange(steps))\n    return list(final)",
-  "new": "    zero = [jnp.zeros(tuple(s), dtype=dtype) for s in node[\"state_shapes\"]]\n    final, _ = jax.lax.scan(body, tuple(zero), jnp.arange(steps))\n    final = list(final)\n    for w in node[\"base_writes\"]:\n        if w[\"index\"]:\n            final[w[\"state\"]] = _place(final[w[\"state\"]], jnp.asarray(w[\"index\"], dtype=_index_dtype()), local[w[\"output_slot\"]])\n    return final",
+  "old": "    final, _ = jax.lax.scan(body, tuple(states), xs)\n    return list(final)",
+  "new": "    zero = [jnp.zeros(tuple(s), dtype=dtype) for s in node[\"state_shapes\"]]\n    final, _ = jax.lax.scan(body, tuple(zero), xs)\n    final = list(final)\n    for w in node[\"base_writes\"]:\n        if w[\"index\"]:\n            final[w[\"state\"]] = _place(final[w[\"state\"]], jnp.asarray(w[\"index\"], dtype=_index_dtype()), local[w[\"output_slot\"]])\n    return final",
   "runs": [
    "float64",
    "float32"

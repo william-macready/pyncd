@@ -8,7 +8,7 @@ import Eval.Plan.ScanCompileTest
 
 `ExecutableTest` pins the scan gate on `ScanTest`'s hand-built scans, where no checked two-axis plan
 exists. `ScanCompileTest.coupledSched` is one: it COMPILES (two advancing axes, two coupled states),
-so the gate's multi-axis refusal is reachable from a real checked scan and is pinned here. Separate
+so the gate's multi-axis acceptance is pinned on a real checked scan here. Separate
 file because importing `ScanCompileTest` into `ExecutableTest` brings the DSL's `bias` keyword into
 scope and breaks that file's structure-instance fields.
 -/
@@ -23,12 +23,12 @@ def coupledChecked? : Option CheckedScanPlan :=
   | some p => p.plan.checkedNodes.findSome? fun | .scan c => some c | _ => none
 
 #guard coupledChecked?.isSome
--- Two history axes, and the gate refuses it with the located `scanMultiAxis`. The accept neighbour
--- (a one-axis scan passes the same gate) is `ExecutableTest`'s `linearScan` guards.
+-- The coupled grid and its one-axis neighbour (`ExecutableTest`'s `linearScan`)
+-- pass the same gate.
 #guard (match coupledChecked? with
   | some c => c.raw.historyExtents.size == 2 && (match checkJaxScanSupport 5 c with
-      | .error e => e == .scanMultiAxis 5
-      | .ok _ => false)
+      | .error _ => false
+      | .ok _ => true)
   | none => false)
 
 /-! ### The `.booleanReach` profile on the compiled Boolean-reachability scan
@@ -77,7 +77,7 @@ def reachScan? (f32 : Bool) : Option CheckedScanPlan :=
 
 def reachVerdict (f32 : Bool) (profile : JaxRenderProfile) : Option JaxSupportError :=
   match reachScan? f32 with
-  | none => some (.scanMultiAxis 999)  -- sentinel: the donor itself must compile (guarded below)
+  | none => some (.scanNonRealState 999 0)  -- sentinel: the donor itself must compile (guarded below)
   | some c => match checkJaxScanSupport 5 c profile with
     | .ok _ => none
     | .error e => some e
@@ -149,7 +149,7 @@ def scratchScan? (prog : TLProgram) : Option CheckedScanPlan :=
 /-- The scan gate's verdict on the program's scan, profile `.booleanReach` as the renderer passes it. -/
 def scratchVerdict (prog : TLProgram) : Option JaxSupportError :=
   match scratchScan? prog with
-  | none => some (.scanMultiAxis 999)  -- sentinel: the donor itself must compile (guarded below)
+  | none => some (.scanNonRealState 999 0)  -- sentinel: the donor itself must compile (guarded below)
   | some c => match checkJaxScanSupport 5 c (profile := .booleanReach) with
     | .ok _ => none
     | .error e => some e
@@ -157,10 +157,10 @@ def scratchVerdict (prog : TLProgram) : Option JaxSupportError :=
 /-- The default-policy verdict on the first scratch scatter of the program's step block. -/
 def scratchScatterDefault (prog : TLProgram) : Option JaxSupportError :=
   match scratchScan? prog with
-  | none => some (.scanMultiAxis 999)
+  | none => some (.scanNonRealState 999 0)
   | some c =>
     match c.checkedStep.checkedNodes.findSome? fun | .scatter s => some s | _ => none with
-    | none => some (.scanMultiAxis 998)  -- sentinel: the donor must have a scratch scatter
+    | none => some (.scanNonRealState 998 0)  -- sentinel: the donor must have a scratch scatter
     | some s => match checkJaxScatterSupport c.raw.stepBlock.tensorSigs (some 5) s
         (.booleanReach) (allowContext := true) with
       | .ok _ => none

@@ -90,12 +90,12 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `RawNonlin`, `Nonli
   optional static `include` table from `axiswiseIncludeEntries`; the step's checker already ran
   under its own signature table. Native exp/tanh/pow/sqrt results are tolerance-compared.
   `einsumOnly` and the evidence path still refuse these nodes as `unsupportedStep`.
-  A single-axis real, max-plus or Boolean-reachability scan renders through `renderScanNode`, using `checkJaxScanSupport`
-  with the render profile and private context opt-in for block assignments. Zero and negative-infinity
-  initialization are explicit; multi-axis scans and positive-infinity initialization remain refused.
-  The existing immutable pre-step capture/write geometry is unchanged.
+  Real, tropical and Boolean-reachability scans render through `lowerScanNode`, using `checkJaxScanSupport`
+  with the render profile and private context opt-in for block assignments. The n step axes lead the
+  iteration basis. Tables stack in `allCoords` order; optional `step_order` visits their rows in Dense's
+  `mixedRadixUnrank` order (axis 0 fastest), pinned by the guarded overflow differential in real JAX.
   Iverson factors lower (static `include` table, `iversonIncludeTable`) in real, max-plus and Boolean nodes of the
-  affine-reference path (guard-false contributions are evaluated and annihilated, not skipped); `einsumOnly`
+  affine-reference path (guard-false contributions are evaluated, not skipped); `einsumOnly`
   and the affine-table candidate conversion (`requireNoIverson`) still refuse them (`iversonFactor`). `einsumOnly`, candidate conversions and executable
   evidence still refuse scans as `unsupportedStep`; rendering max-plus or Boolean is not certification.
   Inline unary reads render only on the `affineReference` path, in assignments, scatter compute halves and a

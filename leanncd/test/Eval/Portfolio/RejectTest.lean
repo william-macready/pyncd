@@ -287,4 +287,17 @@ REVERSED 2026-07-30 — RJ6 now rejects:
        ever produces a degenerate scan.
 -/
 
+-- A read ahead on either advancing dimension is illegal even if the other index is current.
+run_cmd do
+  for grid in [tlprog!{ iter r = 3, c = 3
+                G[r,0] := Z[r]
+                G[r +1,c +1] := G[r,c + 1] + A[r,c] },
+               tlprog!{ iter r = 3, c = 3
+                G[r,0] := Z[r]
+                G[r +1,c +1] := G[r + 1,c] + A[r,c] }] do
+    match grid.compileToScheduled.run 0 with
+    | .error (.causalityViolation "G") _ => pure ()
+    | .error e _ => throwError s!"grid look-ahead: wrong CompileError: {repr e}"
+    | .ok _ _ => throwError "grid look-ahead: expected causalityViolation"
+
 end LeanNCD.Eval
