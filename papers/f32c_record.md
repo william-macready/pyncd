@@ -1,5 +1,11 @@
 # F32-C execution record
 
+> **Status (2026-12-27):** this record is the F32-C landing as written. Its statements that the JAX
+> gate refuses an f32 scan predate the F32-JAX slice; `leanncd/jax_emit/README.md` ("Binary32
+> (`orderedReference32`, slice F32-JAX)") is the current JAX contract: `affineReference` renders f32
+> scans, and values are checked against `runPreparedDense32` (portfolio probe:
+> `papers/jax_default_inventory/F32.md`).
+
 Companion to `papers/f32c_evalplan.md`: execution-time measurements (manifest tables, the re-derived
 §4 audit, job counts). Authoring-time measurements stay in `papers/f32c_prototype_notes.md`.
 

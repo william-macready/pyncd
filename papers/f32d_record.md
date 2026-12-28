@@ -1,5 +1,11 @@
 # F32-D authoring verification record
 
+> **Status (2026-12-27):** this record is the F32-D landing as written. Its statements that the JAX
+> gate refuses an f32 scatter predate the F32-JAX slice; `leanncd/jax_emit/README.md` ("Binary32
+> (`orderedReference32`, slice F32-JAX)") is the current JAX contract: `affineReference` renders f32
+> scatters, bit-identical to `runPreparedDense32` (portfolio probe:
+> `papers/jax_default_inventory/F32.md`).
+
 Companion to `papers/f32d_evalplan.md`. The live plan does not depend on this file; reviewers and
 the next slice's drafter do. Authored 2026-09-25 on `plan/f32d`, base `main` = `6303e9f`, Lean
 `leanprover/lean4:v4.30.0`.
