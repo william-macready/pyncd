@@ -41,7 +41,27 @@
   "old": "stepOrder := if visits == rows then none else some visits",
   "new": "stepOrder := none",
   "targets": ["JaxEmit"],
-  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:357:0: Expression"]
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:357:0: Expression",
+             "error: jax_emit/ScanAffineEmitTest.lean:376:0: Expression"]
+ },
+ {
+  "label": "JS-MA-M4d (visit the last scan axis fastest)",
+  "task": "scan",
+  "file": "jax_emit/EvalPlanCodegen.lean",
+  "old": "flatIndex checked.stepExtents.toList (mixedRadixUnrank checked.stepExtents i).toList",
+  "new": "flatIndex checked.stepExtents.toList (mixedRadixUnrank checked.stepExtents.reverse i).reverse.toList",
+  "targets": ["JaxEmit"],
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:376:0: Expression",
+             "error: jax_emit/ScanAffineEmitTest.lean:388:0: Expression"]
+ },
+ {
+  "label": "JS-L-e4b (renderScanNode: scan gate call dropped)",
+  "task": "scan",
+  "file": "jax_emit/EvalPlanCodegen.lean",
+  "old": "  match checkJaxScanSupport nodeIndex checked (profile := .booleanReach) with\n  | .ok _ => pure ()\n  | .error e => throw (codegenErrorOfSupport e)\n",
+  "new": "",
+  "targets": ["JaxEmit"],
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:402:0: Expression"]
  },
  {
   "label": "JS-MA-M4b (stack writes and masks axis zero fastest)",

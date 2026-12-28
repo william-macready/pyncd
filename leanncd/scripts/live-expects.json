@@ -349,6 +349,10 @@
     "JS-MA-M1 (scan gate: refuse multiple history axes) @ test/Eval/Plan/ScanJaxGateTest.lean:28:0": "#guard (match coupledChecked? with",
     "JS-MA-M2 (print one context position for every scan) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
     "JS-MA-M4 (omit Dense visit order) @ jax_emit/ScanAffineEmitTest.lean:357:0": "#guard match smRendered? (tlprog!{ iter r = 3, c = 3",
+    "JS-MA-M4 (omit Dense visit order) @ jax_emit/ScanAffineEmitTest.lean:376:0": "#guard match smRendered? guardedCubeProg guardedCubeEnv with",
+    "JS-MA-M4d (visit the last scan axis fastest) @ jax_emit/ScanAffineEmitTest.lean:376:0": "#guard match smRendered? guardedCubeProg guardedCubeEnv with",
+    "JS-MA-M4d (visit the last scan axis fastest) @ jax_emit/ScanAffineEmitTest.lean:388:0": "#guard match smRendered? cuboidProg (HashMap.ofList [(\"Z\", zeros [3,4]), (\"A\", zeros [3,4,3])]) with",
+    "JS-L-e4b (renderScanNode: scan gate call dropped) @ jax_emit/ScanAffineEmitTest.lean:402:0": "#guard match brPrepared? brRealSource (HashMap.ofList [(\"W\", zeros [3,3])]) false with",
     "JS-MA-M4b (stack writes and masks axis zero fastest) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
     "JS-MA-M4c (derive visits from table order) @ jax_emit/ScanAffineEmitTest.lean:357:0": "#guard match smRendered? (tlprog!{ iter r = 3, c = 3",
     "JS-MA-M5 (count only first step extent) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with"
