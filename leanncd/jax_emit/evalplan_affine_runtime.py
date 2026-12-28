@@ -606,8 +606,9 @@ def _exec_node(
 # --- Scan (`lax.scan`) ------------------------------------------------------------------------------------
 #
 # One scan record = several state tensors. Mirrors `runDenseScanOf`: states start at zeros; the base
-# block runs once and its writes place into the states; then for r = 0 .. T-1 the step block runs on the
-# PRE-step states (the scan carry) and its writes place into a copy of the carry, which is the next carry.
+# block runs once and its writes place into the states; then the step block runs once per step row, in
+# `step_order` when the record carries it, else r = 0 .. T-1, on the PRE-step states (the scan carry) and
+# its writes place into a copy of the carry, which is the next carry.
 
 
 def _check_index(index: list[int], size: int, what: str) -> None:
