@@ -66,7 +66,7 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `RawNonlin`, `Nonli
   and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables NO compiler guards (a missing Python row is a
   runtime `ValueError`, caught only by the runner and fixtures), and a gate-only change can no longer
   render min-plus as real with init 0 (`MIN-T1-*`, `MAX-T1-SCAN-MIN` pins; mutants `papers/min_plus_jax_mutations_post.json`). Error order remains
-  destination/algebra/context/factors (source dtype before unary); `allowUnary` is renderer-only.
+  destination/algebra/context/factors (source dtype before unary); `allowUnary` (default `false`, on the assignment and the scatter gate alike) is a renderer-only opt-in.
   Real dictionaries retain their format; max records preserve algebra, read casts and negative-infinity
   padding. Ordered scalar operations preserve NaNs and signed-zero ties; addition's custom JVP
   preserves its ordinary finite-input tangent rather than differentiating the zero-bit correction.
@@ -82,7 +82,9 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `RawNonlin`, `Nonli
   scatter (checked Boolean `(∧, ∃)` plan, pinned against the reference in `BoolDestScatterTest`) and the shared
   policy decides the destination, so `.booleanReach` renders a Boolean destination reading Boolean sources under
   the Boolean algebra (a real source into it stays refused as `sourceDType`; `.realOnly`/`.maxPlus` refuse it as
-  `destinationDType`). Contextual and unary-read scatters stay refused.
+  `destinationDType`). `requireJaxScatterSupport` also passes `allowUnary := true`, so a scatter's compute half may
+  carry an inline unary read (`unary_scatter`, `unary_scatter_te`, tropical `trop_unarySqrt_*`); a contextual scatter
+  is refused at the top level, and `checkJaxScatterSupport`'s own default still refuses a unary read (`unaryFactor`).
   `einsumOnly` and the evidence path still refuse scatter as `unsupportedStep`.
   Pointwise/axiswise rendering is unchanged: checked slots, shape and function, axis position and
   optional static `include` table from `axiswiseIncludeEntries`; the step's checker already ran
@@ -96,7 +98,8 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `RawNonlin`, `Nonli
   affine-reference path (guard-false contributions are evaluated and annihilated, not skipped); `einsumOnly`
   and the affine-table candidate conversion (`requireNoIverson`) still refuse them (`iversonFactor`). `einsumOnly`, candidate conversions and executable
   evidence still refuse scans as `unsupportedStep`; rendering max-plus or Boolean is not certification.
-  Inline unary reads render only for affine assignments: real reads apply unary after zero padding,
+  Inline unary reads render only on the `affineReference` path, in assignments, scatter compute halves and a
+  scan block's scratch scatter (`scan_scratch_unary`): real reads apply unary after zero padding,
   while tropical OOB reads return the tropical pad unapplied. Lean unary-domain success remains an
   unchecked runtime precondition (see the bridge README), not a new domain-error guarantee.
   Evidence remains storage-keyed (`orderedReferenceFor`, `aggregateEvidenceList`), including the

@@ -9,8 +9,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2031:0: Expression",
-      "ExecutableTest.lean:2056:0: Expression"
+      "ExecutableTest.lean:2056:0: Expression",
+      "ExecutableTest.lean:2081:0: Expression"
     ]
   },
   {
@@ -23,8 +23,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:1919:0: Expression",
-      "ExecutableTest.lean:1920:0: Expression"
+      "ExecutableTest.lean:1944:0: Expression",
+      "ExecutableTest.lean:1945:0: Expression"
     ]
   },
   {
@@ -114,11 +114,11 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:2015:0: Expression",
-      "ExecutableTest.lean:2016:0: Expression",
-      "ExecutableTest.lean:2024:0: Expression",
-      "ExecutableTest.lean:2025:0: Expression",
-      "ExecutableTest.lean:2056:0: Expression"
+      "ExecutableTest.lean:2040:0: Expression",
+      "ExecutableTest.lean:2041:0: Expression",
+      "ExecutableTest.lean:2049:0: Expression",
+      "ExecutableTest.lean:2050:0: Expression",
+      "ExecutableTest.lean:2081:0: Expression"
     ]
   },
   {
@@ -136,10 +136,10 @@
       "ExecutableTest.lean:574:0: Expression",
       "ExecutableTest.lean:1073:0: Expression",
       "ExecutableTest.lean:1494:0: Expression",
-      "ExecutableTest.lean:1545:0: Expression",
-      "ExecutableTest.lean:1547:0: Expression",
-      "ExecutableTest.lean:1810:0: Expression",
-      "ExecutableTest.lean:1872:0: Expression"
+      "ExecutableTest.lean:1548:0: Expression",
+      "ExecutableTest.lean:1550:0: Expression",
+      "ExecutableTest.lean:1835:0: Expression",
+      "ExecutableTest.lean:1897:0: Expression"
     ]
   },
   {
@@ -152,8 +152,8 @@
       "Eval.Plan.ExecutableTest"
     ],
     "expect": [
-      "ExecutableTest.lean:1919:0: Expression",
-      "ExecutableTest.lean:1920:0: Expression"
+      "ExecutableTest.lean:1944:0: Expression",
+      "ExecutableTest.lean:1945:0: Expression"
     ]
   },
   {
@@ -227,18 +227,18 @@
     "label": "G-d (scatter compute half is graded under the tropical-admitting profile)",
     "task": "MP",
     "file": "LeanNCD/Eval/Plan/Executable.lean",
-    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext profile\n",
-    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext .maxPlus\n",
+    "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute allowUnary allowContext profile\n",
+    "new": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute allowUnary allowContext .maxPlus\n",
     "targets": [
       "Eval.Plan.ExecutableTest",
       "JaxEmit"
     ],
     "expect": [
       "ExecutableTest.lean:1494:0: Expression",
-      "ExecutableTest.lean:1545:0: Expression",
-      "ExecutableTest.lean:1547:0: Expression",
-      "ExecutableTest.lean:1555:0: Expression",
-      "ExecutableTest.lean:1581:0: Expression",
+      "ExecutableTest.lean:1548:0: Expression",
+      "ExecutableTest.lean:1550:0: Expression",
+      "ExecutableTest.lean:1558:0: Expression",
+      "ExecutableTest.lean:1606:0: Expression",
       "EvalPlanCodegenTest.lean:1759:0: Expression"
     ]
   },

@@ -67,14 +67,14 @@
    "JaxEmit"
   ],
   "expect": [
-   "EvalPlanCodegenTest.lean:1774:0: Expression"
+   "EvalPlanCodegenTest.lean:1776:0: Expression"
   ]
  },
  {
   "label": "JS-T1-06 (checkJaxScatterSupport skips the compute-half policy)",
   "task": "T1",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
-  "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext profile\n",
+  "old": "  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute allowUnary allowContext profile\n",
   "new": "  pure ()\n",
   "targets": [
    "Eval.Plan.ExecutableTest",
@@ -82,6 +82,47 @@
   ],
   "expect": [
    "error: test/Eval/Plan/ExecutableTest.lean:1494:0: Expression"
+  ]
+ },
+ {
+  "label": "JS-UN-01 (the render path no longer opts into a scatter's unary read)",
+  "task": "UN",
+  "file": "jax_emit/EvalPlanCodegen.lean",
+  "old": "checked .booleanReach (allowUnary := true) with",
+  "new": "checked .booleanReach with",
+  "targets": [
+   "JaxEmit"
+  ],
+  "expect": [
+   "EvalPlanCodegenTest.lean:1794:0: Expression"
+  ]
+ },
+ {
+  "label": "JS-UN-02 (a scan block's scratch scatter no longer opts into a unary read)",
+  "task": "UN",
+  "file": "LeanNCD/Eval/Plan/Executable.lean",
+  "old": "(allowContext := true)\n            (allowUnary := true)",
+  "new": "(allowContext := true)",
+  "targets": [
+   "Eval.Plan.ScanJaxGateTest"
+  ],
+  "expect": [
+   "ScanJaxGateTest.lean:172:0: Expression"
+  ]
+ },
+ {
+  "label": "JS-UN-03 (the default policy of checkJaxScatterSupport admits a unary read)",
+  "task": "UN",
+  "file": "LeanNCD/Eval/Plan/Executable.lean",
+  "old": "(allowContext : Bool := false) (allowUnary : Bool := false) :",
+  "new": "(allowContext : Bool := false) (allowUnary : Bool := true) :",
+  "targets": [
+   "Eval.Plan.ExecutableTest",
+   "Eval.Plan.ScanJaxGateTest"
+  ],
+  "expect": [
+   "ExecutableTest.lean:1503:0: Expression",
+   "ScanJaxGateTest.lean:174:0: Expression"
   ]
  }
 ]

@@ -364,7 +364,7 @@ refused, `.realOnly`/`.maxPlus` refusals unchanged, f32 twins; and the block "Th
 the emitter's Boolean record keys and Iverson `include` tables in
 [`ScanAffineEmitTest.lean`](../jax_emit/ScanAffineEmitTest.lean) (`reachProg`, `Closed`, f32, step-dependent toy)
 and the in-file guards of `EvalPlanCodegen.lean` (per-predicate-family `iversonIncludeTable` pins, the
-`iversonPredicateFailed` backstop, tropical scatter now rendering, a real-destination Boolean-source scatter and the unary-read scatter refusal); the runtime and verifier in `evalplan_maxplus_smoke.py` (19 raw Boolean
+`iversonPredicateFailed` backstop, tropical scatter now rendering, a real-destination Boolean-source scatter and a unary-read scatter rendering with its `"unary"` key); the runtime and verifier in `evalplan_maxplus_smoke.py` (19 raw Boolean
 fixtures, 18 metadata-refusal cases, the six reachability fixtures, `positional_ran`). Mutation records:
 `papers/semantics/jax_boolean_reach_mutations_post.json` (9 Lean entries) and
 `papers/semantics/jax_boolean_reach_mutations_python.json` (33 runtime/verifier entries).

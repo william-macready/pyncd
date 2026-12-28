@@ -70,12 +70,18 @@ def countScanScatters (p : PreparedPlan) : Nat :=
     | .scan sc => sc.stepBlock.steps.foldl (fun n s => match s with | .scatter _ => n + 1 | _ => n) n
     | _ => n) 0
 
-/-- Number of inline unary reads in the prepared plan's assignment steps. -/
+/-- Number of inline unary reads in one assignment's terms. -/
+def unaryReads (a : AssignPlan) : Nat :=
+  a.terms.foldl (fun n t => t.factors.foldl (fun n f => match f with
+    | .read r => if r.unary.isSome then n + 1 else n
+    | .iverson _ => n) n) 0
+
+/-- Number of inline unary reads in the prepared plan's assignment steps and in the compute half of
+    its scatter steps (the runtime applies a scatter's compute half with the assignment machinery). -/
 def countUnary (p : PreparedPlan) : Nat :=
   (flatSteps p).foldl (fun n st => match st with
-    | .local (.assign a) => a.terms.foldl (fun n t => t.factors.foldl (fun n f => match f with
-        | .read r => if r.unary.isSome then n + 1 else n
-        | .iverson _ => n) n) n
+    | .local (.assign a) => n + unaryReads a
+    | .local (.scatter s) => n + unaryReads s.compute
     | _ => n) 0
 
 /-- The assertions every fixture shares; returns the rendered plan data. `exact`, when given, pins
@@ -537,6 +543,48 @@ def unaryEmptyProg32 : TLProgram := tlprog!{
   tensor f32 Ae(e), Ee(i)
   Ee[i] := exp(Ae[0])
 }
+
+-- An inline unary read in a SCATTER's compute half. `Ye[2 * i] := exp(A[i + 1])`: the last source lane
+-- reads `A[3]` out of bounds, so Dense pads then applies `exp` and writes `exp 0 = 1` into cell 4
+-- (apply-then-pad would write 0); odd cells are never written. `Ys[2 * i] := sin(V[i, j]) · W[j]`: the
+-- unary sits under a contraction inside the compute half (the placement fold then sees one write per cell).
+def unaryScatterProg : TLProgram := tlprog!{
+  axis i : ℕ = 3
+  axis j : ℕ = 2
+  axis k : ℕ = 6
+  tensor f64 A(i), V(i, j), W(j), Ye(k), Ys(k)
+  Ye[2 * i] := exp(A[i + 1])
+  Ys[2 * i] := sin(V[i, j]) · W[j]
+}
+def unaryScatterProg32 : TLProgram := tlprog!{
+  axis i : ℕ = 3
+  axis j : ℕ = 2
+  axis k : ℕ = 6
+  tensor f32 A(i), V(i, j), W(j), Ye(k), Ys(k)
+  Ye[2 * i] := exp(A[i + 1])
+  Ys[2 * i] := sin(V[i, j]) · W[j]
+}
+-- The sinusoidal timestep embedding that motivates the scatter opt-in: the unary reads an intermediate
+-- (`Arg = Ph · Om = [1, 0.1]`), the scatter places it at the even cells (`Te = [sin 1, 0, sin 0.1, 0]`).
+def unaryScatterTeProg : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  axis k : ℕ = 4
+  tensor f64 Ph(i), Om(i), Arg(i), Te(k)
+  Arg[i] := Ph[i] · Om[i]
+  Te[2 * i] := sin(Arg[i])
+}
+def unaryScatterTeProg32 : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  axis k : ℕ = 4
+  tensor f32 Ph(i), Om(i), Arg(i), Te(k)
+  Arg[i] := Ph[i] · Om[i]
+  Te[2 * i] := sin(Arg[i])
+}
+def unaryScatterA : Array Float := #[0.5, -1.0, 2.0]
+def unaryScatterV : Array Float := #[0.5, -1.0, 2.0, 3.0, -0.25, 1.5]
+def unaryScatterW : Array Float := #[1.5, -0.5]
+def unaryScatterOm : Array Float := #[1.0, 0.1]
+def unaryScatterPh : Array Float := #[1.0, 1.0]
 
 /-! ## Inputs (shared by both precisions; `t32` narrows) -/
 
@@ -2266,6 +2314,34 @@ def strideScanProg32 : TLProgram := tlprog!{
   Z[o, c, 0] := X0[o, c]
   E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
   Up[2 * p, p] := V[f] · E2[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+
+/-- `scan_scratch_unary`: `scan_scratch_stride` with an inline `exp` read in the scratch scatter's compute
+    half, `Up[2 * p, p] := V[f] · exp(E2[p, f + 1])`; the lane `f = 2` reads `E2[p, 3]` out of bounds,
+    so Dense pads then applies `exp` (`exp 0 = 1`). Same inputs as `scan_scratch_stride`. -/
+def unaryScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, c), W1(f, c), V(f), Wo(c, d)
+  tensor f64 Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p, p] := V[f] · exp(E2[p, f + 1])
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def unaryScanProg32 : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor X0(o, c), W1(f, c), V(f), Wo(c, d)
+  tensor Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p, p] := V[f] · exp(E2[p, f + 1])
   Y3[o, c] := Wo[c, d] · Up[o, d]
   Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
 }
@@ -4491,6 +4567,12 @@ def corpus64 : IO (Array String) := do
         0 0 (some (4, 0, 0)) true,
     ← fixture64 "unary_empty" unaryEmptyProg (env64 [("Ae", t64 [0] #[])])
         0 0 (some (1, 0, 0)) true,
+    ← fixture64 "unary_scatter" unaryScatterProg
+        (env64 [("A", t64 [3] unaryScatterA), ("V", t64 [3, 2] unaryScatterV), ("W", t64 [2] unaryScatterW)])
+        0 0 none true,
+    ← fixture64 "unary_scatter_te" unaryScatterTeProg
+        (env64 [("Ph", t64 [2] unaryScatterPh), ("Om", t64 [2] unaryScatterOm)]) 0 0 none true,
+    ← fixture64 "scan_scratch_unary" unaryScanProg strideEnv64 1 0 none true (scans := 1) (scanScatters := 1),
     ← fixture64 "transformer_scan" scanProg scanEnv64 1 1 (some (19, 1, 1)) true (scans := 1),
     ← fixture64 "transformer_head" headProg headEnv64 1 2 none true (scans := 1),
     ← fixture64 "transformer_window" windowProg maskEnv64 1 1 (some (19, 1, 1)) true (scans := 1),
@@ -4632,6 +4714,12 @@ def corpus32 : IO (Array String) := do
     ← fixture32 "unary_ln32" unaryLnProg32
         (env32 [("Xl", t32 [2, 3] unaryXl), ("Inv", t32 [3] unaryInv), ("Eps", t32 [2] unaryEps)])
         0 0 (some (4, 0, 0)) true,
+    ← fixture32 "unary_scatter32" unaryScatterProg32
+        (env32 [("A", t32 [3] unaryScatterA), ("V", t32 [3, 2] unaryScatterV), ("W", t32 [2] unaryScatterW)])
+        0 0 none true,
+    ← fixture32 "unary_scatter_te32" unaryScatterTeProg32
+        (env32 [("Ph", t32 [2] unaryScatterPh), ("Om", t32 [2] unaryScatterOm)]) 0 0 none true,
+    ← fixture32 "scan_scratch_unary32" unaryScanProg32 strideEnv32 1 0 none true (scans := 1) (scanScatters := 1),
     ← fixture32 "unary_empty32" unaryEmptyProg32 (env32 [("Ae", t32 [0] #[])])
         0 0 (some (1, 0, 0)) true,
     ← fixture32 "transformer_scan32" scanProg32 scanEnv32 1 1 (some (19, 1, 1)) true (scans := 1),

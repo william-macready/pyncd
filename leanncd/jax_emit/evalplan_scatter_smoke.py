@@ -244,6 +244,20 @@ def main() -> None:
         assert (out == 0).sum() == 5 and not np.signbit(out[out == 0]).any(), f"{k}: {out!r}"
     print("tropical signed zero pinned: every written zero cell is +0.0 in Lean's output")
 
+    # Inline unary read in a tropical scatter's compute half (`Out[2*i] := maxreduce(sqrt(A[i+1, j]))`): the
+    # values are sqrt of the row's two entries folded by the direction, and the out-of-bounds row (cell 4)
+    # holds the algebra's zero, NOT `sqrt 0 = 0` (an apply-after-real-pad runtime would write 0 there).
+    unary = [k for k in by if "unarySqrt" in k]
+    assert len(unary) == 2, unary  # max-plus and min-plus, in this module's precision
+    for k in unary:
+        out = np.array(by[k]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
+        big = NDT(np.inf) if "_min" in k else NDT(-np.inf)
+        want = (0.5, 1.0) if "_min" in k else (1.5, 4.0)  # rows 1, 2 of A: (sqrt .25, sqrt 2.25), (sqrt 16, sqrt 1)
+        assert out.shape == (6,), f"{k}: {out.tolist()}"
+        assert out[0] == NDT(want[0]) and out[2] == NDT(want[1]), f"{k}: {out.tolist()}"
+        assert out[4] == big and out[1] == big and out[3] == big, f"{k}: {out.tolist()}"
+    print("tropical unary scatter pinned: sqrt applied per lane, out-of-bounds lane holds the algebra's zero")
+
     run_fast(mod, by)
 
     if _DT == "float64":
