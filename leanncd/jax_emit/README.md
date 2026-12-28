@@ -521,7 +521,11 @@ lowers it to a static `include` table (the Iverson lift; `ScanIversonRefusalTest
 refusals, see "Iverson factors in real and max-plus scans" below). `einsumOnly`, the candidate
 conversions and the evidence path still refuse a scan with `unsupportedStep`.
 
-Fixtures (in `run-evalplan-nonlin.sh`'s differential): `transformer_scan` / `transformer_scan32`, a two-layer
+`run-evalplan-nonlin.sh` compares 13 multi-axis grids bitwise against Dense in both precisions,
+eager and JIT (matching NaNs irrespective of payload). They cover RC6/8/10/10m, rectangular and
+chained grids, empty step domains, a two-axis softmax mask and the guarded overflow/finite pair.
+
+Other fixtures (in `run-evalplan-nonlin.sh`'s differential): `transformer_scan` / `transformer_scan32`, a two-layer
 STANDARD pre-norm transformer as a scan over the layer axis with untied per-layer weights and gains
 (per layer: RMSNorm with gain `G1[l, m]`, attention scaled by `Sc[]` with a causal mask, residual add, RMSNorm
 with gain `G2[l, m]`, gelu MLP, residual add), and

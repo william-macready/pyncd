@@ -4869,8 +4869,27 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     print(f"scan step scatter node pins: {len(cases)} malformed scratch-scatter nodes rejected (eager + jit)")
 
 
+def grid_values(f: dict) -> None:
+    """Exact Dense differential, including signed zeros and infinity signs but not NaN payloads."""
+    plan = f["plan"]
+    inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
+    run = lambda xs: rt.run_named(plan, xs, JDT)
+    for mode, outputs in (("eager", run(inputs)), ("jit", jax.jit(run)(inputs))):
+        for name, entry in f["expected"].items():
+            got, want = np.asarray(outputs[name]), lean_array(entry)
+            assert got.shape == want.shape and got.dtype == want.dtype, (f["name"], mode, name)
+            same = (bits(got) == bits(want)) | (np.isnan(got) & np.isnan(want))
+            assert same.all(), (f["name"], mode, name, got, want)
+    print(f"{f['name']}: exact Dense eager + jit")
+
+
 def scan_order_pins(by: dict, sfx: str) -> None:
     fx = by["grid_order" + sfx]
+    assert np.isnan(lean_array(fx["expected"]["G"])[1, 2])
+    finite = copy.deepcopy(by["grid_finite" + sfx])
+    assert np.isfinite(lean_array(finite["expected"]["G"])).all()
+    finite["plan"]["nodes"][0].pop("step_order")
+    grid_values(finite)
     inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
     for order in ([0, 1, 2], [0, 1, 1, 3], [0, 1, 2, 4], [0, 1, 2, 3.0], [False, 1, 2, 3]):
         plan = copy.deepcopy(fx["plan"])
@@ -6574,9 +6593,17 @@ def main() -> None:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     by = {f["name"]: f for f in mod.FIXTURES}
+    sfx = "" if _DT == "float64" else "32"
+    grids = ("order", "finite", "rc6", "rc8", "rc10", "rc10m", "a1", "a2", "a3", "a4", "b1", "b2", "d1")
+    grid_names = ["grid_" + tag + sfx for tag in grids]
     for f in mod.FIXTURES:
+        if f["name"] in grid_names:
+            continue
         run_fixture(f)
-    print(f"{len(mod.FIXTURES)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
+    for name in grid_names:
+        grid_values(by[name])
+    scan_order_pins(by, sfx)
+    print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
           f"of Lean (eager + jit)")
     covered = set(STATS)
     want = {"relu", "sigmoid", "tanh", "gelu", "leakyrelu", "softmax", "normalize", "l2normalize"}
@@ -6586,7 +6613,6 @@ def main() -> None:
         rel, ab, ex, tot = STATS[fn]
         print(f"  {fn:12s} max rel {rel:.3e}  max abs {ab:.3e}  bit-identical {ex}/{tot}")
 
-    sfx = "" if _DT == "float64" else "32"
     # Tolerance self-test: a 1e-3 relative perturbation of a real fixture output must be rejected.
     e = by["aw_plain" + sfx]["expected"]["Sm"]
     w = lean_array(e)

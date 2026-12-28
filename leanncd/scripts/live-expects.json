@@ -346,7 +346,12 @@
     "JS-L-g4 (scan gate: allowUnary true -> false) @ test/Eval/Plan/ExecutableTest.lean:1886:0": "#guard scanVerdict outerSigs linearScanUnary == none",
     "JS-L-g5 (scan gate: allowContext true -> false) @ test/Eval/Plan/ExecutableTest.lean:1872:0": "#guard scanVerdict outerSigs linearScan == none",
     "JS-L-g5 (scan gate: allowContext true -> false) @ test/Eval/Plan/ExecutableTest.lean:1886:0": "#guard scanVerdict outerSigs linearScanUnary == none",
-    "JS-MA-M1 (scan gate: refuse multiple history axes) @ test/Eval/Plan/ScanJaxGateTest.lean:28:0": "#guard (match coupledChecked? with"
+    "JS-MA-M1 (scan gate: refuse multiple history axes) @ test/Eval/Plan/ScanJaxGateTest.lean:28:0": "#guard (match coupledChecked? with",
+    "JS-MA-M2 (print one context position for every scan) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
+    "JS-MA-M4 (omit Dense visit order) @ jax_emit/ScanAffineEmitTest.lean:357:0": "#guard match smRendered? (tlprog!{ iter r = 3, c = 3",
+    "JS-MA-M4b (stack writes and masks axis zero fastest) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
+    "JS-MA-M4c (derive visits from table order) @ jax_emit/ScanAffineEmitTest.lean:357:0": "#guard match smRendered? (tlprog!{ iter r = 3, c = 3",
+    "JS-MA-M5 (count only first step extent) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with"
   },
   "papers/semantics/jax_scatter_mutations_post.json": {
     "JS-T1-01 (placement table off by one) @ EvalPlanCodegenTest.lean:1247:0": "#guard b5Scatters.map (fun (ni, s) => (ni, s.plan.destShape, (buildScatterPlacement ni s.plan).toOption))",

@@ -26,6 +26,51 @@
   ]
  },
  {
+  "label": "JS-MA-M2 (print one context position for every scan)",
+  "task": "scan",
+  "file": "jax_emit/PlanRec.lean",
+  "old": "[(\"context_pos\", .nats p)]",
+  "new": "[(\"context_pos\", .nats #[0])]",
+  "targets": ["JaxEmit"],
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:333:0: Expression"]
+ },
+ {
+  "label": "JS-MA-M4 (omit Dense visit order)",
+  "task": "scan",
+  "file": "jax_emit/EvalPlanCodegen.lean",
+  "old": "stepOrder := if visits == rows then none else some visits",
+  "new": "stepOrder := none",
+  "targets": ["JaxEmit"],
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:357:0: Expression"]
+ },
+ {
+  "label": "JS-MA-M4b (stack writes and masks axis zero fastest)",
+  "task": "scan",
+  "file": "jax_emit/EvalPlanCodegen.lean",
+  "old": "let stepCtxs := allCoords checked.stepExtents.toList",
+  "new": "let stepCtxs := (List.range (mixedRadixDomainSize checked.stepExtents)).map fun r =>\n    (mixedRadixUnrank checked.stepExtents r).toList.map Int.ofNat",
+  "targets": ["JaxEmit"],
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:333:0: Expression"]
+ },
+ {
+  "label": "JS-MA-M4c (derive visits from table order)",
+  "task": "scan",
+  "file": "jax_emit/EvalPlanCodegen.lean",
+  "old": "let visits := rows.map fun i =>\n    flatIndex checked.stepExtents.toList (mixedRadixUnrank checked.stepExtents i).toList",
+  "new": "let visits := stepCtxs.toArray.map fun ctx => flatIndex checked.stepExtents.toList (ctx.map Int.toNat)",
+  "targets": ["JaxEmit"],
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:357:0: Expression"]
+ },
+ {
+  "label": "JS-MA-M5 (count only first step extent)",
+  "task": "scan",
+  "file": "jax_emit/EvalPlanCodegen.lean",
+  "old": "stepCount := stepCount",
+  "new": "stepCount := checked.stepExtents[0]!",
+  "targets": ["JaxEmit"],
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:333:0: Expression"]
+ },
+ {
   "label": "JS-L-g3 (scan gate: the assign arm replaced by pure ())",
   "task": "scan",
   "file": "LeanNCD/Eval/Plan/Executable.lean",
