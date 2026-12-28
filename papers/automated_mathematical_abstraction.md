@@ -44,18 +44,79 @@ assistant nor a new tensor compiler.
 
 ## 1. What would count as invention?
 
-Imagine two machines given the same fifty proofs about products. One learns
-to predict the next proof step. The other notices that a recurring obligation
-is to produce an arrow, check its composites with two projections, and prove
-uniqueness. It makes the *obligation* an object of study. It defines maps
-between proposed solutions. Now it can ask whether the solutions form a
-category, whether a terminal solution exists, and which operations preserve
-it. Some of these questions were never among the fifty problems.
+Suppose a machine has seen fifty proofs that combine two measurements
+into one. Here is a small instance. We have three tiles, each with a color
+(red or blue) and a shape (circle or square). We want to assign each tile
+a code from which we can read back both measurements.
 
-Both machines may shorten the original proofs. The difference emerges when
-we give them an unfamiliar diagram, remove a hypothesis, or ask them to
-compare two ways of solving a problem. That observation suggests a useful
-unit of discovery: **a reusable interface with a mathematical contract and
+| Tile | Color | Shape | One possible code: the ordered pair |
+|---|---|---|---|
+| 1 | red | circle | (red, circle) |
+| 2 | red | circle | (red, circle) |
+| 3 | blue | square | (blue, square) |
+
+**What could a machine learn from these proofs?** One useful rule is
+“form the ordered pair.” Reading its first entry recovers the color;
+reading its second recovers the shape. And there is only one ordered pair
+with those two entries. This rule solves the problem for any collection
+of tiles.
+
+Now imagine a second machine asks a different question: **what makes a
+codebook work just as well as ordered pairs?** Suppose someone hands it
+this codebook, whose codes are letters:
+
+| Code | Color read back | Shape read back |
+|---|---|---|
+| A | red | circle |
+| B | red | square |
+| C | blue | circle |
+| D | blue | square |
+
+There is exactly one way to translate the three tiles into these codes
+while preserving both measurements: send tiles 1 and 2 to A and tile 3
+to D. Notice two ways the codebook could go wrong:
+
+* **Delete C.** Our three tiles still translate uniquely. But a collection
+  containing a blue circle has no translation.
+* **Add E with the same readings as A.** Now each red circle can be sent
+  to either A or E. Our three tiles have four translations, not one.
+
+The first failure explains why we test **every possible input collection**.
+The second explains why we require **exactly one translation**, not just
+a way to recover the measurements.
+
+Here is the step the second machine could invent. The tile table and the
+codebook have the same structure: a set of things with two functions, one
+giving color and one giving shape. **Either table can play either role.**
+For example, try translating the letter codes back to the original tiles.
+There is no tile for B or C, and A has two possible destinations.
+
+Treat each such table as an object. An **arrow** from one table to another
+assigns each row of the first to a row of the second with the same color
+and shape. Different rows may go to the same row. These form a category: leaving
+each row alone preserves its readings, and so does following one
+reading-preserving translation by another. The four-letter codebook has
+a special position in this category. Every table has exactly one arrow
+**into** it. An object with this property is called a **terminal object**.
+
+In the language of products, the two readout functions of the codebook
+are its **projections**. The four-letter codebook and the set of all four
+ordered pairs are both **products** of the color set and the shape set.
+We can recognize a product without inspecting how its entries are encoded.
+
+**What did the change of viewpoint buy us?** We can now prove that any
+two terminal codebooks are interchangeable without examining a single
+code. There is a unique translation each way. Each round trip must be
+the identity, because doing nothing is already a translation from a
+terminal codebook to itself and there can be only one. Nothing in this
+argument mentions colors, shapes, or even tables. It works for terminal
+objects in *any* category.
+
+The first machine learned how to build a particular answer. The second
+found a way to compare answers and extracted a theorem that applies to
+other problems. Section 3.1 tests whether it can reuse that idea when
+the measurements must also satisfy equations. That is the proposed unit
+of discovery: **a reusable interface with a mathematical contract and
 evidence of transfer**.
 
 ### 1.1 What changes in a theory?
