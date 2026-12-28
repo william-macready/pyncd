@@ -1763,17 +1763,40 @@ private def widthNarrow : PosBoolExpr := .rel .eq (.affine ⟨#[1, 0], 0⟩) (.a
 
 -- The renderer APPLIES the scatter gate (found by mutation JS-T1-05 of `papers/semantics/jax_scatter_mutations_post.json`:
 -- once the gate admits tropical scatter, every earlier end-to-end guard renders with or without it): a scatter
--- whose compute half reads through a unary function, which the gate refuses under every profile, fails to render
--- with the located `unaryFactor`.
+-- whose compute half reads a REAL source into a Boolean destination, which the gate refuses under every
+-- profile, fails to render with the located `unsupportedSourceDType`. Donor: `idScatter`'s plan with the
+-- destination slot Boolean and the compute algebra Boolean (the scatter checker admits it).
+def boolDestRealSrcScatterRaw : RawEvalPlan :=
+  { tensorSigs := #[ { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .bool } ]
+    inputSlots := #[0]
+    steps := #[PlanStep.local (.scatter
+      { compute := { idAssign with algebra := admittedAlgebraBool }
+        destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] })] }
+
+#guard (match checkPlan boolDestRealSrcScatterRaw with
+  | .error _ => false
+  | .ok c => rejectedWith (.unsupportedSourceDType (some 0) 0 0 .f64) (renderAffinePlanPositional c))
+
+-- A scatter whose compute half reads through a unary function renders: the renderer opts into the
+-- unary read for a scatter as for an assignment, and the record carries the `"unary"` key. Donor: the
+-- real identity scatter (`idAssign` compute half) with the read's `unary` set; the accept neighbour is the
+-- same plan without the unary, whose record has no `"unary"` key.
 def unaryScatterRaw : RawEvalPlan :=
   { tensorSigs := idSigs, inputSlots := #[0]
     steps := #[PlanStep.local (.scatter
       { compute := { idAssign with terms := #[{ idAssign.terms[0]! with factors := #[.read unaryRead] }] }
         destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] })] }
 
-#guard (match checkPlan unaryScatterRaw with
-  | .error _ => false
-  | .ok c => rejectedWith (.unaryFactor (some 0) 0 0) (renderAffinePlanPositional c))
+def plainScatterRaw : RawEvalPlan :=
+  { unaryScatterRaw with steps := #[PlanStep.local (.scatter
+      { compute := idAssign, destShape := #[3], outCoeffs := #[#[1]], outBias := #[0] })] }
+
+#guard (match checkPlan unaryScatterRaw, checkPlan plainScatterRaw with
+  | .ok u, .ok p =>
+      (match renderAffinePlanPositional u, renderAffinePlanPositional p with
+       | .ok tu, .ok tp => (tu.splitOn "\"unary\": \"exp\"").length == 2 && (tp.splitOn "\"unary\"").length == 1
+       | _, _ => false)
+  | _, _ => false)
 
 /-! ## `PyLit` and `PlanRec` (D6)
 

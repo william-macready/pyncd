@@ -609,10 +609,12 @@ private def lowerAffineFields (nodeIndex : Nat) (a : AssignPlan) :
     the scatter checker is re-run under `sigs`, then the one JAX support policy grades the compute
     half. Located at `nodeIndex`. Passes `.booleanReach` (the assignment renderer's profile): real,
     max-plus, min-plus and Boolean destinations, Boolean sources under tropical or real statements; a
-    real source into a Boolean DESTINATION is refused as `sourceDType`. -/
+    real source into a Boolean DESTINATION is refused as `sourceDType`. Opts into inline unary reads
+    (`allowUnary := true`), like the assignment renderer: the compute half is lowered by the same
+    `lowerAffineFields` and the runtime applies the function after the zero-pad. -/
 def requireJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedScatterPlan) : Except JaxCodegenError Unit :=
-  match checkJaxScatterSupport sigs (some nodeIndex) checked .booleanReach with
+  match checkJaxScatterSupport sigs (some nodeIndex) checked .booleanReach (allowUnary := true) with
   | .ok _ => .ok ()
   | .error e => .error (codegenErrorOfSupport e)
 
@@ -694,7 +696,7 @@ private def lowerAxiswiseNode (nodeIndex : Nat) (a : CheckedAxiswisePlan)
     public affine emitter — both plan renderers and the standalone `renderAffineAssign` — reaches a
     node only through here, so `requireJaxSupport` is applied exactly once per node, under the
     table that entry point established (derived for a plan, explicit for a standalone call). It is
-    also the only caller that opts in to an inline unary read (`allowUnary := true`). -/
+    also the only assignment caller that opts in to an inline unary read (`allowUnary := true`). -/
 private def lowerAffineNode (sigs : Array TensorSignature) (nodeIndex : Nat)
     (checked : CheckedAssignPlan) : Except JaxCodegenError NodeRec := do
   requireJaxSupport sigs nodeIndex checked (allowUnary := true) (profile := .booleanReach)

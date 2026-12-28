@@ -1495,13 +1495,16 @@ def idStepCandidate (raw : RawEvalPlan) : Option JaxExecutableCandidate :=
   | .ok c => (match checkJaxScatterSupport idSigs (some 0) c with
               | .error (.unsupportedAlgebra (some 0) _) => true | _ => false)
   | .error _ => false
--- A scatter's compute half with an inline unary read stays refused: `allowUnary` is the
--- `affineReference` ASSIGNMENT renderer's opt-in only, and `checkJaxScatterSupport` keeps the default.
--- Clone `idScatter`, change the compute half to `unaryAssign` (fixture 4); the `.ok c` arm of
--- `checkScatter` is what keeps this from passing on a checker rejection.
+-- A scatter's compute half with an inline unary read: the default policy keeps the located
+-- `unaryFactor` refusal (what the production validators see), and the `affineReference` renderer's
+-- opt-in `allowUnary := true` admits the same plan, exactly as `checkJaxAssignSupport` does for the
+-- assignment `unaryAssign` above. Clone `idScatter`, change the compute half to `unaryAssign`
+-- (fixture 4); the `.ok c` arm of `checkScatter` is what keeps this from passing on a checker rejection.
 #guard match checkScatter idSigs { idScatter with compute := unaryAssign } with
   | .ok c => (match checkJaxScatterSupport idSigs (some 0) c with
-              | .error (.unaryFactor (some 0) 0 0) => true | _ => false)
+              | .error (.unaryFactor (some 0) 0 0) => true | _ => false) &&
+             (match checkJaxScatterSupport idSigs (some 0) c (allowUnary := true) with
+              | .ok _ => true | .error _ => false)
   | .error _ => false
 
 /-! ### The scatter gate under each `JaxRenderProfile`
@@ -1527,10 +1530,10 @@ def boolSrcScatter (alg : ContractionAlgebra) (flag : Bool) : ScatterPlan :=
                     , terms := #[{ idAssign.terms[0]! with factors := #[.read { idRead with boolToTropical := flag }] }] } }
 
 /-- The gate's verdict on `sp` (after the scatter checker) under a profile; `.error none` is a checker refusal. -/
-def scatterGate (sigs : Array TensorSignature) (sp : ScatterPlan) (profile : JaxRenderProfile) :
-    Option (Except JaxSupportError Unit) :=
+def scatterGate (sigs : Array TensorSignature) (sp : ScatterPlan) (profile : JaxRenderProfile)
+    (allowUnary : Bool := false) : Option (Except JaxSupportError Unit) :=
   match checkScatter sigs sp with
-  | .ok c => some (checkJaxScatterSupport sigs (some 0) c profile)
+  | .ok c => some (checkJaxScatterSupport sigs (some 0) c profile (allowUnary := allowUnary))
   | .error _ => none
 
 def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
@@ -1561,13 +1564,35 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
 #guard gateAccepts (scatterGate idSigs idScatter .realOnly)
 #guard gateAccepts (scatterGate idSigs idScatter .maxPlus)
 #guard gateAccepts (scatterGate idSigs idScatter .booleanReach)
--- STILL REFUSED, under every profile. Unary read (real and tropical statement): `unaryFactor`.
+-- Unary read, real statement: the default policy refuses it under every profile (`unaryFactor`);
+-- the opt-in admits it under every profile.
 #guard [JaxRenderProfile.realOnly, .maxPlus, .booleanReach].all fun pf =>
   (match scatterGate idSigs { idScatter with compute := unaryAssign } pf with
    | some (.error (.unaryFactor (some 0) 0 0)) => true | _ => false)
+#guard [JaxRenderProfile.realOnly, .maxPlus, .booleanReach].all fun pf =>
+  gateAccepts (scatterGate idSigs { idScatter with compute := unaryAssign } pf (allowUnary := true))
+-- Unary read, tropical statement (max-plus and min-plus): refused by default, admitted with the opt-in
+-- under the profiles that admit the algebra; `.realOnly` still reports the ALGEBRA first (declared
+-- order: destination, algebra, context, source dtype, then unary), opt-in or not.
 #guard [JaxRenderProfile.maxPlus, .booleanReach].all fun pf =>
-  (match scatterGate boolSrcSigs { idScatter with compute := { unaryAssign with algebra := admittedAlgebraMax } } pf with
-   | some (.error (.unaryFactor (some 0) 0 0)) => true | _ => false)
+  [admittedAlgebraMax, admittedAlgebraMin].all fun alg =>
+    (match scatterGate idSigs { idScatter with compute := { unaryAssign with algebra := alg } } pf with
+     | some (.error (.unaryFactor (some 0) 0 0)) => true | _ => false) &&
+    gateAccepts (scatterGate idSigs { idScatter with compute := { unaryAssign with algebra := alg } } pf
+      (allowUnary := true))
+#guard [false, true].all fun opt =>
+  (match scatterGate idSigs { idScatter with compute := { unaryAssign with algebra := admittedAlgebraMax } }
+      .realOnly opt with
+   | some (.error (.unsupportedAlgebra (some 0) _)) => true | _ => false)
+-- A unary read of a Boolean source into a real statement under `.maxPlus`: the SOURCE dtype is reported
+-- before the unary, opt-in or not (clone `boolSrcScatter admittedAlgebra false`, set only the read's `unary`).
+#guard [false, true].all fun opt =>
+  (match scatterGate boolSrcSigs
+      { boolSrcScatter admittedAlgebra false with
+        compute := { (boolSrcScatter admittedAlgebra false).compute with
+          terms := #[{ (boolSrcScatter admittedAlgebra false).compute.terms[0]! with
+            factors := #[.read { idRead with unary := some .exp }] }] } } .maxPlus opt with
+   | some (.error (.sourceDType (some 0) 0 0 .bool)) => true | _ => false)
 -- Boolean DESTINATION. The Lean compile path admits it (`BoolDestScatterTest`) and `.booleanReach` renders it
 -- (accepted, and the real-source case refused, in the section "Boolean-destination scatter" at the end of
 -- this file). Without a Boolean-capable profile the destination is still the policy's `destinationDType`

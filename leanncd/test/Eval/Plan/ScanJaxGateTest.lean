@@ -96,4 +96,81 @@ def reachVerdict (f32 : Bool) (profile : JaxRenderProfile) : Option JaxSupportEr
 #guard reachVerdict true .realOnly == some (.destinationDType (some 5) 0 .bool)
 #guard reachVerdict true .maxPlus == some (.destinationDType (some 5) 0 .bool)
 
+/-! ### A unary read in a scan block's scratch scatter
+
+The scan gate grades a scratch scatter's compute half with the same opt-ins as a block assignment, so
+an inline unary read there is admitted (`checkJaxScanSupport`'s `.scatter` arm passes `allowUnary`).
+Donors: `strideScanProg` / `unaryScanProg`, copied verbatim from `jax_emit/EvalPlanNonlinSmoke.lean`;
+the pair differs ONLY in the scatter statement's `exp(E2[p, f + 1])` versus the plain `E2[p, f]`, so the
+accepted neighbour (no unary) and the unary program share every other step. The unary program is
+refused by the same gate under `allowUnary := false`: `checkJaxScatterSupport` called on that very
+scratch scatter with its default policy reports `unaryFactor`, so the admission is the opt-in's doing
+and the program really carries a unary read in a scatter. -/
+
+def strideScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, c), W1(f, c), V(f), Wo(c, d)
+  tensor f64 Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p, p] := V[f] · E2[p, f]
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+def unaryScanProg : TLProgram := tlprog!{
+  iter t = 3
+  axis o : ℕ = 8
+  axis p : ℕ = 4
+  tensor f64 X0(o, c), W1(f, c), V(f), Wo(c, d)
+  tensor f64 Z(o, c, t), E2(p, f), Up(o, d), Y3(o, c)
+  Z[o, c, 0] := X0[o, c]
+  E2[p, f] := relu(W1[f, c] · Z[2 * p, c, t])
+  Up[2 * p, p] := V[f] · exp(E2[p, f + 1])
+  Y3[o, c] := Wo[c, d] · Up[o, d]
+  Z[o, c, t +1] := Z[o, c, t] + Y3[o, c]
+}
+
+def scratchEnv : NamedDenseEnv :=
+  HashMap.ofList [("X0", ⟨[8, 2], Array.replicate 16 0⟩), ("W1", ⟨[3, 2], Array.replicate 6 0⟩),
+                  ("V", ⟨[3], Array.replicate 3 0⟩), ("Wo", ⟨[2, 4], Array.replicate 8 0⟩)]
+
+def scratchScan? (prog : TLProgram) : Option CheckedScanPlan :=
+  match prog.compileToScheduled.run 0 with
+  | .error _ _ => none
+  | .ok sched _ =>
+    match InputSignature.ofDenseInputsForDecls sched.decls scratchEnv with
+    | .error _ => none
+    | .ok sig => match (prepareEvalPlan sched sig).toOption with
+      | none => none
+      | some p => p.plan.checkedNodes.findSome? fun | .scan c => some c | _ => none
+
+/-- The scan gate's verdict on the program's scan, profile `.booleanReach` as the renderer passes it. -/
+def scratchVerdict (prog : TLProgram) : Option JaxSupportError :=
+  match scratchScan? prog with
+  | none => some (.scanMultiAxis 999)  -- sentinel: the donor itself must compile (guarded below)
+  | some c => match checkJaxScanSupport 5 c (profile := .booleanReach) with
+    | .ok _ => none
+    | .error e => some e
+
+/-- The default-policy verdict on the first scratch scatter of the program's step block. -/
+def scratchScatterDefault (prog : TLProgram) : Option JaxSupportError :=
+  match scratchScan? prog with
+  | none => some (.scanMultiAxis 999)
+  | some c =>
+    match c.checkedStep.checkedNodes.findSome? fun | .scatter s => some s | _ => none with
+    | none => some (.scanMultiAxis 998)  -- sentinel: the donor must have a scratch scatter
+    | some s => match checkJaxScatterSupport c.raw.stepBlock.tensorSigs (some 5) s
+        (.booleanReach) (allowContext := true) with
+      | .ok _ => none
+      | .error e => some e
+
+#guard (scratchScan? strideScanProg).isSome
+#guard (scratchScan? unaryScanProg).isSome
+#guard scratchVerdict strideScanProg == none
+#guard scratchVerdict unaryScanProg == none
+#guard scratchScatterDefault strideScanProg == none
+#guard scratchScatterDefault unaryScanProg == some (.unaryFactor (some 5) 0 1)
+
 end LeanNCD.Eval.Plan.ScanJaxGateTest

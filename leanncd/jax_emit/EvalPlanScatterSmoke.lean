@@ -169,6 +169,16 @@ def realBoolSrcProg : TLProgram := tlprog!{
   predicate edge(i, j)
   Out[2*i] := edge[i, j] · X[j] }
 
+-- An inline unary read in a tropical scatter's compute half. `sqrt` is correctly rounded in Lean and in
+-- XLA, so the bit comparison below holds (a transcendental would need the tolerance of the nonlin smoke,
+-- which hosts the real-sum unary scatters). `i` is declared (3) so the last source row reads `A[3, j]`
+-- out of bounds: the tropical pad is the algebra's zero, so cell 4 holds `-inf` (max-plus) / `+inf`
+-- (min-plus), not `sqrt 0 = 0`; cells 1 and 3 are never written.
+def unarySqrtProg : TLProgram := tlprog!{
+  axis i : ℕ = 3
+  axis j : ℕ = 2
+  Out[2*i] := maxreduce(sqrt(A[i + 1, j])) }
+
 /-- (kind, program, inputs, minimum scatter steps). Used once per direction and precision. -/
 def tropCases : List (String × TLProgram × Ins × Nat) :=
   [ ("boolSrc", boolSrcProg,
@@ -177,7 +187,8 @@ def tropCases : List (String × TLProgram × Ins × Nat) :=
       [("A", [3, 2], [-1.0, -2.0, -3.0, -0.5, -4.0, -6.0]), ("X", [2], [-1, -3])], 1),
     ("overlap", overlapProg, [("A", [2], [-5.0, -2.0]), ("B", [2], [-7.0, -3.0])], 2),
     ("zeroCollide", zeroCollideProg,
-      [("X", [3, 3], [-0.0, 0.0, -0.0, -0.0, 0.0, -0.0, 0.0, -0.0, -0.0])], 1) ]
+      [("X", [3, 3], [-0.0, 0.0, -0.0, -0.0, 0.0, -0.0, 0.0, -0.0, -0.0])], 1),
+    ("unarySqrt", unarySqrtProg, [("A", [3, 2], [4.0, 9.0, 0.25, 2.25, 16.0, 1.0])], 1) ]
 
 /-! ## Boolean-DESTINATION scatter: Boolean sources into a `predicate`, both precisions
 

@@ -25,7 +25,7 @@ The support gate and signature-context ownership enforce these boundaries:
 * `JaxSupportError`/`checkJaxAssignSupport` reject, with a located typed error, every assignment the
   checked backend admits but this experimental backend cannot render at all — by default (the
   `.realOnly` profile) a Boolean destination, a Boolean source, tropical max/min algebra, an inline
-  unary read (only the `affineReference` assignment renderer opts in, via `allowUnary`), and a
+  unary read (only the `affineReference` renderer opts in, via `allowUnary`), and a
   CONTEXTFUL assignment. The `.maxPlus` render profile (`JaxRenderProfile`) admits
   the tropical statements, one per `TropicalDir` (max-plus and min-plus), `.booleanReach` admits those
   plus the Boolean-reachability statements, and only the `affineReference` renderers pass them.
@@ -140,7 +140,7 @@ destination under real sum-product (`jaxRealCarrier kind`), gathering plain (non
 that same real dtype, at NO runtime context coordinate.
 Boolean algebra, tropical max/min, a Boolean source, an inline unary read, and a contextful
 assignment are all admitted by the CHECKED plan and executed by Dense, but have no JAX rendering at
-all (an inline unary read has one, in `affineReference` assignments only, behind the explicit
+all (an inline unary read has one, in `affineReference` only, behind the explicit
 `allowUnary` opt-in) — so they must be rejected with a located, typed error BEFORE any Python is emitted, any
 candidate is built, or any `ExecutionEvidence` is exposed. That is the fail-loud half of the
 sibling-audit table in `papers/boolean_predicate_output_evalplan.md` §2.5: every "forbidden" cell is
@@ -316,10 +316,12 @@ private def JaxRenderProfile.admitsStateInit (profile : JaxRenderProfile) (init 
     absent size tie.
 
     `allowUnary` (default `false`) is the one opt-in for an inline unary read: only the
-    `affineReference` assignment renderer passes `true` (its runtime applies the function after the
-    zero-pad). Every other caller — `einsumOnly`, the candidate conversions, the production
-    validators, scatter — keeps the default and so keeps the located `unaryFactor` refusal. The
-    declared order is unchanged: source dtype is still checked before the unary.
+    `affineReference` renderer passes `true` — for an assignment, for a scatter's compute half
+    (`checkJaxScatterSupport`) and for a scan block's assignments and scratch scatters — because its
+    runtime applies the function after the zero-pad through one assignment machinery. Every other
+    caller — `einsumOnly`, the candidate conversions, the production validators — keeps the default
+    and so keeps the located `unaryFactor` refusal. The declared order is unchanged: source dtype is
+    still checked before the unary.
 
     `allowContext` (default `false`) is the one opt-in for a contextful assignment: only
     `checkJaxScanSupport` below passes `true`, for the assignments of a scan's two blocks (the step
@@ -410,19 +412,22 @@ def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Option Nat
     caller's. Evidence for the rendering path only: no `JaxKernelCandidate` carries a scatter, so
     `JaxExecutableWellFormed` still refuses every scatter step.
 
+    `allowUnary` and `allowContext` (both default `false`) are forwarded to the shared policy, which
+    owns their meaning (see `jaxAssignSupported`): the render path and the scan gate pass `allowUnary`.
+
     `profile` (default `.realOnly`) is forwarded to the shared policy, which also decides the
     DESTINATION: the graph's real carrier under every profile, or a Boolean destination under a
     Boolean-capable profile with the Boolean algebra (the Lean compile path admits such a scatter, and
     `.booleanReach` renders it; a real source into it stays refused as `sourceDType`). -/
 def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Option Nat)
     (checked : CheckedScatterPlan) (profile : JaxRenderProfile := .realOnly)
-    (allowContext : Bool := false) :
+    (allowContext : Bool := false) (allowUnary : Bool := false) :
     Except JaxSupportError Unit := do
   let recheck := checkScatterCore checked.storageKind sigs checked.plan
   match recheck with
   | .error e => throw (.invalidSignatureContext nodeIndex e)
   | .ok _ => pure ()
-  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute false allowContext profile
+  jaxAssignSupported sigs nodeIndex checked.storageKind checked.plan.compute allowUnary allowContext profile
 
 /-- The scan runtime steps exactly one history axis. Its own predicate so it is testable on a raw
     plan too (`ScanJaxGateTest` also pins it on the compiled two-axis `coupledSched`). -/
@@ -436,7 +441,8 @@ def jaxScanSingleAxis (raw : RawScanPlan) : Bool := raw.historyExtents.size == 1
     same re-run + private policy as an outer assignment but under the BLOCK's own `tensorSigs` (the
     table `checkPlanBlock` checked it against), with `allowUnary := true` (the `affineReference`
     runtime applies a unary read) and `allowContext := true` (the step block's assignments are
-    contextful by construction). `.pointwise`/`.axiswise` block steps need no gate here, exactly as
+    contextful by construction); a block's scratch scatter goes through `checkJaxScatterSupport` with
+    the same two opt-ins. `.pointwise`/`.axiswise` block steps need no gate here, exactly as
     at the outer level (their checkers already ran under the block's table). The closed scan
     policies (`iterationOrder`/`boundaryPolicy`/`snapshotPolicy`) are single-valued, so no check.
     Every error is located at the scan's OUTER step index `nodeIndex`; an assignment refusal's
@@ -456,7 +462,9 @@ def checkJaxScanSupport (nodeIndex : Nat) (checked : CheckedScanPlan)
       | .assign a => checkJaxAssignSupportCtx block.tensorSigs (some nodeIndex) a true true profile
       | .pointwise _ | .axiswise _ => pure ()
       -- a scratch scatter: the top-level scatter gate under the block's table, contextful.
-      | .scatter s => checkJaxScatterSupport block.tensorSigs (some nodeIndex) s profile (allowContext := true)
+      | .scatter s =>
+          checkJaxScatterSupport block.tensorSigs (some nodeIndex) s profile (allowContext := true)
+            (allowUnary := true)
 
 /-- `Bool` view of the support gate, for the `Bool`-valued validators below. -/
 private def jaxSupportOk (sigs : Array TensorSignature) (checked : CheckedAssignPlan) : Bool :=
