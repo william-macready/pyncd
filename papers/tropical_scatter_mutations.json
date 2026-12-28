@@ -38,16 +38,16 @@
       "JaxEmit"
     ],
     "expect": [
-      "ExecutableTest.lean:1541:0: Expression",
-      "ExecutableTest.lean:1542:0: Expression",
-      "ExecutableTest.lean:1543:0: Expression",
       "ExecutableTest.lean:1544:0: Expression",
-      "ExecutableTest.lean:1550:0: Expression",
-      "ExecutableTest.lean:1551:0: Expression",
-      "ExecutableTest.lean:1552:0: Expression",
+      "ExecutableTest.lean:1545:0: Expression",
+      "ExecutableTest.lean:1546:0: Expression",
+      "ExecutableTest.lean:1547:0: Expression",
+      "ExecutableTest.lean:1553:0: Expression",
+      "ExecutableTest.lean:1554:0: Expression",
       "ExecutableTest.lean:1555:0: Expression",
-      "ExecutableTest.lean:1568:0: Expression",
-      "ExecutableTest.lean:1581:0: Expression"
+      "ExecutableTest.lean:1558:0: Expression",
+      "ExecutableTest.lean:1577:0: Expression",
+      "ExecutableTest.lean:1606:0: Expression"
     ]
   }
 ]

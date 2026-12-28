@@ -15,9 +15,9 @@
       "EvalPlanCodegenTest.lean:1377:0: Expression",
       "EvalPlanCodegenTest.lean:1381:0: Expression",
       "EvalPlanCodegenTest.lean:1385:0: Expression",
-      "EvalPlanCodegenTest.lean:1861:0: Expression",
-      "EvalPlanCodegenTest.lean:1868:0: Expression",
-      "EvalPlanCodegenTest.lean:1876:0: Expression"
+      "EvalPlanCodegenTest.lean:1884:0: Expression",
+      "EvalPlanCodegenTest.lean:1891:0: Expression",
+      "EvalPlanCodegenTest.lean:1899:0: Expression"
     ]
   },
   {
@@ -33,7 +33,7 @@
       "EvalPlanCodegenTest.lean:1372:0: Expression",
       "EvalPlanCodegenTest.lean:1377:0: Expression",
       "EvalPlanCodegenTest.lean:1381:0: Expression",
-      "EvalPlanCodegenTest.lean:1876:0: Expression"
+      "EvalPlanCodegenTest.lean:1899:0: Expression"
     ]
   },
   {
@@ -46,7 +46,7 @@
       "JaxEmit"
     ],
     "expect": [
-      "EvalPlanCodegenTest.lean:1868:0: Expression"
+      "EvalPlanCodegenTest.lean:1891:0: Expression"
     ]
   },
   {
@@ -59,7 +59,7 @@
       "JaxEmit"
     ],
     "expect": [
-      "EvalPlanCodegenTest.lean:1876:0: Expression"
+      "EvalPlanCodegenTest.lean:1899:0: Expression"
     ]
   },
   {
@@ -72,7 +72,7 @@
       "JaxEmit"
     ],
     "expect": [
-      "EvalPlanCodegenTest.lean:1868:0: Expression"
+      "EvalPlanCodegenTest.lean:1891:0: Expression"
     ]
   }
 ]
