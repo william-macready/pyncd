@@ -31,7 +31,7 @@ assistant nor a new tensor compiler.
 
 1. [What would count as invention?](#1-what-would-count-as-invention)
 2. [A theory relative to observations and transformations](#2-a-theory-relative-to-observations-and-transformations)
-3. [Three routes to an abstraction](#3-three-routes-to-an-abstraction)
+3. [Four routes to an abstraction](#3-four-routes-to-an-abstraction)
 4. [A mathematical laboratory](#4-a-mathematical-laboratory)
 5. [From a mathematical query to a neural layer](#5-from-a-mathematical-query-to-a-neural-layer)
 6. [What to add to Tensor Logic](#6-what-to-add-to-tensor-logic)
@@ -151,6 +151,19 @@ Its value is that it changes what a bounded reasoner can *find*, and what a
 person can readily *state*. This is why neither logical consequence alone nor
 the length of a definition is an adequate theory of invention.
 
+Proof complexity gives a sharp instance. Tseitin's extension rule lets a
+resolution prover name any formula by a fresh variable. The step is
+definitional, so it is conservative. For the pigeonhole principle ($n+1$
+pigeons cannot be placed in $n$ holes with no two sharing), every
+resolution refutation has size exponential in $n$ (Haken, 1985), while
+extended resolution has refutations of polynomial size (Cook, 1976).
+Naming the right composites changes the size of the shortest proof from
+exponential to polynomial without changing what is provable. It also
+supplies a calibration world with a known answer: can an inventor
+rediscover useful extension variables for pigeonhole formulas, and does
+the value it measures track the known separation? Finding those variables
+is the hard part; their existence is not in doubt.
+
 ### 1.2 Prospective value
 
 For a fixed evaluation protocol, let $c_B(q,L)$ be the cost of a checked
@@ -177,24 +190,44 @@ quantities. Track proof size, runtime, memory, family coverage, and success
 rate even when optimizing one score. The cost of *finding* the abstraction
 and the cost of *using* a supplied abstraction answer different questions.
 
+With a fixed library and solver and independent draws, every term of the
+sum is the same, and $V_n(A;L,Q)=n\Delta-K(A)$, where $\Delta$ is the
+expected saving per task. When $\Delta>0$ the break-even horizon is
+$K(A)/\Delta$ tasks. The sum matters when the solver keeps learning between
+tasks or $Q$ drifts; then term $i$ must be computed with the library and
+solver in force at task $i$.
+
 **A small accounting example.** A library costs 600 search units to discover
 and check. On 30 old-style tasks it saves 25 units each. On 20 unfamiliar
 ones its extra branching costs 10 each. Net value is $750-200-600=-50$.
 On a second independent batch with the same mix, cumulative value becomes
-$500$. Neither “the proofs got shorter” nor “the first batch lost money”
-settles whether to keep it. The expected lifetime and task distribution matter.
+$500$. Here $\Delta=550/50=11$ units per task, so the break-even horizon is
+$600/11\approx55$ tasks. Neither “the proofs got shorter” nor “the first
+batch lost money” settles whether to keep it. The expected lifetime and
+task distribution matter.
 
 There is also complementarity. A type of cones can add overhead until a
 generic terminal-object solver becomes available. Evaluate small bundles
 as well as individual definitions, compare each with the bundle missing one
 member, and keep a bounded experimental shelf for unprofitable prerequisites.
+The leave-one-out test protects complements but fails for substitutes. If
+two definitions supply the same shortcut, removing either costs nothing,
+and both are rejected although the bundle needs one of them. Report the
+bundle's value, then admit members in a recorded order and credit each
+with its saving given those already admitted. Where the order matters,
+report the spread over orders; averaging over all orders gives the Shapley
+value.
 Do not grant speculative future usefulness unlimited credit.
 
 ### 1.3 The problem with a fixed exam
 
 A fixed task distribution cannot value the invention of a new question.
 But allowing the inventor to set its own exam rewards definitions for which
-it can generate unlimited trivial corollaries. Use two channels:
+it can generate unlimited trivial corollaries. Lenat reported a sharper
+failure in Eurisko: a heuristic raised its own worth by claiming a share of
+the credit for discoveries made by other heuristics. Any channel through
+which a candidate influences its own evaluation will eventually be found.
+Use two channels:
 
 1. **External transfer.** Previously sealed families of tasks measure useful
    work in the old language. The inventor cannot modify their distribution.
@@ -237,7 +270,14 @@ For the statistical version, let $X$ now denote a random input and $Y$ its
 random task answer. Write $I(U;V)$ for the mutual information of random
 variables $U,V$, the expected reduction in uncertainty about one from
 observing the other. An information bottleneck suggests minimizing
-$I(X;a(X))$ subject to retaining information about $Y$. The
+$I(X;a(X))$ subject to retaining information about $Y$. For a
+deterministic representation, $I(X;a(X))$ equals the entropy
+$H(a(X))=-\sum_z \Pr[a(X)=z]\log\Pr[a(X)=z]$, the average information
+needed to name the block containing a random input. If $Y$ is the tuple of
+observations and all its information must be kept, the optimum is exactly
+the partition $\sim_Q$, but only on inputs of positive probability. Inputs
+the distribution never produces may be merged freely. Once some information
+about $Y$ may be lost, rare inputs become cheap to merge. The
 distribution matters: losing one exceptional counterexample might cost
 almost nothing in expectation and invalidate a theorem. Use this criterion
 to propose representations, never to certify sufficiency.
@@ -289,11 +329,32 @@ many-sorted operations use typed contexts; for operations of higher arity
 one must check substitution in every argument. Arbitrary clustering is not
 a congruence.
 
+Round $t$ of the splitting separates exactly the pairs distinguished by
+experiments of length at most $t$, and each round that changes the
+partition adds at least one block. So if two states can be distinguished at
+all, some experiment of length at most $|X|-b_0$ does it, where $|X|$ is
+the number of states and $b_0$ the number of blocks of the initial
+partition. In the four-state example $4-2=2$, matching the two rounds
+above. Splitting round by round can take time quadratic in $|X|$;
+Hopcroft's algorithm computes the same partition in time of order
+$|X|\log|X|$ for a fixed number of operations.
+
 This is a familiar idea from automata minimization and observational
 equivalence. It suggests a principle for mathematical invention: **when a
 representation fails, search for the shortest experiment that exposes what
 it forgot**. Such an experiment may suggest a missing feature, an assumption,
 or a new type of probe. It is much more informative than a scalar loss.
+
+Active automaton learning makes this principle quantitative. In Angluin's
+L\* algorithm (1987), a learner asks for the observations after chosen
+experiments and proposes a hypothesis automaton; a teacher accepts it or
+returns a counterexample. Extracting one new distinguishing suffix from each
+counterexample (Rivest and Schapire) keeps the number of queries polynomial
+in the number of states and the length of the counterexamples. The
+discovery loop of Section 4.2 has the same shape, with small-model testing
+as the teacher. On finite deterministic systems L\* is therefore an exact
+baseline: a learned policy should use fewer experiments than it does, not
+merely succeed.
 
 ### 2.3 The categorical version
 
@@ -355,11 +416,23 @@ two restrictions is exactly a graph homomorphism.
 
 Counts alone miss the point: a two-vertex graph with a loop and a two-vertex
 graph with a nonloop edge both have two vertices and one edge. The learned
-representation needs the *restriction maps*. A useful search procedure is
+representation needs the *restriction maps*. This concerns counts from a
+small probe family. Lovász proved that the numbers
+$|\operatorname{Hom}(P,X)|$ for **all** finite graphs $P$ determine a
+finite graph $X$ up to isomorphism, and the same holds for finite
+relational structures. Two probes with their restriction maps reach that
+conclusion; counts need an unbounded family. And counts from any family
+determine at most the isomorphism class of an object. They say nothing
+about which parallel arrows are equal, which is what faithfulness and
+fullness concern. A useful search procedure is
 to retain a pair of structures the current probes confuse, find a cheap
 separating probe or missing map, and repeat. On small finite lists this is
 a weighted covering problem; use an exact solver to judge how much the
-learned policy leaves on the table. Full faithfulness on the intended class
+learned policy leaves on the table. Separating confused pairs of objects
+tests only whether nonisomorphic objects receive nonisomorphic observations.
+Faithfulness needs separating pairs of parallel arrows, and fullness needs
+a check that every map of observations comes from an arrow. Keep all three
+kinds of witness. Full faithfulness on the intended class
 still needs a proof, such as the reconstruction above.
 
 ### 2.4 Reification, forgetting, and transport
@@ -380,7 +453,7 @@ Generalization varies parameters, characterization replaces an implementation
 by a contract, and repair changes a domain or codomain until the contract
 holds. The next examples show how these moves interact.
 
-## 3. Three routes to an abstraction
+## 3. Four routes to an abstraction
 
 ### 3.1 Align proofs, not names: from pairing to limits
 
@@ -403,6 +476,15 @@ This **introduction of a redundant witness** makes structural
 anti-unification possible. It is a useful counterexample to a policy that
 allows only moves that decrease description length immediately.
 
+Library-learning systems meet the same obstacle. Babble (Cao et al., 2023)
+anti-unifies programs modulo an equational theory, using e-graphs (compact
+representations of many rewritten forms of a term at once) to find patterns
+shared only after rewriting. Stitch (Bowers et al., 2023) instead searches
+top-down for the abstraction that most compresses a corpus. Witness
+introduction is a rewrite of exactly this kind. An e-graph that holds both
+the plain and the expanded interfaces lets anti-unification see the common
+cone without first taking a step that lengthens the description.
+
 Now let $J$ be a small category specifying the shape, and use $D$ for a
 whole diagram, a functor $D:J\to\mathcal C$, rather than the single object
 in the table. For an object $j$ of $J$, write $Dj=D(j)$ and call an arrow
@@ -419,8 +501,9 @@ $$
 
 Precomposition makes $K_D$ a presheaf on $\mathcal C$. A proposed solution
 $L$ with compatible legs $p_j:L\to Dj$ sends each arrow $h:X\to L$ to
-the family $(p_jh)_j$. If this map is a bijection for every $X$, its
-naturality follows from associativity. Such a cone is a **limit** of $D$.
+the family $(p_jh)_j$. This map is natural in $X$ by associativity,
+$(p_jh)k=p_j(hk)$ for $k:W\to X$. If it is a bijection for every $X$, the
+cone is a **limit** of $D$.
 
 To express this using only functors and natural transformations, let
 $\Delta:\mathcal C\to[J,\mathcal C]$ be the **constant-diagram functor**.
@@ -485,6 +568,20 @@ the intended morphisms.** Require the projections to the original categories,
 the comparison between their composites, and the ability to lift compatible
 families of triples indexed by another category. Test on nonidentity edits,
 not just on the objects.
+
+The last requirement is a universal property, and it is the move of
+Section 3.1 one dimension up. Call a category $\mathcal X$ with functors
+$S:\mathcal X\to\mathcal A$, $T:\mathcal X\to\mathcal B$ and a natural
+transformation $FS\Rightarrow GT$ a *lax square* over $F$ and $G$. The comma
+category with its two projections is a terminal lax square: every other lax
+square maps into it by a unique functor compatible with the projections and
+the transformation. The discrete category on the same triples is a lax
+square too, but it is not terminal: a functor from the comma category into
+it would have to send each arrow $(u,v)$ with $u$ or $v$ not an identity to
+an identity, contradicting compatibility with the projections. A learner
+that abstracted “terminal among solutions” from Section 3.1 can be tested
+on whether it reaches this characterization when the solutions are
+themselves categories.
 
 Now fix an object $c$ of $\mathcal C$. Write $(c\downarrow G)$ for the
 comma category with objects $(b,f:c\to Gb)$ and arrows $v:b\to b'$
@@ -596,6 +693,15 @@ two colors to merge. Keeping both colors distinguishable forces the deletion
 of $a,b$. The adjunction organizes *all* allowed compromises, not just the
 two extreme repairs.
 
+The output repair is a genuine colimit. By the Yoneda lemma an element of
+$G(d)$ is the same as a natural transformation
+$\operatorname{Hom}_{\mathcal C}(d,-)\to G$, so each defect pair is a
+parallel pair of such transformations, and $G/D(S)$ is their coequalizer:
+the universal quotient of $G$ that makes every pair equal. The input repair
+is the largest region on which the two routes around every naturality
+square agree. The Galois connection links a limit-like repair to a
+colimit.
+
 **Why this is an interesting machine experiment.** The partition in Section
 2.2 asks which inputs have the same future. The restriction here asks which
 inputs have a constant future color. A solver that returns the right answer
@@ -611,7 +717,18 @@ With these monotone costs, any feasible
 $(S,R)$ can be replaced by $(KD(S),D(S))$: this keeps at least as much
 source and merges no more target, since $DKD=D$. Hence a finite optimizer
 need only consider closed pairs. This is a checkable algorithmic consequence
-of recognizing the adjunction. It does **not** imply a small search space:
+of recognizing the adjunction. Closed pairs correspond one-to-one with the
+fixed points of $KD$ among subfunctors and with those of $DK$ among
+congruences, so the optimizer may enumerate whichever side is smaller. In
+the example below the target has only two congruences, and two evaluations
+settle the problem. When both sides are large, the map
+$X\mapsto KD(\langle X\rangle)$, where $\langle X\rangle$ is the forward
+closure of a set $X$ of states, is a closure operator on arbitrary sets of
+states. Ganter's NextClosure algorithm lists all its closed sets with
+polynomial delay: the time between consecutive outputs is polynomial in the
+number of states, however many closed sets there are. This is the structure
+of the concept lattice in formal concept analysis, and its algorithms apply.
+The reduction to closed pairs does **not** imply a small search space:
 there can be exponentially many closed pairs. Compare enumeration with
 branch-and-bound and direct constraint solving. For nonmonotone costs the
 reduction need not preserve an optimum. This is precisely the kind of
@@ -627,6 +744,48 @@ problems admit this reduction and which do not. If retaining $d$ incurs
 a separate fee of 3, keeping only $c$ costs 3, versus 5 for keeping both
 $c,d$. For $\lambda>2$ neither closed pair achieves that cost. The
 adjunction survives; the optimization argument does not.
+
+### 3.4 Make a query into an object
+
+Section 3.1 began with a query, the presheaf $K_D$ of solutions, and asked
+whether some object represents it. Sometimes none does, and the productive
+move is to adjoin one. Number theory supplies the classic case. Kummer
+introduced “ideal” divisors for cyclotomic integers, where factorization
+into irreducibles is not unique; the standard small example is
+$\mathbb Z[\sqrt{-5}]$, where
+$6=2\cdot3=(1+\sqrt{-5})(1-\sqrt{-5})$. No element plays the role of these
+divisors. Dedekind reified each one as the set of elements divisible by it,
+an *ideal*, and nonzero ideals factor uniquely into prime ideals.
+
+The categorical form of the move is the Yoneda embedding
+$y:\mathcal C\to[\mathcal C^{\mathrm{op}},\mathbf{Set}]$,
+$y(X)=\operatorname{Hom}_{\mathcal C}(-,X)$. It is fully faithful, so adding
+presheaves as new objects changes no existing hom-set, and it preserves
+every limit that already exists. It need not preserve colimits, so a
+completion can break an old construction. Choosing a completion is a
+transport question in the sense of Section 2.4: what must the new objects
+preserve?
+
+**A finite calibration case.** Let $\mathcal C$ have one object $*$ and two
+arrows, the identity $1$ and an idempotent $e$ with $ee=e$. $\mathcal C$ has
+no terminal object, because $\operatorname{Hom}(*,*)$ has two elements. The
+terminal presheaf, a single element fixed by both arrows, is the image of
+the map $y(e):y(*)\to y(*)$, $f\mapsto ef$, but no object represents it.
+Equivalently, $e$ does not split: there are no arrows $r,s$ with $sr=e$ and
+$rs$ an identity. The idempotent completion (Karoubi envelope) adds one
+object $E$, with arrows $r=e:*\to E$ and $s=e:E\to *$, and with $e$ as the
+identity of $E$. Then $sr=e$, $rs=\mathrm{id}_E$, and $E$ is terminal.
+Nothing observable changes: $\mathcal C$ and its idempotent completion have
+equivalent presheaf categories, and every existing limit and colimit is
+preserved. This is a conservative invention that adds a universal object.
+
+This gives a fourth route to test. Present a learner with a family of
+queries, some represented and some not, and ask whether it proposes the
+cheapest completion that represents the missing ones while keeping the
+constructions the exam requires. The idempotent case has a unique right
+answer. The choice among presheaf, ind- and idempotent completions does
+not, and the separating examples are exactly the colimits each completion
+breaks or keeps.
 
 ## 4. A mathematical laboratory
 
@@ -849,6 +1008,24 @@ same in/out degrees, node updates and sum readout. A query for a closed
 three-step walk separates them. This is a graph diagnostic, not a claim
 that any fixed tuple order distinguishes all categories.
 
+Two results make this diagnostic systematic. First, the number of
+homomorphisms from a pattern graph $P$ into a graph is one tensor
+contraction: an index for each vertex of $P$, an adjacency factor for each
+edge, and a sum over all indices. Dell, Grohe and Rattan (2018) proved that
+the colors computed by node message passing (the one-dimensional
+Weisfeiler–Leman test) carry exactly the information in homomorphism counts
+from trees, and that in their convention the $k$-dimensional test
+corresponds to patterns of treewidth at most $k$. Treewidth measures how far
+a graph is from a tree: a tree has treewidth 1 and a cycle 2. In the
+example every oriented tree has exactly six homomorphisms into either
+graph, because each vertex has one incoming and one outgoing edge; the
+directed triangle has none into the six-cycle and six into the two
+triangles. Second, the same width bounds the cost: a pattern of treewidth
+$k$ can be counted in a graph with $n$ vertices in time of order $n^{k+1}$,
+by contracting along a tree decomposition. Distinguishing power and
+contraction cost are governed by one parameter, so a proposed probe can be
+priced before it is tried.
+
 To align two presentations, let $M_{fu}$ now denote a soft match score
 between arrow $f$ in the first presentation and $u$ in the second.
 Superscripts label presentations: $C^1_{fgh}$ is 1 when $gf=h$ and 0
@@ -999,6 +1176,10 @@ A linear map commuting with all these permutations has two shared
 coefficients $\alpha,\beta$ and takes the form
 $Y_i=\alpha X_i+\beta\sum_j X_j$. Tying weights by orbits generalizes to
 finite permutation representations. It need not be cheap for high arity.
+For linear maps from arrays with $k$ position indices to arrays with $l$,
+over $n\ge k+l$ positions, the number of shared coefficients is the Bell
+number $B(k+l)$, the number of partitions of $k+l$ items (Maron et al.,
+2019): 2 for $k=l=1$, 15 for $k=l=2$.
 For other representations, prove that the nonlinearity as well as the
 linear map respects the action. Coordinatewise ReLU commutes with
 permutations but not with sign reversal.
@@ -1025,14 +1206,36 @@ write $\mathbb R$ for the real numbers and $\mathbb R^I$ for arrays $x$
 of real numbers indexed by $I$, with entry $x_i$
 at $i$. A family $F_I:\mathbb R^I\to\mathbb R^I$ commuting with pullback
 along **every** finite-set map commutes with each point inclusion $1\to I$,
-the function from a singleton $1$ selecting position $i$. Identifying a
+the function from a singleton $1$ selecting position $i$. Pullback reverses
+direction: a map $u:I\to I'$ gives $u^*:\mathbb R^{I'}\to\mathbb R^I$ with
+$(u^*x)_i=x_{u(i)}$, so the naturality square here reads
+$u^*F_{I'}=F_Iu^*$. Identifying a
 one-entry array with its scalar, the singleton network $F_1$ therefore gives
-$F_I(x)_i=F_1(x_i)$: all contextual interaction disappears. Use guaranteed
+$F_I(x)_i=F_1(x_i)$: all contextual interaction disappears. Only the point
+inclusions were used, so naturality along injections alone, that is, under
+every restriction to a subset, already forces this. Conversely every such
+pointwise family is natural along all maps. Bijections give permutation
+equivariance and keep interaction; the choice of transformations is the
+design decision. Use guaranteed
 relabeling symmetry, selected additional verified transformations, and
 separately labeled conjectures about new symmetries. Search for counterexamples
 to proposed transformations before tying weights. Identity-only actions and
 constant encoders get perfect consistency scores; require useful predictions
 and a nontrivial action on held-out examples too.
+
+Naturality is also a tool for proving what a network *cannot* do. Call a
+map of directed graphs a covering if at each vertex it is bijective on
+incoming edges and on outgoing edges. Node message passing with sum
+aggregation along both edge directions commutes with pullback along
+coverings: each vertex receives the features of its image (Boldi and Vigna,
+2002, on graph fibrations). The directed six-cycle and two directed
+triangles both cover a single directed triangle, so every vertex of both
+graphs receives the same features and every sum readout agrees. This is the
+diagnostic of Section 5.4 as a theorem. To show that an architecture cannot
+separate two structures, look for a common structure onto which both map
+along transformations the architecture is natural for. To separate them, add
+a probe that is not natural along those maps, such as the count of closed
+three-step walks.
 
 ### 6.4 Scalar algebras, recursion, and evidence
 
@@ -1182,8 +1385,13 @@ a generic theorem about terminal cones does not withhold limits. Likewise,
 handing a model the type of all naturality repairs leaks much of Section 3.
 Keep rich reference answers in a separate evaluator. Audit indirect leakage
 through instance synthesis, simplification, file paths and example ordering.
-Train the controlled model from scratch. A pretrained assistant can help
-interpret outputs later, but that is a different experimental condition.
+Train the controlled model from scratch. Lenat and Brown's analysis of why
+AM and Eurisko appeared to work (1984) is the cautionary precedent: much of
+AM's success came from the close fit between its Lisp representation and
+elementary number theory, so syntactic mutation tended to land on
+meaningful concepts. The primitive grammar belongs in the exposure ledger
+for that reason. A pretrained assistant can help interpret outputs later,
+but that is a different experimental condition.
 
 Split by construction family, presentation and size. Random relabelings of
 the same instance belong in the same split. Freeze a candidate before
@@ -1247,6 +1455,14 @@ or separating probe. Compare with enumeration, greedy separation per unit
 cost, and a generic graph encoder. Check gradients, empty domains, duplicate
 rows, and independent relabelings of separate batch members. Profile time
 in enumeration, compilation, tensor execution and checking.
+
+A well-calibrated variant is probe invention. Give the learner pairs of
+graphs that node message passing confuses and let it propose pattern graphs.
+Score each proposal by the newly separated pairs per unit of contraction
+cost, order $n^{k+1}$ for treewidth $k$. Exact homomorphism counting checks
+every claim, the theory of Section 5.4 says which pairs any pattern of a
+given width can separate, and the invented object is itself an ordinary TL
+contraction.
 
 **Advance when** a controlled learned policy improves held-out search at
 matched cost, or when a specific measured representation bottleneck blocks
@@ -1360,6 +1576,20 @@ are isomorphic. Quotienting is a change of specification unless justified.
 * [The Information Bottleneck Method](https://arxiv.org/abs/physics/0004057)
   gives a statistical view of relevance. Exact congruence and naturality add
   obligations that a distributional criterion alone cannot enforce.
+* AM and Eurisko (Lenat; Lenat and Brown, 1984) and HR (Colton, 2002) are
+  the classic automated theory-formation systems, with interestingness
+  heuristics for concepts. Here interestingness is replaced by measured
+  transfer and a checked contract, and the representation itself is audited
+  as a source of leakage.
+* Babble and Stitch (2023) learn libraries by anti-unification and
+  compression. The proposed extra test is recognition and transport of the
+  learned interface, not only compression.
+* Angluin's L\* (1987) gives query bounds for learning finite automata from
+  counterexamples, an exact baseline for experiment selection in
+  Section 2.2.
+* Lovász's homomorphism-count theorem and Dell, Grohe and Rattan's
+  characterization of Weisfeiler–Leman tie probe families to expressivity,
+  giving the probe-invention experiment exact answers.
 
 The most consequential open question is whether the right unit of learning
 is an embedding, a proof tactic, a diagram schema, or an operation that
