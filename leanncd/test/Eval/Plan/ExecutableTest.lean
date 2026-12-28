@@ -1496,7 +1496,7 @@ def idStepCandidate (raw : RawEvalPlan) : Option JaxExecutableCandidate :=
               | .error (.unsupportedAlgebra (some 0) _) => true | _ => false)
   | .error _ => false
 -- A scatter's compute half with an inline unary read: the default policy keeps the located
--- `unaryFactor` refusal (what the production validators see), and the `affineReference` renderer's
+-- `unaryFactor` refusal (the signature default: only the renderer and the scan gate opt in), and the `affineReference` renderer's
 -- opt-in `allowUnary := true` admits the same plan, exactly as `checkJaxAssignSupport` does for the
 -- assignment `unaryAssign` above. Clone `idScatter`, change the compute half to `unaryAssign`
 -- (fixture 4); the `.ok c` arm of `checkScatter` is what keeps this from passing on a checker rejection.

@@ -1761,8 +1761,8 @@ private def widthNarrow : PosBoolExpr := .rel .eq (.affine ⟨#[1, 0], 0⟩) (.a
   | .error _ => false
   | .ok cs => (match requireJaxScatterSupport boolSourceSigs 0 cs with | .ok () => true | _ => false))
 
--- The renderer APPLIES the scatter gate (found by mutation JS-T1-05 of `papers/semantics/jax_scatter_mutations_post.json`:
--- once the gate admits tropical scatter, every earlier end-to-end guard renders with or without it): a scatter
+-- The renderer APPLIES the scatter gate (every other end-to-end guard here renders with or without it, so this
+-- one must refuse): a scatter
 -- whose compute half reads a REAL source into a Boolean destination, which the gate refuses under every
 -- profile, fails to render with the located `unsupportedSourceDType`. Donor: `idScatter`'s plan with the
 -- destination slot Boolean and the compute algebra Boolean (the scatter checker admits it).
