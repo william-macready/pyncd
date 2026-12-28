@@ -364,4 +364,48 @@ def cubeEnv : NamedDenseEnv := HashMap.ofList [("S", zeros [2,2]), ("T", zeros [
       has s "\"include\": [1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0]"
   | none => false
 
+-- Three scan axes with two steps each: Dense's i-th visit (axis 0 fastest) is the row-major row
+-- `4a + 2b + d` of the coordinate `(a, b, d)`. G[2,1,1] overflows at visit 1, before the false
+-- Iverson factor reads it for G[1,2,2] at visit 6 (row 3).
+def guardedCubeProg : TLProgram := tlprog!{ iter a = 3, b = 3, d = 3
+  axis s : ℕ = 3
+  tensor f64 G(a,b,d), Z(a,b), A(a,b,d)
+  G[a,b,0] := Z[a,b]
+  G[a +1,b +1,d +1] := G[s,b,d] · [s ≤ a] + A[a,b,d] · A[a,b,d] }
+def guardedCubeEnv : NamedDenseEnv := HashMap.ofList [("Z", zeros [3,3]), ("A", zeros [3,3,3])]
+#guard match smRendered? guardedCubeProg guardedCubeEnv with
+  | some s => smGateAgrees guardedCubeProg guardedCubeEnv &&
+      has s "\"step_count\": 8, \"step_order\": [0, 4, 2, 6, 1, 5, 3, 7]" &&
+      has s "\"context_pos\": [0, 1, 2]"
+  | none => false
+
+-- Distinct step extents (2, 3, 2): visit i is `(i % 2, i / 2 % 3, i / 6)`, row `6a + 2b + d`.
+def cuboidProg : TLProgram := tlprog!{ iter a = 3, b = 4, d = 3
+  axis s : ℕ = 3
+  tensor f64 G(a,b,d), Z(a,b), A(a,b,d)
+  G[a,b,0] := Z[a,b]
+  G[a +1,b +1,d +1] := G[s,b,d] · [s ≤ a] + A[a,b,d] }
+#guard match smRendered? cuboidProg (HashMap.ofList [("Z", zeros [3,4]), ("A", zeros [3,4,3])]) with
+  | some s => has s "\"step_count\": 12, \"step_order\": [0, 6, 2, 8, 4, 10, 1, 7, 3, 9, 5, 11]" &&
+      has s "\"context_pos\": [0, 1, 2]"
+  | none => false
+
+-- A scan the support gate refuses renders as that refusal, never as a record: a Boolean state
+-- whose step reads a real tensor is `sourceDType` under `.booleanReach`.
+def brRealSource : TLProgram := tlprog!{
+  axis i : ℕ = 3, j : ℕ = 3, k : ℕ = 3
+  iter h = 3
+  predicate Reach(i, j, h)
+  tensor f64 W(k, j)
+  Reach[i, j, 0] := [i = j]
+  Reach[i, j, h +1] := Reach[i, j, h] + Reach[i, k, h] · W[k, j] }
+#guard match brPrepared? brRealSource (HashMap.ofList [("W", zeros [3,3])]) false with
+  | none => false
+  | some pp => (renderAffinePlanNamed pp).toOption.isNone &&
+      pp.plan.checkedNodes.toList.zipIdx.any fun (n, i) => match n with
+        | .scan c => match checkJaxScanSupport i c (profile := .booleanReach), renderScanNode i c with
+          | .error e, .error r => r == codegenErrorOfSupport e
+          | .ok (), _ | .error _, .ok _ => false
+        | .local _ => false
+
 end ScanAffineEmitTest

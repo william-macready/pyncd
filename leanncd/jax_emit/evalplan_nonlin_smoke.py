@@ -4904,6 +4904,24 @@ def scan_order_pins(by: dict, sfx: str) -> None:
             raise AssertionError(f"accepted malformed step_order {order}, jit={jit}")
 
 
+def cube_order_pins(by: dict, sfx: str) -> None:
+    """Three scan axes: Dense's G[1,2,2] is NaN only in Dense's visit order. The same plan visited
+    row-major (no step_order) is finite there; the all-ones neighbour agrees in either order."""
+    fx = by["grid3_order" + sfx]
+    assert np.isnan(lean_array(fx["expected"]["G"])[1, 2, 2])
+    finite = copy.deepcopy(by["grid3_finite" + sfx])
+    assert np.isfinite(lean_array(finite["expected"]["G"])).all()
+    finite["plan"]["nodes"][0].pop("step_order")
+    grid_values(finite)
+    plan = copy.deepcopy(fx["plan"])
+    plan["nodes"][0].pop("step_order")
+    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+    run = lambda xs: rt.run_named(plan, xs, JDT)
+    for mode, outputs in (("eager", run(inputs)), ("jit", jax.jit(run)(inputs))):
+        assert np.isfinite(np.asarray(outputs["G"])[1, 2, 2]), (mode, "row-major visits must not see the overflow")
+    print(f"grid3_order{sfx}: row-major visits give a finite G[1,2,2] (eager + jit)")
+
+
 def _zero_scan_checks(by, sfx, cases, accepts):
     """Mutate only the named fault in a Lean-emitted zero-step plan; never evaluate its step block."""
     fx = by["kv_nat_zero" + sfx]
@@ -6594,8 +6612,10 @@ def main() -> None:
     spec.loader.exec_module(mod)
     by = {f["name"]: f for f in mod.FIXTURES}
     sfx = "" if _DT == "float64" else "32"
-    grids = ("order", "finite", "rc6", "rc8", "rc10", "rc10m", "a1", "a2", "a3", "a4", "b1", "b2", "d1")
-    grid_names = ["grid_" + tag + sfx for tag in grids]
+    grids = ("order", "finite", "rc6", "rc8", "rc10", "rc10m", "a1", "a2", "a3", "a4", "b1", "b2", "d1",
+             "mixed", "scatter")
+    grid_names = (["grid_" + tag + sfx for tag in grids] +
+                  ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
     for f in mod.FIXTURES:
         if f["name"] in grid_names:
             continue
@@ -6603,6 +6623,7 @@ def main() -> None:
     for name in grid_names:
         grid_values(by[name])
     scan_order_pins(by, sfx)
+    cube_order_pins(by, sfx)
     print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
           f"of Lean (eager + jit)")
     covered = set(STATS)

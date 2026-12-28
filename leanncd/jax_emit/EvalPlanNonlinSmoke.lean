@@ -4872,10 +4872,19 @@ def guardedGrid : TLProgram := tlprog!{ iter r = 3, c = 3
   G[r,0] := Z[r]
   G[r +1,c +1] := G[s,c] · [s ≤ r] + A[r,c] · A[r,c] }
 
+/-- `guardedGrid` over three scan axes: the square at (1,0,0) overflows at Dense's visit 1, before
+    its visit 6 to (0,1,1) reads G[2,1,1] under a false factor, so G[1,2,2] sees infinity times zero. -/
+def guardedCube : TLProgram := tlprog!{ iter a = 3, b = 3, d = 3
+  axis s : ℕ = 3
+  G[a,b,0] := Z[a,b]
+  G[a +1,b +1,d +1] := G[s,b,d] · [s ≤ a] + A[a,b,d] · A[a,b,d] }
+
 def multiAxisFixtures (f32 : Bool) : IO (Array String) := do
   let gridInputs (z a : Array Float) := env64
     [("Z", t64 [z.size] z), ("A", t64 [z.size, a.size / z.size] a)]
   let orderInputs (x : Float) := gridInputs #[0,0,0] #[1,1,1,x,1,1,1,1,1]
+  let cubeInputs (x : Float) := env64
+    [("Z", t64 [3,3] (Array.replicate 9 0)), ("A", t64 [3,3,3] ((Array.replicate 27 1).set! 9 x))]
   let square := tlprog!{ iter r = 3, c = 3
     G[r,0] := Z[r]
     G[r +1,c +1] := G[r,c] + A[r,c] }
@@ -4917,12 +4926,58 @@ def multiAxisFixtures (f32 : Bool) : IO (Array String) := do
     ("grid_d1", tlprog!{ iter r = 3, c = 3
       S[j,r,0] := X[j,r]
       S[j.,r +1,c +1] := softmax(where r ≤ c)(S[j,r,c]) },
-      env64 [("X", t64 [2,3] #[1,2,3,4,5,6])])]
-  cases.mapM fun (name, prog, inputs) => do
+      env64 [("X", t64 [2,3] #[1,2,3,4,5,6])]),
+    ("grid3_order", guardedCube, cubeInputs (if f32 then 1.0e30 else 1.0e200)),
+    ("grid3_finite", guardedCube, cubeInputs 1),
+    ("grid3_distinct", tlprog!{ iter a = 3, b = 4, d = 3
+      axis s : ℕ = 3
+      G[a,b,0] := Z[a,b]
+      G[a +1,b +1,d +1] := G[s,b,d] · [s ≤ a] + A[a,b,d] },
+      env64 [("Z", t64 [3,4] ((Array.range 12).map fun i => (2 * i + 1).toFloat)),
+             ("A", t64 [3,4,3] ((Array.range 36).map fun i => ((i * 7) % 36 + 1).toFloat / 4))]),
+    ("grid3_b", tlprog!{ iter a = 3, b = 1, d = 3
+      G[a,b,0] := Z[a,b]
+      G[a +1,b +1,d +1] := G[a,b,d] + A[a,b,d] },
+      env64 [("Z", t64 [3,1] #[3,5,7]), ("A", t64 [3,1,3] #[1,2,4,8,16,32,64,128,256])]),
+    ("grid_mixed", tlprog!{ iter r = 3, c = 3
+      G[r,0] := Z[r]
+      H[j,r,0] := X[j,r]
+      G[r +1,c +1] := G[r,c] + W[j] · H[j,r,c]
+      H[j,r +1,c +1] := H[j,r,c] · B[j] + G[r,c] · C[j] },
+      env64 [("Z", t64 [3] #[1,-2,3]), ("X", t64 [2,3] #[0.5,-1,2,1.5,-0.25,3]),
+             ("W", t64 [2] #[0.75,-0.5]), ("B", t64 [2] #[1.5,-2]), ("C", t64 [2] #[0.25,1])])]
+  -- Scans with one scratch scatter in the step block (declared tensors keep their written dtype,
+  -- so each precision has its own literal).
+  let scatterCases : Array (String × TLProgram × NamedDenseEnv) := #[
+    ("grid_scatter", if f32 then tlprog!{ iter r = 3, c = 3
+      axis o : ℕ = 4
+      axis p : ℕ = 2
+      tensor X0(o, r), W1(p, o), V(p), A(r, c)
+      tensor G(o, r, c), E(p), Up(o)
+      G[o, r, 0] := X0[o, r]
+      E[p] := relu(W1[p, o] · G[o, r, c] + A[r, c])
+      Up[2 * p] := V[p] · E[p]
+      G[o, r +1, c +1] := G[o, r, c] + Up[o] } else tlprog!{ iter r = 3, c = 3
+      axis o : ℕ = 4
+      axis p : ℕ = 2
+      tensor f64 X0(o, r), W1(p, o), V(p), A(r, c)
+      tensor f64 G(o, r, c), E(p), Up(o)
+      G[o, r, 0] := X0[o, r]
+      E[p] := relu(W1[p, o] · G[o, r, c] + A[r, c])
+      Up[2 * p] := V[p] · E[p]
+      G[o, r +1, c +1] := G[o, r, c] + Up[o] },
+      env64 [("X0", t64 [4,3] #[0.5,-1,2,1.5,-0.25,3,-2,0.75,1,4,-3,0.125]),
+             ("W1", t64 [2,4] #[1,-0.5,0.25,2,-1,1.5,0.5,-0.75]), ("V", t64 [2] #[2,-3]),
+             ("A", t64 [3,3] #[0.1,-0.2,0.3,0.4,-0.5,0.6,0.7,-0.8,0.9])])]
+  let render (scatters : Nat) (name : String) (prog : TLProgram) (inputs : NamedDenseEnv) : IO String := do
     if f32 then
       fixture32 (name ++ "32") prog (inputs.map fun _ t => t32 t.shape t.data) (scans := 1)
+        (scanScatters := scatters)
     else
       fixtureOfSched64 name (ScanCompileTest.explicitF64Sched (← scheduled name prog)) inputs 0 0 none false 1
+        (scanScatters := scatters)
+  return (← cases.mapM fun (name, prog, inputs) => render 0 name prog inputs) ++
+    (← scatterCases.mapM fun (name, prog, inputs) => render 1 name prog inputs)
 
 end JaxBridge.NonlinSmoke
 
