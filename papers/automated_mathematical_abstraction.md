@@ -233,24 +233,27 @@ is the hard part; their existence is not in doubt.
 
 ### 1.2 Prospective value
 
-For a fixed evaluation protocol, let $c_B(q,L)$ be the cost of a checked
-solution to task $q$ using library $L$ under budget $B$. Record failures
+We evaluate a candidate abstraction $\Phi$. Hold the solver, its
+budget, and the task distribution fixed, and compare the solver's cost with
+and without $\Phi$. For a fixed evaluation protocol of this kind, let
+$c_\tau(q,L)$ be the cost of a checked solution to task $q$ using library $L$
+under budget $\tau$. Record failures
 separately and give them a preregistered penalty in any scalar score.
-Write $L+A$ for the library extended by candidate $A$, and $\kappa(A)$ for the
+Write $L+\Phi$ for the library extended by candidate $\Phi$, and $\kappa(\Phi)$ for the
 one-time cost of acquiring and maintaining it over the evaluation horizon.
 Let $Q$ be the distribution of future tasks. The notation
 $\mathbb E_{q_i\sim Q}$ means an average over draws of task $q_i$ from
-$Q$. One possible net value $V_n(A;L,Q)$ of adding $A$ to $L$ over the
+$Q$. One possible net value $V_n(\Phi;L,Q)$ of adding $\Phi$ to $L$ over the
 next $n$ tasks drawn from $Q$ is the sum ($\sum_{i=1}^n$) of the expected
 savings for tasks 1 through $n$, less the cost of the addition:
 
 $$
-V_n(A;L,Q)=
+V_n(\Phi;L,Q)=
 \sum_{i=1}^{n}\mathbb E_{q_i\sim Q}
-\left[c_B(q_i,L)-c_B(q_i,L+A)\right]-\kappa(A).
+\left[c_\tau(q_i,L)-c_\tau(q_i,L+\Phi)\right]-\kappa(\Phi).
 $$
 
-$\kappa(A)$ includes candidate search, failed candidates, formalization, index
+$\kappa(\Phi)$ includes candidate search, failed candidates, formalization, index
 construction, training, and library maintenance, converted to the same
 units if combined. If those conversions are contentious, report the separate
 quantities. Track proof size, runtime, memory, family coverage, and success
@@ -258,9 +261,9 @@ rate even when optimizing one score. The cost of *finding* the abstraction
 and the cost of *using* a supplied abstraction answer different questions.
 
 With a fixed library and solver and independent draws, every term of the
-sum is the same, and $V_n(A;L,Q)=n\Delta-\kappa(A)$, where $\Delta$ is the
+sum is the same, and $V_n(\Phi;L,Q)=n\Delta-\kappa(\Phi)$, where $\Delta$ is the
 expected saving per task. When $\Delta>0$ the break-even horizon is
-$\kappa(A)/\Delta$ tasks. The sum matters when the solver keeps learning between
+$\kappa(\Phi)/\Delta$ tasks. The sum matters when the solver keeps learning between
 tasks or $Q$ drifts; then term $i$ must be computed with the library and
 solver in force at task $i$.
 
