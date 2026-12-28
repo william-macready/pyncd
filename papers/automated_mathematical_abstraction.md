@@ -84,8 +84,8 @@ assistant nor a new tensor compiler.
 
 ## 1. What would count as invention?
 
-Suppose a machine has seen fifty proofs that combine two measurements
-into one. Here is a small instance. We have three tiles, each with a color
+Suppose a machine has seen fifty solved instances of combining two
+measurements into one. Here is a small instance. We have three tiles, each with a color
 (red or blue) and a shape (circle or square). We want to assign each tile
 a code from which we can read back both measurements.
 
@@ -95,7 +95,7 @@ a code from which we can read back both measurements.
 | 2 | red | circle | (red, circle) |
 | 3 | blue | square | (blue, square) |
 
-**What could a machine learn from these proofs?** One useful rule is
+**What could a machine learn from these solutions?** One useful rule is
 “form the ordered pair.” Reading its first entry recovers the color;
 reading its second recovers the shape. And there is only one ordered pair
 with those two entries. This rule solves the problem for any collection
@@ -127,9 +127,22 @@ a way to recover the measurements.
 
 Here is the step the second machine could invent. The tile table and the
 codebook have the same structure: a set of things with two functions, one
-giving color and one giving shape. **Either table can play either role.**
-For example, try translating the letter codes back to the original tiles.
-There is no tile for B or C, and A has two possible destinations.
+giving color and one giving shape. So far the two tables have played
+different roles: the tiles were the **collection being translated**, and the
+letter codes were the **codebook being translated into**. But nothing in
+the definition of a translation distinguishes them, so **either table can
+play either role.** For example, swap them: try to translate the four
+letter codes into the three tiles, matching color and shape.
+
+* A (red, circle) can go to tile 1 or to tile 2: two choices.
+* B (red, square) has no tile with those readings: no choice at all.
+* C (blue, circle) likewise has no tile.
+* D (blue, square) goes to tile 3.
+
+Since B and C cannot be sent anywhere, no translation exists. Even if
+they could, A would still have two. The tiles fail as a codebook for the
+same two reasons as before: they lack some codes (like deleting C) and
+they repeat one (like adding E).
 
 Treat each such table as an object. An **arrow** from one table to another
 assigns each row of the first to a row of the second with the same color
@@ -154,7 +167,13 @@ objects in *any* category.
 
 The first machine learned how to build a particular answer. The second
 found a way to compare answers and extracted a theorem that applies to
-other problems. Section 3.1 tests whether it can reuse that idea when
+other problems. That theorem lives in the proof above, not in the tiles:
+the proof never mentions colors or shapes, so it carries over wherever
+its steps are available. A machine that sees only solved instances has
+a construction to copy. A machine that can align the proofs behind them
+can find what the instances share. That is why later sections work with
+proofs rather than solutions, and why Section 3.1 is titled "Align
+proofs, not names." It tests whether the machine can reuse the idea when
 the measurements must also satisfy equations. That is the proposed unit
 of discovery: **a reusable interface with a mathematical contract and
 evidence of transfer**.
@@ -164,21 +183,26 @@ evidence of transfer**.
 Write a working theory as $\mathcal T=(\Sigma,\mathcal A,\mathcal D,\mathcal P)$.
 Here $\Sigma$ lists primitive sorts and operations, $\mathcal A$ the axioms,
 $\mathcal D$ the definitions, and $\mathcal P$ the checked results.
-Separately record a solver, its tactics, training history, computation
-budget, and accessible library. A theorem can be implicit in the axioms
-and still be effectively inaccessible to this solver.
+The theory says what is provable, not how quickly anyone can prove it.
+So separately record a **solver**: the program that searches for a checked
+proof or answer to a task, such as a resolution prover or a proof assistant
+whose tactics are chosen by a learned model. Record its tactics (its
+moves, such as rewrite, induct, or apply a lemma), training history,
+computation budget, and accessible library (the results it can see and
+use). A theorem can be implicit in the axioms and still be effectively
+inaccessible to this solver.
 
 A candidate extension should provide as much of the following as it can:
 
 | Part | Example for a product |
 |---|---|
-| Parameters and assumptions | A category, two objects, and a product witness when needed |
-| New data and laws | An apex, projections, and unique pairing |
-| Introduction and elimination | Pair two maps; compose with either projection |
-| Recognition | Establish the contract for an independently constructed object |
-| Transport | Derive the induced map between products from maps of factors |
-| Separating example | A cone with both projections but nonunique pairing |
-| Cost and use record | What had to be proved, what ran faster, what new tasks succeeded |
+| Parameters and assumptions | A category $\mathcal C$ and two objects $A,B$ in it. Where a construction needs a product to exist, it takes a chosen product of $A$ and $B$ as an explicit input (the witness). Without one, the extension speaks only of *candidate* products and assumes nothing about $\mathcal C$. |
+| New data and laws | Data: an apex $P$ with projections $p_1:P\to A$, $p_2:P\to B$. Law (the universal property): for every $X$ with maps $f:X\to A$, $g:X\to B$ there is exactly one $\langle f,g\rangle:X\to P$ with $p_1\circ\langle f,g\rangle=f$ and $p_2\circ\langle f,g\rangle=g$. |
+| Introduction and elimination | The moves a solver applies. Introduction builds $\langle f,g\rangle$ from two maps out of the same object; elimination composes with $p_1$ or $p_2$ to recover $f$ or $g$. A prover holding these can use a product without unfolding the universal property each time. |
+| Recognition | A check that an object built some other way (pairs in sets, a pullback over a terminal object) satisfies the law above with its two maps. It can then be used as a product although it was not introduced through this extension. |
+| Transport | Maps between factors induce a map between products. For $f:A\to A'$, $g:B\to B'$ and products $P,P'$, the induced map is $\langle f\circ p_1,\ g\circ p_2\rangle:P\to P'$, so facts about the factors carry over without new proof. |
+| Separating example | An object with both projections but no uniqueness, showing that "exactly one" does work. In sets, let $A$ and $B$ be one-point sets and $X$ a two-point set. A one-point test object has two different maps into $X$, and both satisfy the projection equations. So $X$ is a cone but not a product, and a definition checking only the projections would wrongly accept it. |
+| Cost and use record | What decides whether the extension earned its place: what had to be proved to introduce it, which proofs got shorter or faster, and which new tasks the solver can now complete. |
 
 Start with definitions that expand into the base theory and results checked
 there. Introducing a type of candidate products is harmless even when it is
