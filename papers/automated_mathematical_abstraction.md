@@ -60,8 +60,9 @@ evidence of transfer**.
 
 ### 1.1 What changes in a theory?
 
-Write a working theory as $\mathcal T=(\Sigma,\mathcal A,\mathcal D,\mathcal P)$:
-primitive sorts and operations, axioms, definitions, and checked results.
+Write a working theory as $\mathcal T=(\Sigma,\mathcal A,\mathcal D,\mathcal P)$.
+Here $\Sigma$ lists primitive sorts and operations, $\mathcal A$ the axioms,
+$\mathcal D$ the definitions, and $\mathcal P$ the checked results.
 Separately record a solver, its tactics, training history, computation
 budget, and accessible library. A theorem can be implicit in the axioms
 and still be effectively inaccessible to this solver.
@@ -92,9 +93,15 @@ the length of a definition is an adequate theory of invention.
 ### 1.2 Prospective value
 
 For a fixed evaluation protocol, let $c_B(q,L)$ be the cost of a checked
-solution using library $L$ under budget $B$. Record failures separately and
-give them a preregistered penalty in any scalar score. For a horizon of $n$
-future tasks, one possible net value is
+solution to task $q$ using library $L$ under budget $B$. Record failures
+separately and give them a preregistered penalty in any scalar score.
+Write $L+A$ for the library extended by candidate $A$, and $K(A)$ for the
+one-time cost of acquiring and maintaining it over the evaluation horizon.
+Let $Q$ be the distribution of future tasks. The notation
+$\mathbb E_{q_i\sim Q}$ means an average over draws of task $q_i$ from
+$Q$. One possible net value $V_n(A;L,Q)$ of adding $A$ to $L$ over the
+next $n$ tasks drawn from $Q$ is the sum ($\sum_{i=1}^n$) of the expected
+savings for tasks 1 through $n$, less the cost of the addition:
 
 $$
 V_n(A;L,Q)=
@@ -102,7 +109,7 @@ V_n(A;L,Q)=
 \left[c_B(q_i,L)-c_B(q_i,L+A)\right]-K(A).
 $$
 
-$K$ includes candidate search, failed candidates, formalization, index
+$K(A)$ includes candidate search, failed candidates, formalization, index
 construction, training, and library maintenance, converted to the same
 units if combined. If those conversions are contentious, report the separate
 quantities. Track proof size, runtime, memory, family coverage, and success
@@ -144,10 +151,15 @@ example when the criterion is dropped, is much stronger.
 
 ### 2.1 Forgetting as factorization
 
-Let $X$ be a collection of structures. Suppose we care about observations
-$q_i:X\to Y_i$. A representation $a:X\to Z$ is sufficient for them if
-there are decoders with $q_i=\bar q_i\circ a$. In the finite set case the
-coarsest sufficient partition is easy to derive:
+Let $X$ be a collection of structures. For each question indexed by $i$,
+an observation $q_i:X\to Y_i$ maps a structure to its answer in the set
+$Y_i$. A representation $a:X\to Z$ in a space $Z$ is sufficient if there
+are decoders $\bar q_i:Z\to Y_i$ with $q_i=\bar q_i\circ a$. Composition
+$g\circ f$, also written $gf$, means apply $f$ first, then $g$.
+For a finite set $X$, write $Q$ here for the family of observations, and
+$x\sim_Q y$ for two members of $X$ belonging to the same block of its
+coarsest sufficient partition. Read $\Longleftrightarrow$ as “if and only
+if” and $\forall$ as “for every”:
 
 $$
 x\sim_Q y\quad\Longleftrightarrow\quad
@@ -160,15 +172,19 @@ answer on small examples, not a need for a neural model. The learning problem
 starts when we must **infer a compact rule for this partition, predict which
 future observations matter, or compute it without enumerating the world**.
 
-For random inputs and task answers $Y$, an information bottleneck suggests
-minimizing $I(X;a(X))$ subject to retaining information about $Y$. The
+For the statistical version, let $X$ now denote a random input and $Y$ its
+random task answer. Write $I(U;V)$ for the mutual information of random
+variables $U,V$, the expected reduction in uncertainty about one from
+observing the other. An information bottleneck suggests minimizing
+$I(X;a(X))$ subject to retaining information about $Y$. The
 distribution matters: losing one exceptional counterexample might cost
 almost nothing in expectation and invalidate a theorem. Use this criterion
 to propose representations, never to certify sufficiency.
 
 ### 2.2 An observation can be sufficient now and useless after one step
 
-Take a deterministic operation $t$ with
+Take a deterministic operation $t$ on four states $a,b,c,d$. Write
+$x\mapsto y$ for $t(x)=y$. Let the transitions be
 $a\mapsto b\mapsto c\mapsto c$ and $d\mapsto d$. Color $a,b,d$ white and
 $c$ black. Color alone is sufficient to answer “what color is this state?”
 It is insufficient to compute the next color: $b$ and $d$ are white but
@@ -181,19 +197,23 @@ their successors differ.
 | $c$ | black | black | black |
 | $d$ | white | white | white |
 
-Successive refinements give partitions
+Successive refinements give the following partitions. Braces enclose the
+blocks, a string like $abd$ denotes one block, and each arrow is one
+refinement step:
 
 $$
 \{abd,c\}\ \longrightarrow\ \{ad,b,c\}\
-\longrightarrow\ \{a,b,c,d\},
+\longrightarrow\ \{a,b,c,d\}.
 $$
 
-where a string denotes one block. Add a second white fixed point $e$ and
+Add a second white fixed point $e$ and
 it will remain identified with $d$ forever. A good abstraction does not
 necessarily compress every instance.
 
 For a family of total unary operations, let $M$ be the monoid of finite
-sequences they generate, including the empty sequence. Define
+sequences they generate, including the empty sequence. For $u\in M$,
+write $ux$ for the result of applying sequence $u$ to state $x$.
+Define future indistinguishability $x\equiv y$ by
 
 $$
 x\equiv y\quad\Longleftrightarrow\quad
@@ -216,8 +236,13 @@ or a new type of probe. It is much more informative than a scalar loss.
 
 ### 2.3 The categorical version
 
-Let observations be functors $Q_i:\mathcal C\to\mathcal D_i$. Seek
-$A:\mathcal C\to\mathcal B$ and natural isomorphisms
+Let $\mathcal C$ be the category of structures and their transformations.
+Each observation is now a functor $Q_i:\mathcal C\to\mathcal D_i$ into a
+category of answers $\mathcal D_i$. Seek a representation functor
+$A:\mathcal C\to\mathcal B$ into an intermediate category $\mathcal B$
+and decoding functors $\overline Q_i:\mathcal B\to\mathcal D_i$.
+For functors, $\cong$ denotes a natural isomorphism: an invertible
+comparison at each object that commutes with the maps on arrows. We require
 
 $$
 Q_i\cong\overline Q_i\circ A.
@@ -232,14 +257,27 @@ Identifying isomorphic objects without transporting their arrows coherently
 does not, by itself, construct a quotient category.
 
 One tractable search space is supplied by a functor of probes
-$J:\mathcal P\to\mathcal C$. Its nerve is
+$J:\mathcal P\to\mathcal C$. Here $\mathcal P$ is the category of probe
+shapes and maps between them; $JP$ abbreviates the realization $J(P)$ of
+probe $P$. Write $\operatorname{Hom}_{\mathcal C}(U,V)$ for the set of
+arrows from $U$ to $V$ in $\mathcal C$. The opposite category
+$\mathcal P^{\mathrm{op}}$ reverses all arrows, and $\mathbf{Set}$ is the
+category of sets and functions. Brackets $[\mathcal U,\mathcal V]$ denote
+the category of functors from $\mathcal U$ to $\mathcal V$ and natural
+transformations between them. A functor from $\mathcal P^{\mathrm{op}}$
+to $\mathbf{Set}$ is called a presheaf on $\mathcal P$.
+
+The **nerve** $N_J$ assigns to each object $X$ of $\mathcal C$ a presheaf
+whose value $N_J(X)(P)$ lists the ways to map probe $P$ into $X$:
 
 $$
 N_J:\mathcal C\to[\mathcal P^{\mathrm{op}},\mathbf{Set}],
 \qquad N_J(X)(P)=\operatorname{Hom}_{\mathcal C}(JP,X).
 $$
 
-Precomposition relates the different observations. These maps can be more
+For a probe map $u:P\to P'$, precomposition sends an observation
+$v:JP'\to X$ to $v\circ J(u):JP\to X$. This reversal explains the
+opposite category. These maps can be more
 informative than the sizes of the hom-sets. A faithful nerve distinguishes
 parallel arrows; a fully faithful one also realizes every compatible map of
 observations as a unique original arrow. The latter is the density condition.
@@ -285,8 +323,10 @@ holds. The next examples show how these moves interact.
 
 ### 3.1 Align proofs, not names: from pairing to limits
 
-Take three interfaces, stripped of their customary names. For each test
-object $X$, a map from $X$ into an unknown solution represents:
+Take three interfaces, stripped of their customary names. In the table,
+$A,B,D$ are fixed objects of a category $\mathcal C$, and $u,v$ are fixed
+arrows with the indicated endpoints. For each test object $X$, a map from
+$X$ into an unknown solution represents the following data:
 
 | Instance | Data supplied at $X$ | Compatibility |
 |---|---|---|
@@ -296,12 +336,19 @@ object $X$, a map from $X$ into an unknown solution represents:
 
 Matching the displayed formulas literally hides the common pattern. Expand
 the equalizer by naming the common composite $b:X\to B$. Expand the
-pullback by naming $d:X\to D$. Every constraint now has the form
-$D(e)a_i=a_j$. This **introduction of a redundant witness** makes structural
+pullback by naming $d:X\to D$. Each constraint now says that following one
+leg by an arrow in the diagram gives another leg.
+This **introduction of a redundant witness** makes structural
 anti-unification possible. It is a useful counterexample to a policy that
 allows only moves that decrease description length immediately.
 
-Vary the shape $J$ and diagram $D:J\to\mathcal C$. Define
+Now let $J$ be a small category specifying the shape, and use $D$ for a
+whole diagram, a functor $D:J\to\mathcal C$, rather than the single object
+in the table. For an object $j$ of $J$, write $Dj=D(j)$ and call an arrow
+$a_j:X\to Dj$ a leg. An arrow $e:i\to j$ of $J$ gives the constraint
+$D(e)a_i=a_j$. Define $K_D(X)$ as the set of compatible families of legs
+(cones with apex $X$). In the set builder, the vertical bar means “such
+that” and the subscript $j\in J$ ranges over the objects of $J$:
 
 $$
 K_D(X)=
@@ -309,21 +356,38 @@ K_D(X)=
 D(e)a_i=a_j\text{ for every } e:i\to j\right\}.
 $$
 
-Precomposition makes $K_D$ a presheaf. A proposed solution $L$ with legs
-$p_j$ induces $h\mapsto(p_jh)_j$. If this map is a bijection for every
-$X$, its naturality follows from associativity. Thus
+Precomposition makes $K_D$ a presheaf on $\mathcal C$. A proposed solution
+$L$ with compatible legs $p_j:L\to Dj$ sends each arrow $h:X\to L$ to
+the family $(p_jh)_j$. If this map is a bijection for every $X$, its
+naturality follows from associativity. Such a cone is a **limit** of $D$.
+
+To express this using only functors and natural transformations, let
+$\Delta:\mathcal C\to[J,\mathcal C]$ be the **constant-diagram functor**.
+The diagram $\Delta X$ puts $X$ at every object of $J$ and the identity
+arrow of $X$ at every arrow of $J$. For $h:X\to Y$, the transformation
+$\Delta h$ has component $h$ at every object. Write $\operatorname{Nat}(U,V)$
+for the set of natural transformations from functor $U$ to functor $V$.
+The components of a transformation $\Delta X\to D$ are exactly the legs
+$a_j$, and its naturality equations are exactly $D(e)a_i=a_j$.
+For the pullback, for example, the components are $a,b,d$ and the two
+equations are $ua=d$ and $vb=d$.
+
+The dash in $\Delta(-)$ and $\operatorname{Hom}_{\mathcal C}(-,L)$
+marks the same varying test object $X$. Thus, as presheaves on $\mathcal C$,
 
 $$
 \operatorname{Hom}_{\mathcal C}(-,L)\cong K_D
-=\operatorname{Nat}(\Delta(-),D),
+\cong\operatorname{Nat}(\Delta(-),D).
 $$
 
-with the last equality read pointwise. Alternatively, make the pairs
-$(X,a)$ objects and a map $h:(X,a)\to(Y,b)$ an arrow satisfying $b_jh=a_j$.
-A terminal object is exactly a universal solution. The machine can verify
+Alternatively, make the pairs $(X,a)$ objects, with $a$ the whole family
+of legs. A map $h:(X,a)\to(Y,b)$ is an arrow $h:X\to Y$ satisfying
+$b_jh=a_j$ for each $j$.
+A terminal object (one receiving exactly one arrow from every object)
+is exactly a universal solution. The machine can verify
 the equivalence in both directions by unpacking uniqueness.
 
-**A discriminating test.** In sets, replace the proposed product $A\times B$
+**A discriminating test.** In sets, replace the Cartesian product $A\times B$
 by $A\times B\times\{0,1\}$, ignoring the bit in both projections.
 For nonempty factors and a singleton test object, every desired pair lifts
 but lifts twice. Existence alone accepts this wrong answer. Test the empty
@@ -340,10 +404,13 @@ merely changing the names of the legs is not transfer.
 
 ### 3.2 Turn a relationship into a world: comma categories and beyond
 
-For $F:\mathcal A\to\mathcal C$ and $G:\mathcal B\to\mathcal C$, suppose
-proofs keep manipulating triples $(a,b,f:Fa\to Gb)$. A macro names the
+For functors $F:\mathcal A\to\mathcal C$ and $G:\mathcal B\to\mathcal C$
+with common target $\mathcal C$, suppose proofs keep manipulating triples
+$(a,b,f:Fa\to Gb)$, where $a,b$ belong to $\mathcal A,\mathcal B$
+respectively. A macro names the
 triple. A stronger move asks which edits of its data preserve its meaning.
-Given $u:a\to a'$ and $v:b\to b'$, enumerate short parallel paths from
+Given a second triple $(a',b',f':Fa'\to Gb')$ and arrows
+$u:a\to a'$ and $v:b\to b'$, enumerate short parallel paths from
 $Fa$ to $Gb'$. The obvious well-typed comparison is
 
 $$
@@ -358,17 +425,23 @@ the comparison between their composites, and the ability to lift compatible
 families of triples indexed by another category. Test on nonidentity edits,
 not just on the objects.
 
-Now specialize one side to a fixed object $c$. An initial object of
-$(c\downarrow G)$ consists of $Lc$ and $\eta_c:c\to GLc$ through which
-every $c\to Gb$ factors uniquely via $G$. If such choices are supplied for
-each $c$, a map $s:c\to c'$ forces $Ls$ by
+Now fix an object $c$ of $\mathcal C$. Write $(c\downarrow G)$ for the
+comma category with objects $(b,f:c\to Gb)$ and arrows $v:b\to b'$
+satisfying $G(v)f=f'$. An initial object (one with exactly one arrow to
+every object) consists of an object $Lc$ of $\mathcal B$ and a universal
+arrow $\eta_c:c\to G(Lc)$. Each $f:c\to Gb$ factors as $G(v)\eta_c$ for
+a unique $v:Lc\to b$. If we choose such a pair for each $c$, we obtain the
+object assignment of a prospective functor $L:\mathcal C\to\mathcal B$.
+For $s:c\to c'$, its action $Ls:Lc\to Lc'$ is forced by
 
 $$
 G(Ls)\eta_c=\eta_{c'}s.
 $$
 
 Uniqueness proves the identity and composition laws. The same factorization
-gives a natural bijection $\mathcal B(Lc,b)\cong\mathcal C(c,Gb)$.
+gives a natural bijection
+$\operatorname{Hom}_{\mathcal B}(Lc,b)\cong\operatorname{Hom}_{\mathcal C}(c,Gb)$.
+This is an adjunction, written $L\dashv G$: $L$ is left adjoint to $G$.
 This is a route from local solutions to an adjunction. Recording the
 repeated proof move “define the action by uniqueness, then prove its laws by
 uniqueness” is a candidate *invention strategy* transferable to limits,
@@ -378,16 +451,19 @@ be inferred from equal cardinalities.
 
 ### 3.3 Repair failure: from a non-natural family to an adjunction
 
-Let $\mathcal C$ be small, $F,G:\mathcal C\to\mathbf{Set}$, and let
-$\alpha_c:F(c)\to G(c)$ be arbitrary functions. For $f:c\to d$ and
-$x\in F(c)$, the defect is a **pair**, not a scalar loss:
+Let $\mathcal C$ be small (its objects and arrows form sets), and take
+functors $F,G:\mathcal C\to\mathbf{Set}$. Let $\alpha$ denote a family of
+arbitrary functions $\alpha_c:F(c)\to G(c)$, one per object $c$. For
+$f:c\to d$ and $x\in F(c)$, define the defect $\delta_f(x)$ as a **pair**
+of elements of $G(d)$, not a scalar loss:
 
 $$
 \delta_f(x)=\big(G(f)\alpha_c(x),\ \alpha_d(F(f)x)\big).
 $$
 
-The pair remembers which outputs would have to be identified. One repair
-retains the largest part of the source on which every pair agrees:
+The pair agrees when its two entries are equal. It remembers which outputs
+would otherwise have to be identified. One repair retains the largest part
+$E$ of the source on which every pair agrees. Its subset $E(c)$ at $c$ is
 
 $$
 E(c)=\{x\in F(c)\mid
@@ -405,7 +481,8 @@ $$
 \end{aligned}
 $$
 
-Thus $F(h)x\in E(d)$. Every subfunctor supporting naturality lies inside
+Thus $F(h)x\in E(d)$. This makes $E$ a subfunctor: a family of subsets
+preserved by all the maps of $F$. Every subfunctor supporting naturality lies inside
 $E$ by its definition. This proves both closure and maximality.
 
 **Why a one-step test fails.** Use the free category on one object and one
@@ -415,8 +492,9 @@ the two colors, and $\alpha$ be the coloring. The generator test accepts
 $a,c,d$; $a$ fails at the second power. Only $c,d$ remain. This is a finite
 computation even though the category has infinitely many arrows.
 
-For finitely many generators acting on finite sets, start with all elements
-and iterate, over generators out of $c$,
+For finitely many objects and generators acting on finite sets, write
+$S_t(c)$ for the elements surviving at $c$ after $t$ rounds. Start with
+$S_0(c)=F(c)$ and iterate, with $g$ ranging only over generators out of $c$:
 
 $$
 S_{t+1}(c)=
@@ -425,7 +503,8 @@ S_{t+1}(c)=
 $$
 
 Each strict round deletes an element, so there are at most
-$\sum_c |F(c)|$ strict rounds. At stability the survivors are closed under
+$\sum_c |F(c)|$ strict rounds, where the bars count elements and the sum
+runs over objects. At stability the survivors are closed under
 generators; induction extends naturality to paths. The input actions must
 respect the presentation's relations. A worklist of predecessors avoids
 rescanning unaffected states. Store the failed generator and predecessor
@@ -436,16 +515,22 @@ Let $\operatorname{Con}(G)$ be the pointwise equivalence relations preserved
 by the maps of $G$, ordered by inclusion. For a subfunctor $S$ of $F$, let
 $D(S)$ be the least such relation containing all $\delta_f(x)$ for $x\in S(c)$.
 It exists by intersection, since the indiscrete family is admissible.
-For $R\in\operatorname{Con}(G)$, apply the preceding restriction construction
-to $F\to G/R$ componentwise; call the result $K(R)$. Then
+For $R\in\operatorname{Con}(G)$, the quotient functor $G/R$ replaces each
+$G(c)$ by its set of equivalence classes under the relation $R(c)$.
+Compose each $\alpha_c$ with the quotient map and call the largest
+subfunctor supporting naturality of this new family $K(R)$. With
+$\subseteq$ denoting inclusion at every object,
 
 $$
 \boxed{D(S)\subseteq R\quad\Longleftrightarrow\quad S\subseteq K(R).}
 $$
 
 Both sides say that all defects on $S$ are identified by $R$. Thus
-$D\dashv K$, with closure $KD$ on subfunctors and interior $DK$ on
-congruences. In the four-state example, keeping the whole source forces the
+$D\dashv K$. The closure $KD=K\circ D$ enlarges $S$ to all inputs allowed
+by its forced identifications. The interior $DK=D\circ K$ shrinks $R$ to
+the identifications forced by its allowed inputs. Applying either operation
+twice gives the same answer as applying it once. In the four-state example,
+keeping the whole source forces the
 two colors to merge. Keeping both colors distinguishable forces the deletion
 of $a,b$. The adjunction organizes *all* allowed compromises, not just the
 two extreme repairs.
@@ -458,7 +543,10 @@ closure under transport without confusing what is being closed?
 
 **A possible research direction, not a novelty claim.** Give different
 costs to losing inputs and merging outputs. Search over compatible repairs
-for several interacting equations. With monotone costs, any feasible
+for several interacting equations. A pair $(S,R)$ is feasible if
+$D(S)\subseteq R$. Call it closed if $S=K(R)$ and $R=D(S)$. Suppose
+retaining more inputs or merging fewer outputs never increases the cost.
+With these monotone costs, any feasible
 $(S,R)$ can be replaced by $(KD(S),D(S))$: this keeps at least as much
 source and merges no more target, since $DKD=D$. Hence a finite optimizer
 need only consider closed pairs. This is a checkable algorithmic consequence
@@ -565,8 +653,12 @@ the contract. The proof kernel is not an oracle for intended meaning.
 Take a finite diagram pattern $J$, a specified boundary, and a finite
 category $\mathcal C$. A legal assignment is a functor $D:J\to\mathcal C$,
 or equivalently an assignment to generators satisfying the stated relations.
-Let $E$ be the assignments and $p:E\to B$ restriction to the boundary.
-Given a learned feature $\Phi_\theta$ of an assignment, compute
+Let $E$ be the set of assignments, $B$ the set of boundary assignments,
+and $p:E\to B$ the map that forgets the internal data. The **fiber**
+$p^{-1}(b)=\{e\in E\mid p(e)=b\}$ lists all completions of boundary
+$b\in B$; it does not require $p$ to be invertible. Let $\theta$ denote
+trainable parameters and $\Phi_\theta(e)$ a feature vector computed from
+assignment $e$. The output feature $Y(b)$ sums these vectors over the fiber:
 
 $$
 Y(b)=\sum_{e\in p^{-1}(b)}\Phi_\theta(e).
@@ -586,7 +678,9 @@ declared **before** choosing a sparse representation.
 
 ### 5.2 A complete small instance
 
-Use the thin category $0<1<2$ with identities. Write $f:0\to1$,
+Use the category of the chain $0<1<2$: there is exactly one arrow from
+each object to itself or a larger object, and none in the other direction.
+Write $\mathrm{id}_i$ for the identity arrow at object $i$. Let $f:0\to1$,
 $g:1\to2$, $h:0\to2$. All factorizations of $h$ are:
 
 | Row | First | Second | Composite |
@@ -598,24 +692,37 @@ $g:1\to2$, $h:0\to2$. All factorizations of $h$ are:
 There are six arrows and ten composable pairs in the entire category, versus
 216 entries in a dense ternary composition table. With row values $2,8,5$,
 the sum for $h$ is 15, the count is 3, and attention with equal logits gives
-5. Restrict to proper factorizations and only 8 remains. The arrow $f$ has
+5. Restrict to proper factorizations (neither factor an identity) and only
+8 remains. The arrow $f$ has
 no proper factorization: its count is zero, but a normalized distribution
 over its proper factorizations does not exist. Return an explicit absence
 indicator and take a specified no-message branch, or use the full domain
 including identities. Do not infer an empty-set policy from floating point.
 
 For a chain with $n$ objects the row set is the weakly increasing triples,
-of size $\binom{n+2}{3}$. A dense ternary table grows as order $n^6$.
+of size $\binom{n+2}{3}$, the number of ways to choose three positions
+from $n+2$ without repetition. Indeed, adding zero, one and two to the
+successive entries turns a weakly increasing triple into a strictly
+increasing one. A dense ternary table grows as order $n^6$.
 Conversely a one-object group with $m$ arrows has $m^2$ composable pairs;
 typing alone gives no reduction over the Cartesian product of two arrows.
 Measure the actual join cardinalities, not just the number of sorts.
 
 ### 5.3 A baseline that does not require dependent TL
 
-Enumerate legal rows outside TL. Let $L[r,f],R[r,g],P[r,h]$ be numeric
-one-hot incidence matrices for first, second, composite. Supply features
-$H[f,a]$ and learned weights $W[a,b,d]$. In schematic TL notation,
-indices absent from the left are contracted:
+Enumerate legal rows outside TL. For row $r$, let $\ell(r)$ and $s(r)$ be
+its first and second arrows, and $p(r)=s(r)\circ\ell(r)$ its composite.
+Use three numeric incidence matrices: $L[r,f]$ is 1 if $f=\ell(r)$ and
+0 otherwise, $R[r,g]$ similarly selects $g=s(r)$, and $P[r,h]$ selects
+$h=p(r)$. Brackets here select tensor entries, not functor categories.
+The input $H[f,a]$ stores channel $a$ of arrow $f$'s features. Learned
+weights $W[a,b,d]$ combine channels $a,b$ of the two factors into output
+channel $d$.
+
+In the schematic TL below, juxtaposition multiplies entries and right-hand
+indices absent from the left are summed over their domains. `First` and
+`Second` gather the two input vectors, `Pair` combines them per row, and
+`Message` sums those vectors per composite:
 
 ```text
 First[r,a]  = L[r,f] H[f,a]
@@ -624,14 +731,16 @@ Pair[r,d]   = First[r,a] Second[r,b] W[a,b,d]
 Message[h,d] = P[r,h] Pair[r,d]
 ```
 
-The resulting operator is
+Writing subscripts for tensor entries and $M_{hd}$ for `Message[h,d]`,
+we obtain the following operator. The outer sum ranges over rows with
+composite $h$; the inner sum ranges over both input channels:
 
 $$
 M_{hd}=\sum_{r:p(r)=h}\sum_{a,b}
-H_{\ell(r),a} H_{s(r),b} W_{abd},
+H_{\ell(r),a} H_{s(r),b} W_{abd}.
 $$
 
-where $\ell,s$ select first and second. The role-specific weights matter:
+The role-specific weights matter:
 composition is ordered. The gradient of a sum back to the rows simply
 gathers the output gradient along $p$. Gradients from all uses of a shared
 arrow must add. Check both directions against tiny explicit loops.
@@ -653,7 +762,11 @@ and messages from composites back to factors. Update each state with a
 shared residual map for its sort. Retain counts alongside means: a mean of
 identical witnesses cannot distinguish uniqueness from multiplicity.
 
-For a query $q$ and legal rows $r$ above it, let
+For attention, take $p$ to map each legal row $r$ to its query $q$.
+For a nonempty fiber, let $s_\theta(q,r)$ be a learned scalar score and
+$V_\theta(r)$ a learned value vector. Normalize the exponential ($\exp$)
+of each score against all rows $u$ of the same query to get weight $w_r$.
+The message $m_q$ is their weighted sum:
 
 $$
 w_r=\frac{\exp(s_\theta(q,r))}
@@ -675,8 +788,12 @@ same in/out degrees, node updates and sum readout. A query for a closed
 three-step walk separates them. This is a graph diagnostic, not a claim
 that any fixed tuple order distinguishes all categories.
 
-To align two presentations, start from a soft arrow correspondence $M$.
-If $C^1,C^2$ are composition incidence tensors, a consistency feature is
+To align two presentations, let $M_{fu}$ now denote a soft match score
+between arrow $f$ in the first presentation and $u$ in the second.
+Superscripts label presentations: $C^1_{fgh}$ is 1 when $gf=h$ and 0
+otherwise (including noncomposable pairs), and $C^2_{uvk}$ similarly
+tests $vu=k$. A consistency feature $B_{hk}$ for matching composites
+$h,k$ sums products of match scores over pairs of factorizations:
 
 $$
 B_{hk}=\sum_{f,g,u,v} C^1_{fgh}C^2_{uvk}M_{fu}M_{gv}.
@@ -696,15 +813,27 @@ categorical interpretation.
 
 ### 6.1 Finite dependent contexts, not unrestricted proof search in the compiler
 
-An ordinary array has domain $I\times J$. More generally let
+An ordinary array has independent index sets $I,J$ and domain $I\times J$.
+In a dependent index context $\Gamma$, the declaration $i:I$ means that
+index $i$ ranges over $I$. The next index $j$ ranges over a set $J(i)$
+chosen by $i$, and $k$ over a set $K(i,j)$ chosen by both. Here $|\Gamma|$
+denotes the **set** of valid assignments, not its cardinality. The sums
+below are **dependent sums**: they form tagged tuples rather than adding
+numbers. Thus $|\Gamma|$ consists of all legal triples $(i,j,k)$:
 
 $$
 \Gamma=(i:I,\ j:J(i),\ k:K(i,j)),\qquad
 |\Gamma|=\sum_{i:I}\sum_{j:J(i)}K(i,j).
 $$
 
-A feature tensor is a function $|\Gamma|\to V$. Its codomain can initially
-stay a fixed feature space. The dependency is in the legal coordinates:
+A feature tensor is a function $|\Gamma|\to V$ into a fixed feature space
+$V$. The dependency is in the legal coordinates. In the proposed syntax
+below, `Factor(C)` is the row type for a finite category `C`. `Obj` and
+`Mor` list its objects and all its arrows; `Hom(C,A,B)` lists just the
+arrows from `A` to `B`. The symbol `:=` defines a computed field.
+`compose(g,f)` applies `f` then `g`; `composite` projects the resulting
+field `h` from a row. `Fiber(composite,h)` lists rows with that composite.
+An `axis` declaration binds an index (`r`, `h` or `u`) over the listed set.
 
 ```text
 schema Factor(C : FiniteCategory):
@@ -733,23 +862,37 @@ needs such a theorem, take evidence as input or return it to the laboratory.
 
 ### 6.2 Pull, collect, and quantify
 
-For $p:E\to B$, the common operations are
+For a map $p:E\to B$ of finite sets, let $x$ assign a number to each
+$b\in B$ and $y$ a number to each $e\in E$. The pullback $p^*x$ copies a
+value to each row above it; the additive pushforward $p_!y$ collects rows
+at their destinations:
 
 $$
 (p^*x)(e)=x(p(e)),\qquad
 (p_!y)(b)=\sum_{p(e)=b}y(e).
 $$
 
-Over finite reals, expanding both sums proves
+For arrays of real numbers on a finite set, write $\langle u,v\rangle=\sum_i u_i v_i$
+for the dot product over their common coordinates $i$. Expanding both sums proves
 $\langle p_!y,x\rangle=\langle y,p^*x\rangle$. This explains the gather
-and scatter adjoints in Section 5. In families of sets the corresponding
-adjunctions are $\Sigma_p\dashv p^*\dashv\Pi_p$; in predicates they are
-$\exists_p\dashv p^*\dashv\forall_p$. **These statements live in different
+and scatter adjoints in Section 5. For a family of sets indexed by $E$,
+$\Sigma_p$ forms the tagged union over each fiber and $\Pi_p$ forms the
+set of choices of one element per row in that fiber. In this setting
+$p^*$ reindexes a family on $B$ by $p$, and
+$\Sigma_p\dashv p^*\dashv\Pi_p$. For predicates, $\exists_p$ tests whether
+some row in the fiber satisfies the predicate and $\forall_p$ whether all
+do. On an empty fiber these give false and true respectively. With $p^*$
+now reindexing predicates, $\exists_p\dashv p^*\dashv\forall_p$.
+**These statements live in different
 categories.** A neural softmax is not a universal quantifier.
 
+Let $\mathcal B$ now be the category of index contexts and substitutions,
+and $\mathbf{Cat}$ the category of small categories and functors.
 One possible semantics uses an indexed category
-$\mathcal E:\mathcal B^{\mathrm{op}}\to\mathbf{Cat}$ of representations
-over contexts, with reindexing as substitution. Its Grothendieck construction
+$\mathcal E:\mathcal B^{\mathrm{op}}\to\mathbf{Cat}$. It assigns to each
+context $\Gamma$ a category $\mathcal E(\Gamma)$ of representations and
+to each substitution a reindexing functor in the reverse direction.
+Its Grothendieck construction
 puts the fibers in one category over $\mathcal B$. This suggests a concrete
 compiler test: restrict the boundary of a query, form the corresponding
 pullback of its rows, and sum. The result should equal summing first and
@@ -760,12 +903,18 @@ changing an ordered floating-point sum.
 
 ### 6.3 Coupled symmetry and controlled naturality
 
-In a graph adjacency matrix both slots transform by the same vertex
-permutation: $A\mapsto PAP^\top$. In a category, object and arrow
-relabelings $P,Q$ act on the source matrix by $S\mapsto QSP^\top$ and
+Let $A$ be a graph adjacency matrix and $P$ the permutation matrix of a
+vertex relabeling. The superscript $\top$ denotes transpose. Both slots
+transform by the same permutation: $A\mapsto PAP^\top$. In a category,
+use $P,Q$ for the permutation matrices of object and arrow relabelings.
+The source matrix $S$ has a 1 in each arrow's row at its source object's
+column and zeros elsewhere. The relabelings act by $S\mapsto QSP^\top$ and
 on all three slots of composition by the same $Q$. Independent relabeling
 of the two factors of a composite is wrong. Distinguish the identity of a
 bound index, the set it ranges over, and the identity of the action.
+In the sketch, `Perm` is the group of permutations of the indicated set.
+`@sigma` and `@tau` mark slots sharing the same object or arrow relabeling,
+respectively. `Channel` indexes feature coordinates unaffected by either.
 
 ```text
 action sigma : Perm(Obj)
@@ -784,7 +933,9 @@ is preferable to hoping augmentation eventually teaches the rule.
 
 For scalar features and the full permutation group on $n\ge2$ positions,
 there are just two orbits of ordered pairs: diagonal and off-diagonal.
-Consequently a commuting linear map has the form
+Let $X_i,Y_i$ be the input and output scalars at position $i$.
+A linear map commuting with all these permutations has two shared
+coefficients $\alpha,\beta$ and takes the form
 $Y_i=\alpha X_i+\beta\sum_j X_j$. Tying weights by orbits generalizes to
 finite permutation representations. It need not be cheap for high arity.
 For other representations, prove that the nonlinearity as well as the
@@ -799,15 +950,22 @@ isomorphism. A computational representative chosen afterward must not leak
 its row number into the learned features. Score the contract, not agreement
 with an arbitrary reference representative.
 
-For noninvertible context changes $u:D\to D'$, ask when
+Now let $D,D'$ be contexts, $u:D\to D'$ a possibly noninvertible change
+of context, and $X,Y$ functors assigning input and output spaces to contexts.
+Their maps $X(u),Y(u)$ transport inputs and outputs along $u$.
+For a network $F_D:X(D)\to Y(D)$ at each context, naturality asks whether
 
 $$
 Y(u)F_D=F_{D'}X(u).
 $$
 
-Do not impose this for all maps indiscriminately. A family
-$F_I:\mathbb R^I\to\mathbb R^I$ commuting with pullback along **every**
-finite-set map commutes with each point inclusion $1\to I$. Hence
+Do not impose this for all maps indiscriminately. For a finite set $I$,
+write $\mathbb R$ for the real numbers and $\mathbb R^I$ for arrays $x$
+of real numbers indexed by $I$, with entry $x_i$
+at $i$. A family $F_I:\mathbb R^I\to\mathbb R^I$ commuting with pullback
+along **every** finite-set map commutes with each point inclusion $1\to I$,
+the function from a singleton $1$ selecting position $i$. Identifying a
+one-entry array with its scalar, the singleton network $F_1$ therefore gives
 $F_I(x)_i=F_1(x_i)$: all contextual interaction disappears. Use guaranteed
 relabeling symmetry, selected additional verified transformations, and
 separately labeled conjectures about new symmetries. Search for counterexamples
@@ -836,14 +994,20 @@ reordering guarantees.
 For closure, distinguish a bounded scan from a least or greatest fixed
 point of a monotone map on a finite lattice. The deletion algorithm in
 Section 3.3 admits a proven bound, so a scan or host worklist suffices.
-A learned, nonmonotone update can oscillate. A differentiable equilibrium
-$z=F_\theta(z,x)$ needs its own convergence conditions and a nonsingular
-$I-\partial_zF_\theta$ for ordinary implicit differentiation. Do not use
+A learned, nonmonotone update can oscillate. Let $F_\theta$ be a
+differentiable update of state vector $z$ at fixed input $x$ with parameters
+$\theta$. Computing an equilibrium $z=F_\theta(z,x)$ by iteration needs
+convergence conditions. For ordinary implicit differentiation at that
+equilibrium, require $I-\partial_zF_\theta$ to be nonsingular, where $I$
+is the identity matrix and $\partial_zF_\theta$ is the Jacobian of the
+update with respect to the state, evaluated at the equilibrium. Do not use
 that derivative for a discrete change of equivalence classes.
 
 Classify laws as **guaranteed by construction**, **proved under recorded
-assumptions**, or **encouraged by training**. For example, transporting
-addition through a bijection $\phi$ gives an associative operation
+assumptions**, or **encouraged by training**. For example, let $\phi$ map
+a set bijectively onto a vector space and let $\phi^{-1}$ be its inverse.
+Transporting addition back to elements $x,y$ of the set gives the associative
+binary operation
 $m(x,y)=\phi^{-1}(\phi(x)+\phi(y))$ in exact arithmetic. A small associativity
 loss on triples is evidence of neither bijectivity nor a universal law.
 An optimizer may use the former proof within scope, never the latter score.
@@ -851,16 +1015,19 @@ An optimizer may use the former proof within scope, never the latter score.
 ### 6.5 What stays outside the numerical core
 
 Use a typed, staged language for constructing schemas and programs.
-An encoder can embed a quoted program, and a decoder can fill a hole of type
-$\operatorname{Code}(A\to B)$. Only an elaborated program is executed.
+For input type $A$ and output type $B$, write $\operatorname{Code}(A\to B)$
+for the type of syntax trees representing programs from $A$ to $B$.
+An encoder can embed a quoted program, and a decoder can fill a hole
+requiring such a tree. Only an elaborated program is executed.
 Learning a new index type means proposing a finite query, allocating features
 on its rows, and comparing the result with the same model without those
 features. It does not mean differentiating through arbitrary type formation.
 
 Keep proof search, congruence generation, canonical-form decisions,
-universal-object search and historical novelty review outside TL. A finite
-terminal-object diagnostic, for instance, is
-$\sum_X(|\operatorname{Hom}(X,T)|-1)^2$. Zero is decisive for a complete
+universal-object search and historical novelty review outside TL. To test a
+candidate terminal object $T$ in a finite category $\mathcal C$, sum over
+all objects $X$ the squared deviation of the arrow count from one:
+$\sum_X(|\operatorname{Hom}_{\mathcal C}(X,T)|-1)^2$. Zero is decisive for a complete
 finite table with exact counts. Zero on sampled objects is a ranking feature.
 Giving that diagnostic to a learner meant to invent terminality would also
 invalidate the experiment.
@@ -886,8 +1053,11 @@ negative example of a theorem. Retain incorrect *nearby* candidates: existence
 without uniqueness, one-step coherence, an action on only one matrix axis.
 
 For a search state $s$, let $G_s$ be the verified productive actions among
-the explored legal actions. A simple imitation objective on states with
-nonempty $G_s$ is
+the explored legal actions. Write $\pi_\theta(a\mid s)$ for the probability
+the policy with parameters $\theta$ assigns to legal action $a$ given $s$.
+When $G_s$ is nonempty, define the edit loss $\mathcal L_{\mathrm{edit}}(s)$
+as the negative natural logarithm ($-\log$) of the total probability
+assigned to productive actions:
 
 $$
 \mathcal L_{\mathrm{edit}}(s)=
@@ -927,8 +1097,12 @@ natural transformation reverses its direction. A single “swap all arrows”
 text rewrite will fail. Check the inferred operation on a different sort of
 example, then test its composition with itself up to the specified equality.
 
-One may encode an operation by a latent vector $z_T$ and learn
-$z_{U\circ T}\approx m_\theta(z_U,z_T)$ for retrieval. Composability is
+Let $T,U$ be program transformations with $U$ applicable after $T$.
+Write $z_T,z_U,z_{U\circ T}$ for learned vector encodings of the two
+transformations and their composite. For retrieval, train a predictor
+$m_\theta$ to approximate the composite encoding from the other two:
+$z_{U\circ T}\approx m_\theta(z_U,z_T)$, where $\approx$ means closeness
+in the chosen vector metric, not equality of programs. Composability is
 decided by the typed interfaces, and correctness by decoding and checking.
 A learned reusable strategy should outperform memorized edits on tasks
 whose concrete operations were absent from training. For example, learn
