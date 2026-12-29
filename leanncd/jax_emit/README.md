@@ -504,12 +504,13 @@ compile size do not grow with the layer count.
 
 The n scan axes lead the iteration basis in `stepExtents` order (`context_pos = [0, ..., n-1]`).
 `step_count` is their extent product. Factor, write and mask tables stack rows in `allCoords` order
-(last axis fastest), and the runtime visits them in that order. Dense visits axis 0 fastest; the values
-agree because the checker certifies every state read as componentwise at or before the current step, so
-any order that runs componentwise-earlier steps first computes the same states. A false Iverson factor
-selects the reduction identity as its term's factor product, so an `inf` or NaN held by another factor of
-that term (such as a guarded read of an overflowed cell, or of a cell Dense computed earlier than the
-row order does) does not reach the result.
+(last axis fastest), and the runtime visits them in that order. Dense visits axis 0 fastest; the forward
+values agree because the checker certifies every state read as componentwise at or before the current step
+and refuses a step write that copies a captured state, so any order that runs componentwise-earlier steps
+first computes the same states. A false Iverson factor selects the reduction identity as its term's factor
+product, so whatever another factor of that term holds (an `inf` in an overflowed cell, or the initial
+value of a cell not yet written) does not reach the result. Gradients are not part of this statement: a
+guard-false read of an `inf` cell can put NaN in the backward pass.
 
 Refused, each with a located error: an unsupported initialization (a `.negInf` or `.posInf` state under the default `.realOnly`
 profile: `scanNonRealState` / `unsupportedScanState`; the `.maxPlus` and `.booleanReach` profiles admit both), a state write outside the complete state
@@ -530,8 +531,8 @@ states of different rank (`grid_mixed`: `G(r, c)` and `H(j, r, c)`, each reading
 scatter in a two-axis step block (`grid_scatter`), and three scan axes with two steps each: the
 guarded overflow/finite pair `grid3_order` / `grid3_finite`, distinct step extents (2, 3, 2)
 (`grid3_distinct`) and an empty middle axis (`grid3_b`). In the order fixtures (`grid_order`,
-`grid3_order`) the guard-false reads hold `inf`, which the row order computes before the step that
-discards it and Dense's order does not; `grid_overflow_pins` checks that premise. `guard_select_pins` checks the same select on a non-scan assignment
+`grid3_order`) some guard-false reads hold `inf`; `grid_overflow_pins` checks that premise (an
+overflow exists, and the last cell that reads it under a false guard stays finite). `guard_select_pins` checks the same select on a non-scan assignment
 term (real, max-plus, min-plus, Boolean; two guards), with a finite neighbour; its mutation record is
 `papers/guard_select_mutations_python.json`.
 

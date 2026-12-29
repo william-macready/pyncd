@@ -167,5 +167,18 @@
     "expect": [
       "test/Eval/Plan/ScanTest.lean:3282:0", "test/Eval/Plan/ScanTest.lean:3285:0"
     ]
+  },
+  {
+    "label": "GC15 (a step write may copy a captured state)",
+    "task": "GC",
+    "file": "LeanNCD/Eval/Plan/Scan.lean",
+    "old": "      underBlock false (throw (.here (.stepWriteCopiesState wi si)))\n",
+    "new": "      pure ()\n",
+    "targets": [
+      "Eval.Plan.ScanTest"
+    ],
+    "expect": [
+      "test/Eval/Plan/ScanTest.lean:3397:0"
+    ]
   }
 ]

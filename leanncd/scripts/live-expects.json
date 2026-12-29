@@ -98,7 +98,8 @@
   },
   "papers/guarded_causality_mutations_post.json": {
     "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3282:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==",
-    "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3285:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) =="
+    "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3285:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) ==",
+    "GC15 (a step write may copy a captured state) @ test/Eval/Plan/ScanTest.lean:3397:0": "#guard gcCheck passSigs (passScan (.state 0)) =="
   },
   "papers/jax_iverson_lift_mutations_post.json": {},
   "papers/jax_step_mask_mutations_post.json": {},
@@ -343,7 +344,7 @@
     "JS-L-e2 (buildScanWriteIndex returns the table step-minor instead of step-major) @ jax_emit/ScanAffineEmitTest.lean:114:0": "#guard withScan fun i c =>",
     "JS-L-e3 (step-block context_pos check against #[1]) @ jax_emit/ScanAffineEmitTest.lean:92:0": "#guard withScan fun i c => (renderScanNode i c).toOption.isSome",
     "JS-L-e4 (renderScanNode: scan gate uses realOnly) @ jax_emit/ScanAffineEmitTest.lean:344:0": "#guard match brPrepared? (tlprog!{ iter r = 2, c = 2",
-    "JS-L-e4b (renderScanNode: scan gate call dropped) @ jax_emit/ScanAffineEmitTest.lean:365:0": "#guard match brPrepared? brRealSource (HashMap.ofList [(\"W\", zeros [3,3])]) false with",
+    "JS-L-e4b (renderScanNode: scan gate call dropped) @ jax_emit/ScanAffineEmitTest.lean:375:0": "#guard match brPrepared? brRealSource (HashMap.ofList [(\"W\", zeros [3,3])]) false with",
     "JS-L-e5 (buildScanWriteIndex: the out-of-range backstop dropped) @ jax_emit/EvalPlanCodegenTest.lean:1605:0": "#guard (match buildScanWriteIndex 4 0 [3] [] { scanStepWrite with map := { coeffs := #[#[]], bias := #[3] } } [[]] with",
     "JS-L-g1 (scan gate: the initValue check replaced by true) @ test/Eval/Plan/ExecutableTest.lean:1897:0": "#guard scanVerdict outerSigs tropicalScan == some (.scanNonRealState 5 0)",
     "JS-L-g3 (scan gate: the assign arm replaced by pure ()) @ test/Eval/Plan/ExecutableTest.lean:1911:0": "#guard scanVerdict outerSigsBool linearScanBool == some (.destinationDType (some 5) 1 .bool)",

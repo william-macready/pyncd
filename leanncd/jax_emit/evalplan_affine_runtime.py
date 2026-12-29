@@ -617,9 +617,9 @@ def _exec_node(
 # One scan record = several state tensors. Mirrors `runDenseScanOf`: states start at zeros; the base
 # block runs once and its writes place into the states; then the step block runs once per step row,
 # r = 0 .. T-1, on the PRE-step states (the scan carry) and its writes place into a copy of the carry,
-# which is the next carry. Dense visits a multi-axis scan in another order (axis 0 fastest); the values
-# agree because every state read is causal in each scan axis or sits under a guard whose false branch
-# discards it, and both orders run componentwise-earlier steps first.
+# which is the next carry. Dense visits a multi-axis scan in another order (axis 0 fastest); the forward
+# values agree because a checked plan's step observes only state slots componentwise at or before it (or
+# discarded by a guard or mask), and both orders run componentwise-earlier steps first.
 
 
 def _check_index(index: list[int], size: int, what: str) -> None:

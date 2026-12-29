@@ -381,6 +381,12 @@ def soleConsumerMask (blk : RawPlanBlock) (writes : Array StateWriteMap) (slot :
   | [.axiswise ax] => ax.mask.map (fun m => (m, ax.maskContextRank))
   | [] | _ :: _ :: _ | [.assign _] | [.pointwise _] | [.scatter _] => none
 
+/-- The state that step-block input slot `inputSlot` captures; `none` when it captures an outer
+    tensor or is not a capture target. -/
+def stepStateCapture? (raw : RawScanPlan) (inputSlot : TensorSlot) : Option Nat :=
+  (raw.stepCaptures.find? (fun c => c.inputSlot == inputSlot)).bind (fun c => match c.source with
+    | .state si => some si | .external _ => none)
+
 /-- The first step-block read of a captured state that guarded causality does not certify, as
     `(state index, block step index, term index, factor index)`; `none` when every such read is
     certified. The ONE causality loop: `checkScanCore` throws `causalityFailure` from it, and the
@@ -390,9 +396,6 @@ def soleConsumerMask (blk : RawPlanBlock) (writes : Array StateWriteMap) (slot :
     compute half alike; the mask guard comes from the step that is the preactivation's sole
     consumer (`soleConsumerMask`), the initialization guard from the state's `initValue`. -/
 def stepCausalityViolation (raw : RawScanPlan) : Option (Nat × Nat × Nat × Nat) := Id.run do
-  let stateCaptureFor : TensorSlot → Option Nat := fun inputSlot =>
-    (raw.stepCaptures.find? (fun c => c.inputSlot == inputSlot)).bind (fun c => match c.source with
-      | .state si => some si | .external _ => none)
   for h : ai in [0 : raw.stepBlock.steps.size] do
     match raw.stepBlock.steps[ai] with
     | .pointwise _ | .axiswise _ => pure ()
@@ -402,7 +405,7 @@ def stepCausalityViolation (raw : RawScanPlan) : Option (Nat × Nat × Nat × Na
         for h2 : ti in [0 : a.terms.size] do
           let t := a.terms[ti]
           for (fi, f) in t.readFactorsIndexed do
-            match stateCaptureFor f.sourceSlot with
+            match stepStateCapture? raw f.sourceSlot with
             | none => pure ()
             | some si =>
                 let some st := raw.states[si]? | return some (si, ai, ti, fi)  -- no such state: not causal
@@ -475,6 +478,9 @@ inductive ScanPlanError
   /-- A step-block read of state `stateIndex` is not certified causal; the step, term and factor of
       the read are the path's `node`/`term`/`factor` segments under `block false`. -/
   | causalityFailure              (stateIndex : Nat)
+  /-- A step write's source is the captured state `stateIndex` itself, which would copy slots no step
+      has written yet. -/
+  | stepWriteCopiesState          (writeIndex stateIndex : Nat)
   deriving DecidableEq, BEq, Repr, Inhabited
 
 /-- One scan write the checker accepted, with its geometry PARSED: `rows[d]` is the recognised kind of state dimension
@@ -775,6 +781,12 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
     fixtures pinning legs (1) and (2), and the scan-level fixture pinning that block checking runs
     before this loop at all, are in `test/Eval/Plan/ScanTest.lean` and `BlockTest.lean`.
 
+    **A write is the other way a step observes a state.** A block output may be a block input, so a
+    step write sourced from a state capture would copy the whole state with no read to classify:
+    `stepWriteCopiesState` refuses it. Together with the reads above, a step's values then depend
+    only on slots componentwise at or before it, so they do not depend on which order, among those
+    running componentwise-earlier steps first, a worker visits the steps in.
+
     The loop enumerates the UNFILTERED `steps` array, so the `node` segment under `block false` is a
     position in `stepBlock.steps` — NOT a position in a filtered assignment sublist. The two
     coincide in any block whose steps are all assignments, which is why every pre-existing fixture
@@ -855,6 +867,9 @@ def checkScanCore (kind : LeanNCD.StorageKind) (sigs : Array TensorSignature)
     | _ =>
         throw (.here (.multipleStepWritesForState si (stateStepWrites.getD 0 (0, #[])).1
           (stateStepWrites.getD 1 (0, #[])).1))
+  for h : wi in [0 : raw.stepWrites.size] do
+    if let some si := stepStateCapture? raw raw.stepWrites[wi].outputSlot then
+      underBlock false (throw (.here (.stepWriteCopiesState wi si)))
   match stepCausalityViolation raw with
   | some (si, ai, ti, fi) =>
       underBlock false (throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩)

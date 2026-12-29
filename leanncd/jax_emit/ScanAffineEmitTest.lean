@@ -353,6 +353,16 @@ def cubeEnv : NamedDenseEnv := HashMap.ofList [("S", zeros [2,2]), ("T", zeros [
       | .ok () => false
     | .local _ => false
 
+-- The Iverson table of a multi-axis step term is stacked in the row order of the step contexts.
+#guard match smRendered? (tlprog!{ iter r = 3, c = 3
+    axis s : ℕ = 3
+    tensor f64 G(r,c), Z(r), A(r,c)
+    G[r,0] := Z[r]
+    G[r +1,c +1] := G[s,c] · [s ≤ r] + A[r,c] · A[r,c] })
+    (HashMap.ofList [("Z", zeros [3]), ("A", ⟨[3,3], #[1,1,1,1.0e200,1,1,1,1,1]⟩)]) with
+  | some s => has s "\"step_count\": 4" && has s "\"include\": [1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0]"
+  | none => false
+
 -- A scan the support gate refuses renders as that refusal, never as a record: a Boolean state
 -- whose step reads a real tensor is `sourceDType` under `.booleanReach`.
 def brRealSource : TLProgram := tlprog!{

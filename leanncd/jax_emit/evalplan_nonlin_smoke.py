@@ -4883,11 +4883,11 @@ def grid_values(f: dict) -> None:
 
 
 def grid_overflow_pins(by: dict, sfx: str) -> None:
-    """In the order fixtures (two and three scan axes) Dense's pinned cell is finite although a guard-false read of
-    it holds an overflow that the runtime's row order has already computed: the false guard selects the reduction
+    """In the order fixtures (two and three scan axes) the pinned cell is finite although a guard-false read of it
+    holds an overflow already computed under the runtime's row order: the false guard selects the reduction
     identity. `grid_values` compares those fixtures bit for bit; here the premise that they overflow is checked.
     The all-ones neighbours stay finite."""
-    for grid, cell in (("grid", (1, 2)), ("grid3", (1, 2, 2))):
+    for grid, cell in (("grid", (2, 2)), ("grid3", (2, 2, 2))):
         want = lean_array(by[f"{grid}_order{sfx}"]["expected"]["G"])
         assert np.isinf(want).any() and np.isfinite(want[cell]), (grid, want)
         assert np.isfinite(lean_array(by[f"{grid}_finite{sfx}"]["expected"]["G"])).all()

@@ -845,10 +845,10 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     in `allCoords` order (last axis fastest): factor entry `r * local + j` uses row r and local
     coordinate j, `local = prod(iteration_shape[n:])`. Each visit reads the PRE-step snapshot and
     writes the NEXT states at `index[r * outSize + j]`. Rows are visited r = 0 .. T-1. Dense visits
-    axis 0 fastest instead; the values agree because the checker certifies every state read as
-    componentwise at or before the current step (`stepCausalityViolation`), so any order that runs
-    componentwise-earlier steps first computes the same states, and a guard-false read is discarded by
-    the select. Dtype is not emitted (the caller supplies it, as for every other node). -/
+    axis 0 fastest instead; the forward values agree because a checked step observes only slots
+    componentwise at or before it, or discarded by a guard or mask (`checkScanCore`), so any order that
+    runs componentwise-earlier steps first computes the same states. Dtype is not emitted (the caller
+    supplies it, as for every other node). -/
 def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCodegenError ScanRec := do
   match checkJaxScanSupport nodeIndex checked (profile := .booleanReach) with
   | .ok _ => pure ()
