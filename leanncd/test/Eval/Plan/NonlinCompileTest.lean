@@ -786,17 +786,20 @@ def gcDpSegment : TLProgram := tlprog!{ iter t = 7
 def gcUIn : HashMap String DenseTensor := HashMap.ofList
   [("D0", tl [1] [1]), ("W", tl [4,4] [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1])]
 
--- REFUSE an Iverson-guarded history read under a UNARY (`sin`, max-plus): the unwritten slot holds
--- -inf, `sin(-inf) = NaN` is not absorbed, and the reference really produces NaN (pinned below), where
--- the declarative reading gives `sin 1 + 1`. So the Iverson adapter certifies BARE reads only.
+-- REFUSE an Iverson-guarded history read under a UNARY (`sin`, max-plus): a unary is evaluated on the
+-- unwritten slot's init value before the guard selects, so a domain error there (`log`, `recip`) would
+-- still fail. The Iverson adapter therefore certifies BARE reads only. The reference evaluates this
+-- program, and a false guard discards `sin(-inf)`: `D = [1, sin 1 + 1, ..]`.
 -- Neighbour: the bare read is ACCEPTED (`D = [1, 2, 3, 4]`).
 def gcUnaryIverson : TLProgram := tlprog!{ iter t = 4
   D[j, 0]    := D0[j]
   D[j, t +1] := maxreduce(sin(D[j, s]) · W[s, t] · [s ≤ t]) }
 #guard sourceCompileCauseOf gcUnaryIverson gcUIn
   == some (.scan (.stateReadNotCausal "D" "D" 0 0 0))
-#guard (sourceEvalOf gcUnaryIverson gcUIn "D").map (fun t => t.data.toList.map Float.isNaN)
-  == some [false, true, true, true]
+#guard (sourceEvalOf gcUnaryIverson gcUIn "D").map (fun t =>
+    let s1 := Float.sin 1 + 1
+    let s2 := Float.sin s1 + 1
+    DenseTensor.approxEq t (tl [1,4] [1, s1, s2, s2])) == some true
 #guard diffEqB (tlprog!{ iter t = 4
   D[j, 0]    := D0[j]
   D[j, t +1] := maxreduce(D[j, s] · W[s, t] · [s ≤ t]) }) gcUIn "D" (tl [1,4] [1, 2, 3, 4])
@@ -804,7 +807,7 @@ def gcUnaryIverson : TLProgram := tlprog!{ iter t = 4
 /-! ## Cross-algebra initialization in source-level Iverson causality
 
 A real reader of a min-plus history is a legal source cast. Its completed H is finite, but its
-unwritten +inf cells do not annihilate under real multiplication by a false Iverson factor. -/
+unwritten cells hold +inf, an initializer the certificate does not admit for a real reader. -/
 
 def gcInitSourceIn : HashMap String DenseTensor := HashMap.ofList
   [("H0", tl [1] [1]), ("D0", tl [1] [0]), ("W", tl [1,3] [2,3,4])]
@@ -829,18 +832,13 @@ def gcInitRealSource : TLProgram := tlprog!{ iter t = 3
   D[j, t +1] := H[j, s] · [s ≤ t] }
 #guard diffEqB gcInitRealSource gcInitSourceIn "D" (tl [1,3] [0,1,3])
 
-/-! ## Iverson causality is an agreement claim only for absorbed guard-false cells
+/-! ## Reference and plan agree on guard-false cells whatever they hold
 
-A guard-false Iverson cell is `0 · (state cell)`. The checked plan reads the PRE-step snapshot, so an
-unwritten future cell still holds the absorbed initializer; the reference publishes each state write
-into the step's own environment, so the same cell holds the freshly written value. The two agree
-whenever that value is finite. For a nonfinite written value they differ: `0 · inf` is NaN in the
-reference and the plan never sees the `inf`. `gcLinHist` with `Kn[0, 0] = +inf` writes `Kh[0, 1] =
-inf` at step 0, where `Y[., 1]` reads it under the false guard `[1 ≤ 0]`.
-
-The pin states BOTH answers, so neither executor can drift unnoticed; the finite neighbour is
-`gcLinHist` on `gcLinIn` above, where they agree. Nothing here asks the plan to refuse the program or
-the reference to short-circuit the product. -/
+A term with a false Iverson factor is `reduceId`, whatever its read holds. The checked plan reads the
+PRE-step snapshot, so an unwritten future cell still holds the initializer; the reference publishes
+each state write into the step's own environment, so the same cell holds the freshly written value.
+`gcLinHist` with `Kn[0, 0] = +inf` writes `Kh[0, 1] = inf` at step 0, where `Y[., 1]` reads it under
+the false guard `[1 ≤ 0]`. The finite neighbour is `gcLinHist` on `gcLinIn` above. -/
 
 def gcInfinity : Float := 1.0 / 0.0
 
@@ -860,15 +858,11 @@ def planEvalOf (p : TLProgram) (inputs : HashMap String DenseTensor) (key : Stri
           | .error _ => none
           | .ok report => report.env[key]?
 
--- The plan is finite where the guard is false: `Y[., 1]` is exactly the finite neighbour's `[0.5, 1]`.
+-- Both executors are finite where the guard is false (`Y[., 1]` is the finite neighbour's `[0.5, 1]`)
+-- and agree on every cell.
 #guard (planEvalOf gcLinHist gcLinInfIn "Y").map (·.data) ==
   some #[0, 0.5, gcInfinity, gcInfinity, 0, 1, gcInfinity, gcInfinity]
--- The reference is NaN at exactly `Y[., 1]` (both rows) and nowhere else.
-#guard (sourceEvalOf gcLinHist gcLinInfIn "Y").map (·.data.map Float.isNaN) ==
-  some #[false, true, false, false, false, true, false, false]
--- Away from the NaN cells the two executors agree.
-#guard (match planEvalOf gcLinHist gcLinInfIn "Y", sourceEvalOf gcLinHist gcLinInfIn "Y" with
-  | some p, some r => [0, 2, 3, 4, 6, 7].all fun i => p.data[i]? == r.data[i]?
-  | _, _ => false)
+#guard (sourceEvalOf gcLinHist gcLinInfIn "Y").map (·.data) ==
+  some #[0, 0.5, gcInfinity, gcInfinity, 0, 1, gcInfinity, gcInfinity]
 
 end LeanNCD.Eval.Plan.NonlinCompileTest

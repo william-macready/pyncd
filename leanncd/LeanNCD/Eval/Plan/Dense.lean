@@ -74,8 +74,8 @@ private def gatherFactorWith {α : Type} [ops : Carrier α] (tropical : Bool) (p
 /-- The ONE left-associated scalar fold behind all three of architecture doc §2.2's fold equations —
     a term's factor product, a term's reduction over its contracted coordinates, and the combination
     of completed terms. The three differ ONLY in which operation/identity pair the checked algebra
-    supplies and in which list they consume, so they are three CALL SITES (see `denseValueAtWith`,
-    where each is named at its use) rather than three identical functions.
+    supplies and in which list they consume, so they are three CALL SITES (in `termProduct` and
+    `denseValueAtWith`, each named at its use) rather than three identical functions.
 
     `op` and `seed` are pre-selected and pre-decoded by the caller, which is why this is total while
     the carrier seam is fallible: selection can fail, application cannot. Left-associated in the given
@@ -89,6 +89,20 @@ example {α : Type} (op : α → α → α) (seed : α) : foldScalars op seed []
 example {α : Type} (op : α → α → α) (seed : α) (xs : List α) (x : α) :
     foldScalars op seed (xs ++ [x]) = op (foldScalars op seed xs) x := by
   simp [foldScalars, List.foldl_append]
+
+/-- ONE term's value at one iteration point, from its evaluated factors in stored order; `none` is a
+    factor that annihilates the term, which only a false `.iverson` factor yields. Any such factor
+    selects `reduceId` whatever the other factors hold (`inf`, NaN); otherwise this is the factor fold
+    from `factorId`. Guardness comes from the `none`, never from comparing a value with an identity.
+
+    The reference evaluator's `gatherProduct` (`Eval/Gather.lean`) and the JAX runtime's `_run_term`
+    (`jax_emit/evalplan_affine_runtime.py`) implement the same rule. It is deliberately not shared with
+    `gatherProduct`: plan and reference are independent oracles for each other. -/
+private def termProduct {α : Type} (factorOp : α → α → α) (factorId reduceId : α)
+    (factors : List (Option α)) : α :=
+  match factors.mapM id with
+  | some vals => foldScalars factorOp factorId vals
+  | none => reduceId
 
 /-- Validate the positional store against the shapes `checkAssign` already validated. Runtime
     values are a separate trust boundary from plan structure, so this is a value check, not a
@@ -118,11 +132,11 @@ private def validateContext (a : AssignPlan) (ctx : List Int) : Except Positiona
 /-- ONE output coordinate's value under a raw `AssignPlan`, at a fixed context coordinate, over ANY
     carrier's scalar runtime. Fold order is source-declared and preserved exactly: factors first,
     then that term's reduction coordinates, then completed terms in term-array order — matching
-    architecture doc §2.2's three fold equations one-for-one, each named at its `foldScalars` call
-    below. The inner reduction fold and the outer term fold are NOT flattened — `Y[i] := A[i] +
-    P[i,j]` must add `A[i]` once, not once per `j` (proposal §8.2). `ctx` is bound at every term's
-    `contextPos` positions and held fixed here — it does not get enumerated like
-    `outputPos`/`reductionPos` do.
+    architecture doc §2.2's three fold equations one-for-one (the factor fold is `termProduct`, which
+    a false guard replaces by `reduceId` at that reduction coordinate). The inner reduction fold and
+    the outer term fold are NOT flattened — `Y[i] := A[i] + P[i,j]` must add `A[i]` once, not once per
+    `j` (proposal §8.2). `ctx` is bound at every term's `contextPos` positions and held fixed here — it
+    does not get enumerated like `outputPos`/`reductionPos` do.
 
     The four scalar facts the algebra names — both operations and both identities — are selected and
     decoded ONCE, at the top, before any coordinate is enumerated. That is where the carrier seam's
@@ -159,14 +173,15 @@ private def denseValueAtWith {α : Type} [ops : Carrier α] (a : AssignPlan) (ct
         for (p, v) in t.reductionPos.toList.zip rc do iter := iter.set! p v
         return iter
       let factorVals ← t.factors.toList.mapM (fun f => match f with
-        | .read r => gatherFactorWith (alg.factorOp == .add) reduceId factorId store r iter.toList
+        | .read r =>
+            (gatherFactorWith (alg.factorOp == .add) reduceId factorId store r iter.toList).map some
         | .iverson b =>
             (evalPosBool iter.toList b
               |>.mapError (fun e => match e with
                 | .affineWidthMismatch exp act => PositionalInputError.predicateWidthMismatch exp act)).map
-              (fun v => if v then factorId else reduceId))
-      -- §2.2 fold 1: this term's FACTORS, left to right in stored order, seeded with `factorId`.
-      return foldScalars factorOp factorId factorVals)
+              (fun v => if v then some factorId else none))
+      -- §2.2 fold 1: this term's FACTORS (`termProduct`), every one already evaluated above.
+      return termProduct factorOp factorId reduceId factorVals)
     -- §2.2 fold 2: this term's REDUCTION coordinates, left to right in row-major order, seeded with
     -- `reduceId`. Each value is that coordinate's factor product, not a raw factor value.
     return foldScalars reduceOp reduceId prods)

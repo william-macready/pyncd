@@ -3896,7 +3896,7 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
     """`kv_nat` / `kv_nat_win` and their inlined-projection variants `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`, and `kv_nat_empty` (`kv_nat_inl` with the slot-0 base `∅`, no K0 / V0): the natural softmax
     KV cache WITH values (`*_inl` have the key / value projections inlined into the history recurrences, so no `Kn` / `Vn`
     export and no top-level projection nodes; `kv_nat_qinl` also inlines `Qr`, so the scan is the only top-level node). `Pa[s.] := softmax(where live)(Kh . Qr)` then
-    `Yo[v] := Pa[s] . [live] . Vh[v, s]`; the Iverson factor on the value read is value-redundant (Pa is 0 off the mask)
+    `Yo[v] := Pa[s] . [live] . Vh[v, s]`; the Iverson factor on the value read changes no finite value (Pa is 0 off the mask)
     and exists only for the guard certificate. Pins: the softmax mask table and the Iverson include table equal the
     definition (step-major), Lean/eager/jit values against `np_kv_nat`, non-vacuity against wrong guards and against each
     other, and gradients (finite, eager = jit = pure-JAX model, and NumPy central differences)."""
@@ -4883,13 +4883,23 @@ def grid_values(f: dict) -> None:
     print(f"{f['name']}: exact Dense eager + jit")
 
 
+def unordered_grid_values(by: dict, sfx: str, grid: str, cell: tuple) -> None:
+    """Dense's `cell` is finite although a guard-false read of it holds an overflow: the false guard selects the
+    reduction identity, so the plan equals Dense bit for bit without `step_order` too (`grid_values` on the
+    fixtures themselves covers it with). The all-ones neighbour does the same."""
+    want = lean_array(by[f"{grid}_order{sfx}"]["expected"]["G"])
+    assert np.isinf(want).any() and np.isfinite(want[cell]), (grid, want)
+    assert np.isfinite(lean_array(by[f"{grid}_finite{sfx}"]["expected"]["G"])).all()
+    for tag in ("order", "finite"):
+        f = copy.deepcopy(by[f"{grid}_{tag}{sfx}"])
+        f["plan"]["nodes"][0].pop("step_order")
+        f["name"] += " without step_order"
+        grid_values(f)
+
+
 def scan_order_pins(by: dict, sfx: str) -> None:
+    unordered_grid_values(by, sfx, "grid", (1, 2))
     fx = by["grid_order" + sfx]
-    assert np.isnan(lean_array(fx["expected"]["G"])[1, 2])
-    finite = copy.deepcopy(by["grid_finite" + sfx])
-    assert np.isfinite(lean_array(finite["expected"]["G"])).all()
-    finite["plan"]["nodes"][0].pop("step_order")
-    grid_values(finite)
     inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
     for order in ([0, 1, 2], [0, 1, 1, 3], [0, 1, 2, 4], [0, 1, 2, 3.0], [False, 1, 2, 3]):
         plan = copy.deepcopy(fx["plan"])
@@ -4905,21 +4915,38 @@ def scan_order_pins(by: dict, sfx: str) -> None:
 
 
 def cube_order_pins(by: dict, sfx: str) -> None:
-    """Three scan axes: Dense's G[1,2,2] is NaN only in Dense's visit order. The same plan visited
-    row-major (no step_order) is finite there; the all-ones neighbour agrees in either order."""
-    fx = by["grid3_order" + sfx]
-    assert np.isnan(lean_array(fx["expected"]["G"])[1, 2, 2])
-    finite = copy.deepcopy(by["grid3_finite" + sfx])
-    assert np.isfinite(lean_array(finite["expected"]["G"])).all()
-    finite["plan"]["nodes"][0].pop("step_order")
-    grid_values(finite)
-    plan = copy.deepcopy(fx["plan"])
-    plan["nodes"][0].pop("step_order")
-    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
-    run = lambda xs: rt.run_named(plan, xs, JDT)
-    for mode, outputs in (("eager", run(inputs)), ("jit", jax.jit(run)(inputs))):
-        assert np.isfinite(np.asarray(outputs["G"])[1, 2, 2]), (mode, "row-major visits must not see the overflow")
-    print(f"grid3_order{sfx}: row-major visits give a finite G[1,2,2] (eager + jit)")
+    """`unordered_grid_values` over three scan axes."""
+    unordered_grid_values(by, sfx, "grid3", (1, 2, 2))
+
+
+def guard_select_pins(by: dict, sfx: str) -> None:
+    """A guard-false point of an assignment term is the reduction identity whatever its reads hold (a product
+    that overflows, the infinity opposite to that identity, or a Boolean node's NaN), for either of two guards;
+    finite reads give the same output. The plan is `relu_nan`'s copy node, with the read repeated and two
+    Iverson factors."""
+    huge = 1e200 if sfx == "" else 1e30
+    for algebra, big, kept, identity in (("real", huge, (4, 9), 0), ("max_plus", np.inf, (4, 6), -np.inf),
+                                         ("min_plus", -np.inf, (4, 6), np.inf), ("boolean", np.nan, (1, 1), 0)):
+        plan = copy.deepcopy(by["relu_nan" + sfx]["plan"])
+        node = plan["nodes"][0]
+        plan.update(nodes=[node], num_slots=2, materialized=[("R", node["dest"])])
+        (read,) = node["terms"][0]["factors"]
+        if algebra != "real":
+            node.update(algebra=algebra, semantics=f"ordered_{algebra}_v1")
+            read.update(tag="read", real_to_bool=False)
+            if algebra != "boolean":
+                read.update(bool_to_tropical=False)
+        node["terms"][0]["factors"] = [read, read, {"tag": "iverson", "include": [0, 1, 1, 1]},
+                                       {"tag": "iverson", "include": [1, 1, 0, 1]}]
+        want = np.array([identity, kept[0], identity, kept[1]], NDT)
+        run = lambda xs: rt.run_named(plan, xs, JDT)
+        for label, x in (("guarded", [big, 2, big, 3]), ("finite", [5, 2, 7, 3])):
+            inputs = {"X": jnp.asarray(np.array(x, NDT))}
+            for mode, outputs in (("eager", run(inputs)), ("jit", jax.jit(run)(inputs))):
+                got = np.asarray(outputs["R"])
+                assert np.array_equal(got, want), ("guard select", algebra, label, mode, got, want)
+    print(f"guard select{sfx}: guard-false overflow/infinity/NaN gives the reduction identity "
+          "(real, max-plus, min-plus, Boolean)")
 
 
 def _zero_scan_checks(by, sfx, cases, accepts):
@@ -6616,6 +6643,7 @@ def main() -> None:
              "mixed", "scatter")
     grid_names = (["grid_" + tag + sfx for tag in grids] +
                   ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
+    guard_select_pins(by, sfx)
     for f in mod.FIXTURES:
         if f["name"] in grid_names:
             continue

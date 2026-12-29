@@ -104,4 +104,21 @@ def gather (zero one : Float) (env : HashMap String DenseTensor) (coord : HashMa
     Factor → Except EvalError Float :=
   gatherCast zero one (fun _ v => v) env coord
 
+/-- ONE term's value at one coordinate: the `mul` fold of its factors' `gatherCast` values from `one`
+    (1_K), left to right, unless any `.iverson` factor is false, in which case it is `zero` (0_K)
+    whatever the other factors hold (`inf`, NaN). Every factor is gathered first, in order, so the
+    first factor error is returned even under a false guard.
+
+    The plan's `termProduct` (`Eval/Plan/Dense.lean`) and the JAX runtime's `_run_term`
+    (`jax_emit/evalplan_affine_runtime.py`) implement the same rule. It is deliberately not shared with
+    `termProduct`: reference and plan are independent oracles for each other. -/
+def gatherProduct (mul : Float → Float → Float) (zero one : Float)
+    (castOf : String → Float → Float) (env : HashMap String DenseTensor) (coord : HashMap UID Int)
+    (factors : List Factor) : Except EvalError Float := do
+  let vals ← factors.mapM (gatherCast zero one castOf env coord)
+  if factors.any (fun f => match f with
+    | .iverson b => !evalBool coord b
+    | .read _ _ | .unaryFn _ _ _ => false) then pure zero
+  else pure (vals.foldl mul one)
+
 end LeanNCD.Eval

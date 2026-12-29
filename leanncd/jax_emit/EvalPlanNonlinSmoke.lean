@@ -3243,11 +3243,11 @@ through a masked softmax): the Lean guard certificate admits it, JAX needed no p
 reads the complete history under a real Iverson window `[s <= t and s > t - 3]` (linear attention; the window
 cuts nonzero history, so the guard is value-visible), and `dp_segment`
 is a max-plus prefix DP with a maximum segment length (`s <= t and s > t - 3`; `iter t = 7` runs 6 steps).
-Guard-false contributions are EVALUATED and annihilated (real: `0 * stored`; max-plus: `-inf + stored`).
+Guard-false contributions are EVALUATED, then replaced by the reduction identity (real `0`; max-plus `-inf`).
 Every input is finite except `dp_segment`'s `-inf` entries (an absorbing row, `-inf` in `W`).
 
 `kv_nat` and `kv_nat_win` (natural softmax KV cache with values, the latter windowed) put the value read
-`Yo[v] := Pa[s] . [s <= t] . Vh[v, s]` next to the masked key read. The `[s <= t]` factor is value-redundant
+`Yo[v] := Pa[s] . [s <= t] . Vh[v, s]` next to the masked key read. The `[s <= t]` factor changes no finite value
 (`Pa[s]` is already zero past `t`) and exists for the causality certificate: a masked softmax certifies only
 the key read it feeds, so without that factor the checker refuses `stateReadNotCausal` (pinned at the Lean
 level in `ScanIversonRefusalTest`). -/
@@ -3364,7 +3364,7 @@ def linHistProg32 : TLProgram := tlprog!{
   Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
 }
 /-- `kv_nat`: the natural softmax KV cache with values. The value read `Pa[s] · Vh[v, s]` carries no guard of
-its own: the `[s ≤ t]` factor the causality certificate needs there is value-redundant (`Pa` is 0 off the mask),
+its own: the `[s ≤ t]` factor the causality certificate needs there changes no finite value (`Pa` is 0 off the mask),
 so `propagateStepMasks` appends the producer's mask. `kv_nat_win` windows both the mask and the guard to 3 slots
 and keeps the guard WRITTEN (a user-written guard is left untouched; the same program without it is pinned in
 `ScanIversonRefusalTest`). -/
@@ -3923,7 +3923,7 @@ def kvNatZeroProg32 : TLProgram := tlprog!{
 }
 /-- `dp_realhist`: a MAX-PLUS reader of a REAL-written history (the numeric twin of the Lean accept pin
 `maxOverReal`). `H` is written in the real algebra, so its unwritten cells hold real `0`; the `[s ≤ t]` guard
-annihilates them under `maxreduce`. Every input in `H0` and `W` is negative and distinct, so an ignored guard would
+selects `-inf` there under `maxreduce`. Every input in `H0` and `W` is negative and distinct, so an ignored guard would
 pick up the unwritten `0` above every written value. -/
 def dpRealProg : TLProgram := tlprog!{
   iter t = 6
@@ -4000,7 +4000,7 @@ def dpMinSegmentProg32 : TLProgram := tlprog!{
   D[j, t +1] := minreduce(D[j, s] · W[s, t] · [s ≤ t ∧ s > t - 3])
 }
 /-- `dp_min_realhist`: a MIN-PLUS reader of a REAL-written history (`dp_realhist` with `minreduce` for `maxreduce`); the
-history stays real (plain sum copy), so its unwritten cells hold real `0`, which the `[s ≤ t]` guard annihilates under
+history stays real (plain sum copy), so its unwritten cells hold real `0`; the `[s ≤ t]` guard selects `+inf` under
 `minreduce`. Run on `ivRealMinEnv64` (all `H0` / `W` positive), so an ignored guard would pick up the unwritten `0` below
 every written value. -/
 def dpMinRealProg : TLProgram := tlprog!{
@@ -4865,15 +4865,15 @@ def domainPins : IO Unit := do
     | .ok _ => throw (IO.userError s!"domain pin (binary32) {label}: Dense returned ok")
   IO.println "domain pins: log(0.0), log(-1.0), sqrt(-4.0), recip(0.0) are typed unary-domain errors in Dense (binary64 and binary32)"
 
-/-- A false Iverson factor still multiplies the captured value: the square at (1,0)
-    overflows before the visit to (0,1), so G[1,2] sees infinity times zero. -/
+/-- A guard-false read holds an overflow: the square at (1,0) overflows before the visit to
+    (0,1), and the false factor selects the identity, so G[1,2] stays finite. -/
 def guardedGrid : TLProgram := tlprog!{ iter r = 3, c = 3
   axis s : ℕ = 3
   G[r,0] := Z[r]
   G[r +1,c +1] := G[s,c] · [s ≤ r] + A[r,c] · A[r,c] }
 
 /-- `guardedGrid` over three scan axes: the square at (1,0,0) overflows at Dense's visit 1, before
-    its visit 6 to (0,1,1) reads G[2,1,1] under a false factor, so G[1,2,2] sees infinity times zero. -/
+    its visit 6 to (0,1,1) reads G[2,1,1] under a false factor, and G[1,2,2] stays finite. -/
 def guardedCube : TLProgram := tlprog!{ iter a = 3, b = 3, d = 3
   axis s : ℕ = 3
   G[a,b,0] := Z[a,b]

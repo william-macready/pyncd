@@ -88,8 +88,8 @@ def iv (table : List Nat) : String :=
 /-! ## Cross-algebra Iverson state reads, end to end (DSL and raw plan)
 
 The Lean causality checker certifies a bare state read under an Iverson guard only when the captured state's
-initial value is finite `zero` or the READING algebra's own `0_K` (`algebraStateInit`), because the unwritten
-cells keep that initial value and a false guard must annihilate them (`-inf * 0` and `+inf + -inf` are NaN).
+initial value is finite `zero` or the READING algebra's own `0_K` (`algebraStateInit`). This is conservative: the
+reference and Dense evaluators select the reading algebra's `0_K` for a guard-false term whatever a cell holds.
 So a REAL reader of a max-plus history (init `-inf`) is refused at `prepareEvalPlan`, before any JAX emitter
 runs: a DSL user sees `PlanCompileCause.scan (.stateReadNotCausal state state stmt term factor)`. The same
 program with the history in the reader's own algebra is admitted and RENDERS (values: the nonlin fixtures
@@ -97,7 +97,7 @@ program with the history in the reader's own algebra is admitted and RENDERS (va
 cast check, `sortCastUnsupported`, refuses it earlier); only a hand-built RAW plan reaches the checker, where
 the refusal is `causalityFailure` (pinned for the library in `ScanTest.lean`, here through `checkPlan`).
 The converse pair is accepted: a MAX-PLUS reader of a REAL-written history (`maxOverReal`; the history's unwritten
-cells hold finite `0`, which the max-plus guard annihilates). -/
+cells hold finite `0`, an admitted initializer). -/
 
 def xInputs : HashMap String DenseTensor :=
   HashMap.ofList [("H0", ⟨[1], #[1.0]⟩), ("D0", ⟨[1], #[0.0]⟩), ("W", ⟨[1, 3], #[2.0, 3.0, 4.0]⟩)]
@@ -127,7 +127,7 @@ def maxOverMax : TLProgram := tlprog!{ iter t = 3
   D[j, 0]    := D0[j]
   D[j, t +1] := maxreduce(H[j, s] · [s ≤ t]) }
 /-- Max-plus reader of a REAL-written history: accepted. The history's unwritten cells hold finite `0`
-(its writer's `zero`), which the max-plus guard annihilates (`0 + -inf = -inf`), so no NaN arises. -/
+(its writer's `zero`), an admitted initializer. -/
 def maxOverReal : TLProgram := tlprog!{ iter t = 3
   axis s : ℕ = 3
   tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
@@ -171,7 +171,7 @@ def rendersIverson (p : TLProgram) (ins : HashMap String DenseTensor := xInputs)
 #guard refusalCause realOverMax == some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
 #guard rendersIverson realOverReal
 #guard rendersIverson maxOverMax
--- ACCEPT (source): max-plus reader of a REAL-written history (finite-`0` init, annihilated by the max-plus guard).
+-- ACCEPT (source): max-plus reader of a REAL-written history (finite-`0` init, admitted under the guard).
 #guard rendersIverson maxOverReal
 -- No legal source spelling reaches the opposite-infinity refusal: the DSL refuses the cast first.
 #guard (match refusalCause maxOverMin with | some (.sourceInvariant _) => true | _ => false)
@@ -199,7 +199,7 @@ def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
 /-! ### The min-plus half of the matrix (the support gate admits `.posInf` states and min-plus statements)
 
 The certificate is symmetric: a history in the reader's own algebra, or a REAL-written history (finite `0`
-init, annihilated by the min-plus guard `0 + +inf = +inf`), is accepted AND renders; a real reader of a
+init, admitted under the min-plus guard), is accepted AND renders; a real reader of a
 min-plus history (init `+inf`) is refused at the same place as the max-plus case (`stateReadNotCausal`,
 a plan-layer rule the gate flip does not touch); a min-plus reader of a max-plus history has no legal source
 spelling (`sourceInvariant`), as the converse `maxOverMin` above. -/
@@ -220,7 +220,7 @@ def minOverReal : TLProgram := tlprog!{ iter t = 3
   H[j, t +1] := W[j, t]
   D[j, 0]    := D0[j]
   D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
-/-- Real reader of a min-plus history: refused (the unwritten cells hold `+inf`; `+inf * 0` is NaN). -/
+/-- Real reader of a min-plus history: refused (`+inf` is not an admitted initializer for a real reader). -/
 def realOverMin : TLProgram := tlprog!{ iter t = 3
   axis s : ℕ = 3
   tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
@@ -246,7 +246,7 @@ def minOverMax : TLProgram := tlprog!{ iter t = 3
 
 A masked softmax (`softmax(where s ≤ t)`) certifies only the KEY read `Kh[k, s]` it feeds. The value read
 `Vh[v, s]` of the same history axis is a separate bare state read, so it needs its own `[s ≤ t]` factor for
-the checker. That factor is value-redundant (`Pa[s]` is already zero past `t`), so `propagateStepMasks`
+the checker. That factor changes no finite value (`Pa[s]` is already zero past `t`), so `propagateStepMasks`
 appends the producer's mask to such a consumer term: the user may write it (`kvNatGuarded`) or omit it
 (`kvNatUnguarded`), and both are accepted with bit-identical values. The pass only supplies the factor the
 user would have written: where the mask does not certify (no `where`, `where s ≤ t + 1`) the refusal is the
@@ -550,8 +550,8 @@ def kvNatLookaheadGuarded : TLProgram := tlprog!{
 /-! ## A unary read under an Iverson guard is refused; under a mask it is accepted
 
 The Iverson adapter certifies BARE state reads only. The max-plus history's unwritten cells hold `-inf`, and a
-false guard annihilates them only if nothing was applied to them first: `sin(-inf)` is NaN (the reference
-evaluator really produces NaN), so `unaryUnderIverson` is refused at `prepareEvalPlan`, before any emitter runs.
+unary is evaluated on them before the guard selects, where it can fail (`log`, `recip`), so
+`unaryUnderIverson` is refused at `prepareEvalPlan`, before any emitter runs.
 `bareUnderIverson` differs in exactly one place (no `sin`) and is accepted. `unaryUnderMask` shows the unary read
 is accepted when a MASK (`softmax(where s ≤ t)`) certifies it instead: the masked softmax removes the excluded
 cells after the function was applied, which is harmless for `exp` (`exp(0) = 1` is finite, then masked out). A

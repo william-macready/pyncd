@@ -21,8 +21,8 @@
   "label": "P2 (runtime ignores the guard: guard-false contributes the factor identity)",
   "task": "T2",
   "file": "evalplan_affine_runtime.py",
-  "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
-  "new": "jnp.reshape(jnp.where(include, factor_id, factor_id), iter_shape)",
+  "old": "guard = include if guard is None else guard & include\n            factor_tensors.append(jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape))",
+  "new": "factor_tensors.append(jnp.reshape(jnp.where(include, factor_id, factor_id), iter_shape))",
   "verifier": "evalplan_nonlin_ivlift_fast",
   "only": [
    "lin_hist"
@@ -39,8 +39,8 @@
   "label": "P3 (max-plus annihilator replaced by 0: guard-false cell contributes stored + 0 instead of -inf)",
   "task": "T2",
   "file": "evalplan_affine_runtime.py",
-  "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
-  "new": "jnp.reshape(jnp.where(include, factor_id, dtype(0)), iter_shape)",
+  "old": "guard = include if guard is None else guard & include\n            factor_tensors.append(jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape))",
+  "new": "factor_tensors.append(jnp.reshape(jnp.where(include, factor_id, dtype(0)), iter_shape))",
   "verifier": "evalplan_nonlin_ivlift_fast",
   "only": [
    "dp_segment"
@@ -122,8 +122,8 @@
   "label": "P8 (unstacked path only: the max-plus annihilator is 0, so a guard-false cell contributes stored + 0)",
   "task": "D1",
   "file": "evalplan_affine_runtime.py",
-  "old": "jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape)",
-  "new": "jnp.reshape(jnp.where(include, factor_id, reduce_id if slicer is not None else dtype(0)), iter_shape)",
+  "old": "guard = include if guard is None else guard & include\n            factor_tensors.append(jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape))",
+  "new": "guard = (include if guard is None else guard & include) if slicer is not None else None\n            factor_tensors.append(jnp.reshape(jnp.where(include, factor_id, reduce_id if slicer is not None else dtype(0)), iter_shape))",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [
    "float64"
