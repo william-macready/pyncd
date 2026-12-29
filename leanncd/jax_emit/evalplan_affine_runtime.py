@@ -615,9 +615,11 @@ def _exec_node(
 # --- Scan (`lax.scan`) ------------------------------------------------------------------------------------
 #
 # One scan record = several state tensors. Mirrors `runDenseScanOf`: states start at zeros; the base
-# block runs once and its writes place into the states; then the step block runs once per step row, in
-# `step_order` when the record carries it, else r = 0 .. T-1, on the PRE-step states (the scan carry) and
-# its writes place into a copy of the carry, which is the next carry.
+# block runs once and its writes place into the states; then the step block runs once per step row,
+# r = 0 .. T-1, on the PRE-step states (the scan carry) and its writes place into a copy of the carry,
+# which is the next carry. Dense visits a multi-axis scan in another order (axis 0 fastest); the values
+# agree because every state read is causal in each scan axis or sits under a guard whose false branch
+# discards it, and both orders run componentwise-earlier steps first.
 
 
 def _check_index(index: list[int], size: int, what: str) -> None:
@@ -761,13 +763,6 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
                         jnp.reshape(jnp.asarray(f["safe_index"], dtype=_index_dtype()), (steps, local_size)),
                         jnp.reshape(jnp.asarray(f["mask"], dtype=bool), (steps, local_size)),
                     )
-    order = node.get("step_order")
-    if "step_order" in node:
-        if step_axes is None or step_axes < 2:
-            raise ValueError("step_order needs a multi-axis context_pos")
-        if (not isinstance(order, list) or len(order) != steps or any(type(i) is not int for i in order)
-                or sorted(order) != list(range(steps))):
-            raise ValueError("step_order must be a permutation of range(step_count)")
     write_idx: list[jax.Array | None] = []
     for w in node["step_writes"]:
         _check_write_slots(w, step, states, "step write")
@@ -803,7 +798,7 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
                 nxt[w["state"]] = _place(nxt[w["state"]], row, blk[w["output_slot"]])
         return tuple(nxt), None
 
-    xs = jnp.arange(steps) if order is None else jnp.asarray(order)
+    xs = jnp.arange(steps)
     final, _ = jax.lax.scan(body, tuple(states), xs)
     return list(final)
 

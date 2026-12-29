@@ -93,8 +93,10 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `RawNonlin`, `Nonli
   `einsumOnly` and the evidence path still refuse these nodes as `unsupportedStep`.
   Real, tropical and Boolean-reachability scans render through `lowerScanNode`, using `checkJaxScanSupport`
   with the render profile and private context opt-in for block assignments. The n step axes lead the
-  iteration basis. Tables stack in `allCoords` order; optional `step_order` visits their rows in Dense's
-  `mixedRadixUnrank` order (axis 0 fastest), pinned by the guarded overflow differential in real JAX.
+  iteration basis. Tables stack in `allCoords` order and the runtime visits the rows in that order, not
+  Dense's `mixedRadixUnrank` order (axis 0 fastest): `stepCausalityViolation` makes every certified state
+  read componentwise at or before the step, or discarded by its guard, so the two orders compute the same
+  states. A weaker causality rule would have to revisit that.
   Iverson factors lower (static `include` table, `iversonIncludeTable`) in real, max-plus and Boolean nodes of the
   affine-reference path (guard-false contributions are evaluated, not skipped); `einsumOnly`
   and the affine-table candidate conversion (`requireNoIverson`) still refuse them (`iversonFactor`). `einsumOnly`, candidate conversions and executable

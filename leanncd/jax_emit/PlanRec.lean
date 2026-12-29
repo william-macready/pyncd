@@ -75,7 +75,6 @@ structure ScanRec where
   /-- One marker per state; present exactly when some state's init is not zero. -/
   stateInit : Option (Array String)
   stepCount : Nat
-  stepOrder : Option (Array Nat)
   base : Block NodeRec
   baseCaptures : Array CaptureRec
   baseWrites : Array WriteRec
@@ -172,11 +171,8 @@ def ScanRec.encode (s : ScanRec) : PyLit :=
       | none => []
       | some ms => [("state_init", .list (ms.toList.map PyLit.str)),
           ("semantics", .str "ordered_scan_v1")])
-    ++ [("step_count", .int s.stepCount)]
-    ++ (match s.stepOrder with
-      | none => []
-      | some rows => [("step_order", .nats rows)])
-    ++ [("base", s.base.encode NodeRec.encode []),
+    ++ [("step_count", .int s.stepCount),
+      ("base", s.base.encode NodeRec.encode []),
       ("base_captures", .list (s.baseCaptures.toList.map CaptureRec.encode)),
       ("base_writes", .list (s.baseWrites.toList.map WriteRec.encode)),
       ("step", s.step.encode NodeRec.encode []),

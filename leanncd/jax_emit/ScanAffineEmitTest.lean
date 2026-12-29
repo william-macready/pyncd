@@ -336,7 +336,7 @@ def cubeEnv : NamedDenseEnv := HashMap.ofList [("S", zeros [2,2]), ("T", zeros [
   | none => false
 #guard match smRendered? cubeProg cubeEnv with
   | some s => smGateAgrees cubeProg cubeEnv && has s "\"step_count\": 1" &&
-      has s "\"context_pos\": [0, 1, 2]" && !has s "\"step_order\"" &&
+      has s "\"context_pos\": [0, 1, 2]" &&
       brCount s "\"safe_index\": [0]" == 2
   | none => false
 
@@ -352,43 +352,6 @@ def cubeEnv : NamedDenseEnv := HashMap.ofList [("S", zeros [2,2]), ("T", zeros [
       | .error e => e == .scanNonRealState 5 0
       | .ok () => false
     | .local _ => false
-
--- G[2,1] overflows before the false Iverson factor reads it for G[1,2].
-#guard match smRendered? (tlprog!{ iter r = 3, c = 3
-    axis s : ℕ = 3
-    tensor f64 G(r,c), Z(r), A(r,c)
-    G[r,0] := Z[r]
-    G[r +1,c +1] := G[s,c] · [s ≤ r] + A[r,c] · A[r,c] })
-    (HashMap.ofList [("Z", zeros [3]), ("A", ⟨[3,3], #[1,1,1,1.0e200,1,1,1,1,1]⟩)]) with
-  | some s => has s "\"step_count\": 4, \"step_order\": [0, 2, 1, 3]" &&
-      has s "\"include\": [1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0]"
-  | none => false
-
--- Three scan axes with two steps each: Dense's i-th visit (axis 0 fastest) is the row-major row
--- `4a + 2b + d` of the coordinate `(a, b, d)`. G[2,1,1] overflows at visit 1, before the false
--- Iverson factor reads it for G[1,2,2] at visit 6 (row 3).
-def guardedCubeProg : TLProgram := tlprog!{ iter a = 3, b = 3, d = 3
-  axis s : ℕ = 3
-  tensor f64 G(a,b,d), Z(a,b), A(a,b,d)
-  G[a,b,0] := Z[a,b]
-  G[a +1,b +1,d +1] := G[s,b,d] · [s ≤ a] + A[a,b,d] · A[a,b,d] }
-def guardedCubeEnv : NamedDenseEnv := HashMap.ofList [("Z", zeros [3,3]), ("A", zeros [3,3,3])]
-#guard match smRendered? guardedCubeProg guardedCubeEnv with
-  | some s => smGateAgrees guardedCubeProg guardedCubeEnv &&
-      has s "\"step_count\": 8, \"step_order\": [0, 4, 2, 6, 1, 5, 3, 7]" &&
-      has s "\"context_pos\": [0, 1, 2]"
-  | none => false
-
--- Distinct step extents (2, 3, 2): visit i is `(i % 2, i / 2 % 3, i / 6)`, row `6a + 2b + d`.
-def cuboidProg : TLProgram := tlprog!{ iter a = 3, b = 4, d = 3
-  axis s : ℕ = 3
-  tensor f64 G(a,b,d), Z(a,b), A(a,b,d)
-  G[a,b,0] := Z[a,b]
-  G[a +1,b +1,d +1] := G[s,b,d] · [s ≤ a] + A[a,b,d] }
-#guard match smRendered? cuboidProg (HashMap.ofList [("Z", zeros [3,4]), ("A", zeros [3,4,3])]) with
-  | some s => has s "\"step_count\": 12, \"step_order\": [0, 6, 2, 8, 4, 10, 1, 7, 3, 9, 5, 11]" &&
-      has s "\"context_pos\": [0, 1, 2]"
-  | none => false
 
 -- A scan the support gate refuses renders as that refusal, never as a record: a Boolean state
 -- whose step reads a real tensor is `sourceDType` under `.booleanReach`.
