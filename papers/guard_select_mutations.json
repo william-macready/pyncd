@@ -57,8 +57,8 @@
     "label": "S7 (reference skips factor evaluation under a false guard)",
     "task": "guard-select",
     "file": "LeanNCD/Eval/Gather.lean",
-    "old": "  -- `none` is a factor that annihilates the term: only a false `.iverson`.\n",
-    "new": "  if factors.any (fun f => match f with\n    | .iverson b => !evalBool coord b\n    | .read _ _ | .unaryFn _ _ _ => false) then return zero\n",
+    "old": "  let vals ← factors.mapM (gatherCast zero one castOf env coord)\n",
+    "new": "  if factors.any (fun f => match f with\n    | .iverson b => !evalBool coord b\n    | .read _ _ | .unaryFn _ _ _ => false) then return zero\n  let vals ← factors.mapM (gatherCast zero one castOf env coord)\n",
     "targets": ["Eval.Plan.BoolCastTest"],
     "expect": ["gs-f guard-false factor is still evaluated"]
   }

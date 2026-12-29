@@ -531,7 +531,7 @@ guarded overflow/finite pair `grid3_order` / `grid3_finite`, distinct step exten
 (`grid3_distinct`) and an empty middle axis (`grid3_b`). In the order fixtures (`grid_order`,
 `grid3_order`) the guard-false reads hold `inf`; they agree with Dense with or without `step_order`,
 so they do not discriminate it. `guard_select_pins` checks the same select on a non-scan assignment
-term (real, max-plus, min-plus; two guards), with a finite neighbour; its mutation record is
+term (real, max-plus, min-plus, Boolean; two guards), with a finite neighbour; its mutation record is
 `papers/guard_select_mutations_python.json`.
 
 Other fixtures (in `run-evalplan-nonlin.sh`'s differential): `transformer_scan` / `transformer_scan32`, a two-layer

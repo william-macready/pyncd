@@ -3247,7 +3247,7 @@ Guard-false contributions are EVALUATED, then replaced by the reduction identity
 Every input is finite except `dp_segment`'s `-inf` entries (an absorbing row, `-inf` in `W`).
 
 `kv_nat` and `kv_nat_win` (natural softmax KV cache with values, the latter windowed) put the value read
-`Yo[v] := Pa[s] . [s <= t] . Vh[v, s]` next to the masked key read. The `[s <= t]` factor is value-redundant
+`Yo[v] := Pa[s] . [s <= t] . Vh[v, s]` next to the masked key read. The `[s <= t]` factor changes no finite value
 (`Pa[s]` is already zero past `t`) and exists for the causality certificate: a masked softmax certifies only
 the key read it feeds, so without that factor the checker refuses `stateReadNotCausal` (pinned at the Lean
 level in `ScanIversonRefusalTest`). -/
@@ -3364,7 +3364,7 @@ def linHistProg32 : TLProgram := tlprog!{
   Y[v, t +1]  := Kh[k, s] · Qr[t, k] · [s ≤ t ∧ s > t - 3] · Vh[v, s]
 }
 /-- `kv_nat`: the natural softmax KV cache with values. The value read `Pa[s] · Vh[v, s]` carries no guard of
-its own: the `[s ≤ t]` factor the causality certificate needs there is value-redundant (`Pa` is 0 off the mask),
+its own: the `[s ≤ t]` factor the causality certificate needs there changes no finite value (`Pa` is 0 off the mask),
 so `propagateStepMasks` appends the producer's mask. `kv_nat_win` windows both the mask and the guard to 3 slots
 and keeps the guard WRITTEN (a user-written guard is left untouched; the same program without it is pinned in
 `ScanIversonRefusalTest`). -/

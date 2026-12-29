@@ -3896,7 +3896,7 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
     """`kv_nat` / `kv_nat_win` and their inlined-projection variants `kv_nat_inl`, `kv_nat_inl_win`, `kv_nat_qinl`, and `kv_nat_empty` (`kv_nat_inl` with the slot-0 base `∅`, no K0 / V0): the natural softmax
     KV cache WITH values (`*_inl` have the key / value projections inlined into the history recurrences, so no `Kn` / `Vn`
     export and no top-level projection nodes; `kv_nat_qinl` also inlines `Qr`, so the scan is the only top-level node). `Pa[s.] := softmax(where live)(Kh . Qr)` then
-    `Yo[v] := Pa[s] . [live] . Vh[v, s]`; the Iverson factor on the value read is value-redundant (Pa is 0 off the mask)
+    `Yo[v] := Pa[s] . [live] . Vh[v, s]`; the Iverson factor on the value read changes no finite value (Pa is 0 off the mask)
     and exists only for the guard certificate. Pins: the softmax mask table and the Iverson include table equal the
     definition (step-major), Lean/eager/jit values against `np_kv_nat`, non-vacuity against wrong guards and against each
     other, and gradients (finite, eager = jit = pure-JAX model, and NumPy central differences)."""
@@ -4921,18 +4921,21 @@ def cube_order_pins(by: dict, sfx: str) -> None:
 
 def guard_select_pins(by: dict, sfx: str) -> None:
     """A guard-false point of an assignment term is the reduction identity whatever its reads hold (a product
-    that overflows, or the infinity opposite to that identity), for either of two guards; finite reads give the
-    same output. The plan is `relu_nan`'s copy node, with the read repeated and two Iverson factors."""
+    that overflows, the infinity opposite to that identity, or a Boolean node's NaN), for either of two guards;
+    finite reads give the same output. The plan is `relu_nan`'s copy node, with the read repeated and two
+    Iverson factors."""
     huge = 1e200 if sfx == "" else 1e30
     for algebra, big, kept, identity in (("real", huge, (4, 9), 0), ("max_plus", np.inf, (4, 6), -np.inf),
-                                         ("min_plus", -np.inf, (4, 6), np.inf)):
+                                         ("min_plus", -np.inf, (4, 6), np.inf), ("boolean", np.nan, (1, 1), 0)):
         plan = copy.deepcopy(by["relu_nan" + sfx]["plan"])
         node = plan["nodes"][0]
         plan.update(nodes=[node], num_slots=2, materialized=[("R", node["dest"])])
         (read,) = node["terms"][0]["factors"]
         if algebra != "real":
             node.update(algebra=algebra, semantics=f"ordered_{algebra}_v1")
-            read.update(tag="read", bool_to_tropical=False, real_to_bool=False)
+            read.update(tag="read", real_to_bool=False)
+            if algebra != "boolean":
+                read.update(bool_to_tropical=False)
         node["terms"][0]["factors"] = [read, read, {"tag": "iverson", "include": [0, 1, 1, 1]},
                                        {"tag": "iverson", "include": [1, 1, 0, 1]}]
         want = np.array([identity, kept[0], identity, kept[1]], NDT)
@@ -4942,7 +4945,8 @@ def guard_select_pins(by: dict, sfx: str) -> None:
             for mode, outputs in (("eager", run(inputs)), ("jit", jax.jit(run)(inputs))):
                 got = np.asarray(outputs["R"])
                 assert np.array_equal(got, want), ("guard select", algebra, label, mode, got, want)
-    print(f"guard select{sfx}: guard-false overflow/infinity gives the reduction identity (real, max-plus, min-plus)")
+    print(f"guard select{sfx}: guard-false overflow/infinity/NaN gives the reduction identity "
+          "(real, max-plus, min-plus, Boolean)")
 
 
 def _zero_scan_checks(by, sfx, cases, accepts):

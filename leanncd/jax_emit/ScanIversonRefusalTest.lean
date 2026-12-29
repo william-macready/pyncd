@@ -246,7 +246,7 @@ def minOverMax : TLProgram := tlprog!{ iter t = 3
 
 A masked softmax (`softmax(where s ≤ t)`) certifies only the KEY read `Kh[k, s]` it feeds. The value read
 `Vh[v, s]` of the same history axis is a separate bare state read, so it needs its own `[s ≤ t]` factor for
-the checker. That factor is value-redundant (`Pa[s]` is already zero past `t`), so `propagateStepMasks`
+the checker. That factor changes no finite value (`Pa[s]` is already zero past `t`), so `propagateStepMasks`
 appends the producer's mask to such a consumer term: the user may write it (`kvNatGuarded`) or omit it
 (`kvNatUnguarded`), and both are accepted with bit-identical values. The pass only supplies the factor the
 user would have written: where the mask does not certify (no `where`, `where s ≤ t + 1`) the refusal is the

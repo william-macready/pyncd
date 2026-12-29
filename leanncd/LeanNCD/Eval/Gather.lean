@@ -115,12 +115,10 @@ def gather (zero one : Float) (env : HashMap String DenseTensor) (coord : HashMa
 def gatherProduct (mul : Float → Float → Float) (zero one : Float)
     (castOf : String → Float → Float) (env : HashMap String DenseTensor) (coord : HashMap UID Int)
     (factors : List Factor) : Except EvalError Float := do
-  -- `none` is a factor that annihilates the term: only a false `.iverson`.
-  let vals ← factors.mapM (fun f => match f with
-    | .iverson b => .ok (if evalBool coord b then some one else none)
-    | .read _ _ | .unaryFn _ _ _ => (gatherCast zero one castOf env coord f).map some)
-  match vals.mapM id with
-  | some vs => pure (vs.foldl mul one)
-  | none => pure zero
+  let vals ← factors.mapM (gatherCast zero one castOf env coord)
+  if factors.any (fun f => match f with
+    | .iverson b => !evalBool coord b
+    | .read _ _ | .unaryFn _ _ _ => false) then pure zero
+  else pure (vals.foldl mul one)
 
 end LeanNCD.Eval
