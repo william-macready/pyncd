@@ -1,0 +1,12 @@
+[
+ {
+  "label": "S1 the runtime multiplies the Iverson factors and selects nothing",
+  "task": "guard-select",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if guard is not None:\n        product = jnp.where(jnp.reshape(guard, iter_shape), product, reduce_id)\n",
+  "new": "",
+  "runs": ["float64", "float32"],
+  "expect": ["AssertionError: ('guard select', 'real', 'guarded', 'eager', array([nan"]
+ }
+]

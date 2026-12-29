@@ -570,8 +570,8 @@ private def lowerAffineFactor (iterationShape : Array Nat) (f : ReadPlan) (semir
     | .boolean => some .boolean)
 
 /-- PRIVATE (Task 4.5): lowers one term's semantics; same gate. An Iverson factor lowers to its static
-    include table in every admitted algebra (real sum-product, tropical, Boolean): the runtime folds
-    `where(include, factor, reduce_id)`, i.e. guard-false contributions are evaluated and annihilated.
+    include table in every admitted algebra (real sum-product, tropical, Boolean): the runtime evaluates
+    every factor, and where any include is false the term's factor product is `reduce_id`.
     (`einsumOnly` and the affine-table candidate conversion still refuse Iverson.) -/
 private def lowerAffineTerm (nodeIndex termIndex : Nat) (t : TermPlan) (semiring : Semiring) :
     Except JaxCodegenError TermRec := do

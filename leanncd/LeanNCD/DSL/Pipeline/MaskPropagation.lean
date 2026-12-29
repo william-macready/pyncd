@@ -12,8 +12,9 @@ the short spelling exactly as if the user had written the guard.
 **Value neutrality.** The masked entries of an axiswise nonlinearity are EXACTLY zero (`softmaxRowWith`,
 `normalizeRowWith`, `l2normalizeRowWith` write `0` at every excluded coordinate). Multiplying a term that reads
 the masked tensor `P` at the SAME index tuple by `[M]` (the same predicate, over the same coordinates) therefore
-multiplies a zero by `0` where `[M]` is false and a value by `1` where it is true: the reference semantics of
-the statement is unchanged. The rewrite is deliberately narrow so that argument stays local: one producer with
+keeps the term where `[M]` is true and selects the reduction identity where it is false: the term's value is
+unchanged while its other factors are finite. Where one is `inf` or NaN at a masked point, the rewritten term
+is `0` and the unrewritten one would be NaN. The rewrite is deliberately narrow so the argument stays local: one producer with
 exactly one writer in the whole program, every producer slot a plain free axis, a consumer term whose read of
 the producer uses the identical index tuple (no substitution is performed), a consumer that is an
 identity-nonlinearity sum, a term that reads a scan state and carries no Iverson factor yet, and no unary

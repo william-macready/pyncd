@@ -32,8 +32,9 @@ Load-bearing properties (whole-branch review gate):
   `bool_to_tropical` key, or `tag: "iverson"` records whose `include` table (0/1 per coordinate of the
   term's full iteration shape, decided in Lean) becomes `where(include, 1, 0)`; the runtime evaluates
   no predicate. An Iverson factor is admitted in every algebra: the same `include` table becomes
-  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; min-plus: `0` / `+inf`; Boolean: `1` / `0`), so a
-  guard-false contribution is EVALUATED and annihilated, not skipped.
+  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; min-plus: `0` / `+inf`; Boolean: `1` / `0`).
+  A guard-false contribution is EVALUATED, not skipped, and then the term's factor product is replaced
+  by `reduce_id` (`_run_term`), so an `inf` or NaN held by another factor does not reach the reduction.
   Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
   and Boolean algebras, `-inf` for max-plus, `+inf` for min-plus (the factor-product seed stays `0` there).
 * **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
@@ -296,7 +297,11 @@ def _run_term(
     """One term over its iteration box. `slicer`/`shift` serve a scan step block only: `shift = n` drops
     the leading step axes (never output or reduction axes) from the shape and the position lists, and
     `slicer(factor)` returns that factor's `(safe_index, mask)` for the current step, already sliced to
-    the local box. Without them (`slicer is None`, `shift = 0`) the tables are the record's own lists."""
+    the local box. Without them (`slicer is None`, `shift = 0`) the tables are the record's own lists.
+
+    At an iteration point where any Iverson factor is false, the factor product is `reduce_id` whatever
+    the other factors hold (inf, NaN); every factor is still evaluated. This is the rule of Dense's
+    `termProduct`, held by the real-JAX differential."""
     iter_shape = tuple(term["iteration_shape"][shift:])
     output_pos = [p - shift for p in term["output_pos"]]
     reduction_pos = [p - shift for p in term["reduction_pos"]]
@@ -318,10 +323,12 @@ def _run_term(
 
     # --- gather one full iteration-space tensor per factor -------------------------------------
     factor_tensors: list[jax.Array] = []
+    guard = None  # conjunction of the Iverson includes; None for a term without one
     for f in factors:
         if f.get("tag") == "iverson":
             # Boolean Iverson factor: a static 0/1 include table decided in Lean (no predicate here).
             include = jnp.asarray(f["include"], dtype=bool) if slicer is None else slicer(f)[1]
+            guard = include if guard is None else guard & include
             factor_tensors.append(jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape))
             continue
         source = store[f["source_slot"]]
@@ -363,6 +370,8 @@ def _run_term(
             return factor_op(acc, stacked[k])
 
         product = jax.lax.fori_loop(0, len(factor_tensors), factor_body, ones)
+    if guard is not None:
+        product = jnp.where(jnp.reshape(guard, iter_shape), product, reduce_id)
 
     # --- transpose into outputPos ++ reductionPos, reshape to (outputSize, reductionSize) -------
     perm = output_pos + reduction_pos
