@@ -4837,7 +4837,7 @@ def ctc_pins(by: dict, sfx: str) -> None:
 
 def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     """A MALFORMED scratch-scatter node in a scan step block is rejected by the Python runtime (eager and jit) with its own message: an
-    bad destination index, short placement table, malformed context positions or misplaced visit order."""
+    bad destination index, short placement table or malformed context positions."""
     fx = by["scan_scratch_collide" + sfx]
     inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
 
@@ -4849,7 +4849,6 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
          "scan step scatter: index outside"),
         ("negative destination index", lambda s: scat(s)["dest_flat_index"].__setitem__(0, -1), "scan step scatter: index outside [0, 30)"),
         ("table length != source cells", lambda s: scat(s)["dest_flat_index"].pop(), "scan step scatter table is not one entry per source coordinate"),
-        ("single-axis order", lambda s: s.update(step_order=list(range(s["step_count"]))), "step_order needs a multi-axis"),
         ("missing marker", lambda s: scat(s).pop("context_pos"), "step assignment needs a step slicer and context_pos"),
     ]
     for pos in ([1], [0, 2], [1, 0], []):
@@ -4883,40 +4882,15 @@ def grid_values(f: dict) -> None:
     print(f"{f['name']}: exact Dense eager + jit")
 
 
-def unordered_grid_values(by: dict, sfx: str, grid: str, cell: tuple) -> None:
-    """Dense's `cell` is finite although a guard-false read of it holds an overflow: the false guard selects the
-    reduction identity, so the plan equals Dense bit for bit without `step_order` too (`grid_values` on the
-    fixtures themselves covers it with). The all-ones neighbour does the same."""
-    want = lean_array(by[f"{grid}_order{sfx}"]["expected"]["G"])
-    assert np.isinf(want).any() and np.isfinite(want[cell]), (grid, want)
-    assert np.isfinite(lean_array(by[f"{grid}_finite{sfx}"]["expected"]["G"])).all()
-    for tag in ("order", "finite"):
-        f = copy.deepcopy(by[f"{grid}_{tag}{sfx}"])
-        f["plan"]["nodes"][0].pop("step_order")
-        f["name"] += " without step_order"
-        grid_values(f)
-
-
-def scan_order_pins(by: dict, sfx: str) -> None:
-    unordered_grid_values(by, sfx, "grid", (1, 2))
-    fx = by["grid_order" + sfx]
-    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
-    for order in ([0, 1, 2], [0, 1, 1, 3], [0, 1, 2, 4], [0, 1, 2, 3.0], [False, 1, 2, 3]):
-        plan = copy.deepcopy(fx["plan"])
-        plan["nodes"][0]["step_order"] = order
-        run = lambda xs: rt.run_named(plan, xs, JDT)
-        for jit in (False, True):
-            try:
-                (jax.jit(run) if jit else run)(inputs)
-            except ValueError as err:
-                assert "step_order must be a permutation" in str(err), (order, jit, str(err))
-                continue
-            raise AssertionError(f"accepted malformed step_order {order}, jit={jit}")
-
-
-def cube_order_pins(by: dict, sfx: str) -> None:
-    """`unordered_grid_values` over three scan axes."""
-    unordered_grid_values(by, sfx, "grid3", (1, 2, 2))
+def grid_overflow_pins(by: dict, sfx: str) -> None:
+    """In the order fixtures (two and three scan axes) the pinned cell is finite although a guard-false read of it
+    holds an overflow already computed under the runtime's row order: the false guard selects the reduction
+    identity. `grid_values` compares those fixtures bit for bit; here the premise that they overflow is checked.
+    The all-ones neighbours stay finite."""
+    for grid, cell in (("grid", (2, 2)), ("grid3", (2, 2, 2))):
+        want = lean_array(by[f"{grid}_order{sfx}"]["expected"]["G"])
+        assert np.isinf(want).any() and np.isfinite(want[cell]), (grid, want)
+        assert np.isfinite(lean_array(by[f"{grid}_finite{sfx}"]["expected"]["G"])).all()
 
 
 def guard_select_pins(by: dict, sfx: str) -> None:
@@ -6650,8 +6624,7 @@ def main() -> None:
         run_fixture(f)
     for name in grid_names:
         grid_values(by[name])
-    scan_order_pins(by, sfx)
-    cube_order_pins(by, sfx)
+    grid_overflow_pins(by, sfx)
     print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
           f"of Lean (eager + jit)")
     covered = set(STATS)

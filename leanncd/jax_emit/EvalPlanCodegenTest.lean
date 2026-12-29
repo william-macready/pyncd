@@ -1860,7 +1860,7 @@ private def recAssign (semiring : Option (String × String)) : AssignRec :=
   "{\"output_slot\": 1, \"state\": 0, \"index\": [4, 5]}"
 
 private def recScan (stateInit : Option (Array String)) : ScanRec :=
-  { dests := #[1], stateShapes := #[#[2]], stateInit, stepCount := 3, stepOrder := none,
+  { dests := #[1], stateShapes := #[#[2]], stateInit, stepCount := 3,
     base := { numSlots := 2, inputSlots := #[0], nodes := #[] }
     baseCaptures := #[{ inputSlot := 0, source := .external 0 }], baseWrites := #[]
     step := { numSlots := 2, inputSlots := #[0], nodes := #[] }

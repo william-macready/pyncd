@@ -20,7 +20,7 @@
     "J1 (einsumStorageAdmitted admits float32) @ EvalPlanCodegenTest.lean:994:0": "#guard (match f32NonemptyPrepared? with",
     "J11 (affineReference refuses float32) @ EvalPlanCodegenTest.lean:1019:0": "#guard (match f32NonemptyPrepared? with",
     "J11 (affineReference refuses float32) @ EvalPlanCodegenTest.lean:1039:0": "#guard (match f32NonemptyPrepared?,",
-    "J12 (lowerCheckPlanToCandidate aggregates under binary64) @ EvalPlanCodegen.lean:1090:25": "         , aggregated := rfl }",
+    "J12 (lowerCheckPlanToCandidate aggregates under binary64) @ EvalPlanCodegen.lean:1086:25": "         , aggregated := rfl }",
     "J13 (bool source admitted under float32 evidence) @ EvalPlanCodegenTest.lean:1132:0": "#guard (match f32BoolSourcePrepared? with",
     "J14 (context check skipped for float32 evidence) @ EvalPlanCodegenTest.lean:1159:0": "#guard (match checkAssignF32 f32CtxSigs f32CtxAssign with",
     "J15 (requireNoIverson: the einsum-candidate Iverson rejection dropped) @ EvalPlanCodegenTest.lean:1146:0": "#guard (match f32IversonPrepared? with",
@@ -98,7 +98,8 @@
   },
   "papers/guarded_causality_mutations_post.json": {
     "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3282:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==",
-    "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3285:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) =="
+    "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3285:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) ==",
+    "GC15 (a step write may copy a captured state) @ test/Eval/Plan/ScanTest.lean:3397:0": "#guard gcCheck passSigs (passScan (.state 0)) =="
   },
   "papers/jax_iverson_lift_mutations_post.json": {},
   "papers/jax_step_mask_mutations_post.json": {},
@@ -343,7 +344,7 @@
     "JS-L-e2 (buildScanWriteIndex returns the table step-minor instead of step-major) @ jax_emit/ScanAffineEmitTest.lean:114:0": "#guard withScan fun i c =>",
     "JS-L-e3 (step-block context_pos check against #[1]) @ jax_emit/ScanAffineEmitTest.lean:92:0": "#guard withScan fun i c => (renderScanNode i c).toOption.isSome",
     "JS-L-e4 (renderScanNode: scan gate uses realOnly) @ jax_emit/ScanAffineEmitTest.lean:344:0": "#guard match brPrepared? (tlprog!{ iter r = 2, c = 2",
-    "JS-L-e4b (renderScanNode: scan gate call dropped) @ jax_emit/ScanAffineEmitTest.lean:402:0": "#guard match brPrepared? brRealSource (HashMap.ofList [(\"W\", zeros [3,3])]) false with",
+    "JS-L-e4b (renderScanNode: scan gate call dropped) @ jax_emit/ScanAffineEmitTest.lean:375:0": "#guard match brPrepared? brRealSource (HashMap.ofList [(\"W\", zeros [3,3])]) false with",
     "JS-L-e5 (buildScanWriteIndex: the out-of-range backstop dropped) @ jax_emit/EvalPlanCodegenTest.lean:1605:0": "#guard (match buildScanWriteIndex 4 0 [3] [] { scanStepWrite with map := { coeffs := #[#[]], bias := #[3] } } [[]] with",
     "JS-L-g1 (scan gate: the initValue check replaced by true) @ test/Eval/Plan/ExecutableTest.lean:1897:0": "#guard scanVerdict outerSigs tropicalScan == some (.scanNonRealState 5 0)",
     "JS-L-g3 (scan gate: the assign arm replaced by pure ()) @ test/Eval/Plan/ExecutableTest.lean:1911:0": "#guard scanVerdict outerSigsBool linearScanBool == some (.destinationDType (some 5) 1 .bool)",
@@ -352,12 +353,7 @@
     "JS-L-g5 (scan gate: allowContext true -> false) @ test/Eval/Plan/ExecutableTest.lean:1886:0": "#guard scanVerdict outerSigs linearScanUnary == none",
     "JS-MA-M1 (scan gate: refuse multiple history axes) @ test/Eval/Plan/ScanJaxGateTest.lean:28:0": "#guard (match coupledChecked? with",
     "JS-MA-M2 (print one context position for every scan) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
-    "JS-MA-M4 (omit Dense visit order) @ jax_emit/ScanAffineEmitTest.lean:357:0": "#guard match smRendered? (tlprog!{ iter r = 3, c = 3",
-    "JS-MA-M4 (omit Dense visit order) @ jax_emit/ScanAffineEmitTest.lean:376:0": "#guard match smRendered? guardedCubeProg guardedCubeEnv with",
     "JS-MA-M4b (stack writes and masks axis zero fastest) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
-    "JS-MA-M4c (derive visits from table order) @ jax_emit/ScanAffineEmitTest.lean:357:0": "#guard match smRendered? (tlprog!{ iter r = 3, c = 3",
-    "JS-MA-M4d (visit the last scan axis fastest) @ jax_emit/ScanAffineEmitTest.lean:376:0": "#guard match smRendered? guardedCubeProg guardedCubeEnv with",
-    "JS-MA-M4d (visit the last scan axis fastest) @ jax_emit/ScanAffineEmitTest.lean:388:0": "#guard match smRendered? cuboidProg (HashMap.ofList [(\"Z\", zeros [3,4]), (\"A\", zeros [3,4,3])]) with",
     "JS-MA-M5 (count only first step extent) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with"
   },
   "papers/semantics/jax_scatter_mutations_post.json": {

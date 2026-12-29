@@ -784,7 +784,6 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
      "dests": [outer destination slot of each state, in states order],
      "state_shapes": [[extent, ...] of each state, from the outer signature table],
      "step_count": T,                       -- product of `stepExtents`
-     "step_order": [row, ...],              -- omitted exactly for identity visits
      "base": BLOCK, "base_captures": [CAPTURE, ...], "base_writes": [WRITE, ...],
      "step": BLOCK, "step_captures": [CAPTURE, ...], "step_writes": [WRITE, ...]}
     BLOCK   = {"num_slots": block-local slot count, "input_slots": [block input slots, sorted],
@@ -845,10 +844,11 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     the runtime validates their `context_pos`. All factor, write and mask tables stack step rows
     in `allCoords` order (last axis fastest): factor entry `r * local + j` uses row r and local
     coordinate j, `local = prod(iteration_shape[n:])`. Each visit reads the PRE-step snapshot and
-    writes the NEXT states at `index[r * outSize + j]`. `step_order` visits these rows in Dense's
-    axis-0-fastest order (`flatIndex` of each `mixedRadixUnrank`), implicitly sequential if absent.
-    The real-JAX differential against Dense pins this order with an overflowing guarded read. Dtype is not
-    emitted (the caller supplies it, as for every other node). -/
+    writes the NEXT states at `index[r * outSize + j]`. Rows are visited r = 0 .. T-1. Dense visits
+    axis 0 fastest instead; the forward values agree because a checked step observes only slots
+    componentwise at or before it, or discarded by a guard or mask (`checkScanCore`), so any order that
+    runs componentwise-earlier steps first computes the same states. Dtype is not emitted (the caller
+    supplies it, as for every other node). -/
 def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCodegenError ScanRec := do
   match checkJaxScanSupport nodeIndex checked (profile := .booleanReach) with
   | .ok _ => pure ()
@@ -864,9 +864,6 @@ def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCode
   -- axiswise step mask follow the same list, so one step index addresses the same coordinate in all.
   let stepCtxs := allCoords checked.stepExtents.toList
   let stepCount := mixedRadixDomainSize checked.stepExtents
-  let rows := Array.range stepCount
-  let visits := rows.map fun i =>
-    flatIndex checked.stepExtents.toList (mixedRadixUnrank checked.stepExtents i).toList
   let stepAxes := checked.stepExtents.size
   let base ← lowerScanBlock nodeIndex stepAxes none raw.baseBlock checked.checkedBase
   let step ← lowerScanBlock nodeIndex stepAxes (some stepCtxs) raw.stepBlock checked.checkedStep
@@ -877,7 +874,6 @@ def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCode
            stateInit := if nonZeroInit then some (raw.states.map fun st => stateInitMarker st.initValue)
              else none
            stepCount := stepCount
-           stepOrder := if visits == rows then none else some visits
            base, baseCaptures := raw.baseCaptures.map lowerScanCapture, baseWrites
            step, stepCaptures := raw.stepCaptures.map lowerScanCapture, stepWrites }
 

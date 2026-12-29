@@ -3374,4 +3374,28 @@ run_cmd do
   | .error e => throwError s!"the all-causal two-term neighbour was rejected: {repr e}"
   | .ok _ => pure ()
 
+-- A step write sourced from a state capture: `H[l+1, :] := S` copies every slot of `S`, the unwritten
+-- ones included, and has no read for the causality walk to certify. The neighbour copies the external
+-- input `X` the same way and is accepted.
+def passSigs : Array TensorSignature := outerSigs.push { shape := #[3, 3], dtype := .f64 }
+def passScan (copied : CaptureSource) : RawScanPlan :=
+  { linearScan with
+    states := #[stateS, { stateS with destSlot := 3 }]
+    baseBlock := { baseBlock with
+      tensorSigs := #[{ shape := #[], dtype := .f64 }, { shape := #[3], dtype := .f64 }]
+      inputs := #[0, 1], outputs := #[0, 1] }
+    baseCaptures := #[baseCaptureS0, { inputSlot := 1, source := .external 1 }]
+    baseWrites := #[baseWriteS,
+      { outputSlot := 1, stateIndex := 1, map := { coeffs := #[#[0], #[1]], bias := #[0, 0] } }]
+    stepBlock := { stepBlock with
+      tensorSigs := stepBlock.tensorSigs.push { shape := #[3], dtype := .f64 }
+      inputs := #[0, 1, 3], outputs := #[2, 3] }
+    stepCaptures := #[stepCaptureX, stepCaptureS, { inputSlot := 3, source := copied }]
+    stepWrites := #[stepWriteS,
+      { outputSlot := 3, stateIndex := 1, map := { coeffs := #[#[1, 0], #[0, 1]], bias := #[1, 0] } }] }
+
+#guard gcCheck passSigs (passScan (.state 0)) ==
+  some (Located.mk [Loc.block false] (.stepWriteCopiesState 1 0))
+#guard gcCheck passSigs (passScan (.external 1)) == none
+
 end LeanNCD.Eval.Plan.ScanTest

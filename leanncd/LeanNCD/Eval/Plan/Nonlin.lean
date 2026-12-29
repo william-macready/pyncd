@@ -211,8 +211,7 @@ inductive AxiswiseIncludeError
 
     A step with a nonzero `maskContextRank` (a step-aware mask, which reads the live scan step) needs
     the step contexts `stepCtxs` of its scan's step block (`some`, one context per step, in
-    row-major `allCoords stepExtents` order, the order of the stacked term tables; the visiting order
-    of `runDenseScanOf` is a separate record key, `step_order`);
+    row-major `allCoords stepExtents` order, the order of the stacked term tables);
     without them (`none`: top level or a base block) it is refused FIRST, as `contextMask`. With them
     the table is STACKED step-major, `steps × prod(shape)` entries: entry `r * prod(shape) + j` is
     `axiswiseIncluded` under context `stepCtxs[r]` at coordinate `j` (its context-length check fails

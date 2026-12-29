@@ -71,6 +71,23 @@
   ]
  },
  {
+  "label": "JS-P-11 (step rows run last first: not a componentwise-earlier-first order)",
+  "task": "scan",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    xs = jnp.arange(steps)\n",
+  "new": "    xs = jnp.arange(steps)[::-1]\n",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
+   "AssertionError: scan_scratch_unary eager Z",
+   "AssertionError: scan_scratch_unary32 eager Z"
+  ]
+ },
+ {
   "label": "JS-P-04 (base writes placed AFTER the scan, onto the final states)",
   "task": "scan",
   "verifier": "evalplan_nonlin_smoke",
