@@ -93,6 +93,9 @@
     "Q9 (f32 local assignment checked as binary64: shared localNode, block and outer graph) @ GraphCheckTest.lean:279:0": "#guard isOk (checkPlan f32OneNodePlan)",
     "Q9 (f32 local assignment checked as binary64: shared localNode, block and outer graph) @ ScanDense32Test.lean:54:0": "#guard c32.map (·.storageKind) == some LeanNCD.StorageKind.float32"
   },
+  "papers/guard_select_mutations.json": {
+    "S6a (reference assignment loop reverts to the plain factor fold) @ test/Eval/Plan/NonlinCompileTest.lean:865:0": "#guard (sourceEvalOf gcLinHist gcLinInfIn \"Y\").map (·.data) =="
+  },
   "papers/guarded_causality_mutations_post.json": {
     "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3282:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==",
     "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3285:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) =="
@@ -340,6 +343,7 @@
     "JS-L-e2 (buildScanWriteIndex returns the table step-minor instead of step-major) @ jax_emit/ScanAffineEmitTest.lean:114:0": "#guard withScan fun i c =>",
     "JS-L-e3 (step-block context_pos check against #[1]) @ jax_emit/ScanAffineEmitTest.lean:92:0": "#guard withScan fun i c => (renderScanNode i c).toOption.isSome",
     "JS-L-e4 (renderScanNode: scan gate uses realOnly) @ jax_emit/ScanAffineEmitTest.lean:344:0": "#guard match brPrepared? (tlprog!{ iter r = 2, c = 2",
+    "JS-L-e4b (renderScanNode: scan gate call dropped) @ jax_emit/ScanAffineEmitTest.lean:402:0": "#guard match brPrepared? brRealSource (HashMap.ofList [(\"W\", zeros [3,3])]) false with",
     "JS-L-e5 (buildScanWriteIndex: the out-of-range backstop dropped) @ jax_emit/EvalPlanCodegenTest.lean:1605:0": "#guard (match buildScanWriteIndex 4 0 [3] [] { scanStepWrite with map := { coeffs := #[#[]], bias := #[3] } } [[]] with",
     "JS-L-g1 (scan gate: the initValue check replaced by true) @ test/Eval/Plan/ExecutableTest.lean:1897:0": "#guard scanVerdict outerSigs tropicalScan == some (.scanNonRealState 5 0)",
     "JS-L-g3 (scan gate: the assign arm replaced by pure ()) @ test/Eval/Plan/ExecutableTest.lean:1911:0": "#guard scanVerdict outerSigsBool linearScanBool == some (.destinationDType (some 5) 1 .bool)",
@@ -350,11 +354,10 @@
     "JS-MA-M2 (print one context position for every scan) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
     "JS-MA-M4 (omit Dense visit order) @ jax_emit/ScanAffineEmitTest.lean:357:0": "#guard match smRendered? (tlprog!{ iter r = 3, c = 3",
     "JS-MA-M4 (omit Dense visit order) @ jax_emit/ScanAffineEmitTest.lean:376:0": "#guard match smRendered? guardedCubeProg guardedCubeEnv with",
-    "JS-MA-M4d (visit the last scan axis fastest) @ jax_emit/ScanAffineEmitTest.lean:376:0": "#guard match smRendered? guardedCubeProg guardedCubeEnv with",
-    "JS-MA-M4d (visit the last scan axis fastest) @ jax_emit/ScanAffineEmitTest.lean:388:0": "#guard match smRendered? cuboidProg (HashMap.ofList [(\"Z\", zeros [3,4]), (\"A\", zeros [3,4,3])]) with",
-    "JS-L-e4b (renderScanNode: scan gate call dropped) @ jax_emit/ScanAffineEmitTest.lean:402:0": "#guard match brPrepared? brRealSource (HashMap.ofList [(\"W\", zeros [3,3])]) false with",
     "JS-MA-M4b (stack writes and masks axis zero fastest) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
     "JS-MA-M4c (derive visits from table order) @ jax_emit/ScanAffineEmitTest.lean:357:0": "#guard match smRendered? (tlprog!{ iter r = 3, c = 3",
+    "JS-MA-M4d (visit the last scan axis fastest) @ jax_emit/ScanAffineEmitTest.lean:376:0": "#guard match smRendered? guardedCubeProg guardedCubeEnv with",
+    "JS-MA-M4d (visit the last scan axis fastest) @ jax_emit/ScanAffineEmitTest.lean:388:0": "#guard match smRendered? cuboidProg (HashMap.ofList [(\"Z\", zeros [3,4]), (\"A\", zeros [3,4,3])]) with",
     "JS-MA-M5 (count only first step extent) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with"
   },
   "papers/semantics/jax_scatter_mutations_post.json": {

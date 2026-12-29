@@ -1,0 +1,65 @@
+[
+  {
+    "label": "S2 (Dense termProduct folds a false guard in as reduceId instead of selecting)",
+    "task": "guard-select",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  match factors.mapM id with\n  | some vals => foldScalars factorOp factorId vals\n  | none => reduceId",
+    "new": "  foldScalars factorOp factorId (factors.map (·.getD reduceId))",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["gs-a scan-free guard over inf"]
+  },
+  {
+    "label": "S3 (Dense selects only on the term's FIRST guard)",
+    "task": "guard-select",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "      return termProduct factorOp factorId reduceId factorVals)",
+    "new": "      let firstGuard := t.factors.toList.findIdx? (fun f => match f with | .iverson _ => true | .read _ => false)\n      return termProduct factorOp factorId reduceId\n        (factorVals.zipIdx.map (fun (v, i) => if some i == firstGuard then v else some (v.getD reduceId))))",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["gs-c second guard alone is false"]
+  },
+  {
+    "label": "S4 (Dense selects factorId instead of reduceId)",
+    "task": "guard-select",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  | none => reduceId",
+    "new": "  | none => factorId",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["gs-b max-plus guard over +inf", "gs-b min-plus guard over -inf"]
+  },
+  {
+    "label": "S5 (Dense selects after the reduction, for the whole term)",
+    "task": "guard-select",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "      return termProduct factorOp factorId reduceId factorVals)\n    -- §2.2 fold 2: this term's REDUCTION coordinates, left to right in row-major order, seeded with\n    -- `reduceId`. Each value is that coordinate's factor product, not a raw factor value.\n    return foldScalars reduceOp reduceId prods)",
+    "new": "      return factorVals)\n    if prods.any (fun fs => fs.any Option.isNone) then return reduceId\n    return foldScalars reduceOp reduceId (prods.map (fun fs => foldScalars factorOp factorId (fs.map (·.getD reduceId)))))",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["gs-d guard inside a reduction"]
+  },
+  {
+    "label": "S6a (reference assignment loop reverts to the plain factor fold)",
+    "task": "guard-select",
+    "file": "LeanNCD/Eval/Contract.lean",
+    "old": "          let prod ← gatherProduct mul unit0 unit1 castOf env coord t.factors",
+    "new": "          let prod ← t.factors.foldlM (fun p f => (gatherCast unit0 unit1 castOf env coord f).map (mul p)) unit1",
+    "targets": ["Eval.Plan.BoolCastTest", "Eval.Plan.NonlinCompileTest"],
+    "expect": ["gs-a scan-free guard over inf", "test/Eval/Plan/NonlinCompileTest.lean:865:0"]
+  },
+  {
+    "label": "S6b (reference scatter loop reverts to the plain factor fold)",
+    "task": "guard-select",
+    "file": "LeanNCD/Eval/Scatter.lean",
+    "old": "      let prod ← gatherProduct c.mul c.unit0 c.unit1 (boolReadCast decls nm c rhs.agg) env coord t.factors",
+    "new": "      let prod ← t.factors.foldlM (fun p f =>\n        (gatherCast c.unit0 c.unit1 (boolReadCast decls nm c rhs.agg) env coord f).map (c.mul p)) c.unit1",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["gs-e scatter guard over inf"]
+  },
+  {
+    "label": "S7 (reference skips factor evaluation under a false guard)",
+    "task": "guard-select",
+    "file": "LeanNCD/Eval/Gather.lean",
+    "old": "  -- `none` is a factor that annihilates the term: only a false `.iverson`.\n",
+    "new": "  if factors.any (fun f => match f with\n    | .iverson b => !evalBool coord b\n    | .read _ _ | .unaryFn _ _ _ => false) then return zero\n",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["gs-f guard-false factor is still evaluated"]
+  }
+]

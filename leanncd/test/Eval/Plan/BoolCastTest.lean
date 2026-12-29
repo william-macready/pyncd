@@ -755,3 +755,98 @@ def rejectedCastAt (sigs : Array TensorSignature) (a : AssignPlan) : Bool :=
 #guard accepted rtbRealSigs (castPlan2 admittedAlgebraBool (rtbRead false) (rtbRead false) (rtbRead true))
 
 end CastNotAdmittedLocationPin
+
+/-! ## A false Iverson factor selects `reduceId` for the whole term
+
+At one iteration point, a term with a false `.iverson` factor has the product `reduceId`, whatever its
+other factors hold (`inf`, NaN). Every factor is still evaluated, so a factor's own domain error still
+fails. Each pin states absolute values on the reference, the binary64 plan and (where the table admits
+binary32) the binary32 plan, beside a finite neighbour. All failing backends are reported together. -/
+section GuardSelectPins
+open LeanNCD LeanNCD.Eval LeanNCD.Eval.Plan LeanNCD.Eval.Plan.BoolCastTest
+open TestCommon (negInf)
+
+def gsAssert (label : String) (p : TLProgram) (xs : Ins) (nm : String) (expected : List Float)
+    (f32 : Bool := true) : Lean.Elab.Command.CommandElabM Unit := do
+  let backends := [("reference", refOut p xs nm), ("plan f64", planOut64 p xs nm)] ++
+    (if f32 then [("plan f32", planOut32 p xs nm)] else [])
+  let bad := backends.filterMap (fun (backend, r) => match r with
+    | .ok v => if v.length == expected.length && (v.zip expected).all (fun (a, b) => a == b)
+               then none else some s!"{label}: {backend} {v} ≠ {expected}"
+    | .error e => some s!"{label}: {backend} failed: {e}")
+  unless bad.isEmpty do throwError ("\n".intercalate bad)
+
+def gsScanFree : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := A[i] · [i < 1] }
+
+run_cmd do
+  gsAssert "gs-a scan-free guard over inf" gsScanFree [("A", [2], [1, posInf])] "Y" [1, 0]
+run_cmd do
+  gsAssert "gs-a finite neighbour" gsScanFree [("A", [2], [1, 2])] "Y" [1, 0]
+
+def gsMax : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := maxreduce(A[i] · [i < 1]) }
+def gsMin : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := minreduce(A[i] · [i < 1]) }
+def gsBool : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  predicate edge(i)
+  predicate M(i)
+  M[i] := edge[i] · [i < 1] }
+
+run_cmd do
+  gsAssert "gs-b max-plus guard over +inf" gsMax [("A", [2], [1, posInf])] "Y" [1, negInf]
+run_cmd do
+  gsAssert "gs-b max-plus finite neighbour" gsMax [("A", [2], [1, 2])] "Y" [1, negInf]
+run_cmd do
+  gsAssert "gs-b min-plus guard over -inf" gsMin [("A", [2], [1, negInf])] "Y" [1, posInf]
+run_cmd do
+  gsAssert "gs-b min-plus finite neighbour" gsMin [("A", [2], [1, 2])] "Y" [1, posInf]
+run_cmd do
+  gsAssert "gs-b Boolean guard over NaN" gsBool [("edge", [2], [1, nan])] "M" [1, 0] (f32 := false)
+run_cmd do
+  gsAssert "gs-b Boolean finite neighbour" gsBool [("edge", [2], [1, 1])] "M" [1, 0] (f32 := false)
+
+/-- Two guards, of which only the SECOND is false at `i = 1`. -/
+def gsTwoGuards : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := A[i] · [i < 2] · [i < 1] }
+
+run_cmd do
+  gsAssert "gs-c second guard alone is false" gsTwoGuards [("A", [2], [1, posInf])] "Y" [1, 0]
+run_cmd do
+  gsAssert "gs-c finite neighbour" gsTwoGuards [("A", [2], [1, 2])] "Y" [1, 0]
+
+/-- The select is per reduction coordinate, not after the reduction. -/
+def gsReduce : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := A[j] · [j ≤ i] }
+
+run_cmd do
+  gsAssert "gs-d guard inside a reduction" gsReduce [("A", [2], [1, posInf])] "Y" [1, posInf]
+run_cmd do
+  gsAssert "gs-d finite neighbour" gsReduce [("A", [2], [1, 2])] "Y" [1, 3]
+
+def gsScatter : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[2 * i] := A[i] · [i < 1] }
+
+run_cmd do
+  gsAssert "gs-e scatter guard over inf" gsScatter [("A", [2], [1, posInf])] "Y" [1, 0, 0, 0]
+run_cmd do
+  gsAssert "gs-e finite neighbour" gsScatter [("A", [2], [1, 2])] "Y" [1, 0, 0, 0]
+
+/-- A factor AFTER a false guard is still evaluated: `log 0` under `[i < 1]` fails on every backend. -/
+def gsDomain : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  H[i] := [i < 1] · log(A[i]) }
+
+run_cmd do
+  assertDomainError "gs-f guard-false factor is still evaluated" gsDomain [("A", [2], [1, 0])] "log"
+run_cmd do
+  gsAssert "gs-f finite neighbour" gsDomain [("A", [2], [1, 1])] "H" [0, 0]
+
+end GuardSelectPins

@@ -660,9 +660,9 @@ private def residualizeAssignment (sizes : HashMap UID Nat)
       | .iverson pred =>
           -- A source Iverson predicate lowers to a positional `PosBoolExpr` over the SAME ordered
           -- basis a `.read` factor uses here (`context ++ output ++ reduction`, real pins folded in),
-          -- through the shared `lowerFactorPredicate`. A true predicate contributes `1.0` and a false
-          -- one annihilates the term (Dense's `evalPosBool`); `checkAssign`'s `.iverson` width check
-          -- forces every leaf to span the term's iteration basis.
+          -- through the shared `lowerFactorPredicate`. A true predicate contributes `factorId` and a
+          -- false one selects `reduceId` for the term (Dense's `termProduct`); `checkAssign`'s
+          -- `.iverson` width check forces every leaf to span the term's iteration basis.
           factorsAcc := factorsAcc.push
             (.iverson (lowerFactorPredicate pins basisUids pred))
       | .unaryFn op name idxs =>

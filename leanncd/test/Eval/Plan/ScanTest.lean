@@ -3101,9 +3101,9 @@ def ivZeroLeT : PosBoolExpr := .rel .le (.affine ⟨#[0], 0⟩) (.affine ⟨#[1]
 #guard gcCheck outerSigsDeepHistory (ivScan constReadG scanDoublePred) == some (Located.mk [Loc.block false, .node 0, .term 0, .factor 1] (.causalityFailure 0))
 -- REFUSE: `[0 <= t]` still admits `t = 0`; the guard's BIAS is part of the bound.
 #guard gcCheck outerSigsDeepHistory (ivScan constReadG ivZeroLeT) == some (Located.mk [Loc.block false, .node 0, .term 0, .factor 1] (.causalityFailure 0))
--- (viii) REFUSE: the same certified read carrying an inline unary. Annihilation needs the guarded
--- read's init value to be absorbed, and a unary maps it first (max-plus `sin(-inf) = NaN`, so the
--- guard-false term is NaN, not `-inf`; probed in stage 1b-i). The Iverson adapter certifies bare reads only.
+-- (viii) REFUSE: the same certified read carrying an inline unary. A unary is evaluated on the guarded
+-- read's init value before the guard selects, so a domain error there (`log`, `recip`) would still fail.
+-- The Iverson adapter certifies bare reads only.
 #guard gcCheck outerSigsDeepHistory (ivScan { constReadG with unary := some .log } ivOneLeT) ==
   some (Located.mk [Loc.block false, .node 0, .term 0, .factor 1] (.causalityFailure 0))
 
@@ -3215,9 +3215,9 @@ def gcBad : PosBoolExpr := .rel .le gcS (gcT 1)
 
 /-! ## Iverson causality requires a compatible captured-state initializer
 
-The min-plus history H is finite after completion, but its unwritten cells are +inf. A real or
-max-plus reader cannot annihilate that initializer with a false Iverson factor. The state ordering
-is D then H, so the rejected read names captured state 1, assignment 1, term 0, factor 0. -/
+The min-plus history H is finite after completion, but its unwritten cells are +inf. The certificate
+does not admit that initializer for a real or max-plus reader under an Iverson guard. The state
+ordering is D then H, so the rejected read names captured state 1, assignment 1, term 0, factor 0. -/
 
 def gcInitSigs : Array TensorSignature :=
   #[{ shape := #[], dtype := .f64 }, { shape := #[], dtype := .f64 },
@@ -3305,7 +3305,7 @@ run_cmd do
 def gcInitGuards (alg : ContractionAlgebra) (init : StateInit) : List PosBoolExpr :=
   termCausalityGuards 0 none gcInitHistoryTerm mhRead alg init
 
--- Finite zero and each reader's own 0_K are absorbed; opposite infinities are not.
+-- Finite zero and each reader's own 0_K are admitted initializers; opposite infinities are not.
 #guard [admittedAlgebra, admittedAlgebraBool, admittedAlgebraMax, admittedAlgebraMin].all fun alg =>
   (gcInitGuards alg .zero).length == 1 && (gcInitGuards alg (algebraStateInit alg)).length == 1
 #guard [(admittedAlgebra, StateInit.negInf), (admittedAlgebra, .posInf),

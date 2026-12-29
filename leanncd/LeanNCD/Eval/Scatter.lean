@@ -66,15 +66,12 @@ def evalScatter (decls : List Decl) (env : HashMap String DenseTensor) (sizes : 
   let mut out := DenseTensor.ofFn outShape (fun _ => c.unit0)
   for sc in cartesian srcSizes do
     let coord : HashMap UID Int := (srcAxes.zip sc).foldl (fun m (u, v) => m.insert u (Int.ofNat v)) {}
-    -- rhs value at this source coord: ∏ over a term's factors (from c.unit1), combined over
-    -- terms (from c.unit0) per the Combine selected above.
+    -- rhs value at this source coord: each term's `gatherProduct`, combined over terms (from
+    -- c.unit0) per the Combine selected above. A factor error (e.g. a `.unaryFn` domain violation)
+    -- propagates; out-of-range reads are `.ok` of the pad, not errors.
     let mut val := c.unit0
     for t in rhs.body.terms do
-      let mut prod := c.unit1
-      for f in t.factors do
-        match gatherCast c.unit0 c.unit1 (boolReadCast decls nm c rhs.agg) env coord f with
-        | .ok v   => prod := c.mul prod v
-        | .error e => throw e   -- e.g. a .unaryFn domain violation; out-of-range reads are `.ok` of the pad, not `.error`
+      let prod ← gatherProduct c.mul c.unit0 c.unit1 (boolReadCast decls nm c rhs.agg) env coord t.factors
       val := c.combine val prod
     -- output coordinate = each slot's affine image at this source coord
     let outCoordZ : List Int := slots.map (fun sl => evalIdx coord sl.outIdx)

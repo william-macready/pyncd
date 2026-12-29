@@ -356,14 +356,13 @@ def algebraStateInit (alg : ContractionAlgebra) : StateInit :=
   | none => .zero
 
 /-- Iverson adapter plus mask adapter: the guards that may certify read `f` of term `t`, each
-    holding at every iteration point of `t` whose value can reach the result. Each Iverson factor of
-    `t` annihilates the WHOLE term where it is false only if the captured state's initialization is
-    compatible with the reading algebra: finite `zero` or that algebra's own `0_K`. An opposite
-    infinity can produce NaN even when future state values are finite. ANY factor may certify, but
-    only a BARE read: a read carrying an inline
-    unary maps the unwritten slot's init value through the function before the fold, and that value
-    need not be absorbed (max-plus `sin(-inf) = NaN`, so `-inf + NaN = NaN`; real `log 0`/`1/0`
-    fail loud). `mask?` is the (mask, context rank) of the step that excludes this assignment's
+    holding at every iteration point of `t` whose value can reach the result. A false Iverson factor
+    of `t` selects `reduceId` for the WHOLE term, whatever its reads hold. The certificate nevertheless
+    admits an Iverson guard only when the captured state's initialization is finite `zero` or the
+    reading algebra's own `0_K`, and only for a BARE read: a read carrying an inline unary maps the
+    unwritten slot's init value through the function before the select, so a domain error there
+    (real `log 0`, `1/0`) still fails loud. ANY factor may certify.
+    `mask?` is the (mask, context rank) of the step that excludes this assignment's
     preactivation cells, present only when that step is the preactivation's SOLE consumer; an
     excluded cell never reaches the result, so it certifies any read. -/
 def termCausalityGuards (outRank : Nat) (mask? : Option (PosBoolExpr × Nat)) (t : TermPlan)
@@ -741,9 +740,9 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
     row with own-context coefficient `0` (a free-axis history read such as `Kh[k, s]`) when a GUARD
     certifies it (`guardCertifiesRow`, the multiplier-1 branch: `maxSlotOffset` of read row PLUS
     guard row `t - L(x) + c >= 0`). Two adapters supply guards (`termCausalityGuards`): every Iverson
-    factor of the SAME term (a false factor annihilates the term; bare reads only, since an inline
-    unary can map the unwritten slot's init value to a non-absorbed one, and the captured initializer
-    must be zero or the reading algebra's own `0_K`), and the mask of the masked
+    factor of the SAME term (a false factor selects `reduceId` for the term; bare reads only, since an
+    inline unary is evaluated on the unwritten slot's init value and can fail there, and the captured
+    initializer must be zero or the reading algebra's own `0_K`), and the mask of the masked
     `.axiswise` step that is the preactivation's sole consumer (`soleConsumerMask`: exactly one
     reader, not a block output, not a write source; a masked-out cell is EXCLUDED), re-indexed onto
     the term's iteration positions by `maskGuardOnTerm`. A guard with no step coordinate (`[0 = 0]`)

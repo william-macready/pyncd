@@ -129,11 +129,7 @@ def evalAssignSeeded (mul : Float → Float → Float) (combine : Float → Floa
         let mut termAcc := unit0
         for cc in cartesian termSizes do
           let coord := (termContr.zip cc).foldl (fun m (u, v) => m.insert u (Int.ofNat v)) baseCoord
-          let mut prod := unit1
-          for f in t.factors do
-            match gatherCast unit0 unit1 castOf env coord f with
-            | .ok v   => prod := mul prod v
-            | .error e => throw e
+          let prod ← gatherProduct mul unit0 unit1 castOf env coord t.factors
           termAcc := combine termAcc prod
         acc := combine acc termAcc
       pure acc)
