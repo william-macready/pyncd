@@ -29,13 +29,12 @@ Load-bearing properties (whole-branch review gate):
   real carrier with factor op `_ordered_min` seeded `1` and reduction/term op `_ordered_max` seeded
   and padded with `0`; values are NOT normalised to {0, 1} (mirrors Lean: 0.5 propagates, 2.0 clamps,
   NaN spreads). Its factors are explicit `tag: "read"` records with `real_to_bool: false` and no
-  `bool_to_tropical` key, or `tag: "iverson"` records whose `include` table (0/1 per coordinate of the
-  term's full iteration shape, decided in Lean) becomes `where(include, 1, 0)`; the runtime evaluates
-  no predicate. An Iverson factor is admitted in every algebra: the same `include` table becomes
-  `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; min-plus: `0` / `+inf`; Boolean: `1` / `0`).
-  A guard-false contribution still gathers every read, but its factors are `factor_id` and the term's
-  product is `reduce_id` there (`_run_term`), so an `inf` or NaN held by a read reaches neither the
-  reduction nor, as `0 * inf`, the gradient.
+  `bool_to_tropical` key, or `tag: "iverson"` records.
+  An Iverson factor is admitted in every algebra. Its `include` table (0/1 per coordinate of the term's
+  full iteration shape, decided in Lean) guards the term; the runtime evaluates no predicate. Where any
+  table is 0 the term still gathers every read, but their factors are `factor_id` and the term's product
+  is `reduce_id` (`_run_term`), so an `inf` or NaN held by a read reaches neither the reduction nor, as
+  `0 * inf`, the gradient.
   Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
   and Boolean algebras, `-inf` for max-plus, `+inf` for min-plus (the factor-product seed stays `0` there).
 * **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
@@ -303,8 +302,8 @@ def _run_term(
     At an iteration point where any Iverson factor is false, the factor product is `reduce_id` whatever
     the reads hold (inf, NaN); every read is still gathered. This is the rule of Dense's `termProduct`,
     held by the real-JAX differential. Such a point also puts no NaN in the backward pass: each read's
-    factor is `factor_id` there and an inline unary reads 1, so no zero cotangent meets an infinite
-    factor or derivative."""
+    factor is `factor_id` there and no inline unary is differentiated at a read value (its input is 1, or
+    a padding constant whose gradient the mask drops), so no zero cotangent meets an infinity."""
     iter_shape = tuple(term["iteration_shape"][shift:])
     output_pos = [p - shift for p in term["output_pos"]]
     reduction_pos = [p - shift for p in term["reduction_pos"]]
