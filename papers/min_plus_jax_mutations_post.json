@@ -187,39 +187,37 @@
     ]
   },
   {
-    "label": "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind)",
+    "label": "H-a (stepCausalityViolation: Iverson guards do not certify a read of a min-plus history)",
     "task": "MP",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "initValue == .zero || initValue == algebraStateInit alg",
-    "new": "initValue == .zero || initValue == .negInf",
+    "old": "                let guards := termCausalityGuards a.outputShape.size mask? t f",
+    "new": "                let guards := termCausalityGuards a.outputShape.size mask? (if st.initValue == .posInf then { t with factors := #[] } else t) f",
     "targets": [
       "JaxEmit"
     ],
     "expect": [
-      "ScanEmptyBaseTest.lean:147:0: Expression",
-      "ScanEmptyBaseTest.lean:150:0: Expression",
       "ScanEmptyBaseTest.lean:207:0: Expression",
       "ScanEmptyBaseTest.lean:208:0: Expression",
       "ScanEmptyBaseTest.lean:209:0: Expression",
       "ScanEmptyBaseTest.lean:386:0: Expression",
       "ScanEmptyBaseTest.lean:387:0: Expression",
-      "ScanIversonRefusalTest.lean:171:0: Expression",
+      "ScanIversonRefusalTest.lean:240:0: Expression",
       "ScanIversonRefusalTest.lean:241:0: Expression"
     ]
   },
   {
-    "label": "H-b (termCausalityGuards: a real-written history no longer certifies a tropical reader)",
+    "label": "H-b (stepCausalityViolation: Iverson guards do not certify a tropical reader of a real-written history)",
     "task": "MP",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "!(initValue == .zero || initValue == algebraStateInit alg)",
-    "new": "!(initValue == algebraStateInit alg)",
+    "old": "                let guards := termCausalityGuards a.outputShape.size mask? t f",
+    "new": "                let guards := termCausalityGuards a.outputShape.size mask? (if st.initValue == .zero && algebraStateInit a.algebra != .zero then { t with factors := #[] } else t) f",
     "targets": [
       "JaxEmit"
     ],
     "expect": [
       "ScanEmptyBaseTest.lean:143:0: Expression",
       "ScanEmptyBaseTest.lean:144:0: Expression",
-      "ScanIversonRefusalTest.lean:175:0: Expression",
+      "ScanIversonRefusalTest.lean:180:0: Expression",
       "ScanIversonRefusalTest.lean:242:0: Expression"
     ]
   },
@@ -243,19 +241,18 @@
     ]
   },
   {
-    "label": "H-c (termCausalityGuards: an opposite-infinity history certifies any reader)",
+    "label": "H-c (stepCausalityViolation: Iverson guards do not certify a real reader of a max-plus history)",
     "task": "MP",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "initValue == .zero || initValue == algebraStateInit alg",
-    "new": "initValue == .zero || initValue != .zero",
+    "old": "                let guards := termCausalityGuards a.outputShape.size mask? t f",
+    "new": "                let guards := termCausalityGuards a.outputShape.size mask? (if st.initValue == .negInf && algebraStateInit a.algebra == .zero then { t with factors := #[] } else t) f",
     "targets": [
       "JaxEmit"
     ],
     "expect": [
       "ScanEmptyBaseTest.lean:147:0: Expression",
-      "ScanEmptyBaseTest.lean:150:0: Expression",
-      "ScanIversonRefusalTest.lean:171:0: Expression",
-      "ScanIversonRefusalTest.lean:240:0: Expression"
+      "ScanEmptyBaseTest.lean:148:0: Expression",
+      "ScanIversonRefusalTest.lean:176:0: Expression"
     ]
   },
   {

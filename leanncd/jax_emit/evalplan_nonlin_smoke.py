@@ -4925,6 +4925,29 @@ def guard_grad_pins(by: dict, sfx: str) -> None:
     print(f"guard grad{sfx}: guard-false overflow/infinity/sqrt(0) gives a zero gradient (real, max-plus)")
 
 
+def masked_axiswise_grad_pins(by: dict, sfx: str) -> None:
+    """An entry excluded by the mask reaches no arithmetic of a masked softmax / normalize / l2normalize: with
+    infinities in every excluded cell of `causal`, each output and its gradient are those of the finite
+    neighbour, and the excluded cells' own gradient is zero."""
+    fx = by["causal" + sfx]
+    keep = np.array(fx["plan"]["nodes"][1]["include"], dtype=bool).reshape(3, 3)
+    finite = np.asarray(reconstruct(fx["inputs"]["X"]))
+    hot = finite.copy()
+    hot[~keep] = [np.inf, -np.inf, np.inf]
+    weights = np.sin(1 + np.arange(9)).reshape(3, 3).astype(NDT)
+    for name in ("Sm", "Nm", "L2"):
+        run = lambda x: rt.run_named(fx["plan"], {"X": x}, JDT)[name]
+        grad = jax.grad(lambda x: jnp.sum(weights * run(x)))
+        for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+            out, want_out = (np.asarray(f(jnp.asarray(x))) for x in (hot, finite))
+            got, want = (np.asarray(g(jnp.asarray(x))) for x in (hot, finite))
+            assert np.array_equal(out, want_out), ("masked axiswise value", name, mode, out, want_out)
+            assert np.isfinite(want).all() and (want[1:][keep[1:]] != 0).all(), ("vacuous", name, want)
+            assert np.array_equal(got, want) and (got[~keep] == 0).all(), ("masked axiswise grad", name, mode, got)
+    print(f"masked axiswise grad{sfx}: an excluded infinity changes no value and no gradient "
+          "(softmax, normalize, l2normalize)")
+
+
 def guard_select_pins(by: dict, sfx: str) -> None:
     """A guard-false point of an assignment term is the reduction identity whatever its reads hold (a product
     that overflows, the infinity opposite to that identity, or a Boolean node's NaN), for either of two guards;
@@ -4953,6 +4976,85 @@ def guard_select_pins(by: dict, sfx: str) -> None:
                 assert np.array_equal(got, want), ("guard select", algebra, label, mode, got, want)
     print(f"guard select{sfx}: guard-false overflow/infinity/NaN gives the reduction identity "
           "(real, max-plus, min-plus, Boolean)")
+
+
+def absent_read_pins(by: dict, sfx: str) -> None:
+    """At a point where a read is out of range the term is the reduction identity whatever its other reads hold,
+    and passes no gradient; so the output and gradients are those of the finite neighbour. An inline-unary read is
+    `f(0)` there in a real node (the point counts) and discards the point in a tropical one. The plan is
+    `relu_nan`'s copy node reading X twice and E once, E being out of range at the last two points, or empty."""
+    inf, nan, finite = np.inf, np.nan, [1, 2, 3, 4]
+    cases = [
+        # algebra, extra keys of the E read, E, X, finite X, output, gradient by X, gradient by E
+        ("real", {}, [5, 7], [1, 2, inf, nan], finite, [5, 28, 0, 0], [10, 28, 0, 0], [1, 4]),
+        ("real", {}, [], [1, 2, inf, nan], finite, [0] * 4, [0] * 4, []),
+        ("max_plus", {}, [5, 7], [1, 2, inf, nan], finite, [7, 11, -inf, -inf], [2, 2, 0, 0], [1, 1]),
+        ("max_plus", {}, [], [1, 2, inf, nan], finite, [-inf] * 4, [0] * 4, []),
+        ("min_plus", {}, [5, 7], [1, 2, -inf, nan], finite, [7, 11, inf, inf], [2, 2, 0, 0], [1, 1]),
+        ("boolean", {}, [5, 7], [.5, .25, inf, nan], [.5, .25, 1, 1], [.5, .25, 0, 0], [1, 1, 0, 0], [0, 0]),
+        ("max_plus", {"bool_to_tropical": True}, [1, 1], [1, 2, inf, nan], finite, [2, 4, -inf, -inf], [2, 2, 0, 0], [0, 0]),
+        ("real", {"unary": "exp"}, [0, 0], finite, finite, [1, 4, 9, 16], [2, 4, 6, 8], [1, 4]),
+        ("max_plus", {"unary": "exp"}, [0, 0], [1, 2, inf, nan], finite, [3, 5, -inf, -inf], [2, 2, 0, 0], [1, 1]),
+    ]
+    for algebra, keys, e, hot, cold, *want in cases:
+        plan = copy.deepcopy(by["relu_nan" + sfx]["plan"])
+        node = plan["nodes"][0]
+        plan.update(nodes=[node], num_slots=3, input_slots=[0, 2], input_shapes=[[4], [len(e)]],
+                    required_inputs=[("X", 0), ("E", 2)], materialized=[("R", node["dest"])])
+        (read,) = node["terms"][0]["factors"]
+        if algebra != "real":
+            node.update(algebra=algebra, semantics=f"ordered_{algebra}_v1")
+            read.update(tag="read", real_to_bool=False)
+            if algebra != "boolean":
+                read.update(bool_to_tropical=False)
+        hole = {**read, "source_slot": 2, "safe_index": [0, 1, 0, 0] if e else [0] * 4,
+                "mask": [bool(e), bool(e), False, False], **keys}
+        node["terms"][0]["factors"] = [read, read, hole]
+        run = lambda x, y: rt.run_named(plan, {"X": x, "E": y}, JDT)["R"]
+        grad = jax.grad(lambda x, y: jnp.sum(run(x, y)), argnums=(0, 1))
+        for label, x in (("absent", hot), ("finite", cold)):
+            args = [jnp.asarray(np.array(v, NDT)) for v in (x, e)]
+            for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+                for what, got, w in zip(("value", "grad X", "grad E"), (f(*args), *g(*args)), want):
+                    assert np.array_equal(np.asarray(got), np.array(w, NDT)), (
+                        "absent read", algebra, keys, len(e), label, mode, what, got)
+
+    # A scan step block: the masks are rows of the stacked tables. `A[0, 1]` is read only where `B[r - 1]` is absent.
+    plan = by["grid_absent" + sfx]["plan"]
+    grad = jax.grad(lambda xs: jnp.sum(rt.run_named(plan, xs, JDT)["G"]))
+    hot, cold = ({n: reconstruct(v) for n, v in by[name + sfx]["inputs"].items()}
+                 for name in ("grid_absent", "grid_absent_finite"))
+    assert np.isinf(np.asarray(hot["A"])[0, 1]) and np.isfinite(np.asarray(cold["A"])).all()
+    for mode, g in (("eager", grad), ("jit", jax.jit(grad))):
+        got, want = g(hot), g(cold)
+        for n in want:
+            assert np.isfinite(want[n]).all() and np.any(np.asarray(want[n])), ("vacuous", n, want[n])
+            assert np.array_equal(np.asarray(got[n]), np.asarray(want[n])), ("absent read in a step", mode, n, got[n], want[n])
+    print(f"absent read{sfx}: an out-of-range read gives the reduction identity and a zero gradient beside inf/NaN "
+          "(four algebras, empty source, cast, scan step); a real inline unary is f(0)")
+
+
+def tropical_history_pins(by: dict, sfx: str) -> None:
+    """A real reader of a max-/min-plus history under an Iverson guard: the history's unwritten cells are infinite
+    (the premise, checked), and the reader's values and gradients are those worked out by hand from its written
+    cells: `D[2, 1] = 3 Z[1]`, `D[2, 2] = 3 (Z[0] + A[0, 0])`, 0 elsewhere off the base column `D[r, 0] = Z[r]`."""
+    d_a = np.zeros((3, 3))
+    d_a[0, 0] = 3
+    want = {"Z": [4, 4, 1], "A": d_a, "V": [0, 4, 0]}
+    for tag, inf in (("max", -np.inf), ("min", np.inf)):
+        fx = by[f"grid_hist_{tag}{sfx}"]
+        inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+        run = lambda xs: rt.run_named(fx["plan"], xs, JDT)
+        grad = jax.grad(lambda xs: jnp.sum(run(xs)["D"]))
+        for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+            out, got = f(inputs), g(inputs)
+            assert (np.asarray(out["H"])[0, 1:] == inf).all(), ("vacuous", tag, mode, out["H"])
+            assert np.array_equal(np.asarray(out["D"]), np.array([[1, 0, 0], [2, 0, 0], [3, 6, 6]], NDT)), (
+                "tropical history", tag, mode, out["D"])
+            for n, w in want.items():
+                assert np.array_equal(np.asarray(got[n]), np.array(w, NDT)), ("tropical history grad", tag, mode, n, got[n])
+    print(f"tropical history{sfx}: a real reader under an Iverson guard sees no infinity of the unwritten cells "
+          "(max-plus, min-plus; values and gradients)")
 
 
 def _zero_scan_checks(by, sfx, cases, accepts):
@@ -6645,12 +6747,14 @@ def main() -> None:
     spec.loader.exec_module(mod)
     by = {f["name"]: f for f in mod.FIXTURES}
     sfx = "" if _DT == "float64" else "32"
-    grids = ("order", "finite", "rc6", "rc8", "rc10", "rc10m", "a1", "a2", "a3", "a4", "b1", "b2", "d1",
-             "mixed", "scatter")
+    grids = ("order", "finite", "absent", "absent_finite", "absent_max", "hist_max", "hist_min", "rc6", "rc8", "rc10", "rc10m",
+             "a1", "a2", "a3", "a4", "b1", "b2", "d1", "mixed", "scatter")
     grid_names = (["grid_" + tag + sfx for tag in grids] +
                   ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
     guard_select_pins(by, sfx)
     guard_grad_pins(by, sfx)
+    absent_read_pins(by, sfx)
+    tropical_history_pins(by, sfx)
     for f in mod.FIXTURES:
         if f["name"] in grid_names:
             continue
@@ -6658,6 +6762,7 @@ def main() -> None:
     for name in grid_names:
         grid_values(by[name])
     grid_overflow_pins(by, sfx)
+    masked_axiswise_grad_pins(by, sfx)
     print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
           f"of Lean (eager + jit)")
     covered = set(STATS)

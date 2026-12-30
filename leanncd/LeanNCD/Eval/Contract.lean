@@ -80,11 +80,11 @@ def cartesian (dims : List Nat) : List (List Nat) := DenseTensor.allCoords dims
     is out of range; or a per-term contracted axis has no inferable size (previously defaulted to
     extent one — Wave-B corroborating example #2, `papers/copilot_code_analysis.md`).
 
-    All `.read`/`.unaryFn` tensor names are validated against `env` up front. A `gather` error
-    during accumulation is now genuinely reachable — a `.unaryFn` domain violation (e.g.
+    All `.read`/`.unaryFn` tensor names are validated against `env` up front. A `gatherProduct` error
+    during accumulation is genuinely reachable — a `.unaryFn` domain violation (e.g.
     `log` of a non-positive value) — and propagates as a hard `.error`, per this evaluator's
-    fail-loud convention; it is never treated as an out-of-range pad (out-of-range reads return
-    `.ok pad` directly from `gather`, they never reach the `.error` branch at all). -/
+    fail-loud convention; an out-of-range read is never an error (it discards its term, or under a
+    `.unaryFn` in a real or Boolean statement reads as `f(0)`). -/
 def evalAssignSeeded (mul : Float → Float → Float) (combine : Float → Float → Float)
     (unit0 : Float) (unit1 : Float)
     (env : HashMap String DenseTensor) (sizes : HashMap UID Nat)
@@ -206,7 +206,7 @@ def combineFor (decls : List Decl) (nm : String) (agg : AggOp) : Combine :=
   Combine.ofContraction (SortAlgebra.select (isPredicateDest decls nm) agg).ops.contraction
 
 /-- The per-source READ CAST of a statement, as a per-source-name map for `gatherCast` (applied to
-    BARE in-bounds reads only: never a unary-function read, never the out-of-range pad).
+    BARE in-bounds reads only: never a unary-function read; an out-of-range one has no value).
     `nm` is the statement's DESTINATION; `c`/`agg` its `Combine`/aggregation.
     * Tropical statement (`agg` ≠ `.sum`; S3b design §3), the bool -> tropical cast: a bare read of
       a `predicate`-declared tensor reads a stored false (`0`) as `c.unit0` (0_K: `-inf`/`+inf`) and

@@ -26,35 +26,30 @@ class (`Carrier.lean`); the doors below take CHECKED evidence and guard its stor
 `Carrier.kind α` first, so there is no unchecked public door pairing an arbitrary plan with a carrier.
 -/
 
-/-- Gather one factor. Every source dimension is range-tested BEFORE flattening (`inBoundsPerDim`,
+/-- Gather one read factor: its value, or `none` for an ABSENT read, which discards its whole term
+    (`termProduct`). Every source dimension is range-tested BEFORE flattening (`inBoundsPerDim`,
     `Coordinates.lean`): testing the flat offset instead can alias distinct invalid coordinates onto
-    a valid address (proposal §8.3). A `unary` function is applied to the gathered value AFTER the
-    out-of-bounds pad in a real or Boolean statement (so an out-of-bounds read contributes `f(0.0)`,
-    matching the reference `gather`), but NOT in a tropical statement (`tropical`, the algebra's
-    `factorOp = .add`): there the out-of-bounds factor is `pad` (0_K) itself, `f` is not applied, and
-    `f(0)` can never win the reduction. A unary function can fail loud on a domain violation (`log`/`sqrt`/`recip`) in EITHER carrier —
-    binary64 via `unaryDomain`, binary32 via `unaryDomain32` — since both `Carrier`
-    instances supply a real `applyUnary` today; there is no current carrier that takes a "no unary
-    implementation" branch.
+    a valid address (proposal §8.3).
 
-    A BARE read is padded with `pad`, the statement's 0_K (its algebra's decoded `reduceId`: real
-    0, bool false, max-plus -inf, min-plus +inf), so a padded cell is the identity of the reduction
-    it flows into and never beats a valid cell. A `unary` read in a real or Boolean statement is
-    padded with the carrier's real zero (`ops.zero`) instead, because the primitive takes real
-    input (`pad` is that zero there anyway); in a tropical statement it is `pad` too, unapplied.
-    A missing slot cannot occur
-    past `validateStore` (it is `missingSlot` there); the branch pads like an out-of-bounds read.
+    An out-of-bounds BARE read is absent, whatever its cast flags. So is an out-of-bounds `unary` read
+    in a tropical statement (`tropical`, the algebra's `factorOp = .add`): `f` is not applied, and
+    `f(0)` can never win the reduction. In a real or Boolean statement an out-of-bounds `unary` read is
+    the value `f(0.0)` (`ops.zero`), present like any other. A unary function can fail loud on a
+    domain violation (`log`/`sqrt`/`recip`) in EITHER carrier — binary64 via `unaryDomain`, binary32
+    via `unaryDomain32` — since both `Carrier` instances supply a real `applyUnary` today; there is no
+    current carrier that takes a "no unary implementation" branch.
+    A missing slot cannot occur past `validateStore` (it is `missingSlot` there); the branch reads as
+    absent, like an out-of-bounds one.
 
     A read with `boolToTropical` set casts an IN-BOUNDS gathered value (S3b design §3): stored true
-    -> `one` (the algebra's decoded `factorId`, 1_K), stored false -> `pad` (its `reduceId`, 0_K).
-    The out-of-bounds/missing-slot pad is already 0_K and is not cast.
+    -> `factorId` (1_K), stored false -> `reduceId` (0_K), a value and not an absent read.
 
     A read with `realToBool` set (S3b-ii D1) casts the same way: an in-bounds value that
-    `ops.isTrue` (nonzero, NaN included) reads as `one`, else `pad` (the bool algebra's 1 / 0). Both
-    carriers share this path (f32 tests the stored bits through its own `isTrue`). -/
-private def gatherFactorWith {α : Type} [ops : Carrier α] (tropical : Bool) (pad one : α)
+    `ops.isTrue` (nonzero, NaN included) reads as `factorId`, else `reduceId` (the bool algebra's
+    1 / 0). Both carriers share this path (f32 tests the stored bits through its own `isTrue`). -/
+private def gatherFactorWith {α : Type} [ops : Carrier α] (tropical : Bool) (reduceId factorId : α)
     (store : Array (DenseTensorOf α)) (f : ReadPlan) (iter : List Int) :
-    Except PositionalInputError α :=
+    Except PositionalInputError (Option α) :=
   -- `none` is an out-of-bounds (or missing-slot) read, `some v` the stored value (after any cast).
   let cell : Option α :=
     match store[f.sourceSlot]? with
@@ -64,12 +59,12 @@ private def gatherFactorWith {α : Type} [ops : Carrier α] (tropical : Bool) (p
         let shape := f.sourceShape.toList
         if inBoundsPerDim shape src then
           (t.data[flatIndex shape (src.map Int.toNat)]?).map (fun v =>
-            if f.boolToTropical || f.realToBool then (if ops.isTrue v then one else pad) else v)
+            if f.boolToTropical || f.realToBool then (if ops.isTrue v then factorId else reduceId) else v)
         else none
   match f.unary, cell with
-  | none, _ => .ok (cell.getD pad)
-  | some op, some v => ops.applyUnary op v f.sourceSlot
-  | some op, none => if tropical then .ok pad else ops.applyUnary op ops.zero f.sourceSlot
+  | none, _ => .ok cell
+  | some op, some v => (ops.applyUnary op v f.sourceSlot).map some
+  | some op, none => if tropical then .ok none else (ops.applyUnary op ops.zero f.sourceSlot).map some
 
 /-- The ONE left-associated scalar fold behind all three of architecture doc §2.2's fold equations —
     a term's factor product, a term's reduction over its contracted coordinates, and the combination
@@ -91,13 +86,15 @@ example {α : Type} (op : α → α → α) (seed : α) (xs : List α) (x : α) 
   simp [foldScalars, List.foldl_append]
 
 /-- ONE term's value at one iteration point, from its evaluated factors in stored order; `none` is a
-    factor that annihilates the term, which only a false `.iverson` factor yields. Any such factor
-    selects `reduceId` whatever the other factors hold (`inf`, NaN); otherwise this is the factor fold
-    from `factorId`. Guardness comes from the `none`, never from comparing a value with an identity.
+    factor that discards the point: a false `.iverson` factor or an absent read (`gatherFactorWith`).
+    Any such factor selects `reduceId` whatever the other factors hold (`inf`, NaN); otherwise this is
+    the factor fold from `factorId`. The discard comes from the `none`, never from comparing a value
+    with an identity, and this is the plan's one place that decides it.
 
     The reference evaluator's `gatherProduct` (`Eval/Gather.lean`) and the JAX runtime's `_run_term`
     (`jax_emit/evalplan_affine_runtime.py`) implement the same rule. It is deliberately not shared with
-    `gatherProduct`: plan and reference are independent oracles for each other. -/
+    `gatherProduct`: plan and reference are independent oracles for each other, held together by the
+    value pins `gs-*` and `ar-*` of `test/Eval/Plan/BoolCastTest.lean`. -/
 private def termProduct {α : Type} (factorOp : α → α → α) (factorId reduceId : α)
     (factors : List (Option α)) : α :=
   match factors.mapM id with
@@ -133,7 +130,7 @@ private def validateContext (a : AssignPlan) (ctx : List Int) : Except Positiona
     carrier's scalar runtime. Fold order is source-declared and preserved exactly: factors first,
     then that term's reduction coordinates, then completed terms in term-array order — matching
     architecture doc §2.2's three fold equations one-for-one (the factor fold is `termProduct`, which
-    a false guard replaces by `reduceId` at that reduction coordinate). The inner reduction fold and
+    a false guard or an absent read replaces by `reduceId` at that reduction coordinate). The inner reduction fold and
     the outer term fold are NOT flattened — `Y[i] := A[i] + P[i,j]` must add `A[i]` once, not once per
     `j` (proposal §8.2). `ctx` is bound at every term's `contextPos` positions and held fixed here — it
     does not get enumerated like `outputPos`/`reductionPos` do.
@@ -154,7 +151,7 @@ private def validateContext (a : AssignPlan) (ctx : List Int) : Except Positiona
     output-driven case); `runDenseScatter` enumerates the same array as its SOURCE domain and places
     each value through a separate map, reaching the compute half through `CheckedScatterPlan`, which
     deliberately stores no `CheckedAssignPlan` for it. Shared rather than duplicated so no two
-    workers — and now no two CARRIERS — can drift in fold order, zero-pad behavior, or predicate
+    workers — and now no two CARRIERS — can drift in fold order, out-of-range behavior, or predicate
     handling. -/
 private def denseValueAtWith {α : Type} [ops : Carrier α] (a : AssignPlan) (ctx : List Int)
     (store : Array (DenseTensorOf α)) (oc : List Int) : Except PositionalInputError α := do
@@ -173,8 +170,7 @@ private def denseValueAtWith {α : Type} [ops : Carrier α] (a : AssignPlan) (ct
         for (p, v) in t.reductionPos.toList.zip rc do iter := iter.set! p v
         return iter
       let factorVals ← t.factors.toList.mapM (fun f => match f with
-        | .read r =>
-            (gatherFactorWith (alg.factorOp == .add) reduceId factorId store r iter.toList).map some
+        | .read r => gatherFactorWith (alg.factorOp == .add) reduceId factorId store r iter.toList
         | .iverson b =>
             (evalPosBool iter.toList b
               |>.mapError (fun e => match e with

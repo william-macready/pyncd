@@ -180,7 +180,7 @@ def pinnedLiteralsInRange (stateShape : Array Nat) (rows : Array (Option WriteRo
     dimension's `[0, extent)`. `coeffs` and `bias` are that dimension's row of the read's
     `AffineMap` (an all-zero coefficient row is a pinned literal, `bias`); the range rule itself is
     `pinnedLiteralsInRange`'s, called on the one row. Free and shifted rows (some nonzero
-    coefficient) are never flagged: they zero-pad out of range by design. -/
+    coefficient) are never flagged: out of range they are absent by design. -/
 def statePinOutOfRange (coeffs : Array Int) (bias : Int) (extent : Nat) : Bool :=
   coeffs.all (· == 0) && !pinnedLiteralsInRange #[extent] #[some (.pinned bias)]
 
@@ -206,7 +206,7 @@ def writesCollide (rowsA rowsB : Array (Option WriteRowKind)) : Bool :=
 /-- Whether one read row (for state dimension `d`, whose scan-context position is `ctxPos`) is
     causal: exactly one nonzero coefficient, equal to `1`, at `ctxPos`, and non-positive bias. This
     single row-shape rule captures all three cases of proposal §7.4's causality obligation
-    uniformly — out-of-bounds zero-padding, initialized-boundary reads, and a strictly-earlier
+    uniformly — out-of-range reads, initialized-boundary reads, and a strictly-earlier
     recurrence producer are not case-split here: a canonical `q + 1` successor write makes every row
     satisfying this shape resolve to one of those three automatically, regardless of the concrete
     bias value or declared extents (the checker "tests this implication directly over the canonical
@@ -237,7 +237,7 @@ def maxSlotOffset (shape : Array Nat) (row : Array Int) (bias : Int) (ctxPos : N
 /-- Extent-aware causality of one read row (the strict `causalAdvancingRow` is the special case of no
     other nonzero coefficient): the coefficient at the row's own context position is exactly `1`, no
     OTHER context position is referenced, and `maxSlotOffset <= 0`, so every slot the read can address
-    is `<= t` (already written, or below `0` and zero-padded). -/
+    is `<= t` (already written, never written and so at its initial value, or below `0` and absent). -/
 def causalAdvancingRowIn (shape : Array Nat) (ctxAll : Array Nat) (row : Array Int) (bias : Int)
     (ctxPos : Nat) : Bool :=
   row.getD ctxPos 0 == 1 &&
@@ -357,18 +357,19 @@ def algebraStateInit (alg : ContractionAlgebra) : StateInit :=
 
 /-- Iverson adapter plus mask adapter: the guards that may certify read `f` of term `t`, each
     holding at every iteration point of `t` whose value can reach the result. A false Iverson factor
-    of `t` selects `reduceId` for the WHOLE term, whatever its reads hold. The certificate nevertheless
-    admits an Iverson guard only when the captured state's initialization is finite `zero` or the
-    reading algebra's own `0_K`, and only for a BARE read: a read carrying an inline unary maps the
-    unwritten slot's init value through the function before the select, so a domain error there
-    (real `log 0`, `1/0`) still fails loud. ANY factor may certify.
+    of `t` selects `reduceId` for the WHOLE term (`termProduct`), so what the read holds there, the
+    state's initial value or a cell already written, reaches neither the term nor the reduction it
+    enters. Where the guard is true, a slot that no write covers holds the state's initial value, and
+    that value reaches the result like any other. Only a BARE read is certified: an inline unary is evaluated before the select, so a domain
+    error on an unwritten slot's initial value (real `log 0`, `1/0`) still fails loud. ANY factor may
+    certify.
     `mask?` is the (mask, context rank) of the step that excludes this assignment's
     preactivation cells, present only when that step is the preactivation's SOLE consumer; an
-    excluded cell never reaches the result, so it certifies any read. -/
+    excluded cell never reaches the result's value, so it certifies any read. -/
 def termCausalityGuards (outRank : Nat) (mask? : Option (PosBoolExpr × Nat)) (t : TermPlan)
-    (f : ReadPlan) (alg : ContractionAlgebra) (initValue : StateInit) : List PosBoolExpr :=
+    (f : ReadPlan) : List PosBoolExpr :=
   (mask?.bind (fun (m, r) => maskGuardOnTerm outRank t m r)).toList ++
-    (if f.unary.isSome || !(initValue == .zero || initValue == algebraStateInit alg) then [] else
+    (if f.unary.isSome then [] else
       t.factors.toList.filterMap (fun x => match x with | .iverson b => some b | .read _ => none))
 
 /-- The single-consumer check of the mask adapter on a raw block: `slot`'s mask when EXACTLY ONE
@@ -394,7 +395,7 @@ def stepStateCapture? (raw : RawScanPlan) (inputSlot : TensorSlot) : Option Nat 
     index to the recurrence index. The loop enumerates the UNFILTERED `steps` array (so the step
     index is a position in `stepBlock.steps`) and walks an assignment and a scratch scatter's
     compute half alike; the mask guard comes from the step that is the preactivation's sole
-    consumer (`soleConsumerMask`), the initialization guard from the state's `initValue`. -/
+    consumer (`soleConsumerMask`). -/
 def stepCausalityViolation (raw : RawScanPlan) : Option (Nat × Nat × Nat × Nat) := Id.run do
   for h : ai in [0 : raw.stepBlock.steps.size] do
     match raw.stepBlock.steps[ai] with
@@ -409,7 +410,7 @@ def stepCausalityViolation (raw : RawScanPlan) : Option (Nat × Nat × Nat × Na
             | none => pure ()
             | some si =>
                 let some st := raw.states[si]? | return some (si, ai, ti, fi)  -- no such state: not causal
-                let guards := termCausalityGuards a.outputShape.size mask? t f a.algebra st.initValue
+                let guards := termCausalityGuards a.outputShape.size mask? t f
                 unless stateReadCausalGuarded t.iterationShape st.advancingDims t.contextPos f guards do
                   return some (si, ai, ti, fi)
   return none
@@ -746,9 +747,9 @@ private def checkStateInitTie (raw : RawScanPlan) : Except ScanPlanError Unit :=
     row with own-context coefficient `0` (a free-axis history read such as `Kh[k, s]`) when a GUARD
     certifies it (`guardCertifiesRow`, the multiplier-1 branch: `maxSlotOffset` of read row PLUS
     guard row `t - L(x) + c >= 0`). Two adapters supply guards (`termCausalityGuards`): every Iverson
-    factor of the SAME term (a false factor selects `reduceId` for the term; bare reads only, since an
-    inline unary is evaluated on the unwritten slot's init value and can fail there, and the captured
-    initializer must be zero or the reading algebra's own `0_K`), and the mask of the masked
+    factor of the SAME term (a false factor selects `reduceId` for the term, whatever the captured state's
+    initial value; bare reads only, since an inline unary is evaluated on the unwritten slot's initial
+    value and can fail there), and the mask of the masked
     `.axiswise` step that is the preactivation's sole consumer (`soleConsumerMask`: exactly one
     reader, not a block output, not a write source; a masked-out cell is EXCLUDED), re-indexed onto
     the term's iteration positions by `maskGuardOnTerm`. A guard with no step coordinate (`[0 = 0]`)

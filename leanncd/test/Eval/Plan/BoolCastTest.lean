@@ -849,4 +849,118 @@ run_cmd do
 run_cmd do
   gsAssert "gs-f finite neighbour" gsDomain [("A", [2], [1, 1])] "H" [0, 0]
 
+/-! ### An absent read discards its term exactly as a false guard does
+
+Absent: a bare read out of range (casted or not, from an empty source or not), and in a tropical statement also
+a unary one. A unary read in a real or Boolean statement is `f(0)` out of range, a value like any other. Same
+three backends, each pin beside its finite neighbour. -/
+
+def arReal : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := W[i] · A[i + 1] }
+
+run_cmd do
+  gsAssert "ar-a real absent read under inf" arReal [("W", [2], [1, posInf]), ("A", [2], [5, 7])] "Y" [7, 0]
+run_cmd do
+  gsAssert "ar-a finite neighbour" arReal [("W", [2], [1, 2]), ("A", [2], [5, 7])] "Y" [7, 0]
+run_cmd do
+  gsAssert "ar-a read of an empty source under inf" arReal [("W", [2], [1, posInf]), ("A", [0], [])] "Y" [0, 0]
+
+def arMax : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := maxreduce(W[i] · A[i + 1]) }
+def arMin : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := minreduce(W[i] · A[i + 1]) }
+def arBool : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  predicate edge(i), seen(i), M(i)
+  M[i] := edge[i] · seen[i + 1] }
+
+run_cmd do
+  gsAssert "ar-b max-plus absent read under +inf" arMax [("W", [2], [1, posInf]), ("A", [2], [5, 7])] "Y" [8, negInf]
+run_cmd do
+  gsAssert "ar-b max-plus finite neighbour" arMax [("W", [2], [1, 2]), ("A", [2], [5, 7])] "Y" [8, negInf]
+run_cmd do
+  gsAssert "ar-b min-plus absent read under -inf" arMin [("W", [2], [1, negInf]), ("A", [2], [5, 7])] "Y" [8, posInf]
+run_cmd do
+  gsAssert "ar-b min-plus finite neighbour" arMin [("W", [2], [1, 2]), ("A", [2], [5, 7])] "Y" [8, posInf]
+run_cmd do
+  gsAssert "ar-b Boolean absent read under NaN" arBool [("edge", [2], [1, nan]), ("seen", [2], [0, 1])] "M" [1, 0]
+    (f32 := false)
+run_cmd do
+  gsAssert "ar-b Boolean finite neighbour" arBool [("edge", [2], [1, 1]), ("seen", [2], [0, 1])] "M" [1, 0]
+    (f32 := false)
+
+/-- A Boolean source under a tropical statement (`boolToTropical`). -/
+def arBoolToTropical : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  predicate seen(i)
+  Y[i] := maxreduce(W[i] · seen[i + 1]) }
+/-- A real source under a predicate destination (`realToBool`). -/
+def arRealToBool : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  predicate edge(i), M(i)
+  M[i] := edge[i] · A[i + 1] }
+
+run_cmd do
+  gsAssert "ar-c absent boolToTropical read under +inf" arBoolToTropical
+    [("W", [2], [1, posInf]), ("seen", [2], [0, 1])] "Y" [1, negInf]
+run_cmd do
+  gsAssert "ar-c boolToTropical finite neighbour" arBoolToTropical
+    [("W", [2], [1, 2]), ("seen", [2], [0, 1])] "Y" [1, negInf]
+run_cmd do
+  gsAssert "ar-c absent realToBool read under NaN" arRealToBool
+    [("edge", [2], [1, nan]), ("A", [2], [0, 7])] "M" [1, 0] (f32 := false)
+run_cmd do
+  gsAssert "ar-c realToBool finite neighbour" arRealToBool
+    [("edge", [2], [1, 1]), ("A", [2], [0, 7])] "M" [1, 0] (f32 := false)
+
+/-- The discard is per reduction coordinate: at `i = 1` only `j = 1` reads past the end. -/
+def arReduce : TLProgram := tlprog!{
+  axis i : ℕ = 2, j : ℕ = 2
+  Y[i] := W[j] · A[i + j] }
+
+run_cmd do
+  gsAssert "ar-d absent read inside a reduction" arReduce [("W", [2], [1, posInf]), ("A", [2], [2, 3])] "Y" [posInf, 3]
+run_cmd do
+  gsAssert "ar-d finite neighbour" arReduce [("W", [2], [1, 2]), ("A", [2], [2, 3])] "Y" [8, 3]
+
+def arScatter : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[2 * i] := W[i] · A[i + 1] }
+
+run_cmd do
+  gsAssert "ar-e scatter absent read under inf" arScatter [("W", [2], [1, posInf]), ("A", [2], [5, 7])] "Y" [7, 0, 0, 0]
+run_cmd do
+  gsAssert "ar-e finite neighbour" arScatter [("W", [2], [1, 2]), ("A", [2], [5, 7])] "Y" [7, 0, 0, 0]
+
+/-- A factor after an absent read is still evaluated: `log 0` beside `A[2]` fails on every backend. -/
+def arDomain : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  H[i] := A[i + 1] · log(W[i]) }
+
+run_cmd do
+  assertDomainError "ar-f factor beside an absent read is still evaluated" arDomain
+    [("W", [2], [1, 0]), ("A", [2], [5, 7])] "log"
+run_cmd do
+  gsAssert "ar-f finite neighbour" arDomain [("W", [2], [1, 1]), ("A", [2], [5, 7])] "H" [0, 0]
+
+def arUnaryReal : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := W[i] · exp(A[i + 1]) }
+def arUnaryMax : TLProgram := tlprog!{
+  axis i : ℕ = 2
+  Y[i] := maxreduce(W[i] · sqrt(A[i + 1])) }
+
+run_cmd do
+  gsAssert "ar-g real out-of-range unary read is f(0)" arUnaryReal
+    [("W", [2], [1, posInf]), ("A", [2], [5, 0])] "Y" [1, posInf]
+run_cmd do
+  gsAssert "ar-g tropical out-of-range unary read is absent" arUnaryMax
+    [("W", [2], [1, posInf]), ("A", [2], [5, 4])] "Y" [3, negInf]
+run_cmd do
+  gsAssert "ar-g tropical finite neighbour" arUnaryMax
+    [("W", [2], [1, 2]), ("A", [2], [5, 4])] "Y" [3, negInf]
+
 end GuardSelectPins

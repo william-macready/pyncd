@@ -22,7 +22,7 @@ private def j : AxisSpec := ⟨"j", 2⟩
 private def axDecls : List Decl := [.axis i (some 2), .axis j (some 2)]
 
 /-- Affine index-expr choices over one axis (plain, +1, 2·). Out-of-range reads
-    zero-pad (`Eval/Shape.lean: gatherRead`), so these never fail eval — they are
+    are absent (`Eval/Gather.lean: gatherCast`), so these never fail eval — they are
     included purely for the affine-read coverage guard (3). -/
 private def idxChoices (a : AxisSpec) : List IdxExpr := [.axis a, .shift a 1, .scale 2 a]
 

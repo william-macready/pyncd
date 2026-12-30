@@ -66,7 +66,6 @@ For the [ordered affine checks](leanncd/jax_emit/README.md#ordered-affine-refere
 
 - Masked softmax and normalize require materializable `where` predicates. [PyTorch compiler guide](torch_compile/AGENTS.md#contracts)
 - `display_category` raises `NotImplementedError` for unrendered variants such as `Scatter`. [Display guide](display/AGENTS.md#pitfalls)
-- Reference/plan agreement under a guard holds only while the guard-false cells hold values the reader's annihilator absorbs. [Lean plan guide](leanncd/LeanNCD/Eval/Plan/AGENTS.md#contracts)
 - No theorem connects the formal `Semantics/Plan` language to the checked `Eval/Plan` backend. [Semantics plan guide](leanncd/LeanNCD/Semantics/Plan/AGENTS.md#pitfalls)
 - JAX CPU ordered-reference comparisons do not cover subnormals or JIT signed-zero behavior. [Lean plan guide](leanncd/LeanNCD/Eval/Plan/AGENTS.md#pitfalls)
 - Lean CSV assumes no embedded commas or quotes; it does not quote or unquote fields. [Lean ACSet guide](leanncd/LeanNCD/Acset/AGENTS.md#contracts)

@@ -87,17 +87,15 @@ def iv (table : List Nat) : String :=
 
 /-! ## Cross-algebra Iverson state reads, end to end (DSL and raw plan)
 
-The Lean causality checker certifies a bare state read under an Iverson guard only when the captured state's
-initial value is finite `zero` or the READING algebra's own `0_K` (`algebraStateInit`). This is conservative: the
-reference and Dense evaluators select the reading algebra's `0_K` for a guard-false term whatever a cell holds.
-So a REAL reader of a max-plus history (init `-inf`) is refused at `prepareEvalPlan`, before any JAX emitter
-runs: a DSL user sees `PlanCompileCause.scan (.stateReadNotCausal state state stmt term factor)`. The same
-program with the history in the reader's own algebra is admitted and RENDERS (values: the nonlin fixtures
-`lin_hist`, `dp_segment`). A max-plus reader of a MIN-plus history has no legal source spelling (the DSL's own
-cast check, `sortCastUnsupported`, refuses it earlier); only a hand-built RAW plan reaches the checker, where
-the refusal is `causalityFailure` (pinned for the library in `ScanTest.lean`, here through `checkPlan`).
-The converse pair is accepted: a MAX-PLUS reader of a REAL-written history (`maxOverReal`; the history's unwritten
-cells hold finite `0`, an admitted initializer). -/
+The Lean causality checker certifies a bare state read under an Iverson guard whatever the captured state's
+initial value: every evaluator selects the reading algebra's `0_K` for a guard-false term, so the infinity in a
+tropical history's unwritten cells never reaches a real reader. Every pair of history and reader algebra that
+the DSL can spell is admitted and RENDERS (values: the nonlin fixtures `lin_hist`, `dp_segment`,
+`grid_hist_max`, `grid_hist_min`); the refusal left is the guard's own, a slot after the current step
+(`realOverMaxAhead`): a DSL user sees `PlanCompileCause.scan (.stateReadNotCausal state state stmt term factor)`.
+A max-plus reader of a MIN-plus history has no legal source spelling (the DSL's own cast check,
+`sortCastUnsupported`, refuses it earlier); a hand-built RAW plan of that pair is accepted and executed in
+`ScanTest.lean`. -/
 
 def xInputs : HashMap String DenseTensor :=
   HashMap.ofList [("H0", ⟨[1], #[1.0]⟩), ("D0", ⟨[1], #[0.0]⟩), ("W", ⟨[1, 3], #[2.0, 3.0, 4.0]⟩)]
@@ -110,7 +108,15 @@ def realOverMax : TLProgram := tlprog!{ iter t = 3
   H[j, t +1] := maxreduce(W[j, t])
   D[j, 0]    := D0[j]
   D[j, t +1] := H[j, s] · [s ≤ t] }
-/-- Accepting neighbour: the same program with the history in the reader's own algebra (real). -/
+/-- Refused neighbour: the guard admits the slot `t + 1`, which is not written yet. -/
+def realOverMaxAhead : TLProgram := tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
+  H[j, 0]    := maxreduce(H0[j])
+  H[j, t +1] := maxreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := H[j, s] · [s ≤ t + 1] }
+/-- The same program with the history in the reader's own algebra (real). -/
 def realOverReal : TLProgram := tlprog!{ iter t = 3
   axis s : ℕ = 3
   tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
@@ -126,8 +132,7 @@ def maxOverMax : TLProgram := tlprog!{ iter t = 3
   H[j, t +1] := maxreduce(W[j, t])
   D[j, 0]    := D0[j]
   D[j, t +1] := maxreduce(H[j, s] · [s ≤ t]) }
-/-- Max-plus reader of a REAL-written history: accepted. The history's unwritten cells hold finite `0`
-(its writer's `zero`), an admitted initializer. -/
+/-- Max-plus reader of a REAL-written history (unwritten cells hold finite `0`): accepted. -/
 def maxOverReal : TLProgram := tlprog!{ iter t = 3
   axis s : ℕ = 3
   tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
@@ -167,21 +172,18 @@ def rendersIverson (p : TLProgram) (ins : HashMap String DenseTensor := xInputs)
       | .ok r => (r.splitOn "\"iverson\"").length == 2
       | .error _ => false
 
--- REFUSE (source): real reader of a max-plus history; neighbours differ in ONE place (the history's algebra).
-#guard refusalCause realOverMax == some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
+-- ACCEPT (source): real reader of a max-plus history; REFUSE the one-place change of its guard to look ahead.
+#guard rendersIverson realOverMax
+#guard refusalCause realOverMaxAhead == some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
 #guard rendersIverson realOverReal
 #guard rendersIverson maxOverMax
--- ACCEPT (source): max-plus reader of a REAL-written history (finite-`0` init, admitted under the guard).
 #guard rendersIverson maxOverReal
--- No legal source spelling reaches the opposite-infinity refusal: the DSL refuses the cast first.
+-- The opposite-infinity pair has no legal source spelling: the DSL refuses the cast.
 #guard (match refusalCause maxOverMin with | some (.sourceInvariant _) => true | _ => false)
 
 /-- RAW plan: the accepted real/real program with every scan state initialised to min-plus `+inf`
 (`algebraStateInit admittedAlgebraMin`) is refused by `checkPlan` before causality is reached: a state's init
-must match its WRITING algebra (`stateInitAlgebraMismatch`). The raw `causalityFailure` for a CONSISTENT
-min-plus history read by a real or max-plus reader needs hand-built min-plus writers and is pinned in the
-library (`ScanTest.lean`, `gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==
-some (Located.mk [Loc.block false, .node 1, .term 0, .factor 0] (.causalityFailure 1))`); no JAX fixture reaches it. -/
+must match its WRITING algebra (`stateInitAlgebraMismatch`). -/
 def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
   (prepared? p).map fun pp =>
     let raw := pp.plan.raw
@@ -198,10 +200,8 @@ def rawPosInfInit (p : TLProgram) : Option (RawEvalPlan × RawEvalPlan) :=
 
 /-! ### The min-plus half of the matrix (the support gate admits `.posInf` states and min-plus statements)
 
-The certificate is symmetric: a history in the reader's own algebra, or a REAL-written history (finite `0`
-init, admitted under the min-plus guard), is accepted AND renders; a real reader of a
-min-plus history (init `+inf`) is refused at the same place as the max-plus case (`stateReadNotCausal`,
-a plan-layer rule the gate flip does not touch); a min-plus reader of a max-plus history has no legal source
+The certificate is symmetric: a min-plus reader of a min-plus or real history, and a real reader of a min-plus
+history (init `+inf`), are accepted AND render; a min-plus reader of a max-plus history has no legal source
 spelling (`sourceInvariant`), as the converse `maxOverMin` above. -/
 
 /-- Min-plus reader of a min-plus history (own `0_K = +inf`): accepted. -/
@@ -220,7 +220,7 @@ def minOverReal : TLProgram := tlprog!{ iter t = 3
   H[j, t +1] := W[j, t]
   D[j, 0]    := D0[j]
   D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
-/-- Real reader of a min-plus history: refused (`+inf` is not an admitted initializer for a real reader). -/
+/-- Real reader of a min-plus history (unwritten cells hold `+inf`): accepted. -/
 def realOverMin : TLProgram := tlprog!{ iter t = 3
   axis s : ℕ = 3
   tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
@@ -237,7 +237,7 @@ def minOverMax : TLProgram := tlprog!{ iter t = 3
   D[j, 0]    := D0[j]
   D[j, t +1] := minreduce(H[j, s] · [s ≤ t]) }
 
-#guard refusalCause realOverMin == some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
+#guard rendersIverson realOverMin
 #guard rendersIverson minOverMin
 #guard rendersIverson minOverReal
 #guard (match refusalCause minOverMax with | some (.sourceInvariant _) => true | _ => false)

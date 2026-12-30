@@ -5,7 +5,7 @@
   },
   "papers/explicit_empty_base_mutations_post.json": {
     "EB1 (empty sum is not sort-neutral) @ ScanEmptyBaseTest.lean:137:0": "#guard valuesAre maxOverMaxM xIns \"H\" [ninf, 2, 3]",
-    "EB1 (empty sum is not sort-neutral) @ ScanEmptyBaseTest.lean:147:0": "#guard refusalCause realOverMaxM xIns == some (.scan (.stateReadNotCausal \"H\" \"H\" 1 0 0))",
+    "EB1 (empty sum is not sort-neutral) @ ScanEmptyBaseTest.lean:148:0": "#guard valuesAre realOverMaxM xIns \"D\" [0, ninf, ninf]",
     "EB1 (empty sum is not sort-neutral) @ ScanOracle.lean:278:0": "#guard neutralShapes.all (fun (s, expected) => oracleNeutral s == expected && s.isSortNeutral == expected)",
     "EB2 (elaborator accepts the marker anywhere) @ EmptyMarkerTest.lean:41:0": "#guard_msgs (error) in",
     "EB3 (restriction looks for the recurrence slot instead of the base slot) @ EmptyMarkerTest.lean:15:16": "  H[j, 0]    := ∅",
@@ -94,12 +94,10 @@
     "Q9 (f32 local assignment checked as binary64: shared localNode, block and outer graph) @ ScanDense32Test.lean:54:0": "#guard c32.map (·.storageKind) == some LeanNCD.StorageKind.float32"
   },
   "papers/guard_select_mutations.json": {
-    "S6a (reference assignment loop reverts to the plain factor fold) @ test/Eval/Plan/NonlinCompileTest.lean:865:0": "#guard (sourceEvalOf gcLinHist gcLinInfIn \"Y\").map (·.data) =="
+    "S6a (reference assignment loop reverts to the plain factor fold) @ test/Eval/Plan/NonlinCompileTest.lean:896:0": "#guard (sourceEvalOf gcLinHist gcLinInfIn \"Y\").map (·.data) =="
   },
   "papers/guarded_causality_mutations_post.json": {
-    "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3282:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==",
-    "GC14 (Iverson guards ignore captured-state initialization) @ test/Eval/Plan/ScanTest.lean:3285:0": "#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) ==",
-    "GC15 (a step write may copy a captured state) @ test/Eval/Plan/ScanTest.lean:3397:0": "#guard gcCheck passSigs (passScan (.state 0)) =="
+    "GC15 (a step write may copy a captured state) @ test/Eval/Plan/ScanTest.lean:3434:0": "#guard gcCheck passSigs (passScan (.state 0)) =="
   },
   "papers/jax_iverson_lift_mutations_post.json": {},
   "papers/jax_step_mask_mutations_post.json": {},
@@ -150,23 +148,20 @@
     "G-d (scatter compute half is graded under the tropical-admitting profile) @ ExecutableTest.lean:1550:0": "#guard (match scatterGate boolSrcSigs (boolSrcScatter admittedAlgebraMin true) .realOnly with",
     "G-d (scatter compute half is graded under the tropical-admitting profile) @ ExecutableTest.lean:1558:0": "#guard gateAccepts (scatterGate boolSrcSigs (boolSrcScatter admittedAlgebra false) .booleanReach)",
     "G-d (scatter compute half is graded under the tropical-admitting profile) @ ExecutableTest.lean:1606:0": "#guard (match scatterGate #[ { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .bool } ]",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanEmptyBaseTest.lean:147:0": "#guard refusalCause realOverMaxM xIns == some (.scan (.stateReadNotCausal \"H\" \"H\" 1 0 0))",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanEmptyBaseTest.lean:150:0": "#guard (prepared? maxOverMinM xIns).isNone && (prepared? realOverMaxM xIns).isNone",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanEmptyBaseTest.lean:207:0": "#guard (prepared? minOverMinM minIns).isSome",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanEmptyBaseTest.lean:208:0": "#guard valuesAre minOverMinM minIns \"H\" [inf, 2, 3]",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanEmptyBaseTest.lean:209:0": "#guard valuesAre minOverMinM minIns \"D\" [0, inf, 2]",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanEmptyBaseTest.lean:386:0": "#guard rendersIverson minOverMinM minIns",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanEmptyBaseTest.lean:387:0": "#guard (renderedScan? minOverMinM minIns).any fun s =>",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanIversonRefusalTest.lean:171:0": "#guard refusalCause realOverMax == some (.scan (.stateReadNotCausal \"H\" \"H\" 1 0 0))",
-    "H-a (termCausalityGuards: Iverson admission is max-only, direction-blind) @ ScanIversonRefusalTest.lean:241:0": "#guard rendersIverson minOverMin",
-    "H-b (termCausalityGuards: a real-written history no longer certifies a tropical reader) @ ScanEmptyBaseTest.lean:143:0": "#guard rendersIverson maxOverRealM xIns",
-    "H-b (termCausalityGuards: a real-written history no longer certifies a tropical reader) @ ScanEmptyBaseTest.lean:144:0": "#guard valuesAre maxOverRealM xIns \"H\" [0, 2, 3]",
-    "H-b (termCausalityGuards: a real-written history no longer certifies a tropical reader) @ ScanIversonRefusalTest.lean:175:0": "#guard rendersIverson maxOverReal",
-    "H-b (termCausalityGuards: a real-written history no longer certifies a tropical reader) @ ScanIversonRefusalTest.lean:242:0": "#guard rendersIverson minOverReal",
-    "H-c (termCausalityGuards: an opposite-infinity history certifies any reader) @ ScanEmptyBaseTest.lean:147:0": "#guard refusalCause realOverMaxM xIns == some (.scan (.stateReadNotCausal \"H\" \"H\" 1 0 0))",
-    "H-c (termCausalityGuards: an opposite-infinity history certifies any reader) @ ScanEmptyBaseTest.lean:150:0": "#guard (prepared? maxOverMinM xIns).isNone && (prepared? realOverMaxM xIns).isNone",
-    "H-c (termCausalityGuards: an opposite-infinity history certifies any reader) @ ScanIversonRefusalTest.lean:171:0": "#guard refusalCause realOverMax == some (.scan (.stateReadNotCausal \"H\" \"H\" 1 0 0))",
-    "H-c (termCausalityGuards: an opposite-infinity history certifies any reader) @ ScanIversonRefusalTest.lean:240:0": "#guard refusalCause realOverMin == some (.scan (.stateReadNotCausal \"H\" \"H\" 1 0 0))",
+    "H-a (stepCausalityViolation: Iverson guards do not certify a read of a min-plus history) @ ScanEmptyBaseTest.lean:207:0": "#guard (prepared? minOverMinM minIns).isSome",
+    "H-a (stepCausalityViolation: Iverson guards do not certify a read of a min-plus history) @ ScanEmptyBaseTest.lean:208:0": "#guard valuesAre minOverMinM minIns \"H\" [inf, 2, 3]",
+    "H-a (stepCausalityViolation: Iverson guards do not certify a read of a min-plus history) @ ScanEmptyBaseTest.lean:209:0": "#guard valuesAre minOverMinM minIns \"D\" [0, inf, 2]",
+    "H-a (stepCausalityViolation: Iverson guards do not certify a read of a min-plus history) @ ScanEmptyBaseTest.lean:386:0": "#guard rendersIverson minOverMinM minIns",
+    "H-a (stepCausalityViolation: Iverson guards do not certify a read of a min-plus history) @ ScanEmptyBaseTest.lean:387:0": "#guard (renderedScan? minOverMinM minIns).any fun s =>",
+    "H-a (stepCausalityViolation: Iverson guards do not certify a read of a min-plus history) @ ScanIversonRefusalTest.lean:240:0": "#guard rendersIverson realOverMin",
+    "H-a (stepCausalityViolation: Iverson guards do not certify a read of a min-plus history) @ ScanIversonRefusalTest.lean:241:0": "#guard rendersIverson minOverMin",
+    "H-b (stepCausalityViolation: Iverson guards do not certify a tropical reader of a real-written history) @ ScanEmptyBaseTest.lean:143:0": "#guard rendersIverson maxOverRealM xIns",
+    "H-b (stepCausalityViolation: Iverson guards do not certify a tropical reader of a real-written history) @ ScanEmptyBaseTest.lean:144:0": "#guard valuesAre maxOverRealM xIns \"H\" [0, 2, 3]",
+    "H-b (stepCausalityViolation: Iverson guards do not certify a tropical reader of a real-written history) @ ScanIversonRefusalTest.lean:180:0": "#guard rendersIverson maxOverReal",
+    "H-b (stepCausalityViolation: Iverson guards do not certify a tropical reader of a real-written history) @ ScanIversonRefusalTest.lean:242:0": "#guard rendersIverson minOverReal",
+    "H-c (stepCausalityViolation: Iverson guards do not certify a real reader of a max-plus history) @ ScanEmptyBaseTest.lean:147:0": "#guard rendersIverson realOverMaxM xIns",
+    "H-c (stepCausalityViolation: Iverson guards do not certify a real reader of a max-plus history) @ ScanEmptyBaseTest.lean:148:0": "#guard valuesAre realOverMaxM xIns \"D\" [0, ninf, ninf]",
+    "H-c (stepCausalityViolation: Iverson guards do not certify a real reader of a max-plus history) @ ScanIversonRefusalTest.lean:176:0": "#guard rendersIverson realOverMax",
     "H-d (checkSortCasts: only a max-plus statement rejects a tropical cast of another direction) @ ScanIversonRefusalTest.lean:243:0": "#guard (match refusalCause minOverMax with | some (.sourceInvariant _) => true | _ => false)"
   },
   "papers/plan_ir_l1_mutations.json": {
@@ -296,7 +291,7 @@
     "SL-12 (causality failure reported under the base block) @ test/Eval/Plan/ScanTest.lean:760:0": "run_cmd do",
     "SL-13 (checkPlan scan lift drops the leading path segment of the scan failure) @ test/Eval/Plan/EvalPlanTest.lean:163:0": "#guard errOf (checkPlan (embedPlan { linearScan with stepBlock := embedStepBlock 2 }))",
     "SL-13 (checkPlan scan lift drops the leading path segment of the scan failure) @ test/Eval/Plan/EvalPlanTest.lean:167:0": "#guard errOf (checkPlan (embedPlan { linearScan with baseBlock := embedBaseBlock 1 }))",
-    "SL-14 (causality path hard-codes the first term) @ test/Eval/Plan/ScanTest.lean:3364:0": "run_cmd do",
+    "SL-14 (causality path hard-codes the first term) @ test/Eval/Plan/ScanTest.lean:3401:0": "run_cmd do",
     "SL-2 (step block-check failure reported under the base block) @ test/Eval/Plan/ScanTest.lean:280:0": "run_cmd do",
     "SL-2 (step block-check failure reported under the base block) @ test/Eval/Plan/ScanTest.lean:785:0": "run_cmd do",
     "SL-3 (base capture failure reported under the step block) @ test/Eval/Plan/ScanTest.lean:288:0": "run_cmd do",

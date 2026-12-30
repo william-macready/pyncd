@@ -806,8 +806,9 @@ def gcUnaryIverson : TLProgram := tlprog!{ iter t = 4
 
 /-! ## Cross-algebra initialization in source-level Iverson causality
 
-A real reader of a min-plus history is a legal source cast. Its completed H is finite, but its
-unwritten cells hold +inf, an initializer the certificate does not admit for a real reader. -/
+A real reader of a tropical history is a legal source cast. Its completed H is finite, and its unwritten
+cells hold an infinity that a guard-false term never uses. In the rows below a leaked cell would change
+the value: added (`+inf`), times a negative weight (`+inf`), or times `0` (NaN). -/
 
 def gcInitSourceIn : HashMap String DenseTensor := HashMap.ofList
   [("H0", tl [1] [1]), ("D0", tl [1] [0]), ("W", tl [1,3] [2,3,4])]
@@ -819,10 +820,40 @@ def gcInitMinSource : TLProgram := tlprog!{ iter t = 3
   H[j, t +1] := minreduce(W[j, t])
   D[j, 0]    := D0[j]
   D[j, t +1] := H[j, s] · [s ≤ t] }
-#guard sourceCompileCauseOf gcInitMinSource gcInitSourceIn ==
+#guard diffEqB gcInitMinSource gcInitSourceIn "D" (tl [1,3] [0,1,3])
+
+-- The nearest refusal: the guard admits slot `t + 1`, which is not written yet.
+#guard sourceCompileCauseOf (tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)
+  H[j, 0]    := minreduce(H0[j])
+  H[j, t +1] := minreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := H[j, s] · [s ≤ t + 1] }) gcInitSourceIn ==
   some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
 
--- Changing only H's writing algebra removes the incompatible initializer and preserves the value.
+-- A max-plus history (`-inf` cells) with weights `2, -1, 0`.
+#guard diffEqB (tlprog!{ iter t = 3
+  axis s : ℕ = 3
+  tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t), V(s)
+  H[j, 0]    := maxreduce(H0[j])
+  H[j, t +1] := maxreduce(W[j, t])
+  D[j, 0]    := D0[j]
+  D[j, t +1] := H[j, s] · [s ≤ t] · V[s] }) (gcInitSourceIn.insert "V" (tl [3] [2,-1,0]))
+  "D" (tl [1,3] [0,2,0])
+
+-- Two scan axes: whether a guard-false cell is written yet depends on the visit order.
+#guard diffEqB (tlprog!{ iter r = 3, c = 3
+  axis s : ℕ = 3
+  tensor f64 Z(r), A(r, c), H(r, c), D(r, c), V(s)
+  H[r, 0]       := maxreduce(Z[r])
+  H[r +1, c +1] := maxreduce(H[r, c] · A[r, c])
+  D[r, 0]       := Z[r]
+  D[r +1, c +1] := H[s, c] · [s ≤ r ∧ s > 0] · V[s] }) (HashMap.ofList
+    [("Z", tl [3] [1,2,3]), ("A", tl [3,3] [1,1,1, 1,1,1, 1,1,1]), ("V", tl [3] [0,3,-1])])
+  "D" (tl [3,3] [1,0,0, 2,0,0, 3,6,6])
+
+-- Changing only H's writing algebra preserves the value.
 def gcInitRealSource : TLProgram := tlprog!{ iter t = 3
   axis s : ℕ = 3
   tensor f64 H0(j), D0(j), W(j, t), H(j, t), D(j, t)

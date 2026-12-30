@@ -38,7 +38,7 @@
   "task": "guard-grad",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "            if guard is not None:\n                gathered = jnp.where(guard, gathered, dtype(1))  # 1: finite derivative for every unary\n",
+  "old": "            if guard is not None:\n                value = jnp.where(guard, value, dtype(1))  # 1: finite derivative for every unary\n",
   "new": "",
   "runs": [
    "float64",
@@ -63,6 +63,105 @@
   "expect": [
    "AssertionError: ('guard select', 'max_plus', 'guarded', 'eager', array([0., 4., 0., 6.]), ",
    "AssertionError: ('guard select', 'max_plus', 'guarded', 'eager', array([0., 4., 0., 6.]), array([-inf,   4., -inf,   6.]))"
+  ]
+ },
+ {
+  "label": "AJ1 no absent read joins the guard",
+  "task": "absent-read",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "new": "elif True:",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "AssertionError: ('absent read', 'real', {}, 2, 'absent', 'eager', 'value'"
+  ]
+ },
+ {
+  "label": "AJ2 an absent read of a scan step block does not join the guard",
+  "task": "absent-read",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "new": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical) or slicer is not None:",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('absent read in a step', 'eager', 'A'"
+  ]
+ },
+ {
+  "label": "AJ3 an absent tropical unary read does not join the guard",
+  "task": "absent-read",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "new": "elif all(f[\"mask\"]) or \"unary\" in f:",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('absent read', 'max_plus', {'unary': 'exp'}, 2, 'absent', 'eager', 'value'"
+  ]
+ },
+ {
+  "label": "AJ4 an out-of-range real unary read discards the point",
+  "task": "absent-read",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "new": "elif all(f[\"mask\"]):",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('absent read', 'real', {'unary': 'exp'}, 2, 'absent', 'eager', 'value'"
+  ]
+ },
+ {
+  "label": "AJ5 an absent Boolean-to-tropical read does not join the guard",
+  "task": "absent-read",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "new": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical) or f.get(\"bool_to_tropical\", False):",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('absent read', 'max_plus', {'bool_to_tropical': True}, 2, 'absent', 'eager', 'value'"
+  ]
+ },
+ {
+  "label": "AJ6 a read of an empty source does not join the guard",
+  "task": "absent-read",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "new": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical) or not any(f[\"mask\"]):",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('absent read', 'real', {}, 0, 'absent', 'eager', 'value'"
+  ]
+ },
+ {
+  "label": "TH1 a real scan step block's Iverson factor does not join the guard",
+  "task": "tropical-history",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        guard = live if guard is None else guard & live",
+  "new": "        if slicer is None or tropical or table == \"mask\":\n            guard = live if guard is None else guard & live",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('tropical history', 'max', 'eager'"
   ]
  }
 ]

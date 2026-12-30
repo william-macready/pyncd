@@ -40,16 +40,16 @@
     "task": "guard-select",
     "file": "LeanNCD/Eval/Contract.lean",
     "old": "          let prod ← gatherProduct mul unit0 unit1 castOf env coord t.factors",
-    "new": "          let prod ← t.factors.foldlM (fun p f => (gatherCast unit0 unit1 castOf env coord f).map (mul p)) unit1",
+    "new": "          let prod ← t.factors.foldlM (fun p f => (gatherCast unit0 unit1 castOf env coord f).map (fun v => mul p (v.getD unit0))) unit1",
     "targets": ["Eval.Plan.BoolCastTest", "Eval.Plan.NonlinCompileTest"],
-    "expect": ["gs-a scan-free guard over inf", "test/Eval/Plan/NonlinCompileTest.lean:865:0"]
+    "expect": ["gs-a scan-free guard over inf", "test/Eval/Plan/NonlinCompileTest.lean:896:0"]
   },
   {
     "label": "S6b (reference scatter loop reverts to the plain factor fold)",
     "task": "guard-select",
     "file": "LeanNCD/Eval/Scatter.lean",
     "old": "      let prod ← gatherProduct c.mul c.unit0 c.unit1 (boolReadCast decls nm c rhs.agg) env coord t.factors",
-    "new": "      let prod ← t.factors.foldlM (fun p f =>\n        (gatherCast c.unit0 c.unit1 (boolReadCast decls nm c rhs.agg) env coord f).map (c.mul p)) c.unit1",
+    "new": "      let prod ← t.factors.foldlM (fun p f =>\n        (gatherCast c.unit0 c.unit1 (boolReadCast decls nm c rhs.agg) env coord f).map (fun v => c.mul p (v.getD c.unit0))) c.unit1",
     "targets": ["Eval.Plan.BoolCastTest"],
     "expect": ["gs-e scatter guard over inf"]
   },
@@ -61,5 +61,77 @@
     "new": "  if factors.any (fun f => match f with\n    | .iverson b => !evalBool coord b\n    | .read _ _ | .unaryFn _ _ _ => false) then return zero\n  let vals ← factors.mapM (gatherCast zero one castOf env coord)\n",
     "targets": ["Eval.Plan.BoolCastTest"],
     "expect": ["gs-f guard-false factor is still evaluated"]
+  },
+  {
+    "label": "AR1 (Dense gives an absent bare read the value reduceId instead of discarding the point)",
+    "task": "absent-read",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  | none, _ => .ok cell",
+    "new": "  | none, _ => .ok (some (cell.getD reduceId))",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["ar-a real absent read under inf"]
+  },
+  {
+    "label": "AR2 (Dense gives an absent boolToTropical read the value reduceId)",
+    "task": "absent-read",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  | none, _ => .ok cell",
+    "new": "  | none, _ => .ok (if f.boolToTropical then some (cell.getD reduceId) else cell)",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["ar-c absent boolToTropical read under +inf"]
+  },
+  {
+    "label": "AR3 (Dense gives an absent realToBool read the value reduceId)",
+    "task": "absent-read",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "  | none, _ => .ok cell",
+    "new": "  | none, _ => .ok (if f.realToBool then some (cell.getD reduceId) else cell)",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["ar-c absent realToBool read under NaN"]
+  },
+  {
+    "label": "AR4 (Dense gives an absent tropical unary read the value reduceId)",
+    "task": "absent-read",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "if tropical then .ok none else",
+    "new": "if tropical then .ok (some reduceId) else",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["ar-g tropical out-of-range unary read is absent"]
+  },
+  {
+    "label": "AR5 (Dense discards the point of a real out-of-range unary read)",
+    "task": "absent-read",
+    "file": "LeanNCD/Eval/Plan/Dense.lean",
+    "old": "if tropical then .ok none else (ops.applyUnary op ops.zero f.sourceSlot).map some",
+    "new": ".ok none",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["ar-g real out-of-range unary read is f(0)"]
+  },
+  {
+    "label": "AR6 (reference gives an absent bare read the value 0_K instead of discarding the point)",
+    "task": "absent-read",
+    "file": "LeanNCD/Eval/Gather.lean",
+    "old": "(gatherCell env coord nm es).map (·.map (castOf nm))",
+    "new": "(gatherCell env coord nm es).map (fun v => some ((v.map (castOf nm)).getD zero))",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["ar-a real absent read under inf"]
+  },
+  {
+    "label": "AR7 (reference gives an absent tropical unary read the value 0_K)",
+    "task": "absent-read",
+    "file": "LeanNCD/Eval/Gather.lean",
+    "old": "else .ok none)",
+    "new": "else .ok (some zero))",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["ar-g tropical out-of-range unary read is absent"]
+  },
+  {
+    "label": "AR8 (reference discards the point of a real out-of-range unary read)",
+    "task": "absent-read",
+    "file": "LeanNCD/Eval/Gather.lean",
+    "old": "if zero == 0.0 then (applyUnaryFn ctx op 0.0).map some else .ok none",
+    "new": ".ok none",
+    "targets": ["Eval.Plan.BoolCastTest"],
+    "expect": ["ar-g real out-of-range unary read is f(0)"]
   }
 ]

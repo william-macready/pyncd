@@ -11,8 +11,8 @@ import EvalPlanCodegen
 sum, which `Stmt.isSortNeutral` treats as neutral: it casts no vote, so the state's sort is decided by
 the OTHER writers (`writerVotes`), exactly as for any neutral base. Were the empty sum non-neutral, its
 default `sum` annotation would vote REAL and flip a max-plus / min-plus state to real (`H` slot 0 = `0`
-instead of `-inf`), turn the certificate refusals below into acceptances (`prepareEvalPlan` accepted
-`realOverMax` and `maxOverMin`) and make every tropical recurrence a `scanStateAlgebraMismatch`.
+instead of `-inf`), turn the cast refusal of `maxOverMin` below into an acceptance and make every tropical
+recurrence a `scanStateAlgebraMismatch`.
 
 Every row spells the marker `∅` in `tlprog!` source. "Accepted" is `prepared?.isSome` (never
 `refusalCause == none`, which also means COMPILE ERROR). Values come from the reference evaluator
@@ -142,12 +142,12 @@ def xInsN : HashMap String DenseTensor :=
 -- Row 3: max-plus reader of a REAL-written history: accepted (the empty base is the real `0`).
 #guard rendersIverson maxOverRealM xIns
 #guard valuesAre maxOverRealM xIns "H" [0, 2, 3]
--- Row 4: the certificate control. A real reader of a max-plus history is refused with the SAME cause as
--- the explicit base (coordinates identical); with `∅` non-neutral it was accepted.
-#guard refusalCause realOverMaxM xIns == some (.scan (.stateReadNotCausal "H" "H" 1 0 0))
+-- Row 4: a real reader of a max-plus history: accepted; the empty base is `-inf`, so the sums that contain
+-- slot 0 are `-inf` (with `∅` non-neutral they would be `0` and `2`).
+#guard rendersIverson realOverMaxM xIns
+#guard valuesAre realOverMaxM xIns "D" [0, ninf, ninf]
 -- Row 5: a max-plus reader of a min-plus history has no legal spelling: the DSL's cast check refuses it.
 #guard refusalCause maxOverMinM xIns == some (.sourceInvariant (.sortCastUnsupported "D" "H"))
-#guard (prepared? maxOverMinM xIns).isNone && (prepared? realOverMaxM xIns).isNone
 
 /-! ## Recurrences with no history reader: the annotation of the OTHER writer picks the sort -/
 

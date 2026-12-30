@@ -123,6 +123,6 @@
     "old": "throw ⟨[.node ai, .term ti, .factor fi], .causalityFailure si⟩",
     "new": "throw ⟨[.node ai, .term 0, .factor fi], .causalityFailure si⟩",
     "targets": ["Eval.Plan.ScanTest"],
-    "expect": ["test/Eval/Plan/ScanTest.lean:3364:0"]
+    "expect": ["test/Eval/Plan/ScanTest.lean:3401:0"]
   }
 ]

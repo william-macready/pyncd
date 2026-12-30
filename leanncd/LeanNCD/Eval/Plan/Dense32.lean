@@ -7,7 +7,7 @@ This module owns exactly ONE definition: the binary32 name of the graph-level wo
 `runDensePlan32`, an alias of `runDensePlanOf` (`EvalPlan.lean`) over `Float32`. Every other binary32
 door lives beside its binary64 sibling and is an alias of the same `…Of` core, so the two precisions
 cannot drift in graph step order, input-slot placement, shape/storage checks, guard order, fold order,
-zero-pad behavior, or predicate handling, and no second unchecked public execution door exists.
+out-of-range behavior, or predicate handling, and no second unchecked public execution door exists.
 
 It sits HERE, downstream of `EvalPlan.lean`, for the same import-order reason `runDensePlan` does:
 `CheckedEvalPlan` is defined there. `Adapter32.lean` (Task 4) imports this module, which is what

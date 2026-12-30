@@ -43,9 +43,8 @@ class Carrier (α : Type) where
   decodeConst : ScalarConst → Except PositionalInputError α
   /-- This carrier's exact real zero: the out-of-bounds pad of a UNARY read in a real or Boolean
       statement (there an out-of-bounds read contributes `f(0)`), and a `StateInit.zero` scan
-      state. In a tropical statement a unary out-of-bounds read is the algebra's decoded 0_K
-      instead, and a bare read and an Iverson factor take their values from the algebra's decoded
-      identities. -/
+      state. Every other out-of-bounds read is absent, and an absent read or a false Iverson factor
+      gives its term the algebra's decoded 0_K. -/
   zero : α
   /-- The `StateInit.negInf` scan-state initial value. -/
   negInf : α

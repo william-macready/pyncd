@@ -4879,18 +4879,46 @@ def guardedCube : TLProgram := tlprog!{ iter a = 3, b = 3, d = 3
   G[a,b,0] := Z[a,b]
   G[a +1,b +1,d +1] := G[s,b,d] · [s ≤ a] + A[a,b,d] · A[a,b,d] }
 
+/-- `B[r - 1]` is out of range on the steps `r = 0`, so the squared term is `0` there whatever `A[0,c]` holds. -/
+def absentGrid : TLProgram := tlprog!{ iter r = 3, c = 3
+  G[r,0] := Z[r]
+  G[r +1,c +1] := G[r,c] + A[r,c] · A[r,c] · B[r - 1] }
+
 def multiAxisFixtures (f32 : Bool) : IO (Array String) := do
   let gridInputs (z a : Array Float) := env64
     [("Z", t64 [z.size] z), ("A", t64 [z.size, a.size / z.size] a)]
   let orderInputs (x : Float) := gridInputs #[0,0,0] #[1,1,1,x,1,1,1,1,1]
   let cubeInputs (x : Float) := env64
     [("Z", t64 [3,3] (Array.replicate 9 0)), ("A", t64 [3,3,3] ((Array.replicate 27 1).set! 9 x))]
+  let absentInputs (x : Float) := env64
+    [("Z", t64 [3] #[1,2,3]), ("A", t64 [3,3] #[1,x,3,4,5,6,7,8,9]), ("B", t64 [3] #[2,3,5])]
+  let histInputs := env64
+    [("Z", t64 [3] #[1,2,3]), ("A", t64 [3,3] (Array.replicate 9 1)), ("V", t64 [3] #[0,3,-1])]
   let square := tlprog!{ iter r = 3, c = 3
     G[r,0] := Z[r]
     G[r +1,c +1] := G[r,c] + A[r,c] }
   let cases : Array (String × TLProgram × NamedDenseEnv) := #[
     ("grid_order", guardedGrid, orderInputs (if f32 then 1.0e30 else 1.0e200)),
     ("grid_finite", guardedGrid, orderInputs 1),
+    ("grid_absent", absentGrid, absentInputs (1.0 / 0.0)),
+    ("grid_absent_finite", absentGrid, absentInputs 2),
+    ("grid_absent_max", tlprog!{ iter r = 3, c = 3
+      G[r,0] := Z[r]
+      G[r +1,c +1] := maxreduce(G[r,c] · A[r,c] · B[r - 1]) }, absentInputs (1.0 / 0.0)),
+    -- A real reader of a tropical history: `H[0, c]` (weight 0) keeps its infinity, and `H[2, c]`
+    -- (weight -1) is not written yet where `s ≤ r` excludes it.
+    ("grid_hist_max", tlprog!{ iter r = 3, c = 3
+      axis s : ℕ = 3
+      H[r,0] := maxreduce(Z[r])
+      H[r +1,c +1] := maxreduce(H[r,c] · A[r,c])
+      D[r,0] := Z[r]
+      D[r +1,c +1] := H[s,c] · [s ≤ r ∧ s > 0] · V[s] }, histInputs),
+    ("grid_hist_min", tlprog!{ iter r = 3, c = 3
+      axis s : ℕ = 3
+      H[r,0] := minreduce(Z[r])
+      H[r +1,c +1] := minreduce(H[r,c] · A[r,c])
+      D[r,0] := Z[r]
+      D[r +1,c +1] := H[s,c] · [s ≤ r ∧ s > 0] · V[s] }, histInputs),
     ("grid_rc6", tlprog!{ iter r = 2, c = 2
       G[r,0] := Z[r]
       G[r +1,c +1] := G[r,c] + A[r,c] }, gridInputs #[0,0] #[1,1,1,1]),

@@ -12,7 +12,7 @@
     "expect": [
       "ScanOracle.lean:278:0: Expression",
       "ScanEmptyBaseTest.lean:137:0: Expression",
-      "ScanEmptyBaseTest.lean:147:0: Expression"
+      "ScanEmptyBaseTest.lean:148:0: Expression"
     ]
   },
   {
