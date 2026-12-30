@@ -4,8 +4,8 @@
   "task": "scan",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "return _run_node(node, store, dtype, slicer, _step_axes(node))",
-  "new": "return _run_node(node, store, dtype, slicer, 1)",
+  "old": "return _run_node(node, store, dtype, slicer, _step_axes(node), include)",
+  "new": "return _run_node(node, store, dtype, slicer, 1, include)",
   "runs": ["float64", "float32"],
   "expect": ["cannot reshape array", "grid_values"]
  },

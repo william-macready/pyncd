@@ -28,9 +28,7 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
-   "AssertionError: causal_big eager Sm",
-   "AssertionError: causal_big32 eager Sm"
+   "AssertionError: ('masked axiswise value', 'Sm', 'eager'"
   ]
  },
  {
@@ -79,9 +77,7 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{label}: not within rtol {RTOL[_DT]} / atol {ATOL[_DT]}: {g.tol",
-   "AssertionError: causal eager Nm",
-   "AssertionError: causal32 eager Nm"
+   "AssertionError: ('masked axiswise value', 'Nm', 'eager'"
   ]
  },
  {

@@ -163,5 +163,61 @@
   "expect": [
    "AssertionError: ('tropical history', 'max', 'eager'"
   ]
+ },
+ {
+  "label": "MP1 a masked step at top level does not guard its preactivation",
+  "task": "mask-preactivation",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if table is not None and producer is not None:",
+  "new": "    if table is not None and producer is not None and slicer is not None:",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('masked preactivation', 'Sm', False, 'eager', 'grad'"
+  ]
+ },
+ {
+  "label": "MP2 a masked step of a scan step block does not guard its preactivation",
+  "task": "mask-preactivation",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if table is not None and producer is not None:",
+  "new": "    if table is not None and producer is not None and slicer is None:",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('masked preactivation in a step', 'kv_nat', 'eager', 'grad'"
+  ]
+ },
+ {
+  "label": "MP3 the guarded preactivation replaces the slot's tensor",
+  "task": "mask-preactivation",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        x = _run_compute(producer, store, dtype, slicer, include=jnp.asarray(inc))",
+  "new": "        x = store[node[\"source\"]] = _run_compute(producer, store, dtype, slicer, include=jnp.asarray(inc))",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('masked preactivation', 'P', False, 'eager'"
+  ]
+ },
+ {
+  "label": "MP4 the include table is spread as if the output axes were in iteration order",
+  "task": "mask-preactivation",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "jnp.transpose(include, axes)",
+  "new": "include",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('masked preactivation', 'Sm', True, 'eager', 'axis order'"
+  ]
  }
 ]

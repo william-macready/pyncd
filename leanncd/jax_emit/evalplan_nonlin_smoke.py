@@ -4928,9 +4928,12 @@ def guard_grad_pins(by: dict, sfx: str) -> None:
 def masked_axiswise_grad_pins(by: dict, sfx: str) -> None:
     """An entry excluded by the mask reaches no arithmetic of a masked softmax / normalize / l2normalize: with
     infinities in every excluded cell of `causal`, each output and its gradient are those of the finite
-    neighbour, and the excluded cells' own gradient is zero."""
-    fx = by["causal" + sfx]
+    neighbour (Lean's values), and the excluded cells' own gradient is zero. The steps read the input slot
+    itself: with no assignment between, only the step's own mask can exclude a cell."""
+    fx = copy.deepcopy(by["causal" + sfx])
     keep = np.array(fx["plan"]["nodes"][1]["include"], dtype=bool).reshape(3, 3)
+    fx["plan"]["nodes"] = [{**n, "source": fx["plan"]["input_slots"][0]}
+                           for n in fx["plan"]["nodes"] if n.get("kind") == "axiswise"]
     finite = np.asarray(reconstruct(fx["inputs"]["X"]))
     hot = finite.copy()
     hot[~keep] = [np.inf, -np.inf, np.inf]
@@ -4942,10 +4945,70 @@ def masked_axiswise_grad_pins(by: dict, sfx: str) -> None:
             out, want_out = (np.asarray(f(jnp.asarray(x))) for x in (hot, finite))
             got, want = (np.asarray(g(jnp.asarray(x))) for x in (hot, finite))
             assert np.array_equal(out, want_out), ("masked axiswise value", name, mode, out, want_out)
+            assert within(want_out, lean_array(fx["expected"][name])), ("masked axiswise value vs Lean", name, mode, want_out)
             assert np.isfinite(want).all() and (want[1:][keep[1:]] != 0).all(), ("vacuous", name, want)
             assert np.array_equal(got, want) and (got[~keep] == 0).all(), ("masked axiswise grad", name, mode, got)
     print(f"masked axiswise grad{sfx}: an excluded infinity changes no value and no gradient "
           "(softmax, normalize, l2normalize)")
+
+
+def masked_preactivation_pins(by: dict, sfx: str) -> None:
+    """The assignment that builds a masked step's preactivation gives an excluded cell's reads no cotangent: with an
+    infinity in every excluded cell of a PRODUCT preactivation, values and gradients are those of the finite
+    neighbour. Top level: `causal` with X read twice, its iteration axes in output order and swapped. Scan step:
+    natural KV caches whose histories start at -inf, so each slot the step mask excludes is an unwritten -inf.
+    The mask acts for its own step only: the same preactivation, published, keeps its excluded cells and their
+    gradient."""
+    fx = by["causal" + sfx]
+    keep = np.array(fx["plan"]["nodes"][1]["include"], dtype=bool).reshape(3, 3)
+    finite = np.asarray(reconstruct(fx["inputs"]["X"]))
+    hot = np.where(keep, finite, NDT(np.inf))
+    weights = np.sin(1 + np.arange(9)).reshape(3, 3).astype(NDT)
+    plain: dict = {}  # the outputs with the axes in output order, which the swapped plan must repeat
+    for swapped in (False, True):
+        plan = copy.deepcopy(fx["plan"])
+        for node in plan["nodes"]:
+            if node.get("kind") != "axiswise":
+                (term,) = node["terms"]
+                (read,) = term["factors"]
+                if swapped:
+                    term["output_pos"] = [1, 0]
+                    read["safe_index"] = np.array(read["safe_index"]).reshape(3, 3).T.ravel().tolist()
+                term["factors"] = [read, read]
+        plan["materialized"] = list(plan["materialized"]) + [("P", plan["nodes"][0]["dest"])]
+        for name in ("Sm", "Nm", "L2", "P"):
+            run = lambda x: rt.run_named(plan, {"X": x}, JDT)[name]
+            grad = jax.grad(lambda x: jnp.sum(weights * run(x)))
+            for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+                (out, want_out), (got, want) = ([np.asarray(h(jnp.asarray(x))) for x in (hot, finite)] for h in (f, g))
+                where = ("masked preactivation", name, swapped, mode)
+                if name == "P":
+                    assert np.array_equal(out, hot * hot) and np.array_equal(want, weights * 2 * finite), (*where, out, want)
+                    continue
+                assert np.array_equal(want_out, plain.setdefault((name, mode), want_out)), (*where, "axis order", want_out)
+                assert np.isfinite(want).all() and (want[1:][keep[1:]] != 0).all(), ("vacuous", name, want)
+                assert np.array_equal(out, want_out), (*where, "value", out, want_out)
+                assert np.array_equal(got, want) and (got[~keep] == 0).all(), (*where, "grad", got, want)
+
+    for name in ("kv_nat", "kv_nrm", "kv_l2", "kv_mh_dep"):
+        fx = by[name + sfx]
+        inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+        cold = copy.deepcopy(fx["plan"])
+        (scan,) = [n for n in cold["nodes"] if n.get("kind") == "scan"]
+        scan.update(state_init=["neg_inf"] * len(scan["dests"]), semantics="ordered_scan_v1")
+        for mode, wrap in (("eager", lambda f: f), ("jit", jax.jit)):
+            (out, got), (want_out, want) = (
+                (wrap(lambda xs: rt.run_named(plan, xs, JDT))(inputs),
+                 wrap(jax.grad(lambda xs: jnp.sum(rt.run_named(plan, xs, JDT)["Y"] ** 2)))(inputs))
+                for plan in (cold, fx["plan"]))
+            for what, a, b in (("value", out, want_out), ("grad", got, want)):
+                for n in b:
+                    assert np.isfinite(np.asarray(b[n])).all(), ("vacuous", name, what, n)
+                    assert np.array_equal(np.asarray(a[n]), np.asarray(b[n])), (
+                        "masked preactivation in a step", name, mode, what, n, a[n], b[n])
+            assert np.any(np.asarray(want["Wq"])), ("vacuous", name, "the preactivation has no gradient")
+    print(f"masked preactivation{sfx}: an excluded infinity changes no value and no gradient of a product under a "
+          "softmax / normalize / l2normalize mask (top level, scan step); a published preactivation keeps it")
 
 
 def guard_select_pins(by: dict, sfx: str) -> None:
@@ -6763,6 +6826,7 @@ def main() -> None:
         grid_values(by[name])
     grid_overflow_pins(by, sfx)
     masked_axiswise_grad_pins(by, sfx)
+    masked_preactivation_pins(by, sfx)
     print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
           f"of Lean (eager + jit)")
     covered = set(STATS)

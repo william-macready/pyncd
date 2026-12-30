@@ -513,10 +513,17 @@ product, so whatever another factor of that term holds (an `inf` in an overflowe
 value of a cell not yet written) does not reach the result. Nor does it put NaN in the backward pass: at
 such a point each read's factor is the factor identity and no inline unary is differentiated at a
 read value. An `inf` that no guard discards keeps plain reverse-mode behaviour: it can put NaN in a gradient even where the output
-that reads it is unused. A `where` mask is such a case: it excludes a cell from the axiswise step, not
-from the assignment that builds the preactivation, so an excluded `inf` read there (an unwritten
-max-plus or min-plus cell, or an input) can put NaN in that factor's gradient while the values stay
-finite.
+that reads it is unused.
+
+A `where` mask guards the assignment that builds its step's preactivation in the same way: a masked
+axiswise step evaluates that assignment again with its include table joined to the guard
+(`_run_axiswise_node`), at top level and in a scan step block, so an excluded `inf` read there (an unwritten
+max-plus or min-plus cell, or an input) puts no NaN in a gradient. The preactivation's slot keeps the
+unmasked tensor, so another reader of it is unaffected and no sole-consumer condition is needed. The
+mask reaches that one assignment only: an `inf` further upstream (a product computed by an earlier
+statement, whose result the preactivation reads) is not discarded by it. The cost is a second evaluation of the
+assignment, which is dead code under `jax.jit` unless something else reads the slot. `masked_preactivation_pins`
+checks both levels, the finite neighbour and a published preactivation.
 
 Refused, each with a located error: an unsupported initialization (a `.negInf` or `.posInf` state under the default `.realOnly`
 profile: `scanNonRealState` / `unsupportedScanState`; the `.maxPlus` and `.booleanReach` profiles admit both), a state write outside the complete state

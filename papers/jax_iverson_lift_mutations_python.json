@@ -136,7 +136,7 @@
   ]
  },
  {
-  "label": "P10 (masked normalize: the row sum treats live slot 0 as masked; dropping the mask entirely is equivalent on the pure causal fixtures because unwritten history slots are 0; P11 kills it through the windowed fixture)",
+  "label": "P10 (masked normalize: the row sum treats live slot 0 as masked; dropping the fold's mask entirely is JN-P-05 of papers/semantics/jax_nonlin_mutations_python.json, invisible here because the preactivation arrives masked)",
   "task": "NORM",
   "file": "evalplan_affine_runtime.py",
   "old": "s = _row_fold(n, row0, lambda i, acc: acc + live[..., i])",
@@ -153,37 +153,17 @@
   ]
  },
  {
-  "label": "P11 (masked normalize ignores its mask: the row sum adds every entry; value-invisible under a pure causal mask, killed by the windowed kv_nrm_win)",
-  "task": "NORM",
-  "file": "evalplan_affine_runtime.py",
-  "old": "s = _row_fold(n, row0, lambda i, acc: acc + live[..., i])",
-  "new": "s = _row_fold(n, row0, lambda i, acc: acc + xm[..., i])",
-  "verifier": "evalplan_nonlin_ivlift_fast",
-  "only": [
-   "kv_nrm_win"
-  ],
-  "runs": [
-   "float64"
-  ],
-  "expect": [
-   "AssertionError: kv_nrm_win eager Y: not within rtol 1e-12 / atol 1e-14"
-  ]
- },
- {
-  "label": "P12 (masked l2normalize ignores its mask: the sum of squares adds every entry; killed by the windowed kv_l2_win)",
+  "label": "P12 (masked l2normalize ignores its mask: the sum of squares adds every entry; killed where the step reads an unmasked slot)",
   "task": "NORM",
   "file": "evalplan_affine_runtime.py",
   "old": "ss = _row_fold(n, row0, lambda i, acc: acc + live[..., i] * live[..., i])",
   "new": "ss = _row_fold(n, row0, lambda i, acc: acc + xm[..., i] * xm[..., i])",
-  "verifier": "evalplan_nonlin_ivlift_fast",
-  "only": [
-   "kv_l2_win"
-  ],
+  "verifier": "evalplan_nonlin_smoke",
   "runs": [
    "float64"
   ],
   "expect": [
-   "AssertionError: kv_l2_win eager Y: not within rtol 1e-12 / atol 1e-14"
+   "AssertionError: ('masked axiswise value', 'L2', 'eager'"
   ]
  }
 ]
