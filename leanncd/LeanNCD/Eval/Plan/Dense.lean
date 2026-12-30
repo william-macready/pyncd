@@ -151,7 +151,7 @@ private def validateContext (a : AssignPlan) (ctx : List Int) : Except Positiona
     output-driven case); `runDenseScatter` enumerates the same array as its SOURCE domain and places
     each value through a separate map, reaching the compute half through `CheckedScatterPlan`, which
     deliberately stores no `CheckedAssignPlan` for it. Shared rather than duplicated so no two
-    workers — and now no two CARRIERS — can drift in fold order, zero-pad behavior, or predicate
+    workers — and now no two CARRIERS — can drift in fold order, out-of-range behavior, or predicate
     handling. -/
 private def denseValueAtWith {α : Type} [ops : Carrier α] (a : AssignPlan) (ctx : List Int)
     (store : Array (DenseTensorOf α)) (oc : List Int) : Except PositionalInputError α := do

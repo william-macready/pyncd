@@ -266,8 +266,8 @@ open Std
 open LeanNCD.Eval (ShapeError EvalWarning EvalError EvalFailure termAxisUIDs)
 
 /-- A pinned literal on a scan state's ADVANCING dimension names a history slot, so outside
-    `[0, extent)` it is an error rather than a zero-pad (free, shifted and non-advancing-dimension
-    reads keep the pad). `statePinOutOfRange` is the pure rule. The rule covers a plain statement AND
+    `[0, extent)` it is an error rather than an absent read (free, shifted and non-advancing-dimension
+    reads stay absent). `statePinOutOfRange` is the pure rule. The rule covers a plain statement AND
     a LATER scan's base/step block reading an earlier scan's published state. Shared by the general `.plain` branch and the
     `.plain (.scatter …)` branch of `prepareEvalPlan`, which range-check the `AssignPlan` of the
     statement's own compute half (a read's `sourceSlot` is already an outer slot: `outerSlot` is
@@ -1560,8 +1560,8 @@ private def compileSteps (sched : ScheduledProgram) (sig : InputSignature) (decl
             resolveSource (fun s => (sigsNow[s]?).any (·.dtype == .bool))
             { slot := destSlot, shape := outputShape, dtype := dtypeOfDecl (declEnv[nm]?) } rhs
         -- A pinned literal on a scan state's ADVANCING dimension names a history slot, so outside
-        -- `[0, extent)` it is an error rather than a zero-pad (free, shifted and non-advancing-
-        -- dimension reads keep the pad). `statePinOutOfRange` is the pure rule.
+        -- `[0, extent)` it is an error rather than an absent read (free, shifted and non-advancing-
+        -- dimension reads stay absent). `statePinOutOfRange` is the pure rule.
         checkPlainStatePins stateSlotInfo stmtIdx assignPlan
         -- the chain (`emitChain`): the destination's OWN declaration (never any source factor's) types the
         -- internal slot, the published slot and the preactivation algebra; `nm` resolves to the published

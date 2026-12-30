@@ -445,7 +445,7 @@ inductive EvalError
   /-- (Also raised for a LATER scan's base/step statement `stmt` reading an earlier scan's state; the
       name predates the block case.) A PLAIN (post-scan) statement `stmt` reads scan state `state` with dimension `dim`, one of the
       state's ADVANCING dimensions, pinned to the literal `lit` outside `[0, extent)`. Unlike a free
-      or shifted read, which zero-pads out of range, a pinned literal on an advancing dimension names
+      or shifted read, which is absent out of range, a pinned literal on an advancing dimension names
       a history slot that does not exist, and the old reference silently read `0`. Mirrors the checked
       backend's `ScanCompileError.plainStatePinOutOfRange`. Raised by `evalScheduled` for the first
       offending read of `stmt`, in right-hand-side order, then its lowest advancing dimension. -/

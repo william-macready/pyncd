@@ -366,7 +366,7 @@ def scanStateAdvancingDims (stateNames : List String) (recur : List Stmt) :
 
 /-- The literal when `idx` is a PINNED read (no axis coefficient other than zero) of a state
     dimension of extent `extent` and that literal lies outside `[0, extent)`. Free and shifted
-    reads (some nonzero coefficient) zero-pad out of range and return `none`. The reference keeps its
+    reads (some nonzero coefficient) are absent out of range and return `none`. The reference keeps its
     own copy of this one-line range test rather than calling the checked plan's
     `statePinOutOfRange`: the reference does not import the plan layer. -/
 def pinnedReadOutOfRange (idx : IdxExpr) (extent : Nat) : Option Int :=

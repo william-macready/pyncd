@@ -337,7 +337,7 @@ inductive ScanCompileError
   -- Causality, checked against the lowered step-block read rows.
   | stateReadNotCausal       (scan state : String) (stmtIndex termIndex factorIndex : Nat)
   -- a PLAIN (post-scan) statement's read of a scan state: the advancing dimension `dim` is pinned to
-  -- a literal outside `[0, extent)`. Unlike the shifted/free reads, which zero-pad out of range, a
+  -- a literal outside `[0, extent)`. Unlike the shifted/free reads, which are absent out of range, a
   -- pinned literal on an advancing dimension names a history slot that does not exist. Also raised
   -- for a LATER scan's base/step block reading an earlier scan's state:
   -- `stmtIndex` is then the scan's statement index and `termIndex`/`factorIndex` index

@@ -13,7 +13,7 @@ Does not own: parsing/compilation/routing (`../DSL/`). The checked, positional p
 | Source entry (compile + evaluate, preserving warnings) | `Entry.lean` — `TLProgram.eval` |
 | Scheduled worker (no source-compiler dependency) | `Eval.lean` — `evalScheduled`; `EvalReport` is in `Report.lean` |
 | Dense tensor rep, coord math | `Tensor.lean` |
-| Index/predicate/mask eval, zero-padded reads, unary math fns | `Gather.lean` |
+| Index/predicate/mask eval, out-of-range reads, unary math fns | `Gather.lean` |
 | Scatter (`Out[2*i] := ...`) evaluation | `Scatter.lean` |
 | Nonlinearities, both carriers — each formula written ONCE over a private `NonlinScalarOps α` record, instantiated as binary64 (`PointwiseFn.apply`/`AxiswiseFn.applyCore`, `reluT` … `l2normalizeT`) and native binary32 (`PointwiseFn.apply32`/`AxiswiseFn.applyCore32`) | `Nonlin.lean` |
 | Recurrence / n-D scan evaluation | `Scan.lean` |
