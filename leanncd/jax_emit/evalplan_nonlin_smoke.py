@@ -4925,6 +4925,29 @@ def guard_grad_pins(by: dict, sfx: str) -> None:
     print(f"guard grad{sfx}: guard-false overflow/infinity/sqrt(0) gives a zero gradient (real, max-plus)")
 
 
+def masked_axiswise_grad_pins(by: dict, sfx: str) -> None:
+    """An entry excluded by the mask reaches no arithmetic of a masked softmax / normalize / l2normalize: with
+    infinities in every excluded cell of `causal`, each output and its gradient are those of the finite
+    neighbour, and the excluded cells' own gradient is zero."""
+    fx = by["causal" + sfx]
+    keep = np.array(fx["plan"]["nodes"][1]["include"], dtype=bool).reshape(3, 3)
+    finite = np.asarray(reconstruct(fx["inputs"]["X"]))
+    hot = finite.copy()
+    hot[~keep] = [np.inf, -np.inf, np.inf]
+    weights = np.sin(1 + np.arange(9)).reshape(3, 3).astype(NDT)
+    for name in ("Sm", "Nm", "L2"):
+        run = lambda x: rt.run_named(fx["plan"], {"X": x}, JDT)[name]
+        grad = jax.grad(lambda x: jnp.sum(weights * run(x)))
+        for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+            out, want_out = (np.asarray(f(jnp.asarray(x))) for x in (hot, finite))
+            got, want = (np.asarray(g(jnp.asarray(x))) for x in (hot, finite))
+            assert np.array_equal(out, want_out), ("masked axiswise value", name, mode, out, want_out)
+            assert np.isfinite(want).all() and (want[1:][keep[1:]] != 0).all(), ("vacuous", name, want)
+            assert np.array_equal(got, want) and (got[~keep] == 0).all(), ("masked axiswise grad", name, mode, got)
+    print(f"masked axiswise grad{sfx}: an excluded infinity changes no value and no gradient "
+          "(softmax, normalize, l2normalize)")
+
+
 def guard_select_pins(by: dict, sfx: str) -> None:
     """A guard-false point of an assignment term is the reduction identity whatever its reads hold (a product
     that overflows, the infinity opposite to that identity, or a Boolean node's NaN), for either of two guards;
@@ -6658,6 +6681,7 @@ def main() -> None:
     for name in grid_names:
         grid_values(by[name])
     grid_overflow_pins(by, sfx)
+    masked_axiswise_grad_pins(by, sfx)
     print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
           f"of Lean (eager + jit)")
     covered = set(STATS)

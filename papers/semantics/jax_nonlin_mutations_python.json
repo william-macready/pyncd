@@ -72,7 +72,7 @@
   "task": "T2",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "        s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))",
+  "old": "        s = _row_fold(n, row0, lambda i, acc: acc + live[..., i])",
   "new": "        s = _row_fold(n, row0, lambda i, acc: acc + xm[..., i])",
   "runs": [
    "float64",
@@ -106,8 +106,8 @@
   "task": "T2",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "        return jnp.where(ok, e / jnp.where(s != zero, s, one)[..., None], zero)\n    if fn == \"normalize\":",
-  "new": "        return jnp.where(ok, e / jnp.where(s != zero, s, one)[..., None], jnp.where(seen[..., None], zero, one / n))\n    if fn == \"normalize\":",
+  "old": "        return jnp.where(ok, e / jnp.where(s != zero, s, one)[..., None], zero)\n",
+  "new": "        return jnp.where(ok, e / jnp.where(s != zero, s, one)[..., None], jnp.where(seen[..., None], zero, one / n))\n",
   "runs": [
    "float64",
    "float32"
@@ -123,8 +123,8 @@
   "task": "T2",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "        return jnp.where(ok, xm / jnp.where(s != zero, s, one)[..., None], zero)\n    if fn == \"l2normalize\":",
-  "new": "        return jnp.where(inc, xm / s[..., None], zero)\n    if fn == \"l2normalize\":",
+  "old": "        return jnp.where(ok, live / jnp.where(s != zero, s, one)[..., None], zero)\n",
+  "new": "        return jnp.where(inc, live / s[..., None], zero)\n",
   "runs": [
    "float64",
    "float32"
@@ -150,6 +150,66 @@
    "    raise AssertionError(f\"{label}: not within rtol {RTOL[_DT]} / atol {ATOL[_DT]}: {g.tol",
    "AssertionError: aw_plain eager L2",
    "AssertionError: aw_plain32 eager L2"
+  ]
+ },
+ {
+  "label": "JN-P-18 (normalize divides its excluded entries: value-invisible, NaN gradient)",
+  "task": "T2",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        return jnp.where(ok, live / jnp.where(s != zero, s, one)[..., None], zero)\n",
+  "new": "        return jnp.where(ok, xm / jnp.where(s != zero, s, one)[..., None], zero)\n",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "AssertionError: ('masked axiswise grad', 'Nm', 'eager'"
+  ]
+ },
+ {
+  "label": "JN-P-19 (l2normalize divides its excluded entries: value-invisible, NaN gradient)",
+  "task": "T2",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        return jnp.where(inc & nz[..., None], live / s[..., None], zero)",
+  "new": "        return jnp.where(inc & nz[..., None], xm / s[..., None], zero)",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "AssertionError: ('masked axiswise grad', 'L2', 'eager'"
+  ]
+ },
+ {
+  "label": "JN-P-20 (l2normalize squares its excluded entries, then drops them: value-invisible, NaN gradient)",
+  "task": "T2",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "lambda i, acc: acc + live[..., i] * live[..., i])",
+  "new": "lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i] * xm[..., i], acc))",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "AssertionError: ('masked axiswise grad', 'L2', 'eager'"
+  ]
+ },
+ {
+  "label": "JN-P-21 (softmax exponentiates its excluded entries, then drops them: value-invisible, NaN gradient)",
+  "task": "T2",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        e = jnp.exp(jnp.where(inc, xm - m[..., None], zero))\n",
+  "new": "        e = jnp.exp(xm - m[..., None])\n",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "AssertionError: ('masked axiswise grad', 'Sm', 'eager'"
   ]
  },
  {

@@ -564,15 +564,18 @@ def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
         s = _row_fold(n, row0, lambda i, acc: acc + e[..., i])
         ok = inc & (s != zero)[..., None]
         return jnp.where(ok, e / jnp.where(s != zero, s, one)[..., None], zero)
+    # An excluded entry reaches no arithmetic: divided or squared, an infinite one would meet the backward
+    # pass's zero cotangent as 0 * inf, although the output discards it.
+    live = jnp.where(inc, xm, zero)
     if fn == "normalize":
-        s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))
+        s = _row_fold(n, row0, lambda i, acc: acc + live[..., i])
         ok = inc & (s != zero)[..., None]
-        return jnp.where(ok, xm / jnp.where(s != zero, s, one)[..., None], zero)
+        return jnp.where(ok, live / jnp.where(s != zero, s, one)[..., None], zero)
     if fn == "l2normalize":
-        ss = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i] * xm[..., i], acc))
+        ss = _row_fold(n, row0, lambda i, acc: acc + live[..., i] * live[..., i])
         nz = ss != zero  # sqrt(ss) == 0 exactly when ss == 0
         s = jnp.sqrt(jnp.where(nz, ss, one))
-        return jnp.where(inc & nz[..., None], xm / s[..., None], zero)
+        return jnp.where(inc & nz[..., None], live / s[..., None], zero)
 
 
 def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:

@@ -139,8 +139,8 @@
   "label": "P10 (masked normalize: the row sum treats live slot 0 as masked; dropping the mask entirely is equivalent on the pure causal fixtures because unwritten history slots are 0; P11 kills it through the windowed fixture)",
   "task": "NORM",
   "file": "evalplan_affine_runtime.py",
-  "old": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))",
-  "new": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i] & (i > 0), acc + xm[..., i], acc))",
+  "old": "s = _row_fold(n, row0, lambda i, acc: acc + live[..., i])",
+  "new": "s = _row_fold(n, row0, lambda i, acc: jnp.where(i > 0, acc + live[..., i], acc))",
   "verifier": "evalplan_nonlin_ivlift_fast",
   "only": [
    "kv_nrm"
@@ -156,7 +156,7 @@
   "label": "P11 (masked normalize ignores its mask: the row sum adds every entry; value-invisible under a pure causal mask, killed by the windowed kv_nrm_win)",
   "task": "NORM",
   "file": "evalplan_affine_runtime.py",
-  "old": "s = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i], acc))",
+  "old": "s = _row_fold(n, row0, lambda i, acc: acc + live[..., i])",
   "new": "s = _row_fold(n, row0, lambda i, acc: acc + xm[..., i])",
   "verifier": "evalplan_nonlin_ivlift_fast",
   "only": [
@@ -173,7 +173,7 @@
   "label": "P12 (masked l2normalize ignores its mask: the sum of squares adds every entry; killed by the windowed kv_l2_win)",
   "task": "NORM",
   "file": "evalplan_affine_runtime.py",
-  "old": "ss = _row_fold(n, row0, lambda i, acc: jnp.where(inc[..., i], acc + xm[..., i] * xm[..., i], acc))",
+  "old": "ss = _row_fold(n, row0, lambda i, acc: acc + live[..., i] * live[..., i])",
   "new": "ss = _row_fold(n, row0, lambda i, acc: acc + xm[..., i] * xm[..., i])",
   "verifier": "evalplan_nonlin_ivlift_fast",
   "only": [
