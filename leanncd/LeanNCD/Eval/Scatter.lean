@@ -68,7 +68,7 @@ def evalScatter (decls : List Decl) (env : HashMap String DenseTensor) (sizes : 
     let coord : HashMap UID Int := (srcAxes.zip sc).foldl (fun m (u, v) => m.insert u (Int.ofNat v)) {}
     -- rhs value at this source coord: each term's `gatherProduct`, combined over terms (from
     -- c.unit0) per the Combine selected above. A factor error (e.g. a `.unaryFn` domain violation)
-    -- propagates; out-of-range reads are `.ok` of the pad, not errors.
+    -- propagates; an out-of-range read is not an error.
     let mut val := c.unit0
     for t in rhs.body.terms do
       let prod ← gatherProduct c.mul c.unit0 c.unit1 (boolReadCast decls nm c rhs.agg) env coord t.factors

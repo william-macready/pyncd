@@ -247,13 +247,13 @@ out-of-range reads will be zero-padded"
 
 instance : ToString EvalWarning := ⟨EvalWarning.render⟩
 
-/-- Deterministic context captured at the `gather` call site for a `.unaryFn` factor: which
+/-- Deterministic context captured in `gatherCast` for a `.unaryFn` factor: which
     tensor was read and the resolved integer coordinate the read failed at. The original
     `applyUnaryFn` domain-check messages (`log`/`sqrt`/`recip`) carry NO such context — this
     structure exists so a typed test (or a future richer renderer) CAN inspect it, without
-    changing what the initial `ToString` text says; `gather`'s `.unaryFn` branch recomputes
+    changing what the initial `ToString` text says; `gatherCast`'s `.unaryFn` branch recomputes
     `coord` via `evalIdx` (cheap, already-available data) rather than threading it through
-    `gatherRead`'s return type. -/
+    `gatherCell`'s return type. -/
 structure EvalContext where
   tensor : String
   coord  : List Int

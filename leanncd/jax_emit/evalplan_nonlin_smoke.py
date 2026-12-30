@@ -4978,6 +4978,62 @@ def guard_select_pins(by: dict, sfx: str) -> None:
           "(real, max-plus, min-plus, Boolean)")
 
 
+def absent_read_pins(by: dict, sfx: str) -> None:
+    """At a point where a read is out of range the term is the reduction identity whatever its other reads hold,
+    and passes no gradient; so the output and gradients are those of the finite neighbour. An inline-unary read is
+    `f(0)` there in a real node (the point counts) and discards the point in a tropical one. The plan is
+    `relu_nan`'s copy node reading X twice and E once, E being out of range at the last two points, or empty."""
+    inf, nan, finite = np.inf, np.nan, [1, 2, 3, 4]
+    cases = [
+        # algebra, extra keys of the E read, E, X, finite X, output, gradient by X, gradient by E
+        ("real", {}, [5, 7], [1, 2, inf, nan], finite, [5, 28, 0, 0], [10, 28, 0, 0], [1, 4]),
+        ("real", {}, [], [1, 2, inf, nan], finite, [0] * 4, [0] * 4, []),
+        ("max_plus", {}, [5, 7], [1, 2, inf, nan], finite, [7, 11, -inf, -inf], [2, 2, 0, 0], [1, 1]),
+        ("max_plus", {}, [], [1, 2, inf, nan], finite, [-inf] * 4, [0] * 4, []),
+        ("min_plus", {}, [5, 7], [1, 2, -inf, nan], finite, [7, 11, inf, inf], [2, 2, 0, 0], [1, 1]),
+        ("boolean", {}, [5, 7], [.5, .25, inf, nan], [.5, .25, 1, 1], [.5, .25, 0, 0], [1, 1, 0, 0], [0, 0]),
+        ("max_plus", {"bool_to_tropical": True}, [1, 1], [1, 2, inf, nan], finite, [2, 4, -inf, -inf], [2, 2, 0, 0], [0, 0]),
+        ("real", {"unary": "exp"}, [0, 0], finite, finite, [1, 4, 9, 16], [2, 4, 6, 8], [1, 4]),
+        ("max_plus", {"unary": "exp"}, [0, 0], [1, 2, inf, nan], finite, [3, 5, -inf, -inf], [2, 2, 0, 0], [1, 1]),
+    ]
+    for algebra, keys, e, hot, cold, *want in cases:
+        plan = copy.deepcopy(by["relu_nan" + sfx]["plan"])
+        node = plan["nodes"][0]
+        plan.update(nodes=[node], num_slots=3, input_slots=[0, 2], input_shapes=[[4], [len(e)]],
+                    required_inputs=[("X", 0), ("E", 2)], materialized=[("R", node["dest"])])
+        (read,) = node["terms"][0]["factors"]
+        if algebra != "real":
+            node.update(algebra=algebra, semantics=f"ordered_{algebra}_v1")
+            read.update(tag="read", real_to_bool=False)
+            if algebra != "boolean":
+                read.update(bool_to_tropical=False)
+        hole = {**read, "source_slot": 2, "safe_index": [0, 1, 0, 0] if e else [0] * 4,
+                "mask": [bool(e), bool(e), False, False], **keys}
+        node["terms"][0]["factors"] = [read, read, hole]
+        run = lambda x, y: rt.run_named(plan, {"X": x, "E": y}, JDT)["R"]
+        grad = jax.grad(lambda x, y: jnp.sum(run(x, y)), argnums=(0, 1))
+        for label, x in (("absent", hot), ("finite", cold)):
+            args = [jnp.asarray(np.array(v, NDT)) for v in (x, e)]
+            for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+                for what, got, w in zip(("value", "grad X", "grad E"), (f(*args), *g(*args)), want):
+                    assert np.array_equal(np.asarray(got), np.array(w, NDT)), (
+                        "absent read", algebra, keys, len(e), label, mode, what, got)
+
+    # A scan step block: the masks are rows of the stacked tables. `A[0, 1]` is read only where `B[r - 1]` is absent.
+    plan = by["grid_absent" + sfx]["plan"]
+    grad = jax.grad(lambda xs: jnp.sum(rt.run_named(plan, xs, JDT)["G"]))
+    hot, cold = ({n: reconstruct(v) for n, v in by[name + sfx]["inputs"].items()}
+                 for name in ("grid_absent", "grid_absent_finite"))
+    assert np.isinf(np.asarray(hot["A"])[0, 1]) and np.isfinite(np.asarray(cold["A"])).all()
+    for mode, g in (("eager", grad), ("jit", jax.jit(grad))):
+        got, want = g(hot), g(cold)
+        for n in want:
+            assert np.isfinite(want[n]).all() and np.any(np.asarray(want[n])), ("vacuous", n, want[n])
+            assert np.array_equal(np.asarray(got[n]), np.asarray(want[n])), ("absent read in a step", mode, n, got[n], want[n])
+    print(f"absent read{sfx}: an out-of-range read gives the reduction identity and a zero gradient beside inf/NaN "
+          "(four algebras, empty source, cast, scan step); a real inline unary is f(0)")
+
+
 def _zero_scan_checks(by, sfx, cases, accepts):
     """Mutate only the named fault in a Lean-emitted zero-step plan; never evaluate its step block."""
     fx = by["kv_nat_zero" + sfx]
@@ -6668,12 +6724,13 @@ def main() -> None:
     spec.loader.exec_module(mod)
     by = {f["name"]: f for f in mod.FIXTURES}
     sfx = "" if _DT == "float64" else "32"
-    grids = ("order", "finite", "rc6", "rc8", "rc10", "rc10m", "a1", "a2", "a3", "a4", "b1", "b2", "d1",
-             "mixed", "scatter")
+    grids = ("order", "finite", "absent", "absent_finite", "absent_max", "rc6", "rc8", "rc10", "rc10m",
+             "a1", "a2", "a3", "a4", "b1", "b2", "d1", "mixed", "scatter")
     grid_names = (["grid_" + tag + sfx for tag in grids] +
                   ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
     guard_select_pins(by, sfx)
     guard_grad_pins(by, sfx)
+    absent_read_pins(by, sfx)
     for f in mod.FIXTURES:
         if f["name"] in grid_names:
             continue

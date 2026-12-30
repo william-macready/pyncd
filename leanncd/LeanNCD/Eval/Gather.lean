@@ -38,9 +38,8 @@ def evalBool (coord : HashMap UID Int) : BoolExpr → Bool
   | .ieq a b => evalPred coord a == evalPred coord b
 
 /-- Read a tensor at a coordinate: bounds-checked. `none` is an out-of-range coordinate (any coord
-    < 0 or ≥ its dim), `some v` the stored value. The one place the bounds test lives; `gatherRead`
-    (bare read: out-of-range ⇒ `pad`) and `gatherCast`'s `.unaryFn` case (out-of-range ⇒ the sort's
-    0_K or `f(0)`, see there) both build on it. -/
+    < 0 or ≥ its dim), `some v` the stored value. The one place the bounds test lives; both read
+    cases of `gatherCast` build on it. -/
 def gatherCell (env : HashMap String DenseTensor) (coord : HashMap UID Int)
     (nm : String) (es : List IdxExpr) : Except EvalError (Option Float) :=
   match env[nm]? with
@@ -53,14 +52,6 @@ def gatherCell (env : HashMap String DenseTensor) (coord : HashMap UID Int)
       else
         .ok (some (t.get! (srcZ.map Int.toNat)))
 
-/-- Read a tensor at a coordinate: bounds-checked; an out-of-range coordinate yields `pad`, an
-    in-range one the (optionally cast) stored value. -/
-def gatherRead (env : HashMap String DenseTensor) (coord : HashMap UID Int) (pad : Float)
-    (nm : String) (es : List IdxExpr) (cast : Float → Float := fun v => v) : Except EvalError Float :=
-  (gatherCell env coord nm es).map (fun
-    | none => pad          -- out-of-range ⇒ pad (never cast)
-    | some v => cast v)
-
 /-- Apply a unary transcendental function to a gathered value. `log`/`sqrt`/`recip` fail loud on
     a domain violation (consistent with this evaluator's fail-loud conventions elsewhere —
     unsized axes, unknown tensors, causality violations); `exp`/`sin`/`cos` are total, no domain
@@ -72,53 +63,48 @@ def applyUnaryFn (ctx : EvalContext) : UnaryOp → Float → Except EvalError Fl
   | op, v => (op.applyChecked v).mapError (fun dop => .unaryDomain dop v ctx)
 
 
-/-- Gather one factor's value at a coordinate, from the input tensors, for a statement whose
-    semiring has additive identity `zero` (0_K) and multiplicative identity `one` (1_K).
-    `.read nm es`: map each `eᵢ` to its source coord via `evalIdx`; out-of-range (any coord < 0
-    or ≥ dim) pads with `zero` (0_K of the statement's sort: real 0.0, bool 0.0, max-plus -inf,
-    min-plus +inf). `.iverson b`: `one` if the predicate holds else `zero`. `.unaryFn op nm es`:
-    reads like `.read nm es`, then applies `op` to an in-range value (the result is taken as-is). An
-    out-of-range read under `op` depends on the statement's sort (`zero` tells them apart: a
-    tropical sort's 0_K is infinite, the real and Boolean sorts' is 0.0): in a TROPICAL statement
-    the factor is `zero` itself (absent, like a bare out-of-range read; `op` is NOT applied to the
-    pad, so `f(0)` can never win the reduction); in a real or Boolean statement the pad is the real
-    0.0 and `op` is applied (`exp(0) = 1` still contributes).
+/-- Gather one factor at a coordinate, from the input tensors, for a statement whose semiring has
+    additive identity `zero` (0_K) and multiplicative identity `one` (1_K): `some` its value, or
+    `none` when it discards the whole term at this coordinate (`gatherProduct`).
+    `.iverson b`: `one` if the predicate holds, else a discard. `.read nm es`: map each `eᵢ` to its
+    source coord via `evalIdx`; an out-of-range read (any coord < 0 or ≥ dim) is absent, a discard.
+    `.unaryFn op nm es`: reads like `.read nm es`, then applies `op` to an in-range value (the result
+    is taken as-is). An out-of-range read under `op` depends on the statement's sort (`zero` tells
+    them apart: a tropical sort's 0_K is infinite, the real and Boolean sorts' is 0.0): in a TROPICAL
+    statement it is absent, like a bare out-of-range read (`op` is NOT applied, so `f(0)` can never
+    win the reduction); in a real or Boolean statement `op` is applied to the real 0.0 and the read is
+    present (`exp(0) = 1` still contributes).
 
     `castOf nm` is the statement's SOURCE READ CAST (S3b design §3): applied to the value of a BARE
     in-bounds read of `nm` (the bool -> tropical cast: a Boolean source read by a tropical statement
-    is `0_K`/`1_K` of that statement, not the raw 0/1). It is NOT applied to the out-of-range pad
-    (already `zero`) nor under a `.unaryFn` (the primitive takes real input). -/
+    is `0_K`/`1_K` of that statement, not the raw 0/1). It is NOT applied under a `.unaryFn` (the
+    primitive takes real input). -/
 def gatherCast (zero one : Float) (castOf : String → Float → Float)
     (env : HashMap String DenseTensor) (coord : HashMap UID Int) :
-    Factor → Except EvalError Float
-  | .iverson b => .ok (if evalBool coord b then one else zero)
-  | .read nm es => gatherRead env coord zero nm es (castOf nm)
+    Factor → Except EvalError (Option Float)
+  | .iverson b => .ok (if evalBool coord b then some one else none)
+  | .read nm es => (gatherCell env coord nm es).map (·.map (castOf nm))
   | .unaryFn op nm es =>
       let ctx : EvalContext := { tensor := nm, coord := es.map (evalIdx coord) }
       (gatherCell env coord nm es).bind (fun
-        | some v => applyUnaryFn ctx op v
-        | none => if zero == 0.0 then applyUnaryFn ctx op 0.0 else .ok zero)
-
-/-- `gatherCast` with no source cast: the real and Boolean statements' gather. -/
-def gather (zero one : Float) (env : HashMap String DenseTensor) (coord : HashMap UID Int) :
-    Factor → Except EvalError Float :=
-  gatherCast zero one (fun _ v => v) env coord
+        | some v => (applyUnaryFn ctx op v).map some
+        | none => if zero == 0.0 then (applyUnaryFn ctx op 0.0).map some else .ok none)
 
 /-- ONE term's value at one coordinate: the `mul` fold of its factors' `gatherCast` values from `one`
-    (1_K), left to right, unless any `.iverson` factor is false, in which case it is `zero` (0_K)
-    whatever the other factors hold (`inf`, NaN). Every factor is gathered first, in order, so the
-    first factor error is returned even under a false guard.
+    (1_K), left to right, unless some factor discards the point (a false `.iverson` factor or an absent
+    read), in which case it is `zero` (0_K) whatever the other factors hold (`inf`, NaN). This is the
+    reference's one place that decides the discard. Every factor is gathered first, in order, so the
+    first factor error is returned even at a discarded point.
 
     The plan's `termProduct` (`Eval/Plan/Dense.lean`) and the JAX runtime's `_run_term`
     (`jax_emit/evalplan_affine_runtime.py`) implement the same rule. It is deliberately not shared with
-    `termProduct`: reference and plan are independent oracles for each other. -/
+    `termProduct`: reference and plan are independent oracles for each other, held together by the value
+    pins `gs-*` and `ar-*` of `test/Eval/Plan/BoolCastTest.lean`. -/
 def gatherProduct (mul : Float → Float → Float) (zero one : Float)
     (castOf : String → Float → Float) (env : HashMap String DenseTensor) (coord : HashMap UID Int)
     (factors : List Factor) : Except EvalError Float := do
   let vals ← factors.mapM (gatherCast zero one castOf env coord)
-  if factors.any (fun f => match f with
-    | .iverson b => !evalBool coord b
-    | .read _ _ | .unaryFn _ _ _ => false) then pure zero
-  else pure (vals.foldl mul one)
+  if vals.any Option.isNone then pure zero
+  else pure ((vals.filterMap id).foldl mul one)
 
 end LeanNCD.Eval

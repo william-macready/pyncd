@@ -471,7 +471,7 @@ that copy's `+0` seed under `jax.jit` (the pitfall above), so a jit run can flip
 | pointwise or axiswise in the evidence path | `lowerCheckPlanToCandidate` / `JaxExecutableWellFormed`: `unsupportedStep` (no `ExecutionEvidence`) |
 | an inline unary read (`sqrt`, `exp`, `log`, `sin`, `cos`, reciprocal `/`) under `einsumOnly`, the candidate conversions or the evidence path | the assignment gate's default (`checkJaxAssignSupport`): `unaryFactor`; only `affineReference` rendering opts in (`allowUnary`), for assignments, scatter compute halves and a scan block's scratch scatter |
 
-**Unary reads (`affineReference` only).** An inline unary read renders as a `"unary"` key on its factor record, and the runtime applies the function AFTER the zero-pad gather (`_apply_unary` in `evalplan_affine_runtime.py`), as Dense does: an out-of-bounds `exp` read is `exp(0) = 1`, and a zero-extent source gives the same. The result is compared within the nonlinearity tolerances, not bit for bit. The same rule holds in a scatter's compute half (top level and a scan block's scratch scatter): the function is applied per lane after the pad, so an out-of-range real lane holds `f(0)`, and a tropical statement's out-of-range lane holds the algebra's zero, unapplied (`trop_unarySqrt_max` / `trop_unarySqrt_min` pin `sqrt`, bit for bit, in both precisions).
+**Unary reads (`affineReference` only).** An inline unary read renders as a `"unary"` key on its factor record, and the runtime applies the function AFTER the zero-pad gather (`_apply_unary` in `evalplan_affine_runtime.py`), as Dense does: an out-of-bounds `exp` read is `exp(0) = 1`, and a zero-extent source gives the same. The result is compared within the nonlinearity tolerances, not bit for bit. The same rule holds in a scatter's compute half (top level and a scan block's scratch scatter): the function is applied per lane after the pad, so an out-of-range real lane holds `f(0)`, and a tropical statement's out-of-range lane is the algebra's zero whatever its other factors hold, the function unapplied (`trop_unarySqrt_max` / `trop_unarySqrt_min` pin `sqrt`, bit for bit, in both precisions).
 
 **Domain errors are an unchecked precondition (decision B1, 2026-11-04).** Lean rejects `log` of `v <= 0`, `sqrt` of `v < 0` and reciprocal of `0` with a typed unary-domain error. This backend lowers to plain `jnp` ops, checks nothing, and promises nothing on such inputs (neither NaN nor an error): it agrees with Lean only where Lean returns ok. Do not read "NaN on bad input" into it. Lean's `relu(NaN)` is `+0` and `exp(log 0) = exp(-inf) = 0` is finite, so a violation can come out as an ordinary-looking number. Lean-error inputs are out of contract and are excluded from the differential comparison; the Lean side of the boundary is pinned by `domainPins` in `EvalPlanNonlinSmoke.lean` (`log(0.0)`, `log(-1.0)`, `sqrt(-4.0)` and `recip(0.0)` are typed errors in Dense, binary64 and binary32). The motivating use is a LayerNorm with `eps` (`sqrt(v + eps)`, then division): its `sqrt` argument is at least `eps` and its divisor is non-zero by construction (fixture `unary_ln`). Fixtures: `unary_exp_oob`, `unary_ops`, `unary_mix`, `unary_red`, `unary_ln`, `unary_empty`; in scatters, `unary_scatter`, `unary_scatter_te` and `scan_scratch_unary` (nonlin smoke) and `trop_unarySqrt_max` / `trop_unarySqrt_min` (scatter smoke).
 
@@ -507,10 +507,11 @@ The n scan axes lead the iteration basis in `stepExtents` order (`context_pos = 
 (last axis fastest), and the runtime visits them in that order. Dense visits axis 0 fastest; the forward
 values agree because the checker certifies every state read as componentwise at or before the current step
 and refuses a step write that copies a captured state, so any order that runs componentwise-earlier steps
-first computes the same states. A false Iverson factor selects the reduction identity as its term's factor
+first computes the same states. A false Iverson factor, or an out-of-range read (except an inline-unary read of
+a real or Boolean node, which is `f(0)` there), selects the reduction identity as its term's factor
 product, so whatever another factor of that term holds (an `inf` in an overflowed cell, or the initial
 value of a cell not yet written) does not reach the result. Nor does it put NaN in the backward pass: at
-a guard-false point each read's factor is the factor identity and no inline unary is differentiated at a
+such a point each read's factor is the factor identity and no inline unary is differentiated at a
 read value. An `inf` that no guard discards keeps plain reverse-mode behaviour: it can put NaN in a gradient even where the output
 that reads it is unused.
 
@@ -686,11 +687,11 @@ cases and the six Boolean reachability cases through named/positional JAX eager/
 precisions, the reachability values against the independent BFS oracle (`evalplan_logic_smoke.py`).
 See section 25 of [the example record](../../papers/semantics/jax_scan_record.md).
 
-Max-plus metadata preserves the checked read cast, negative-infinity padding and scan initialization.
-Empty factors contribute zero; empty reductions/terms contribute negative infinity. Tropical OOB
-unary reads return that pad without applying the primitive. A false value of a Boolean-source READ
+Max-plus metadata preserves the checked read cast and scan initialization.
+Empty factors contribute zero; empty reductions/terms contribute negative infinity. A tropical OOB
+read, bare or unary, makes its term's contribution negative infinity whatever the other factors hold. A false value of a Boolean-source READ
 is a scalar factor, not a universal annihilator: a false Boolean-source mask plus positive infinity
-can produce NaN. A false Iverson factor instead selects the reduction identity for its whole term.
+can produce NaN. A false Iverson factor or an out-of-range read instead selects the reduction identity for its whole term.
 Finite/zero/infinity fixture results compare raw bits; NaNs compare patterns, not payloads.
 The ordered addition uses a custom JVP so its IEEE signed-zero primal correction does not erase
 the ordinary finite-input addition derivative. Viterbi gradients match independently enumerated

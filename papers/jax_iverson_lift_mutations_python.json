@@ -21,8 +21,8 @@
   "label": "P2 (runtime ignores the guard: guard-false contributes the factor identity)",
   "task": "T2",
   "file": "evalplan_affine_runtime.py",
-  "old": "guard = include if guard is None else guard & include",
-  "new": "pass",
+  "old": "guard = live if guard is None else guard & live",
+  "new": "guard = guard if table == \"include\" else (live if guard is None else guard & live)",
   "verifier": "evalplan_nonlin_ivlift_fast",
   "only": [
    "lin_hist"
@@ -107,8 +107,8 @@
   "label": "P7 (unstacked path: the include table is ignored for non-scan nodes and scan base blocks)",
   "task": "D1",
   "file": "evalplan_affine_runtime.py",
-  "old": "include = jnp.asarray(f[\"include\"], dtype=bool) if slicer is None else slicer(f)[1]",
-  "new": "include = jnp.ones(len(f[\"include\"]), dtype=bool) if slicer is None else slicer(f)[1]",
+  "old": "live = jnp.asarray(f[table], dtype=bool) if slicer is None else slicer(f)[1]",
+  "new": "live = jnp.asarray(f[table], dtype=bool) | (table == \"include\") if slicer is None else slicer(f)[1]",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [
    "float64"

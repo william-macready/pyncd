@@ -7,7 +7,7 @@ already evaluates most of the constructs listed here, so nearly every row is a *
 
 > **S3b update (tropical sorts, `papers/semantics/additive_s3b_record.md`).** `maxreduce`/`minreduce` are
 > max-plus `(+, max, −∞, 0)` / min-plus `(+, min, +∞, 0)` in both backends, a top-level tropical scatter folds
-> collisions with its sort's ⊕ from `0_K`, and a bare out-of-range read pads with `0_K`. CLOSED gaps: the
+> collisions with its sort's ⊕ from `0_K`, and a bare out-of-range read makes its term `0_K` at that point. CLOSED gaps: the
 > multi-factor (`×` versus `+`) divergence, the scatter-fill gap (`scatterFillNotIdentity` and
 > `scatterOptsNotAdmitted` are deleted; nonlinear, predicate-destination and out-of-range
 > `max`/`min` scatters are still refused) and the padded-`0` interaction.
@@ -222,10 +222,9 @@ fragment.
 
 - **Unary factor functions** — admitted end-to-end (top level and inside scan `base`/`recur` blocks).
   `checkFactor` admits `.unaryFn`; `residualizeAssignment` lowers it to the same `ReadPlan` a `.read`
-  produces with a new `unary : Option UnaryOp` field, and Dense's `gatherFactorWith` applies the function
-  *after* the `zeroPad` out-of-bounds pad in a real or Boolean statement — so an out-of-bounds read
-  contributes `f(0)`, matching the reference `gather`; in a tropical (max/min) statement an out-of-bounds
-  unary read is the statement's `0_K`, unapplied (c0867dd9). The math and domain partiality live once in `UnaryOp.applyChecked`, which the
+  produces with a new `unary : Option UnaryOp` field, and in Dense's `gatherFactorWith` an out-of-bounds
+  read contributes `f(0)` in a real or Boolean statement, matching the reference `gatherCast`; in a
+  tropical (max/min) statement it makes the term `0_K` at that point, like a bare read. The math and domain partiality live once in `UnaryOp.applyChecked`, which the
   reference `applyUnaryFn` also wraps (`log`/`sqrt`/`recip` fail loud — the checked path as
   `PositionalInputError.unaryDomain`, the reference as `EvalError.unaryDomain`). No new `PlanStep`,
   geometry, or dtype. The `unaryFactor` constructor is retained producer-less, like `scanNode`. Closed
@@ -233,9 +232,8 @@ fragment.
 - **max / min aggregation** — admitted end-to-end (top level and inside scan `base`/`recur` blocks).
   `checkAggOp` admits `.max`/`.min`; `algebraForAgg` selects the tropical algebra
   (`admittedAlgebraMax`/`admittedAlgebraMin`) in the *existing* `ContractionAlgebra` reduction slot —
-  no new `PlanStep`, geometry, or dtype — and Dense reduces with `max`/`min` seeded at `−∞`/`+∞`. The
-  `zeroPad` pad stays `0.0` (a factor value, not the reduction identity), matching the reference
-  `Combine.max`/`Combine.min` oracle. `unsupportedAgg == 0` in the `DifferentialTest.lean` scan
+  no new `PlanStep`, geometry, or dtype — and Dense reduces with `max`/`min` seeded at `−∞`/`+∞`,
+  matching the reference `Combine.max`/`Combine.min` oracle. `unsupportedAgg == 0` in the `DifferentialTest.lean` scan
   corpus; the constructor is retained producer-less, like `scanNode`. Closed by
   `max_min_aggregation.md`.
 - **Pointwise + axiswise nonlinearities** — admitted at top level (`checkNonlinTopLevel`) and inside

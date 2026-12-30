@@ -56,15 +56,15 @@ def admittedAlgebraMin : ContractionAlgebra := ContractionAlgebra.ofSort .f64 .m
     scalar runtime (`instCarrierFloat`/`instCarrierFloat32`, `Carrier.lean`) decodes `.bool true`/`.bool false` to its
     own exact one/zero and runs its own `min`/`max` over them. Runtime values are therefore NOT
     restricted to `0`/`1`; a non-binary value retains literal `min`/`max` behavior rather than being
-    coerced or rejected. The out-of-bounds `zeroPad` policy needs no Boolean special case: a padded
-    read is a factor value of `0.0` = false, which is exactly what `min` should propagate. -/
+    coerced or rejected. The out-of-bounds policy needs no Boolean special case: an absent
+    read gives its term the algebra's `reduceId`, `0.0` = false. -/
 def admittedAlgebraBool : ContractionAlgebra := ContractionAlgebra.ofSort .bool .bool
 
 /-- The algebras `checkAssign` admits for an `f64` destination: real sum-product plus the two
-    tropical semirings that `AggOp.max`/`.min` select. The out-of-bounds `zeroPad` policy pads a
-    bare read with the algebra's `reduceId` (0_K: `0` for real, `-inf` for max-plus, `+inf` for
-    min-plus), and a unary read with the real `0` (real/Boolean statement) or with that same `reduceId`, unapplied (tropical statement). The tropical algebras differ from the real one
-    in `factorOp` (`+`, identity `0`) as well as `reduceOp`. -/
+    tropical semirings that `AggOp.max`/`.min` select. An out-of-bounds bare read gives
+    its term the algebra's `reduceId` (0_K: `0` for real, `-inf` for max-plus, `+inf` for min-plus);
+    a unary read is `f(0)` in a real statement and like a bare one in a tropical one. The tropical
+    algebras differ from the real one in `factorOp` (`+`, identity `0`) as well as `reduceOp`. -/
 def admittedAlgebras : List ContractionAlgebra := ContractionAlgebra.forDtype .f64
 
 /-- Algebra admission is DESTINATION-SPECIFIC: the destination dtype selects the algebra, and no

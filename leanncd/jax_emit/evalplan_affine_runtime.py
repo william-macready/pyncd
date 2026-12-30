@@ -18,31 +18,32 @@ Load-bearing properties (whole-branch review gate):
 * **Four algebras, chosen per node by `_algebra`** (which returns `(factor_op, factor_id, reduce_op,
   reduce_id, tropical)`; the tropical algebras are rows of the `_TROPICAL` table keyed by the tag, the
   scan state-init markers rows of `_STATE_INIT`). A node without an `"algebra"` key is the real
-  sum-product (factor op `multiply` seeded `1`, reduction/term op `add` seeded `0`, pad `0`). A node
+  sum-product (factor op `multiply` seeded `1`, reduction/term op `add` seeded `0`). A node
   with `"algebra": "max_plus"` (which requires `"semantics": "ordered_max_plus_v1"`) uses factor op
-  `_ordered_add` seeded `0` and reduction/term op `_ordered_max` seeded and padded with `-inf`; its
+  `_ordered_add` seeded `0` and reduction/term op `_ordered_max` seeded with `-inf`; its
   factors must carry explicit `bool_to_tropical`/`real_to_bool` cast metadata (`_check_factors`).
   `"algebra": "min_plus"` (requires `"semantics": "ordered_min_plus_v1"`) is the mirror: the same factor op
-  `_ordered_add` seeded `0`, reduction/term op `_ordered_min` seeded and padded with `+inf` (a false
+  `_ordered_add` seeded `0`, reduction/term op `_ordered_min` seeded with `+inf` (a false
   Boolean source casts to `+inf`, a true one to `0`); the tropical cast-metadata rule applies unchanged.
   A node with `"algebra": "boolean"` (requires `"semantics": "ordered_boolean_v1"`) runs over the
   real carrier with factor op `_ordered_min` seeded `1` and reduction/term op `_ordered_max` seeded
-  and padded with `0`; values are NOT normalised to {0, 1} (mirrors Lean: 0.5 propagates, 2.0 clamps,
+  with `0`; values are NOT normalised to {0, 1} (mirrors Lean: 0.5 propagates, 2.0 clamps,
   NaN spreads). Its factors are explicit `tag: "read"` records with `real_to_bool: false` and no
   `bool_to_tropical` key, or `tag: "iverson"` records.
   An Iverson factor is admitted in every algebra. Its `include` table (0/1 per coordinate of the term's
   full iteration shape, decided in Lean) guards the term; the runtime evaluates no predicate. Where any
-  table is 0 the term still gathers every read, but their factors are `factor_id` and the term's product
-  is `reduce_id` (`_run_term`), so an `inf` or NaN held by a read reaches neither the reduction nor, as
-  `0 * inf`, the gradient.
+  table is 0, or a read is out of range (next item), the term still gathers every read, but their factors
+  are `factor_id` and the term's product is `reduce_id` (`_run_term`), so an `inf` or NaN held by a read
+  reaches neither the reduction nor, as `0 * inf`, the gradient.
   Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
   and Boolean algebras, `-inf` for max-plus, `+inf` for min-plus (the factor-product seed stays `0` there).
-* **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
-  (invalid entries carry the placeholder `0`) and re-pads invalid entries with `jnp.where(mask, …,
-  pad)` (`0.0` real, `-inf` max-plus, `+inf` min-plus). It never relies on JAX's own out-of-bounds gather, which may
-  clamp rather than pad.
-* **No gather from empty source storage.** When a source tensor holds zero elements, a factor tensor
-  filled with the pad value is emitted directly — no index access is attempted.
+* **Safe index + mask.** A factor gathers ONLY through the precomputed safe indices (invalid entries
+  carry the placeholder `0`, and their gathered value is discarded). An invalid entry makes the term's
+  product `reduce_id` at that point, as a false Iverson factor does; only an inline-unary read of a real or
+  Boolean node has a value there, `f(0)`. It never relies on JAX's own out-of-bounds gather, which may
+  clamp.
+* **No gather from empty source storage.** When a source tensor holds zero elements every entry is
+  invalid, and no index access is attempted.
 * **Explicit ordered folds.** Factor products, per-row reductions, and term sums are each folded
   with a sequential `jax.lax.fori_loop` carry (reductions under `jax.vmap`), preserving Dense's
   source-declared `reference64`/`reference32` fold order rather than an XLA-chosen tree reduction.
@@ -179,7 +180,8 @@ def _prod(xs: list[int]) -> int:
 
 
 def _apply_unary(op: str, x: jax.Array, dtype: Any) -> jax.Array:
-    """An inline unary read's function (`LeanNCD.UnaryOp`), applied to the already zero-padded gather.
+    """An inline unary read's function (`LeanNCD.UnaryOp`), applied to the gathered value (0 at an absent
+    read of a real or Boolean node).
 
     Domain violations (log of v <= 0, sqrt of v < 0, recip of 0) are an UNCHECKED precondition here:
     Lean rejects them with a typed error, this runtime does not check and promises no NaN/inf, so it
@@ -299,8 +301,10 @@ def _run_term(
     `slicer(factor)` returns that factor's `(safe_index, mask)` for the current step, already sliced to
     the local box. Without them (`slicer is None`, `shift = 0`) the tables are the record's own lists.
 
-    At an iteration point where any Iverson factor is false, the factor product is `reduce_id` whatever
-    the reads hold (inf, NaN); every read is still gathered. This is the rule of Dense's `termProduct`,
+    At an iteration point where any Iverson factor is false or any read is absent, the factor product is
+    `reduce_id` whatever the other reads hold (inf, NaN); every read is still gathered. A read is absent
+    where its `mask` is false, except that an inline-unary read of a real or Boolean node is `f(0)` there and
+    discards nothing. `guard` is the one place that decides this; it is the rule of Dense's `termProduct`,
     held by the real-JAX differential. Such a point also puts no NaN in the backward pass: each read's
     factor is `factor_id` there and no inline unary is differentiated at a read value (its input is 1, or
     a padding constant whose gradient the mask drops), so no zero cotangent meets an infinity."""
@@ -323,13 +327,17 @@ def _run_term(
     if output_size == 0 or reduction_size == 0:
         return jnp.full(tuple(out_extents), reduce_id, dtype=dtype)
 
-    # --- the guard: every Iverson factor, conjoined before any read is gathered -----------------
-    guard = None  # flat over the iteration box; None for a term without an Iverson factor
+    # --- the guard: every Iverson factor and every absent read, conjoined before any read is gathered ---
+    guard = None  # flat over the iteration box; None for a term that discards no point
     for f in factors:
         if f.get("tag") == "iverson":
-            # Boolean Iverson factor: a static 0/1 include table decided in Lean (no predicate here).
-            include = jnp.asarray(f["include"], dtype=bool) if slicer is None else slicer(f)[1]
-            guard = include if guard is None else guard & include
+            table = "include"  # a static 0/1 table decided in Lean (no predicate here)
+        elif all(f["mask"]) or ("unary" in f and not tropical):
+            continue  # in range everywhere, or f(0) where it is not
+        else:
+            table = "mask"
+        live = jnp.asarray(f[table], dtype=bool) if slicer is None else slicer(f)[1]
+        guard = live if guard is None else guard & live
 
     # --- gather one full iteration-space tensor per read ----------------------------------------
     factor_tensors: list[jax.Array] = []
@@ -339,32 +347,28 @@ def _run_term(
         source = store[f["source_slot"]]
         src_flat = jnp.reshape(source, (-1,))
         if int(src_flat.shape[0]) == 0:
-            # Empty source storage: emit an all-zero factor tensor without any index access. A unary
-            # read still applies its function to those zero-padded zeros (Dense: pad, THEN apply).
-            zeros = jnp.full(iter_shape, reduce_id, dtype=dtype)
+            # Empty source storage: no index access. The guard is false at every point, except under a
+            # real or Boolean unary read, which is f(0) everywhere.
+            value = jnp.zeros(iter_shape, dtype=dtype)
             if "unary" in f and not tropical:
-                zeros = _apply_unary(f["unary"], zeros, dtype)
-            factor_tensors.append(zeros)
+                value = _apply_unary(f["unary"], value, dtype)
+            factor_tensors.append(value)
             continue
         if slicer is None:
             safe = jnp.asarray(f["safe_index"], dtype=_index_dtype())
             mask = jnp.asarray(f["mask"], dtype=bool)
         else:
             safe, mask = slicer(f)
-        gathered = src_flat[safe]
+        value = src_flat[safe]  # at an absent read the guard is false and discards the placeholder's cell
         if "unary" in f:
             if guard is not None:
-                gathered = jnp.where(guard, gathered, dtype(1))  # 1: finite derivative for every unary
-            if tropical:
-                value = _apply_unary(f["unary"], jnp.where(mask, gathered, dtype(1)), dtype)
-                padded = jnp.where(mask, value, reduce_id)
-            else:
-                padded = _apply_unary(f["unary"], jnp.where(mask, gathered, dtype(0)), dtype)
-        else:
-            if f.get("bool_to_tropical", False):
-                gathered = jnp.where(gathered != dtype(0), factor_id, reduce_id)
-            padded = jnp.where(mask, gathered, reduce_id)
-        factor_tensors.append(jnp.reshape(padded, iter_shape))
+                value = jnp.where(guard, value, dtype(1))  # 1: finite derivative for every unary
+            if not tropical:
+                value = jnp.where(mask, value, dtype(0))
+            value = _apply_unary(f["unary"], value, dtype)
+        elif f.get("bool_to_tropical", False):
+            value = jnp.where(value != dtype(0), factor_id, reduce_id)
+        factor_tensors.append(jnp.reshape(value, iter_shape))
 
     keep = None if guard is None else jnp.reshape(guard, iter_shape)
     if keep is not None:

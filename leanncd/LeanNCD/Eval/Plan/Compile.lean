@@ -546,8 +546,8 @@ def lowerMaskPredicate (outputUids : List UID) (mask : BoolExpr) (contextUids : 
 /-- Select the checked contraction algebra a source statement's aggregation op compiles to. `sum`
     is real sum-product; `max`/`min` are the tropical semirings max-plus / min-plus
     (`⊗ = +` with identity `0`; `⊕` = NaN-propagating `max`/`min` with identity `−∞`/`+∞`), matching
-    the reference `Combine.max`/`Combine.min`. The `zeroPad` out-of-bounds pad of a bare read is
-    the algebra's `reduceId` (0_K: `-inf` for max-plus, `+inf` for min-plus); a unary read pads with `0` (then applies its function) in a real or Boolean statement, and with that same 0_K, unapplied, in a tropical one. -/
+    the reference `Combine.max`/`Combine.min`. What an out-of-bounds read
+    gives its term is stated at `OutOfBoundsPolicy` (`Types.lean`). -/
 def algebraForAgg (agg : AggOp) : ContractionAlgebra := ContractionAlgebra.ofSort .f64 agg.algebra
 
 /-- The binary32 counterpart of `algebraForAgg`: the same three aggregations over the `f32` algebra
@@ -627,7 +627,7 @@ private def residualizeAssignment (sizes : HashMap UID Nat)
   let tropical : Bool := (SortAlgebra.select destIsBool rhs.agg).isTropical
   -- A bare read of a NON-`.bool` source slot into a `.bool` DESTINATION (a Boolean
   -- statement; `agg = .sum` is forced by `checkPredicateOutput`) is the real -> bool cast
-  -- (`ReadPlan.realToBool`: stored != 0). Never a `.unaryFn` read, never the out-of-range pad.
+  -- (`ReadPlan.realToBool`: stored != 0). Never a `.unaryFn` read; an out-of-range one has no value.
   let mut termsAcc : Array TermPlan := #[]
   for term in terms do
     let termUids := (termAxisUIDs term).eraseDups
@@ -666,9 +666,9 @@ private def residualizeAssignment (sizes : HashMap UID Nat)
           factorsAcc := factorsAcc.push
             (.iverson (lowerFactorPredicate pins basisUids pred))
       | .unaryFn op name idxs =>
-          -- Reads exactly like `.read name idxs` (same slot resolution, same affine rows, same
-          -- zero-pad), then carries the unary function so `gatherFactorWith` applies it after the
-          -- pad (real/Boolean statement; in a tropical one an out-of-range factor is 0_K, unapplied).
+          -- Reads exactly like `.read name idxs` (same slot resolution, same affine rows), then carries
+          -- the unary function, which `gatherFactorWith` applies (and which decides what an
+          -- out-of-range read is, see `OutOfBoundsPolicy`).
           let (sourceSlot, sourceShape) := resolveSource name
           let rows := idxs.map (fun e => substitutePins pins basisUids (idxToRow basisUids e))
           let coeffs : Array (Array Int) := (rows.map (fun r => r.1.toArray)).toArray
