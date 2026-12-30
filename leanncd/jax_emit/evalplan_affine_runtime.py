@@ -33,8 +33,9 @@ Load-bearing properties (whole-branch review gate):
   term's full iteration shape, decided in Lean) becomes `where(include, 1, 0)`; the runtime evaluates
   no predicate. An Iverson factor is admitted in every algebra: the same `include` table becomes
   `where(include, factor_id, reduce_id)` (real: `1` / `0`; max-plus: `0` / `-inf`; min-plus: `0` / `+inf`; Boolean: `1` / `0`).
-  A guard-false contribution is EVALUATED, not skipped, and then the term's factor product is replaced
-  by `reduce_id` (`_run_term`), so an `inf` or NaN held by another factor does not reach the reduction.
+  A guard-false contribution still gathers every read, but its factors are `factor_id` and the term's
+  product is `reduce_id` there (`_run_term`), so an `inf` or NaN held by a read reaches neither the
+  reduction nor, as `0 * inf`, the gradient.
   Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
   and Boolean algebras, `-inf` for max-plus, `+inf` for min-plus (the factor-product seed stays `0` there).
 * **Safe index + mask padding.** A factor gathers ONLY through the precomputed safe indices
@@ -300,8 +301,10 @@ def _run_term(
     the local box. Without them (`slicer is None`, `shift = 0`) the tables are the record's own lists.
 
     At an iteration point where any Iverson factor is false, the factor product is `reduce_id` whatever
-    the other factors hold (inf, NaN); every factor is still evaluated. This is the rule of Dense's
-    `termProduct`, held by the real-JAX differential."""
+    the reads hold (inf, NaN); every read is still gathered. This is the rule of Dense's `termProduct`,
+    held by the real-JAX differential. Such a point also puts no NaN in the backward pass: each read's
+    factor is `factor_id` there and an inline unary reads 1, so no zero cotangent meets an infinite
+    factor or derivative."""
     iter_shape = tuple(term["iteration_shape"][shift:])
     output_pos = [p - shift for p in term["output_pos"]]
     reduction_pos = [p - shift for p in term["reduction_pos"]]
@@ -321,15 +324,18 @@ def _run_term(
     if output_size == 0 or reduction_size == 0:
         return jnp.full(tuple(out_extents), reduce_id, dtype=dtype)
 
-    # --- gather one full iteration-space tensor per factor -------------------------------------
-    factor_tensors: list[jax.Array] = []
-    guard = None  # conjunction of the Iverson includes; None for a term without one
+    # --- the guard: every Iverson factor, conjoined before any read is gathered -----------------
+    guard = None  # flat over the iteration box; None for a term without an Iverson factor
     for f in factors:
         if f.get("tag") == "iverson":
             # Boolean Iverson factor: a static 0/1 include table decided in Lean (no predicate here).
             include = jnp.asarray(f["include"], dtype=bool) if slicer is None else slicer(f)[1]
             guard = include if guard is None else guard & include
-            factor_tensors.append(jnp.reshape(jnp.where(include, factor_id, reduce_id), iter_shape))
+
+    # --- gather one full iteration-space tensor per read ----------------------------------------
+    factor_tensors: list[jax.Array] = []
+    for f in factors:
+        if f.get("tag") == "iverson":
             continue
         source = store[f["source_slot"]]
         src_flat = jnp.reshape(source, (-1,))
@@ -348,6 +354,8 @@ def _run_term(
             safe, mask = slicer(f)
         gathered = src_flat[safe]
         if "unary" in f:
+            if guard is not None:
+                gathered = jnp.where(guard, gathered, dtype(1))  # 1: finite derivative for every unary
             if tropical:
                 value = _apply_unary(f["unary"], jnp.where(mask, gathered, dtype(1)), dtype)
                 padded = jnp.where(mask, value, reduce_id)
@@ -358,6 +366,10 @@ def _run_term(
                 gathered = jnp.where(gathered != dtype(0), factor_id, reduce_id)
             padded = jnp.where(mask, gathered, reduce_id)
         factor_tensors.append(jnp.reshape(padded, iter_shape))
+
+    keep = None if guard is None else jnp.reshape(guard, iter_shape)
+    if keep is not None:
+        factor_tensors = [jnp.where(keep, t, factor_id) for t in factor_tensors]
 
     # --- fold the factor product from 1.0 in factor-array order (empty ⇒ ones) ------------------
     ones = jnp.full(iter_shape, factor_id, dtype=dtype)
@@ -370,8 +382,8 @@ def _run_term(
             return factor_op(acc, stacked[k])
 
         product = jax.lax.fori_loop(0, len(factor_tensors), factor_body, ones)
-    if guard is not None:
-        product = jnp.where(jnp.reshape(guard, iter_shape), product, reduce_id)
+    if keep is not None:
+        product = jnp.where(keep, product, reduce_id)
 
     # --- transpose into outputPos ++ reductionPos, reshape to (outputSize, reductionSize) -------
     perm = output_pos + reduction_pos

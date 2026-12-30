@@ -509,8 +509,10 @@ values agree because the checker certifies every state read as componentwise at 
 and refuses a step write that copies a captured state, so any order that runs componentwise-earlier steps
 first computes the same states. A false Iverson factor selects the reduction identity as its term's factor
 product, so whatever another factor of that term holds (an `inf` in an overflowed cell, or the initial
-value of a cell not yet written) does not reach the result. Gradients are not part of this statement: a
-guard-false read of an `inf` cell can put NaN in the backward pass.
+value of a cell not yet written) does not reach the result. Nor does it put NaN in the backward pass: at
+a guard-false point each read's factor is the factor identity and an inline unary reads 1. An `inf` that no
+guard discards keeps plain reverse-mode behaviour: it can put NaN in a gradient even where the output
+that reads it is unused.
 
 Refused, each with a located error: an unsupported initialization (a `.negInf` or `.posInf` state under the default `.realOnly`
 profile: `scanNonRealState` / `unsupportedScanState`; the `.maxPlus` and `.booleanReach` profiles admit both), a state write outside the complete state
@@ -533,8 +535,9 @@ guarded overflow/finite pair `grid3_order` / `grid3_finite`, distinct step exten
 (`grid3_distinct`) and an empty middle axis (`grid3_b`). In the order fixtures (`grid_order`,
 `grid3_order`) some guard-false reads hold `inf`; `grid_overflow_pins` checks that premise (an
 overflow exists, and the last cell that reads it under a false guard stays finite). `guard_select_pins` checks the same select on a non-scan assignment
-term (real, max-plus, min-plus, Boolean; two guards), with a finite neighbour; its mutation record is
-`papers/guard_select_mutations_python.json`.
+term (real, max-plus, min-plus, Boolean; two guards), with a finite neighbour. `guard_grad_pins` checks
+the backward half (real and max-plus: an overflowing or infinite product, an inline `sqrt` at 0, and a
+finite neighbour). Their mutation record is `papers/guard_select_mutations_python.json`.
 
 Other fixtures (in `run-evalplan-nonlin.sh`'s differential): `transformer_scan` / `transformer_scan32`, a two-layer
 STANDARD pre-norm transformer as a scan over the layer axis with untied per-layer weights and gains

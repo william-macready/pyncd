@@ -1,12 +1,68 @@
 [
  {
-  "label": "S1 the runtime multiplies the Iverson factors and selects nothing",
+  "label": "S1 a guard-false point is not replaced by the reduction identity",
   "task": "guard-select",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "    if guard is not None:\n        product = jnp.where(jnp.reshape(guard, iter_shape), product, reduce_id)\n",
+  "old": "    if keep is not None:\n        product = jnp.where(keep, product, reduce_id)\n",
   "new": "",
-  "runs": ["float64", "float32"],
-  "expect": ["AssertionError: ('guard select', 'real', 'guarded', 'eager', array([nan"]
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "AssertionError: ('guard select', 'real', 'guarded', 'eager', array([1., 4., 1., 9.]), arra",
+   "AssertionError: ('guard select', 'real', 'guarded', 'eager', array([1., 4., 1., 9.]), array([0., 4., 0., 9.]))",
+   "AssertionError: ('guard select', 'real', 'guarded', 'eager', array([1., 4., 1., 9.], dtype=float32), array([0., 4., 0., 9.], dtype=float32))"
+  ]
+ },
+ {
+  "label": "S2 a guard-false point keeps its reads' factors, so backward meets 0 * inf",
+  "task": "guard-grad",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "    if keep is not None:\n        factor_tensors = [jnp.where(keep, t, factor_id) for t in factor_tensors]\n",
+  "new": "",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "AssertionError: ('guard grad', 'real', None, [inf, 2, 1e+200, 3], 'eager', array([nan,  4.",
+   "AssertionError: ('guard grad', 'real', None, [inf, 2, 1e+200, 3], 'eager', array([nan,  4.,  0.,  6.]))",
+   "AssertionError: ('guard grad', 'real', None, [inf, 2, 1e+30, 3], 'eager', array([nan,  4.,  0.,  6.], dtype=float32))"
+  ]
+ },
+ {
+  "label": "S3 an inline unary is differentiated at a guard-false read",
+  "task": "guard-grad",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "            if guard is not None:\n                gathered = jnp.where(guard, gathered, dtype(1))  # 1: finite derivative for every unary\n",
+  "new": "",
+  "runs": [
+   "float64",
+   "float32"
+  ],
+  "expect": [
+   "AssertionError: ('guard grad', 'real', 'sqrt', [0, 16, 0, 4], 'eager', array([  nan, 0.125",
+   "AssertionError: ('guard grad', 'real', 'sqrt', [0, 16, 0, 4], 'eager', array([  nan, 0.125,   nan, 0.25 ]))",
+   "AssertionError: ('guard grad', 'real', 'sqrt', [0, 16, 0, 4], 'eager', array([  nan, 0.125,   nan, 0.25 ], dtype=float32))"
+  ]
+ },
+ {
+  "label": "P8 (unstacked path only: the max-plus annihilator is 0, so a guard-false cell contributes 0 instead of -inf)",
+  "task": "guard-select",
+  "file": "evalplan_affine_runtime.py",
+  "old": "product = jnp.where(keep, product, reduce_id)",
+  "new": "product = jnp.where(keep, product, reduce_id if slicer is not None else dtype(0))",
+  "verifier": "evalplan_nonlin_smoke",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('guard select', 'max_plus', 'guarded', 'eager', array([0., 4., 0., 6.]), ",
+   "AssertionError: ('guard select', 'max_plus', 'guarded', 'eager', array([0., 4., 0., 6.]), array([-inf,   4., -inf,   6.]))"
+  ]
  }
 ]
