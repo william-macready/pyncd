@@ -239,11 +239,12 @@ inductive EvalWarning
 def EvalWarning.renameScratch (own : String → String) : EvalWarning → EvalWarning
   | .paddedAccess source maxIndex dimension => .paddedAccess (renameIdents own source) maxIndex dimension
 
-/-- The sole renderer for `EvalWarning` — reproduces the pre-4h warning text byte-for-byte. -/
+/-- The sole renderer for `EvalWarning`. It states what `gatherCast` does at an out-of-range read. -/
 def EvalWarning.render : EvalWarning → String
   | .paddedAccess source maxIndex dimension =>
       s!"padded-access warning: {source} max-index {maxIndex} ≥ dim {dimension}; \
-out-of-range reads will be zero-padded"
+an out-of-range read makes its term the reduction identity \
+(an inline unary in a real or Boolean statement reads f(0))"
 
 instance : ToString EvalWarning := ⟨EvalWarning.render⟩
 
