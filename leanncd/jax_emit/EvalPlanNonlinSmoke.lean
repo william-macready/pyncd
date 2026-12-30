@@ -4892,6 +4892,8 @@ def multiAxisFixtures (f32 : Bool) : IO (Array String) := do
     [("Z", t64 [3,3] (Array.replicate 9 0)), ("A", t64 [3,3,3] ((Array.replicate 27 1).set! 9 x))]
   let absentInputs (x : Float) := env64
     [("Z", t64 [3] #[1,2,3]), ("A", t64 [3,3] #[1,x,3,4,5,6,7,8,9]), ("B", t64 [3] #[2,3,5])]
+  let histInputs := env64
+    [("Z", t64 [3] #[1,2,3]), ("A", t64 [3,3] (Array.replicate 9 1)), ("V", t64 [3] #[0,3,-1])]
   let square := tlprog!{ iter r = 3, c = 3
     G[r,0] := Z[r]
     G[r +1,c +1] := G[r,c] + A[r,c] }
@@ -4903,6 +4905,20 @@ def multiAxisFixtures (f32 : Bool) : IO (Array String) := do
     ("grid_absent_max", tlprog!{ iter r = 3, c = 3
       G[r,0] := Z[r]
       G[r +1,c +1] := maxreduce(G[r,c] · A[r,c] · B[r - 1]) }, absentInputs (1.0 / 0.0)),
+    -- A real reader of a tropical history: `H[0, c]` (weight 0) keeps its infinity, and `H[2, c]`
+    -- (weight -1) is not written yet where `s ≤ r` excludes it.
+    ("grid_hist_max", tlprog!{ iter r = 3, c = 3
+      axis s : ℕ = 3
+      H[r,0] := maxreduce(Z[r])
+      H[r +1,c +1] := maxreduce(H[r,c] · A[r,c])
+      D[r,0] := Z[r]
+      D[r +1,c +1] := H[s,c] · [s ≤ r ∧ s > 0] · V[s] }, histInputs),
+    ("grid_hist_min", tlprog!{ iter r = 3, c = 3
+      axis s : ℕ = 3
+      H[r,0] := minreduce(Z[r])
+      H[r +1,c +1] := minreduce(H[r,c] · A[r,c])
+      D[r,0] := Z[r]
+      D[r +1,c +1] := H[s,c] · [s ≤ r ∧ s > 0] · V[s] }, histInputs),
     ("grid_rc6", tlprog!{ iter r = 2, c = 2
       G[r,0] := Z[r]
       G[r +1,c +1] := G[r,c] + A[r,c] }, gridInputs #[0,0] #[1,1,1,1]),

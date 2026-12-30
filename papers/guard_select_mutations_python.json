@@ -149,5 +149,19 @@
   "expect": [
    "AssertionError: ('absent read', 'real', {}, 0, 'absent', 'eager', 'value'"
   ]
+ },
+ {
+  "label": "TH1 a real scan step block's Iverson factor does not join the guard",
+  "task": "tropical-history",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        guard = live if guard is None else guard & live",
+  "new": "        if slicer is None or tropical or table == \"mask\":\n            guard = live if guard is None else guard & live",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('tropical history', 'max', 'eager'"
+  ]
  }
 ]

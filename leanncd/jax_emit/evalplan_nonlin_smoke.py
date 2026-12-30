@@ -5034,6 +5034,29 @@ def absent_read_pins(by: dict, sfx: str) -> None:
           "(four algebras, empty source, cast, scan step); a real inline unary is f(0)")
 
 
+def tropical_history_pins(by: dict, sfx: str) -> None:
+    """A real reader of a max-/min-plus history under an Iverson guard: the history's unwritten cells are infinite
+    (the premise, checked), and the reader's values and gradients are those worked out by hand from its written
+    cells: `D[2, 1] = 3 Z[1]`, `D[2, 2] = 3 (Z[0] + A[0, 0])`, 0 elsewhere off the base column `D[r, 0] = Z[r]`."""
+    d_a = np.zeros((3, 3))
+    d_a[0, 0] = 3
+    want = {"Z": [4, 4, 1], "A": d_a, "V": [0, 4, 0]}
+    for tag, inf in (("max", -np.inf), ("min", np.inf)):
+        fx = by[f"grid_hist_{tag}{sfx}"]
+        inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+        run = lambda xs: rt.run_named(fx["plan"], xs, JDT)
+        grad = jax.grad(lambda xs: jnp.sum(run(xs)["D"]))
+        for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+            out, got = f(inputs), g(inputs)
+            assert (np.asarray(out["H"])[0, 1:] == inf).all(), ("vacuous", tag, mode, out["H"])
+            assert np.array_equal(np.asarray(out["D"]), np.array([[1, 0, 0], [2, 0, 0], [3, 6, 6]], NDT)), (
+                "tropical history", tag, mode, out["D"])
+            for n, w in want.items():
+                assert np.array_equal(np.asarray(got[n]), np.array(w, NDT)), ("tropical history grad", tag, mode, n, got[n])
+    print(f"tropical history{sfx}: a real reader under an Iverson guard sees no infinity of the unwritten cells "
+          "(max-plus, min-plus; values and gradients)")
+
+
 def _zero_scan_checks(by, sfx, cases, accepts):
     """Mutate only the named fault in a Lean-emitted zero-step plan; never evaluate its step block."""
     fx = by["kv_nat_zero" + sfx]
@@ -6724,13 +6747,14 @@ def main() -> None:
     spec.loader.exec_module(mod)
     by = {f["name"]: f for f in mod.FIXTURES}
     sfx = "" if _DT == "float64" else "32"
-    grids = ("order", "finite", "absent", "absent_finite", "absent_max", "rc6", "rc8", "rc10", "rc10m",
+    grids = ("order", "finite", "absent", "absent_finite", "absent_max", "hist_max", "hist_min", "rc6", "rc8", "rc10", "rc10m",
              "a1", "a2", "a3", "a4", "b1", "b2", "d1", "mixed", "scatter")
     grid_names = (["grid_" + tag + sfx for tag in grids] +
                   ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
     guard_select_pins(by, sfx)
     guard_grad_pins(by, sfx)
     absent_read_pins(by, sfx)
+    tropical_history_pins(by, sfx)
     for f in mod.FIXTURES:
         if f["name"] in grid_names:
             continue

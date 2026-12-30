@@ -42,7 +42,7 @@
     "old": "          let prod ← gatherProduct mul unit0 unit1 castOf env coord t.factors",
     "new": "          let prod ← t.factors.foldlM (fun p f => (gatherCast unit0 unit1 castOf env coord f).map (fun v => mul p (v.getD unit0))) unit1",
     "targets": ["Eval.Plan.BoolCastTest", "Eval.Plan.NonlinCompileTest"],
-    "expect": ["gs-a scan-free guard over inf", "test/Eval/Plan/NonlinCompileTest.lean:865:0"]
+    "expect": ["gs-a scan-free guard over inf", "test/Eval/Plan/NonlinCompileTest.lean:896:0"]
   },
   {
     "label": "S6b (reference scatter loop reverts to the plain factor fold)",

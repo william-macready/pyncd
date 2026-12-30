@@ -81,8 +81,8 @@
     "label": "GC8 (Iverson guards certify unary reads)",
     "task": "GC",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "    (if f.unary.isSome ||",
-    "new": "    (if false ||",
+    "old": "    (if f.unary.isSome then [] else",
+    "new": "    (if false then [] else",
     "targets": [
       "Eval.Plan.ScanTest"
     ],
@@ -146,8 +146,8 @@
     "label": "GC13 (the shared causality loop drops the Iverson guards; re-anchored by C3, it was compile Phase 5)",
     "task": "GC",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "                let guards := termCausalityGuards a.outputShape.size mask? t f a.algebra st.initValue",
-    "new": "                let guards := termCausalityGuards a.outputShape.size mask? { t with factors := #[] } f a.algebra st.initValue",
+    "old": "                let guards := termCausalityGuards a.outputShape.size mask? t f",
+    "new": "                let guards := termCausalityGuards a.outputShape.size mask? { t with factors := #[] } f",
     "targets": [
       "Eval.Plan.NonlinCompileTest"
     ],
@@ -156,16 +156,17 @@
     ]
   },
   {
-    "label": "GC14 (Iverson guards ignore captured-state initialization)",
+    "label": "GC14 (Iverson guards refuse an initial value that is neither zero nor the reader's 0_K)",
     "task": "GC",
     "file": "LeanNCD/Eval/Plan/Scan.lean",
-    "old": "!(initValue == .zero || initValue == algebraStateInit alg)",
-    "new": "false",
+    "old": "                let guards := termCausalityGuards a.outputShape.size mask? t f",
+    "new": "                let guards := termCausalityGuards a.outputShape.size mask? (if st.initValue == .zero || st.initValue == algebraStateInit a.algebra then t else { t with factors := #[] }) f",
     "targets": [
-      "Eval.Plan.ScanTest"
+      "Eval.Plan.ScanTest",
+      "Eval.Plan.NonlinCompileTest"
     ],
     "expect": [
-      "test/Eval/Plan/ScanTest.lean:3282:0", "test/Eval/Plan/ScanTest.lean:3285:0"
+      "gcInitScan rejected", "diffEqB gcInitMinSource"
     ]
   },
   {
@@ -178,7 +179,7 @@
       "Eval.Plan.ScanTest"
     ],
     "expect": [
-      "test/Eval/Plan/ScanTest.lean:3397:0"
+      "test/Eval/Plan/ScanTest.lean:3434:0"
     ]
   }
 ]

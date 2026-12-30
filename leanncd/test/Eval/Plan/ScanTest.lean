@@ -3213,11 +3213,12 @@ def gcBad : PosBoolExpr := .rel .le gcS (gcT 1)
 -- does NOT (offset -1 is load-bearing); `s ≤ t + 1` refuses even slot `s`.
 #guard guardCertifies (gcOk 1) (.rel .lt gcS (gcT 0)) && !guardCertifies (gcOk 1) gcGood
 
-/-! ## Iverson causality requires a compatible captured-state initializer
+/-! ## Iverson causality holds for every captured-state initializer
 
-The min-plus history H is finite after completion, but its unwritten cells are +inf. The certificate
-does not admit that initializer for a real or max-plus reader under an Iverson guard. The state
-ordering is D then H, so the rejected read names captured state 1, assignment 1, term 0, factor 0. -/
+The min-plus history H is finite after completion, but its unwritten cells are +inf. A guard-false term is
+the reader's 0_K whatever that cell holds, so a real or max-plus reader is certified under an Iverson guard,
+and no +inf reaches its values. The state ordering is D then H, so the read refused without the guard names
+captured state 1, assignment 1, term 0, factor 0. -/
 
 def gcInitSigs : Array TensorSignature :=
   #[{ shape := #[], dtype := .f64 }, { shape := #[], dtype := .f64 },
@@ -3279,42 +3280,78 @@ def gcInitScan (historyAlg readerAlg : ContractionAlgebra) : RawScanPlan :=
     stepWrites := #[{ outputSlot := 2, stateIndex := 1, map := { coeffs := #[#[1]], bias := #[1] } },
                     { outputSlot := 3, stateIndex := 0, map := { coeffs := #[#[1]], bias := #[1] } }] }
 
-#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebra) ==
-  some (Located.mk [Loc.block false, .node 1, .term 0, .factor 0] (.causalityFailure 1))
-#guard gcCheck gcInitSigs (gcInitScan admittedAlgebra admittedAlgebra) == none
-#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMin admittedAlgebraMax) ==
-  some (Located.mk [Loc.block false, .node 1, .term 0, .factor 0] (.causalityFailure 1))
-#guard gcCheck gcInitSigs (gcInitScan admittedAlgebraMax admittedAlgebraMax) == none
-
--- These admitted neighbours execute the same wiring, not merely a weakened checker predicate.
+-- Every history algebra under a real and a max-plus reader executes, not merely passes the checker: only the
+-- written prefix of the history reaches the values.
 run_cmd do
   let store : Array DenseTensor :=
     #[⟨[], #[1.0]⟩, ⟨[], #[0.0]⟩, ⟨[2], #[2.0, 3.0]⟩,
       ⟨[3], #[0.0, 0.0, 0.0]⟩, ⟨[3], #[0.0, 0.0, 0.0]⟩]
-  for (alg, expected) in [(admittedAlgebra, #[0.0, 1.0, 3.0]),
-                          (admittedAlgebraMax, #[0.0, 1.0, 2.0])] do
-    match checkScanPlan gcInitSigs (gcInitScan alg alg) with
-    | .error e => throwError s!"gcInitScan neighbour rejected: {repr e}"
-    | .ok checked =>
-        match runDenseScan gcInitSigs checked store with
-        | .error e => throwError s!"gcInitScan neighbour execution failed: {repr e}"
-        | .ok result =>
-            unless DenseTensor.approxEq (result.getD 4 ⟨[], #[]⟩) ⟨[3], expected⟩ do
-              throwError "gcInitScan neighbour must preserve the finite prefix history"
+  for historyAlg in [admittedAlgebra, admittedAlgebraMax, admittedAlgebraMin] do
+    for (alg, expected) in [(admittedAlgebra, #[0.0, 1.0, 3.0]),
+                            (admittedAlgebraMax, #[0.0, 1.0, 2.0])] do
+      match checkScanPlan gcInitSigs (gcInitScan historyAlg alg) with
+      | .error e => throwError s!"gcInitScan rejected: {repr e}"
+      | .ok checked =>
+          match runDenseScan gcInitSigs checked store with
+          | .error e => throwError s!"gcInitScan execution failed: {repr e}"
+          | .ok result =>
+              unless DenseTensor.approxEq (result.getD 4 ⟨[], #[]⟩) ⟨[3], expected⟩ do
+                throwError "gcInitScan must preserve the finite prefix history"
 
-def gcInitGuards (alg : ContractionAlgebra) (init : StateInit) : List PosBoolExpr :=
-  termCausalityGuards 0 none gcInitHistoryTerm mhRead alg init
+/-- `gcInitScan` with a Boolean reader of a max-plus history, whose reads are cast (`-inf` would be true). -/
+def gcInitBoolScan : RawScanPlan :=
+  let s := gcInitScan admittedAlgebraMax admittedAlgebraBool
+  let bool := fun sig : TensorSignature => { sig with dtype := .bool }
+  { s with
+    baseBlock := { s.baseBlock with tensorSigs := (s.baseBlock.tensorSigs.modify 1 bool).modify 3 bool }
+    stepBlock := { s.stepBlock with
+      tensorSigs := s.stepBlock.tensorSigs.modify 3 bool
+      steps := s.stepBlock.steps.modify 1 (fun st => match st with
+        | .assign a => .assign { a with terms := a.terms.map fun t =>
+            { t with factors := t.factors.map (fun x => match x with
+              | .read r => .read { r with realToBool := true } | .iverson b => .iverson b) } }
+        | .scatter _ | .pointwise _ | .axiswise _ => st) } }
 
--- Finite zero and each reader's own 0_K are admitted initializers; opposite infinities are not.
-#guard [admittedAlgebra, admittedAlgebraBool, admittedAlgebraMax, admittedAlgebraMin].all fun alg =>
-  (gcInitGuards alg .zero).length == 1 && (gcInitGuards alg (algebraStateInit alg)).length == 1
-#guard [(admittedAlgebra, StateInit.negInf), (admittedAlgebra, .posInf),
-        (admittedAlgebraBool, .negInf), (admittedAlgebraBool, .posInf),
-        (admittedAlgebraMax, .posInf), (admittedAlgebraMin, .negInf)].all fun (alg, init) =>
-  (gcInitGuards alg init).isEmpty
--- Incompatible initialization and an inline unary do not remove exclusion-mask certificates.
-#guard (termCausalityGuards 1 (some (mhMask, 1)) termGj
-  { mhRead with unary := some .log } admittedAlgebra .posInf).length == 1
+-- H is `[0, 2, 3]`, so the reader is false until it reads slot 1, at step 1.
+run_cmd do
+  let bool := fun sig : TensorSignature => { sig with dtype := .bool }
+  let sigs := (gcInitSigs.modify 1 bool).modify 4 bool
+  let store : Array DenseTensor :=
+    #[⟨[], #[0.0]⟩, ⟨[], #[0.0]⟩, ⟨[2], #[2.0, 3.0]⟩,
+      ⟨[3], #[0.0, 0.0, 0.0]⟩, ⟨[3], #[0.0, 0.0, 0.0]⟩]
+  match checkScanPlan sigs gcInitBoolScan with
+  | .error e => throwError s!"gcInitBoolScan rejected: {repr e}"
+  | .ok checked =>
+      match runDenseScan sigs checked store with
+      | .error e => throwError s!"gcInitBoolScan execution failed: {repr e}"
+      | .ok result =>
+          unless (result.getD 4 ⟨[], #[]⟩).data == #[0.0, 0.0, 1.0] do
+            throwError "gcInitBoolScan must read only the written prefix"
+
+/-- `gcInitScan`'s min-plus history and real reader, with the history term changed by `f`. -/
+def gcInitWith (f : TermPlan → TermPlan) : RawScanPlan :=
+  let s := gcInitScan admittedAlgebraMin admittedAlgebra
+  { s with stepBlock := { s.stepBlock with steps := s.stepBlock.steps.modify 1 (fun st => match st with
+      | .assign a => .assign { a with terms := a.terms.map f }
+      | .scatter _ | .pointwise _ | .axiswise _ => st) } }
+
+-- The nearest refusals: the guard dropped, a guard that admits the slot `t + 1` not yet written, and an
+-- inline unary on the guarded read, which is evaluated on the unwritten cell before the select.
+#guard gcCheck gcInitSigs (gcInitWith id) == none
+def gcInitLookAhead : FactorPlan := .iverson (.rel .le (.affine ⟨#[0, 1], 0⟩) (.affine ⟨#[1, 0], 1⟩))
+def gcInitUnary : FactorPlan → FactorPlan
+  | .read r => .read { r with unary := some .exp }
+  | .iverson b => .iverson b
+#guard [fun t : TermPlan => { t with factors := t.factors.pop },
+        fun t => { t with factors := t.factors.pop.push gcInitLookAhead },
+        fun t => { t with factors := t.factors.map gcInitUnary }].all fun f =>
+  gcCheck gcInitSigs (gcInitWith f) ==
+    some (Located.mk [Loc.block false, .node 1, .term 0, .factor 0] (.causalityFailure 1))
+
+-- An inline unary removes the Iverson certificate and keeps the exclusion-mask one.
+#guard (termCausalityGuards 0 none gcInitHistoryTerm mhRead).length == 1
+#guard (termCausalityGuards 0 none gcInitHistoryTerm { mhRead with unary := some .log }).isEmpty
+#guard (termCausalityGuards 1 (some (mhMask, 1)) termGj { mhRead with unary := some .log }).length == 1
 
 -- C3: the extent LOCATOR the source compiler reports (`firstExtentMismatch`) and the checker's
 -- predicate (`outputRowExtentsAgree`) read the one `outputRowExtent`, so on every computable row
