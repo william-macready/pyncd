@@ -4893,6 +4893,38 @@ def grid_overflow_pins(by: dict, sfx: str) -> None:
         assert np.isfinite(lean_array(by[f"{grid}_finite{sfx}"]["expected"]["G"])).all()
 
 
+def guard_grad_pins(by: dict, sfx: str) -> None:
+    """A guard-false point of an assignment term gives its reads a zero gradient, where the discarded product or
+    inline unary would otherwise meet the zero cotangent as 0 * inf: an overflowing or infinite product, and
+    `sqrt` at 0 (infinite derivative) under `real` and `max_plus`. Guard-true points keep their gradient, so
+    the finite neighbour gives the same one. The plan is `relu_nan`'s copy node with two Iverson factors."""
+    huge = 1e200 if sfx == "" else 1e30
+    guards = [{"tag": "iverson", "include": [0, 1, 1, 1]}, {"tag": "iverson", "include": [1, 1, 0, 1]}]
+
+    def grad_of(algebra, unary, x):
+        plan = copy.deepcopy(by["relu_nan" + sfx]["plan"])
+        node = plan["nodes"][0]
+        plan.update(nodes=[node], num_slots=2, materialized=[("R", node["dest"])])
+        (read,) = node["terms"][0]["factors"]
+        if algebra != "real":
+            node.update(algebra=algebra, semantics=f"ordered_{algebra}_v1")
+            read.update(tag="read", real_to_bool=False, bool_to_tropical=False)
+        reads = [{**read, "unary": unary}] if unary else [read, read]
+        node["terms"][0]["factors"] = reads + guards
+        loss = lambda v: jnp.sum(rt.run_named(plan, {"X": v}, JDT)["R"])
+        grad = jax.grad(loss)
+        v = jnp.asarray(np.array(x, NDT))
+        return {"eager": np.asarray(grad(v)), "jit": np.asarray(jax.jit(grad)(v))}
+
+    cases = [("real", None, [np.inf, 2, huge, 3], [0, 4, 0, 6]), ("real", None, [5, 2, 7, 3], [0, 4, 0, 6]),
+             ("real", "sqrt", [0, 16, 0, 4], [0, 0.125, 0, 0.25]),
+             ("max_plus", "sqrt", [0, 16, 0, 4], [0, 0.125, 0, 0.25])]
+    for algebra, unary, x, want in cases:
+        for mode, got in grad_of(algebra, unary, x).items():
+            assert np.array_equal(got, np.array(want, NDT)), ("guard grad", algebra, unary, x, mode, got)
+    print(f"guard grad{sfx}: guard-false overflow/infinity/sqrt(0) gives a zero gradient (real, max-plus)")
+
+
 def guard_select_pins(by: dict, sfx: str) -> None:
     """A guard-false point of an assignment term is the reduction identity whatever its reads hold (a product
     that overflows, the infinity opposite to that identity, or a Boolean node's NaN), for either of two guards;
@@ -6618,6 +6650,7 @@ def main() -> None:
     grid_names = (["grid_" + tag + sfx for tag in grids] +
                   ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
     guard_select_pins(by, sfx)
+    guard_grad_pins(by, sfx)
     for f in mod.FIXTURES:
         if f["name"] in grid_names:
             continue
