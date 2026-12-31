@@ -62,6 +62,15 @@
   "expect": ["error: jax_emit/ScanAffineEmitTest.lean:333:0: Expression"]
  },
  {
+  "label": "JS-MA-M8 (print the step extents last axis first)",
+  "task": "scan",
+  "file": "jax_emit/EvalPlanCodegen.lean",
+  "old": "stepExtents := checked.stepExtents",
+  "new": "stepExtents := checked.stepExtents.reverse",
+  "targets": ["JaxEmit"],
+  "expect": ["error: jax_emit/ScanAffineEmitTest.lean:333:0: Expression"]
+ },
+ {
   "label": "JS-L-g3 (scan gate: the assign arm replaced by pure ())",
   "task": "scan",
   "file": "LeanNCD/Eval/Plan/Executable.lean",

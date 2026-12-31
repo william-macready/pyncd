@@ -54,7 +54,7 @@ Load-bearing properties (whole-branch review gate):
   `-inf` for `"neg_inf"`, `+inf` for `"pos_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
   produces for a scan whose states all start at `0` (it omits `state_init`), max-plus or min-plus statements or not.
 * **Graph order.** Positional nodes execute in checked order, each writing its destination slot
-  before any later node reads it.
+  before any later node reads it. A node whose destination is already filled is refused.
 * **Scatter nodes (`"kind": "scatter"`).** The compute half runs through the unchanged assignment
   machinery (a SOURCE-shaped tensor, `output_shape`); the destination starts at the node algebra's
   `reduceId` (`0` real, `-inf` max-plus, `+inf` min-plus: the same `_algebra` pair the compute half
@@ -74,7 +74,8 @@ Load-bearing properties (whole-branch review gate):
   operation: relu is `where(0 <= x, x, 0)` (Lean's `max 0 x`), row sums and the softmax row maximum
   are sequential left folds over the UNMASKED entries (a masked step carries a static row-major
   `include` table decided in Lean; the runtime never sees a predicate), and an all-masked, zero-sum
-  or all-zero row is exactly zero. The result agrees with Lean only within a tolerance, not bit for
+  or all-zero row is exactly zero. A masked step's preactivation is evaluated under the same table
+  (`_run_axiswise_node`), so an excluded cell reaches neither the result nor the gradient. The result agrees with Lean only within a tolerance, not bit for
   bit: `exp`/`tanh`/`pow` come from XLA, not Lean's libm.
 * **Differentiable** with respect to the floating input tensors (integer gather + `where` + loops).
   `_ordered_add` carries a custom JVP (tangent `da + db`) so its IEEE signed-zero primal correction
@@ -294,12 +295,14 @@ def _check_factors(terms, algebra):
 
 def _run_term(
     term: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None, shift: int = 0,
-    algebra: Any = None,
+    algebra: Any = None, include: Any = None,
 ) -> jax.Array:
     """One term over its iteration box. `slicer`/`shift` serve a scan step block only: `shift = n` drops
     the leading step axes (never output or reduction axes) from the shape and the position lists, and
     `slicer(factor)` returns that factor's `(safe_index, mask)` for the current step, already sliced to
     the local box. Without them (`slicer is None`, `shift = 0`) the tables are the record's own lists.
+    `include` (a masked axiswise step's table for the current step, over the output box) guards the term as an
+    Iverson factor does: it is false at every point of an excluded output cell.
 
     At an iteration point where any Iverson factor is false or any read is absent, the factor product is
     `reduce_id` whatever the other reads hold (inf, NaN); every read is still gathered. A read is absent
@@ -329,6 +332,10 @@ def _run_term(
 
     # --- the guard: every Iverson factor and every absent read, conjoined before any read is gathered ---
     guard = None  # flat over the iteration box; None for a term that discards no point
+    if include is not None:  # its axes are the output axes in `output_pos` order; the reduction axes broadcast
+        axes = sorted(range(len(output_pos)), key=output_pos.__getitem__)
+        spread = [n if p in output_pos else 1 for p, n in enumerate(iter_shape)]
+        guard = jnp.ravel(jnp.broadcast_to(jnp.reshape(jnp.transpose(include, axes), spread), iter_shape))
     for f in factors:
         if f.get("tag") == "iverson":
             table = "include"  # a static 0/1 table decided in Lean (no predicate here)
@@ -405,7 +412,8 @@ def _run_term(
 
 
 def _run_node(
-    node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None, shift: int = 0
+    node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None, shift: int = 0,
+    include: Any = None,
 ) -> jax.Array:
     output_shape = tuple(node["output_shape"])
     terms = node["terms"]
@@ -416,7 +424,7 @@ def _run_node(
         # Empty term array yields an all-zero output.
         return jnp.full(output_shape, reduce_id, dtype=dtype)
 
-    term_results = [_run_term(t, store, dtype, slicer, shift, algebra) for t in terms]
+    term_results = [_run_term(t, store, dtype, slicer, shift, algebra, include) for t in terms]
     stacked = jnp.stack(term_results, axis=0)
 
     def term_body(k, acc):
@@ -426,14 +434,17 @@ def _run_node(
     return jax.lax.fori_loop(0, len(terms), term_body, zero)
 
 
-def _run_compute(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:
+def _run_compute(
+    node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None, include: Any = None
+) -> jax.Array:
     """An assignment, or a scatter's compute half. With `context_pos` (a scan STEP block node) its
-    tables are stacked step-major with the n step axes at positions 0..n-1, and row r is taken by `slicer`."""
+    tables are stacked step-major with the n step axes at positions 0..n-1, and row r is taken by `slicer`.
+    `include` guards every term (see `_run_term`): an excluded output cell is the reduction identity."""
     if "context_pos" in node:
         if slicer is None:
             raise ValueError(f"step assignment needs a step slicer and context_pos range(n), got {node['context_pos']!r}")
-        return _run_node(node, store, dtype, slicer, _step_axes(node))
-    return _run_node(node, store, dtype)
+        return _run_node(node, store, dtype, slicer, _step_axes(node), include)
+    return _run_node(node, store, dtype, include=include)
 
 
 def _step_axes(node: dict[str, Any]) -> int:
@@ -582,7 +593,14 @@ def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
         return jnp.where(inc & nz[..., None], live / s[..., None], zero)
 
 
-def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None) -> jax.Array:
+def _run_axiswise_node(
+    node: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None, producer: Any = None
+) -> jax.Array:
+    """`producer` is the assignment node that wrote the source slot, if one did. A MASKED step does not read
+    that slot: it evaluates the assignment again under its own include table, so an excluded cell's reads get
+    no cotangent (an infinite one would meet the zero cotangent as 0 * inf). The included cells are the same
+    values. The slot itself keeps its unmasked tensor, so whatever else reads, publishes or commits it is
+    unaffected; if nothing does, the first evaluation is dead code under `jax.jit`."""
     x = store[node["source"]]
     shape, axis = tuple(node["shape"]), node["axis_pos"]
     if tuple(x.shape) != shape:
@@ -602,6 +620,8 @@ def _run_axiswise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any,
         inc = np.array(table, dtype=bool).reshape(shape)
     if x.size == 0:
         return x
+    if table is not None and producer is not None:
+        x = _run_compute(producer, store, dtype, slicer, include=jnp.asarray(inc))
     out = _axiswise(node["fn"], jnp.moveaxis(x, axis, -1), jnp.moveaxis(jnp.asarray(inc), axis, -1), dtype)
     return jnp.moveaxis(out, -1, axis)
 
@@ -612,10 +632,12 @@ def _exec_node(
     dtype: Any,
     scatter_mode: str = "ordered",
     slicer: Any = None,
+    producer: Any = None,
 ):
     """Dispatch one positional node on its `kind` (absent ⇒ assignment, the pre-scatter record).
     A scan returns a LIST of state tensors (one per `dests`); every other kind returns one tensor.
-    `slicer` is passed only while executing a scan's step block (see `_run_scan_node`)."""
+    `slicer` is passed only while executing a scan's step block (see `_run_scan_node`), and `producer` only
+    to an axiswise node (see `_run_axiswise_node`)."""
     kind = node.get("kind", "assign")
     if kind == "assign":
         return _run_compute(node, store, dtype, slicer)
@@ -626,8 +648,22 @@ def _exec_node(
     if kind == "pointwise":
         return _run_pointwise_node(node, store, dtype)
     if kind == "axiswise":
-        return _run_axiswise_node(node, store, dtype, slicer)
+        return _run_axiswise_node(node, store, dtype, slicer, producer)
     raise ValueError(f"unsupported node kind {kind!r}")
+
+
+def _run_nodes(
+    nodes: list[dict[str, Any]], store: list[Any], dtype: Any, scatter_mode: str = "ordered", slicer: Any = None
+) -> None:
+    """Run a plan's or a scan block's nodes in checked graph order, each committing its slots before any later
+    node reads them. `_store_result` refuses a second write to a slot, so the assignment that wrote an axiswise
+    node's source can still be evaluated from `store` when that node runs."""
+    assigned: dict[int, dict[str, Any]] = {}  # slot -> the assignment node that wrote it
+    for node in nodes:
+        producer = assigned.get(node["source"]) if node.get("kind") == "axiswise" else None
+        _store_result(store, node, _exec_node(node, store, dtype, scatter_mode, slicer, producer))
+        if node.get("kind", "assign") == "assign":
+            assigned[node["dest"]] = node
 
 
 # --- Scan (`lax.scan`) ------------------------------------------------------------------------------------
@@ -684,8 +720,7 @@ def _bind_captures(
 
 
 def _run_block(block: dict[str, Any], local: list[Any], dtype: Any, slicer: Any = None) -> list[Any]:
-    for node in block["nodes"]:
-        local[node["dest"]] = _exec_node(node, local, dtype, "ordered", slicer)
+    _run_nodes(block["nodes"], local, dtype, slicer=slicer)
     return local
 
 
@@ -697,6 +732,12 @@ def _check_write_slots(write: dict[str, Any], block: dict[str, Any], states: lis
 
 def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> list[jax.Array]:
     steps = int(node["step_count"])
+    extents = node.get("step_extents")
+    if extents is None:
+        raise ValueError("scan record has no 'step_extents': it predates per-axis step extents and must be regenerated")
+    if (not isinstance(extents, list) or not extents or any(type(e) is not int or e < 0 for e in extents)
+            or _prod(extents) != steps):
+        raise ValueError(f"scan step_extents {extents!r} are not the per-axis extents of {steps} steps")
     if "state_init" in node:
         if node.get("semantics") != "ordered_scan_v1":
             raise ValueError("state_init requires ordered_scan_v1 semantics")
@@ -753,20 +794,18 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
     # Step block: the carry is the pre-step snapshot. Tables are STACKED step-major, so they are reshaped
     # to (T, local) once, closed over (constants of the trace), and row r is taken inside the body.
     stacked: dict[int, tuple[jax.Array, jax.Array]] = {}
-    step_axes = None
     for n in step["nodes"]:
         if "mask_context_rank" in n and steps:  # validated above; avoid the ambiguous reshape (0, -1)
             stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n["include"], dtype=bool), (steps, -1)))
         if n.get("kind", "assign") not in ("assign", "scatter"):
             continue
         axes = _step_axes(n)
-        if step_axes is not None and step_axes != axes:
-            raise ValueError("inconsistent scan step context_pos ranks")
-        step_axes = axes
+        if axes != len(extents):
+            raise ValueError(f"scan step node binds {axes} step axes, step_extents is {extents}")
         for t in n["terms"]:
             local_size = _prod(list(t["iteration_shape"][axes:]))
-            if len(t["iteration_shape"]) < axes or _prod(list(t["iteration_shape"][:axes])) != steps:
-                raise ValueError(f"step term iteration_shape {t['iteration_shape']} has step extent != {steps}")
+            if list(t["iteration_shape"][:axes]) != extents:  # per axis: 3x2 rows are not 2x3 rows
+                raise ValueError(f"step term iteration_shape {t['iteration_shape']} does not lead with step_extents {extents}")
             for f in t["factors"]:
                 if f.get("tag") == "iverson":  # include table, stacked step-major like safe_index/mask
                     if len(f["include"]) != steps * local_size:
@@ -822,12 +861,13 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
 
 
 def _store_result(store: list[Any], node: dict[str, Any], result: Any) -> None:
-    """Commit one node's result: a scan fills each of its `dests`, every other kind its one `dest`."""
-    if node.get("kind") == "scan":
-        for d, t in zip(node["dests"], result):
-            store[d] = t
-    else:
-        store[node["dest"]] = result
+    """Commit one node's result: a scan fills each of its `dests`, every other kind its one `dest`. A filled
+    slot (an input, or an earlier write) is refused: a checked plan writes each slot once."""
+    scan = node.get("kind") == "scan"
+    for d, t in zip(node["dests"] if scan else [node["dest"]], result if scan else [result]):
+        if store[d] is not None:
+            raise ValueError(f"destination slot {d} is already filled: a checked plan writes each slot once")
+        store[d] = t
 
 
 def run_assign(node: dict[str, Any], store: list[jax.Array], dtype: Any = jnp.float64) -> jax.Array:
@@ -859,8 +899,7 @@ def run_plan_positional(
                                      for i, (s, t) in enumerate(zip(plan["input_slots"], inputs))])
     for slot, tensor in zip(plan["input_slots"], inputs):
         store[slot] = tensor
-    for node in plan["nodes"]:
-        _store_result(store, node, _exec_node(node, store, dtype, scatter_mode))
+    _run_nodes(plan["nodes"], store, dtype, scatter_mode)
     return store
 
 
@@ -882,8 +921,7 @@ def run_named(
                                      for name, slot in plan["required_inputs"]])
     for name, slot in plan["required_inputs"]:
         store[slot] = inputs_by_name[name]
-    for node in plan["nodes"]:
-        _store_result(store, node, _exec_node(node, store, dtype, scatter_mode))
+    _run_nodes(plan["nodes"], store, dtype, scatter_mode)
     outputs: dict[str, jax.Array] = {}
     for name, slot in plan["materialized"]:
         outputs[name] = store[slot]

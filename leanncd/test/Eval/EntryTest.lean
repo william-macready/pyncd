@@ -64,6 +64,32 @@ run_cmd do
       unless report.env["Y"]?.map (·.shape) == some [4, 3] do
         throwError "source report did not preserve the evaluated environment"
 
+-- The warning's text says what the evaluator does at an out-of-range read, which is not to pad it with zero: a bare
+-- read makes its whole term the reduction identity (a pad would give `0 · inf = NaN`), an inline unary of a real
+-- statement reads `f(0)`.
+#guard (EvalWarning.paddedAccess "X[i]" 8 6).render ==
+  "padded-access warning: X[i] max-index 8 ≥ dim 6; an out-of-range read makes its term the reduction identity \
+(an inline unary in a real or Boolean statement reads f(0))"
+run_cmd do
+  let env := paddedInputs.insert "W" ⟨[4], Array.replicate 4 (1.0 / 0.0)⟩
+  let bare := tlprog!{
+    axis i : ℕ = 4
+    axis j : ℕ = 3
+    Y[i, j] := X[2 * i + j] · W[i] }
+  let unary := tlprog!{
+    axis i : ℕ = 4
+    axis j : ℕ = 3
+    Y[i, j] := exp(X[2 * i + j]) }
+  for (prog, want) in [(bare, 0.0), (unary, 1.0)] do
+    match TLProgram.eval prog.explicitF64 env with
+    | .error e => throwError s!"padded evaluation failed: {e}"
+    | .ok report =>
+        unless isExpectedPadding report.warnings do
+          throwError s!"padded evaluation lost its warning: {report.warnings.map toString}"
+        -- `i = 3, j = 2` reads `X[8]` of six elements.
+        unless (report.env["Y"]?.bind (·.data[11]?)) == some want do
+          throwError s!"the warning's text is wrong about the value: {report.env["Y"]?.map (·.data)}"
+
 -- Warning-free evaluation reports an empty list rather than printing or fabricating diagnostics.
 run_cmd do
   let env : HashMap String DenseTensor :=

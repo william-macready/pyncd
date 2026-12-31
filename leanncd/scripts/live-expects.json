@@ -20,7 +20,7 @@
     "J1 (einsumStorageAdmitted admits float32) @ EvalPlanCodegenTest.lean:994:0": "#guard (match f32NonemptyPrepared? with",
     "J11 (affineReference refuses float32) @ EvalPlanCodegenTest.lean:1019:0": "#guard (match f32NonemptyPrepared? with",
     "J11 (affineReference refuses float32) @ EvalPlanCodegenTest.lean:1039:0": "#guard (match f32NonemptyPrepared?,",
-    "J12 (lowerCheckPlanToCandidate aggregates under binary64) @ EvalPlanCodegen.lean:1086:25": "         , aggregated := rfl }",
+    "J12 (lowerCheckPlanToCandidate aggregates under binary64) @ EvalPlanCodegen.lean:1089:25": "         , aggregated := rfl }",
     "J13 (bool source admitted under float32 evidence) @ EvalPlanCodegenTest.lean:1132:0": "#guard (match f32BoolSourcePrepared? with",
     "J14 (context check skipped for float32 evidence) @ EvalPlanCodegenTest.lean:1159:0": "#guard (match checkAssignF32 f32CtxSigs f32CtxAssign with",
     "J15 (requireNoIverson: the einsum-candidate Iverson rejection dropped) @ EvalPlanCodegenTest.lean:1146:0": "#guard (match f32IversonPrepared? with",
@@ -349,7 +349,8 @@
     "JS-MA-M1 (scan gate: refuse multiple history axes) @ test/Eval/Plan/ScanJaxGateTest.lean:28:0": "#guard (match coupledChecked? with",
     "JS-MA-M2 (print one context position for every scan) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
     "JS-MA-M4b (stack writes and masks axis zero fastest) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
-    "JS-MA-M5 (count only first step extent) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with"
+    "JS-MA-M5 (count only first step extent) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with",
+    "JS-MA-M8 (print the step extents last axis first) @ jax_emit/ScanAffineEmitTest.lean:333:0": "#guard match smRendered? smGridProg smGridEnv with"
   },
   "papers/semantics/jax_scatter_mutations_post.json": {
     "JS-T1-01 (placement table off by one) @ EvalPlanCodegenTest.lean:1247:0": "#guard b5Scatters.map (fun (ni, s) => (ni, s.plan.destShape, (buildScatterPlacement ni s.plan).toOption))",

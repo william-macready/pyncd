@@ -322,7 +322,7 @@ def rc2Record := smRendered? (tlprog!{ iter l = 3
   S[j,0] := X0[j]
   S[j,l +1] := relu(S[j,l] · W[j,k]) })
   (HashMap.ofList [("X0", ⟨[1], #[1]⟩), ("W", ⟨[1,1], #[1]⟩)])
-#guard rc2Record == some r#"{"num_slots": 3, "input_slots": [0, 1], "storage": "float64", "input_shapes": [[1], [1, 1]], "required_inputs": [("X0", 0), ("W", 1)], "materialized": [("S", 2)], "nodes": [{"kind": "scan", "dests": [2], "state_shapes": [[1, 3]], "step_count": 2, "base": {"num_slots": 2, "input_slots": [0], "nodes": [{"dest": 1, "output_shape": [1], "terms": [{"iteration_shape": [1], "output_pos": [0], "reduction_pos": [], "factors": [{"source_slot": 0, "safe_index": [0], "mask": [True]}]}]}]}, "base_captures": [{"input_slot": 0, "external": 0}], "base_writes": [{"output_slot": 1, "state": 0, "index": [0]}], "step": {"num_slots": 4, "input_slots": [0, 1], "nodes": [{"dest": 2, "output_shape": [1], "terms": [{"iteration_shape": [2, 1, 1], "output_pos": [1], "reduction_pos": [2], "factors": [{"source_slot": 0, "safe_index": [0, 1], "mask": [True, True]}, {"source_slot": 1, "safe_index": [0, 0], "mask": [True, True]}]}], "context_pos": [0]}, {"kind": "pointwise", "source": 2, "dest": 3, "shape": [1], "fn": "relu"}]}, "step_captures": [{"input_slot": 0, "state": 0}, {"input_slot": 1, "external": 1}], "step_writes": [{"output_slot": 3, "state": 0, "index": [1, 2]}]}]}"#
+#guard rc2Record == some r#"{"num_slots": 3, "input_slots": [0, 1], "storage": "float64", "input_shapes": [[1], [1, 1]], "required_inputs": [("X0", 0), ("W", 1)], "materialized": [("S", 2)], "nodes": [{"kind": "scan", "dests": [2], "state_shapes": [[1, 3]], "step_count": 2, "step_extents": [2], "base": {"num_slots": 2, "input_slots": [0], "nodes": [{"dest": 1, "output_shape": [1], "terms": [{"iteration_shape": [1], "output_pos": [0], "reduction_pos": [], "factors": [{"source_slot": 0, "safe_index": [0], "mask": [True]}]}]}]}, "base_captures": [{"input_slot": 0, "external": 0}], "base_writes": [{"output_slot": 1, "state": 0, "index": [0]}], "step": {"num_slots": 4, "input_slots": [0, 1], "nodes": [{"dest": 2, "output_shape": [1], "terms": [{"iteration_shape": [2, 1, 1], "output_pos": [1], "reduction_pos": [2], "factors": [{"source_slot": 0, "safe_index": [0, 1], "mask": [True, True]}, {"source_slot": 1, "safe_index": [0, 0], "mask": [True, True]}]}], "context_pos": [0]}, {"kind": "pointwise", "source": 2, "dest": 3, "shape": [1], "fn": "relu"}]}, "step_captures": [{"input_slot": 0, "state": 0}, {"input_slot": 1, "external": 1}], "step_writes": [{"output_slot": 3, "state": 0, "index": [1, 2]}]}]}"#
 
 def cubeProg : TLProgram := tlprog!{ iter a = 2, b = 2, d = 2
   tensor f64 S(a,b), T(a,b,d), G(a,b,d)
@@ -331,7 +331,7 @@ def cubeProg : TLProgram := tlprog!{ iter a = 2, b = 2, d = 2
 def cubeEnv : NamedDenseEnv := HashMap.ofList [("S", zeros [2,2]), ("T", zeros [2,2,2])]
 
 #guard match smRendered? smGridProg smGridEnv with
-  | some s => has s "\"step_count\": 6" && has s "\"context_pos\": [0, 1]" &&
+  | some s => has s "\"step_count\": 6, \"step_extents\": [2, 3]" && has s "\"context_pos\": [0, 1]" &&
       has s "\"include\": [1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1], \"mask_context_rank\": 2"
   | none => false
 #guard match smRendered? cubeProg cubeEnv with

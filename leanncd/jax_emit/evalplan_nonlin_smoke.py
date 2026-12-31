@@ -4048,7 +4048,8 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
     `kv_nrm_win` / `kv_l2_win` replace the mask by the 3-slot window `s <= t and s > t - 3` of `kv_nat_win` and get the same
     pins (window tables, `live` = the window in the numpy model), with the causal mask `s <= t` in place of `s < t` as an
     alternative: a pure causal mask only hides unwritten (zero) history cells, so it is value-invisible to the row sum / norm,
-    while the window hides WRITTEN slots and is what makes a runtime that ignores the mask produce different values."""
+    while the window hides WRITTEN slots: a runtime that applies the step mask neither to the preactivation nor to the
+    row function produces different values (either one alone gives the same values)."""
     def scaled(a, b):
         a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
         return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
@@ -4893,6 +4894,56 @@ def grid_overflow_pins(by: dict, sfx: str) -> None:
         assert np.isfinite(lean_array(by[f"{grid}_finite{sfx}"]["expected"]["G"])).all()
 
 
+def step_extent_pins(by: dict, sfx: str) -> None:
+    """A scan's step extents are checked per axis: in the 2x3x2-step `grid3_distinct`, a node whose rows are stacked
+    for 3x2x2 steps has tables of the right length but reads other steps' rows, so it is refused, as is a record
+    without `step_extents` or with extents its nodes do not share. The neighbour, the same scan with nodes, writes
+    and `step_extents` all restacked for 3x2x2, is legal and gives Lean's values: it is the disagreement that is refused."""
+    fx = by["grid3_distinct" + sfx]
+    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+    want = {n: lean_array(e) for n, e in fx["expected"].items()}
+    ext, swapped = [2, 3, 2], [3, 2, 2]
+
+    def restack(table):
+        return np.swapaxes(np.reshape(table, (*ext, -1)), 0, 1).ravel().tolist()
+
+    def swap_terms(scan, tables=True):
+        for t in (t for n in scan["step"]["nodes"] for t in n["terms"]):
+            assert t["iteration_shape"][:3] == ext, t["iteration_shape"]
+            t["iteration_shape"][:3] = swapped
+            for f, k in ((f, k) for f in t["factors"] for k in ("safe_index", "mask", "include") if tables and k in f):
+                old, f[k] = f[k], restack(f[k])
+                assert k == "mask" or f[k] != old, ("vacuous restacking", k)
+
+    def swap_scan(scan):
+        swap_terms(scan)
+        scan["step_extents"] = swapped
+        for w in scan["step_writes"]:
+            w["index"] = restack(w["index"])
+
+    lead, own = "does not lead with step_extents", "are not the per-axis extents of 12 steps"
+    cases = [("unchanged", lambda s: None, None), ("all restacked", swap_scan, None),
+             ("rows of a 3x2x2 scan", swap_terms, lead),
+             ("shape of a 3x2x2 scan", lambda s: swap_terms(s, tables=False), lead),
+             ("no step_extents", lambda s: s.pop("step_extents"), "must be regenerated")]
+    cases += [(f"step_extents {e}", lambda s, e=e: s.update(step_extents=e), why)
+              for e, why in ((swapped, lead), ([12], "binds 3 step axes"), ([2, 3, 3], own), ([-2, -3, 2], own), ([], own), (12, own))]
+    for label, mutate, reason in cases:
+        for jit in (False, True):
+            plan = copy.deepcopy(fx["plan"])
+            mutate(next(n for n in plan["nodes"] if n.get("kind") == "scan"))
+            run = lambda xs: rt.run_named(plan, xs, JDT)
+            try:
+                got = (jax.jit(run) if jit else run)(inputs)
+            except ValueError as err:
+                assert reason is not None and reason in str(err), ("step extents", label, jit, str(err))
+                continue
+            assert reason is None, ("step extents accepted", label, jit)
+            for n, w in want.items():
+                assert np.array_equal(np.asarray(got[n]), w), ("step extents", label, jit, n)
+    print(f"step extents{sfx}: {len(cases) - 2} records that disagree with their nodes refused, 2 neighbours equal Lean (eager + jit)")
+
+
 def guard_grad_pins(by: dict, sfx: str) -> None:
     """A guard-false point of an assignment term gives its reads a zero gradient, where the discarded product or
     inline unary would otherwise meet the zero cotangent as 0 * inf: an overflowing or infinite product, and
@@ -4928,9 +4979,12 @@ def guard_grad_pins(by: dict, sfx: str) -> None:
 def masked_axiswise_grad_pins(by: dict, sfx: str) -> None:
     """An entry excluded by the mask reaches no arithmetic of a masked softmax / normalize / l2normalize: with
     infinities in every excluded cell of `causal`, each output and its gradient are those of the finite
-    neighbour, and the excluded cells' own gradient is zero."""
-    fx = by["causal" + sfx]
+    neighbour (Lean's values), and the excluded cells' own gradient is zero. The steps read the input slot
+    itself: with no assignment between, only the step's own mask can exclude a cell."""
+    fx = copy.deepcopy(by["causal" + sfx])
     keep = np.array(fx["plan"]["nodes"][1]["include"], dtype=bool).reshape(3, 3)
+    fx["plan"]["nodes"] = [{**n, "source": fx["plan"]["input_slots"][0]}
+                           for n in fx["plan"]["nodes"] if n.get("kind") == "axiswise"]
     finite = np.asarray(reconstruct(fx["inputs"]["X"]))
     hot = finite.copy()
     hot[~keep] = [np.inf, -np.inf, np.inf]
@@ -4942,10 +4996,133 @@ def masked_axiswise_grad_pins(by: dict, sfx: str) -> None:
             out, want_out = (np.asarray(f(jnp.asarray(x))) for x in (hot, finite))
             got, want = (np.asarray(g(jnp.asarray(x))) for x in (hot, finite))
             assert np.array_equal(out, want_out), ("masked axiswise value", name, mode, out, want_out)
+            assert within(want_out, lean_array(fx["expected"][name])), ("masked axiswise value vs Lean", name, mode, want_out)
             assert np.isfinite(want).all() and (want[1:][keep[1:]] != 0).all(), ("vacuous", name, want)
             assert np.array_equal(got, want) and (got[~keep] == 0).all(), ("masked axiswise grad", name, mode, got)
     print(f"masked axiswise grad{sfx}: an excluded infinity changes no value and no gradient "
           "(softmax, normalize, l2normalize)")
+
+
+def masked_preactivation_pins(by: dict, sfx: str) -> None:
+    """The assignment that builds a masked step's preactivation gives an excluded cell's reads no cotangent: with an
+    infinity in every excluded cell of a PRODUCT preactivation, values and gradients are those of the finite
+    neighbour. Top level: `causal` with two terms that each read X twice, their iteration axes in output order and
+    swapped; a rank-3 `normalize` whose iteration axes are a 3-cycle of its output axes. Scan step: natural KV
+    caches whose histories start at -inf, so each slot the step mask excludes is an unwritten -inf. The mask acts
+    for its own step only: the same preactivation, published, keeps its excluded cells and their gradient."""
+    fx = by["causal" + sfx]
+    keep = np.array(fx["plan"]["nodes"][1]["include"], dtype=bool).reshape(3, 3)
+    finite = np.asarray(reconstruct(fx["inputs"]["X"]))
+    hot = np.where(keep, finite, NDT(np.inf))
+    weights = np.sin(1 + np.arange(9)).reshape(3, 3).astype(NDT)
+    plain: dict = {}  # the outputs with the axes in output order, which the swapped plan must repeat
+    for swapped in (False, True):
+        plan = copy.deepcopy(fx["plan"])
+        for node in plan["nodes"]:
+            if node.get("kind") != "axiswise":
+                (term,) = node["terms"]
+                (read,) = term["factors"]
+                if swapped:
+                    term["output_pos"] = [1, 0]
+                    read["safe_index"] = np.array(read["safe_index"]).reshape(3, 3).T.ravel().tolist()
+                term["factors"] = [read, read]
+                node["terms"] = [term, term]
+        plan["materialized"] = list(plan["materialized"]) + [("P", plan["nodes"][0]["dest"])]
+        for name in ("Sm", "Nm", "L2", "P"):
+            run = lambda x: rt.run_named(plan, {"X": x}, JDT)[name]
+            grad = jax.grad(lambda x: jnp.sum(weights * run(x)))
+            for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+                (out, want_out), (got, want) = ([np.asarray(h(jnp.asarray(x))) for x in (hot, finite)] for h in (f, g))
+                where = ("masked preactivation", name, swapped, mode)
+                if name == "P":
+                    assert np.array_equal(out, hot * hot + hot * hot) and np.array_equal(want, weights * 4 * finite), (
+                        *where, out, want)
+                    continue
+                assert np.array_equal(want_out, plain.setdefault((name, mode), want_out)), (*where, "axis order", want_out)
+                assert np.isfinite(want).all() and (want[1:][keep[1:]] != 0).all(), ("vacuous", name, want)
+                assert np.array_equal(out, want_out), (*where, "value", out, want_out)
+                assert np.array_equal(got, want) and (got[~keep] == 0).all(), (*where, "grad", got, want)
+
+    # Iteration axes (j, k, i) under output axes (i, j, k): this order is not its own inverse.
+    shape = (2, 3, 4)
+    i, j, k = np.indices(shape)
+    keep3 = k <= i + j + 1
+    finite3 = np.sin(1 + np.arange(24)).reshape(shape).astype(NDT)
+    hot3 = np.where(keep3, finite3, NDT(np.inf))
+    read = {"source_slot": 0, "mask": [True] * 24,
+            "safe_index": np.arange(24).reshape(shape).transpose(1, 2, 0).ravel().tolist()}
+    cube = {"num_slots": 3, "input_slots": [0], "storage": _DT, "input_shapes": [list(shape)],
+            "required_inputs": [["X", 0]], "materialized": [["N", 2]],
+            "nodes": [{"dest": 1, "output_shape": list(shape),
+                       "terms": [{"iteration_shape": [3, 4, 2], "output_pos": [2, 0, 1], "reduction_pos": [],
+                                  "factors": [read, read]}]},
+                      {"kind": "axiswise", "source": 1, "dest": 2, "shape": list(shape), "axis_pos": 2,
+                       "fn": "normalize", "include": keep3.astype(int).ravel().tolist()}]}
+    live = np.where(keep3, finite3.astype(np.float64) ** 2, 0)
+    weights3 = np.cos(1 + np.arange(24)).reshape(shape).astype(NDT)
+    run = lambda x: rt.run_named(cube, {"X": x}, JDT)["N"]
+    grad = jax.grad(lambda x: jnp.sum(weights3 * run(x)))
+    for mode, f, g in (("eager", run, grad), ("jit", jax.jit(run), jax.jit(grad))):
+        (out, want_out), (got, want) = ([np.asarray(h(jnp.asarray(x))) for x in (hot3, finite3)] for h in (f, g))
+        where = ("masked preactivation", "rank 3", mode)
+        assert within(out, live / live.sum(axis=2, keepdims=True)), (*where, "value", out)
+        assert np.isfinite(want).all() and np.any(want), ("vacuous", "rank 3", want)
+        assert np.array_equal(out, want_out), (*where, "value", out, want_out)
+        assert np.array_equal(got, want) and (got[~keep3] == 0).all(), (*where, "grad", got, want)
+
+    for name in ("kv_nat", "kv_nrm", "kv_l2", "kv_mh_dep"):
+        fx = by[name + sfx]
+        inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+        cold = copy.deepcopy(fx["plan"])
+        (scan,) = [n for n in cold["nodes"] if n.get("kind") == "scan"]
+        scan.update(state_init=["neg_inf"] * len(scan["dests"]), semantics="ordered_scan_v1")
+        for mode, wrap in (("eager", lambda f: f), ("jit", jax.jit)):
+            (out, got), (want_out, want) = (
+                (wrap(lambda xs: rt.run_named(plan, xs, JDT))(inputs),
+                 wrap(jax.grad(lambda xs: jnp.sum(rt.run_named(plan, xs, JDT)["Y"] ** 2)))(inputs))
+                for plan in (cold, fx["plan"]))
+            for what, a, b in (("value", out, want_out), ("grad", got, want)):
+                for n in b:
+                    assert np.isfinite(np.asarray(b[n])).all(), ("vacuous", name, what, n)
+                    assert np.array_equal(np.asarray(a[n]), np.asarray(b[n])), (
+                        "masked preactivation in a step", name, mode, what, n, a[n], b[n])
+            assert np.any(np.asarray(want["Wq"])), ("vacuous", name, "the preactivation has no gradient")
+    print(f"masked preactivation{sfx}: an excluded infinity changes no value and no gradient of a product under a "
+          "softmax / normalize / l2normalize mask (top level, scan step); a published preactivation keeps it")
+
+
+def write_once_pins(by: dict, sfx: str) -> None:
+    """A record that writes a filled slot is refused. A masked step evaluates its source's assignment again from the
+    store, so `relu` written over that slot would be skipped and an assignment that reads its own destination
+    applied twice. The neighbour, with a fresh slot per node, runs."""
+    fx = by["causal" + sfx]
+    assign, _, _, norm = fx["plan"]["nodes"][:4]  # assign 0->1, the masked `normalize` of the second pair
+    (read,) = assign["terms"][0]["factors"]
+    square = {**assign, "dest": 0, "terms": [{**assign["terms"][0], "factors": [read, read]}]}
+    keep = np.array(norm["include"], dtype=bool).reshape(3, 3)
+    x = reconstruct(fx["inputs"]["X"])
+
+    def relu(source: int, dest: int) -> dict:
+        return {"kind": "pointwise", "fn": "relu", "source": source, "dest": dest, "shape": [3, 3]}
+
+    def run(source: int, *before: dict) -> np.ndarray:
+        nodes = [*before, {**norm, "source": source, "dest": source + 1}]
+        plan = {**fx["plan"], "nodes": nodes, "materialized": [["N", source + 1]]}
+        return np.asarray(rt.run_named(plan, {"X": x}, JDT)["N"])
+
+    for label, source, before in (("relu over its input", 1, (assign, relu(1, 1))),
+                                  ("a product over an input slot", 0, (square,))):
+        try:
+            run(source, *before)
+        except ValueError as err:
+            assert "is already filled" in str(err), ("write once", label, str(err))
+        else:
+            raise AssertionError(f"write once: {label} was accepted")
+    live = np.where(keep, np.maximum(np.asarray(x, np.float64), 0), 0)
+    total = live.sum(axis=1, keepdims=True)
+    got = run(2, assign, relu(1, 2))
+    assert within(got, live / np.where(total != 0, total, 1)), ("write once", "fresh slots", got)
+    print(f"write once{sfx}: a second write to a slot is refused; a fresh slot per node runs")
 
 
 def guard_select_pins(by: dict, sfx: str) -> None:
@@ -5147,8 +5324,8 @@ def zero_scan_capture_write_pins(by: dict, sfx: str) -> None:
             f for n in s["step"]["nodes"] for t in n.get("terms", []) for f in t["factors"] if f.get("tag", "read") == "read").update(source_slot=v),
                       "scan step factor source_slot outside"))
     cases += [
-        ("empty step term iteration shape", lambda s: s["step"]["nodes"][0]["terms"][0].update(iteration_shape=[]), "step extent != 0"),
-        ("wrong step term extent", lambda s: s["step"]["nodes"][0]["terms"][0]["iteration_shape"].__setitem__(0, 1), "step extent != 0"),
+        ("empty step term iteration shape", lambda s: s["step"]["nodes"][0]["terms"][0].update(iteration_shape=[]), "does not lead with step_extents"),
+        ("wrong step term extent", lambda s: s["step"]["nodes"][0]["terms"][0]["iteration_shape"].__setitem__(0, 1), "does not lead with step_extents"),
         ("base cannot capture state", lambda s: s["base_captures"][0].update(state=s["base_captures"][0].pop("external")),
          "a base block cannot capture a scan state"),
         ("nonempty zero-step write", lambda s: s["step_writes"][0]["index"].append(0), "zero-step write index must be empty"),
@@ -6762,7 +6939,10 @@ def main() -> None:
     for name in grid_names:
         grid_values(by[name])
     grid_overflow_pins(by, sfx)
+    step_extent_pins(by, sfx)
     masked_axiswise_grad_pins(by, sfx)
+    masked_preactivation_pins(by, sfx)
+    write_once_pins(by, sfx)
     print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "
           f"of Lean (eager + jit)")
     covered = set(STATS)

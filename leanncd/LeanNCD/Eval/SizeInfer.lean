@@ -103,7 +103,7 @@ private def insertWarningSortedUnique (acc : List EvalWarning) (w : EvalWarning)
 
     **Known gap (Issue H)**: when ALL axes in a multi-term read are already sized (fully-known
     position), the max-index `c0 + Σ max(cₖ,0)·(sizeₖ-1)` may exceed `dim-1`. Under padded
-    semantics this is valid (out-of-range reads return 0) but is often surprising. A non-fatal
+    semantics this is valid (`gatherCast` says what an out-of-range read does) but is often surprising. A non-fatal
     warning is emitted for such positions; the second component of a successful return pair
     collects all such warnings, while `EvalFailure.warnings` preserves them if a later inference
     step fails. Only bare-axis positions (`name[a]`) receive a hard conflict check. -/

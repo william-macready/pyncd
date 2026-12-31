@@ -133,5 +133,14 @@
     "new": ".ok none",
     "targets": ["Eval.Plan.BoolCastTest"],
     "expect": ["ar-g real out-of-range unary read is f(0)"]
+  },
+  {
+    "label": "WT1 (the padded-access warning says the read is zero-padded)",
+    "task": "warning-text",
+    "file": "LeanNCD/Eval/Error.lean",
+    "old": "an out-of-range read makes its term the reduction identity",
+    "new": "out-of-range reads will be zero-padded",
+    "targets": ["Eval.EntryTest"],
+    "expect": ["an out-of-range read makes its term the reduction identity"]
   }
 ]
