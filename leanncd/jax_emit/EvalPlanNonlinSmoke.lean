@@ -3698,9 +3698,10 @@ def kvL2Prog32 : TLProgram := tlprog!{
   Y[v, t +1]  := Yo[v]
 }
 /-- `kv_nrm_win` / `kv_l2_win`: `kv_nrm` / `kv_l2` with the 3-slot window of `kv_nat_win` as the producer mask.
-With a pure causal mask the masked slots are unwritten (exactly 0) history cells, so a runtime that ignores the
-mask is value-identical; the window masks WRITTEN, nonzero slots, so ignoring the mask changes the row sum / norm
-and the outputs. Value read stays SHORT: `propagateStepMasks` appends the whole windowed mask. -/
+With a pure causal mask the masked slots are unwritten (exactly 0) history cells, so ignoring the mask is
+value-identical; the window masks WRITTEN, nonzero slots. JAX applies a step mask both to the preactivation and to
+the row function, and either alone gives these values: the fixtures detect a runtime that applies it to neither.
+Value read stays SHORT: `propagateStepMasks` appends the whole windowed mask. -/
 def kvNrmWinProg : TLProgram := tlprog!{
   iter t = 6
   axis s : ℕ = 6

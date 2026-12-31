@@ -219,5 +219,47 @@
   "expect": [
    "AssertionError: ('masked preactivation', 'Sm', True, 'eager', 'axis order'"
   ]
+ },
+ {
+  "label": "MP5 only the first term of a preactivation takes the include table",
+  "task": "mask-preactivation",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "term_results = [_run_term(t, store, dtype, slicer, shift, algebra, include) for t in terms]",
+  "new": "term_results = [_run_term(t, store, dtype, slicer, shift, algebra, None if i else include) for i, t in enumerate(terms)]",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('masked preactivation', 'Sm', False, 'eager', 'grad'"
+  ]
+ },
+ {
+  "label": "MP6 the include table is transposed by the output positions instead of their inverse",
+  "task": "mask-preactivation",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        axes = sorted(range(len(output_pos)), key=output_pos.__getitem__)\n",
+  "new": "        axes = output_pos\n",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: ('masked preactivation', 'rank 3', 'eager', 'value'"
+  ]
+ },
+ {
+  "label": "WO1 a filled destination slot is overwritten",
+  "task": "write-once",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "        if store[d] is not None:\n",
+  "new": "        if False:\n",
+  "runs": [
+   "float64"
+  ],
+  "expect": [
+   "AssertionError: write once: relu over its input was accepted"
+  ]
  }
 ]

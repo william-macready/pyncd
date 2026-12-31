@@ -54,7 +54,7 @@ Load-bearing properties (whole-branch review gate):
   `-inf` for `"neg_inf"`, `+inf` for `"pos_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
   produces for a scan whose states all start at `0` (it omits `state_init`), max-plus or min-plus statements or not.
 * **Graph order.** Positional nodes execute in checked order, each writing its destination slot
-  before any later node reads it.
+  before any later node reads it. A node whose destination is already filled is refused.
 * **Scatter nodes (`"kind": "scatter"`).** The compute half runs through the unchanged assignment
   machinery (a SOURCE-shaped tensor, `output_shape`); the destination starts at the node algebra's
   `reduceId` (`0` real, `-inf` max-plus, `+inf` min-plus: the same `_algebra` pair the compute half
@@ -656,8 +656,8 @@ def _run_nodes(
     nodes: list[dict[str, Any]], store: list[Any], dtype: Any, scatter_mode: str = "ordered", slicer: Any = None
 ) -> None:
     """Run a plan's or a scan block's nodes in checked graph order, each committing its slots before any later
-    node reads them. A checked graph writes a slot once, so the assignment that wrote an axiswise node's
-    source can still be evaluated from `store` when that node runs."""
+    node reads them. `_store_result` refuses a second write to a slot, so the assignment that wrote an axiswise
+    node's source can still be evaluated from `store` when that node runs."""
     assigned: dict[int, dict[str, Any]] = {}  # slot -> the assignment node that wrote it
     for node in nodes:
         producer = assigned.get(node["source"]) if node.get("kind") == "axiswise" else None
@@ -861,12 +861,13 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
 
 
 def _store_result(store: list[Any], node: dict[str, Any], result: Any) -> None:
-    """Commit one node's result: a scan fills each of its `dests`, every other kind its one `dest`."""
-    if node.get("kind") == "scan":
-        for d, t in zip(node["dests"], result):
-            store[d] = t
-    else:
-        store[node["dest"]] = result
+    """Commit one node's result: a scan fills each of its `dests`, every other kind its one `dest`. A filled
+    slot (an input, or an earlier write) is refused: a checked plan writes each slot once."""
+    scan = node.get("kind") == "scan"
+    for d, t in zip(node["dests"] if scan else [node["dest"]], result if scan else [result]):
+        if store[d] is not None:
+            raise ValueError(f"destination slot {d} is already filled: a checked plan writes each slot once")
+        store[d] = t
 
 
 def run_assign(node: dict[str, Any], store: list[jax.Array], dtype: Any = jnp.float64) -> jax.Array:
