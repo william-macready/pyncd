@@ -253,8 +253,8 @@ private def TropicalDir.ofAlgebraFor? (kind : LeanNCD.StorageKind) (alg : Contra
     `booleanReach` is a SUPERSET of `maxPlus` (everything `maxPlus` admits, verbatim) that also admits
     the Boolean-reachability statements: a Boolean destination under `admittedAlgebraBool` over
     Boolean sources, and a Boolean source under the graph's real sum-product algebra (a real
-    destination reading a Boolean relation, e.g. `Closed := Reach[...]`). It never admits a real
-    source in a Boolean statement (so `realToBool` casts stay refused) or any other algebra. -/
+    destination reading a Boolean relation, e.g. `Closed := Reach[...]`). A real source in a Boolean
+    statement is admitted only through a `realToBool` read, and no other algebra is admitted. -/
 inductive JaxRenderProfile
   | realOnly
   | maxPlus
@@ -332,8 +332,8 @@ private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Optio
   let tropical := profile.admitsTropical && (TropicalDir.ofAlgebraFor? kind a.algebra).isSome
   let boolean := profile.admitsBoolean && a.algebra == admittedAlgebraBool
   -- A Boolean SOURCE is admitted under a tropical algebra, under the Boolean algebra, and (Boolean-capable
-  -- profiles only) under the graph's real sum-product algebra; a REAL source never in a Boolean
-  -- statement (so a `realToBool` read, which needs a non-Boolean source, is refused here).
+  -- profiles only) under the graph's real sum-product algebra; a REAL source in a Boolean statement only
+  -- through a `realToBool` read, which the checker sets on nothing but a bare read of such a source.
   let boolSourceOk := tropical || boolean || (profile.admitsBoolean && a.algebra == realAlgebra)
   match sigs[a.destinationSlot]? with
   | none => throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange a.destinationSlot sigs.size)))
@@ -353,7 +353,8 @@ private def jaxAssignSupported (sigs : Array TensorSignature) (nodeIndex : Optio
         match sigs[f.sourceSlot]? with
         | none => throw (.invalidSignatureContext nodeIndex (.here (.slotOutOfRange f.sourceSlot sigs.size)))
         | some srcSig =>
-            unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) do
+            unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) ||
+                (boolean && f.realToBool) do
               throw (.sourceDType nodeIndex ti fi srcSig.dtype)
         unless allowUnary || f.unary.isNone do
           throw (.unaryFactor nodeIndex ti fi)
@@ -415,7 +416,7 @@ def checkJaxAssignSupport (sigs : Array TensorSignature) (nodeIndex : Option Nat
     `profile` (default `.realOnly`) is forwarded to the shared policy, which also decides the
     DESTINATION: the graph's real carrier under every profile, or a Boolean destination under a
     Boolean-capable profile with the Boolean algebra (the Lean compile path admits such a scatter, and
-    `.booleanReach` renders it; a real source into it stays refused as `sourceDType`). -/
+    `.booleanReach` renders it; a real source into it is admitted only through a `realToBool` read). -/
 def checkJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Option Nat)
     (checked : CheckedScatterPlan) (profile : JaxRenderProfile := .realOnly)
     (allowContext : Bool := false) (allowUnary : Bool := false) :

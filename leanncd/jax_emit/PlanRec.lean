@@ -18,8 +18,8 @@ namespace JaxBridge
 inductive ReadTag where
   /-- A tropical node: `"tag"`, `"bool_to_tropical"`, `"real_to_bool"`. -/
   | tropical (boolToTropical : Bool)
-  /-- A Boolean-algebra node: `"tag"`, `"real_to_bool"`. -/
-  | boolean
+  /-- A Boolean-algebra node: `"tag"`, `"real_to_bool"` (the read casts a real value by truth). -/
+  | boolean (realToBool : Bool)
 
 /-- One factor of a term: an affine read with its lookup tables, or an Iverson include table. -/
 inductive FactorRec where
@@ -113,7 +113,7 @@ def FactorRec.encode : FactorRec → PyLit
           | none => []
           | some (.tropical b) => [("tag", .str "read"), ("bool_to_tropical", .bool b),
               ("real_to_bool", .bool false)]
-          | some .boolean => [("tag", .str "read"), ("real_to_bool", .bool false)]))
+          | some (.boolean b) => [("tag", .str "read"), ("real_to_bool", .bool b)]))
   | .iverson table => .dict [("tag", .str "iverson"), ("include", .nats table)]
 
 def TermRec.encode (t : TermRec) : PyLit :=

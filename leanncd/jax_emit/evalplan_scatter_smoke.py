@@ -204,7 +204,7 @@ def run_fast(mod, by: dict) -> None:
             raise AssertionError(f"{f['name']}: fast mode ran a tropical scatter")
     # Boolean-destination fixtures are among them (`tropical` means any non-real node): fast mode must not sum them.
     boolean = [f for f in trop if f["name"].startswith("boolDest_")]
-    assert len(boolean) == 4, [f["name"] for f in boolean]
+    assert len(boolean) == 5, [f["name"] for f in boolean]
     print(f"fast mode: {len(trop)} non-real fixtures ({len(boolean)} Boolean-destination) refused (real-only)")
 
 
@@ -222,7 +222,7 @@ def main() -> None:
     # `andOr` also folds two true writes into cell 0, so it too tells a Boolean fold from a real sum; `twoTerms`
     # (cell 4 true in both terms) pins the OR across terms inside the compute half, not the scatter fold.
     for stem, want in (("boolDest_collide", [1, 0, 0, 0, 1, 0]), ("boolDest_andOr", [1, 0, 1, 0, 1, 0]),
-                       ("boolDest_twoTerms", [1, 0, 0, 0, 1, 0])):
+                       ("boolDest_twoTerms", [1, 0, 0, 0, 1, 0]), ("boolDest_cast", [1, 0, 0, 0, 1, 0])):
         key = stem + ("" if _DT == "float64" else "32")
         out = np.array(by[key]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
         assert out.tolist() == want, f"{key}: {out.tolist()}"

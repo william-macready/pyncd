@@ -1763,7 +1763,7 @@ private def widthNarrow : PosBoolExpr := .rel .eq (.affine ⟨#[1, 0], 0⟩) (.a
 
 -- The renderer APPLIES the scatter gate (every other end-to-end guard here renders with or without it, so this
 -- one must refuse): a scatter
--- whose compute half reads a REAL source into a Boolean destination, which the gate refuses under every
+-- whose compute half reads a REAL source into a Boolean destination without the cast flag, which the gate refuses under every
 -- profile, fails to render with the located `unsupportedSourceDType`. Donor: `idScatter`'s plan with the
 -- destination slot Boolean and the compute algebra Boolean (the scatter checker admits it).
 def boolDestRealSrcScatterRaw : RawEvalPlan :=
@@ -1848,7 +1848,7 @@ private def recAssign (semiring : Option (String × String)) : AssignRec :=
 #guard (FactorRec.read 0 #[1] #[true] (some "log") (some (.tropical true))).encode.print ==
   "{\"source_slot\": 0, \"safe_index\": [1], \"mask\": [True], \"unary\": \"log\", " ++
   "\"tag\": \"read\", \"bool_to_tropical\": True, \"real_to_bool\": False}"
-#guard (FactorRec.read 0 #[1] #[true] none (some .boolean)).encode.print ==
+#guard (FactorRec.read 0 #[1] #[true] none (some (.boolean false))).encode.print ==
   "{\"source_slot\": 0, \"safe_index\": [1], \"mask\": [True], \"tag\": \"read\", " ++
   "\"real_to_bool\": False}"
 -- a capture names an outer slot (`"external"`) or a state (`"state"`); a write names its slots and table.
@@ -2062,5 +2062,27 @@ private def bcScalarOperand : AssignPlan :=
 -- The standalone einsum door refuses a Boolean destination under `einsumOnly`'s real-only profile
 -- (the plan-level door's refusal of the same assignment is pinned above, at `mixedBoolDestRaw`).
 #guard einsumRenderRejects mixedBoolDestSigs mixedBoolDestAssign (.unsupportedDestDType (some 0) 2 .bool)
+
+/-! The Boolean read's cast flag (`ReadPlan.realToBool`), printed and rendered. -/
+
+#guard (FactorRec.read 0 #[1] #[true] none (some (.boolean true))).encode.print ==
+  "{\"source_slot\": 0, \"safe_index\": [1], \"mask\": [True], \"tag\": \"read\", " ++
+  "\"real_to_bool\": True}"
+
+private def castSigs : Array TensorSignature :=
+  #[ { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .bool }, { shape := #[3], dtype := .f64 } ]
+
+private def castAssign : AssignPlan :=
+  { withAlgebra idAssign admittedAlgebraBool with terms := #[{ idAssign.terms[0]! with
+      factors := #[.read idRead, .read { idRead with sourceSlot := 2, realToBool := true }] }] }
+
+-- Each Boolean read carries its own cast flag: the Boolean source is not cast, the real one is.
+#guard (match checkAssign castSigs castAssign with
+  | .error _ => false
+  | .ok c => match renderAffineAssign castSigs c with
+    | .error _ => false
+    | .ok s =>
+      (s.splitOn "\"tag\": \"read\", \"real_to_bool\": False").length == 2 &&
+      (s.splitOn "\"tag\": \"read\", \"real_to_bool\": True").length == 2)
 
 end JaxBridge

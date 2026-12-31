@@ -60,9 +60,10 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `RawNonlin`, `Nonli
   admits tropical and some direction starts there) and the `tropical` flag of `jaxAssignSupported`:
   max-plus and min-plus statements, and Boolean-source reads under those algebras (exact checked cast flag),
   plus a Boolean destination under `admittedAlgebraBool`, and a Boolean source under Boolean algebra or, under
-  `.booleanReach` only, under the real sum-product algebra. Real sources in Boolean statements
-  (`realToBool`) and outer non-empty `contextShape` stay refused (as do the
-  einsum/evidence paths). Every match on `TropicalDir` is wildcard-free and `TropicalDir.mem_all` guards the `all` list, so adding a direction is compile-guided in Lean;
+  `.booleanReach` only, under the real sum-product algebra. A real source in a Boolean statement is admitted
+  only through its `realToBool` read; the runtime casts it, and the tropical Boolean cast, by the bits
+  (`_is_true`), since XLA compares a subnormal equal to zero. Outer non-empty `contextShape` stays refused
+  (as do the einsum/evidence paths). Every match on `TropicalDir` is wildcard-free and `TropicalDir.mem_all` guards the `all` list, so adding a direction is compile-guided in Lean;
   the emitter (`tropicalAlgebraTag`, `tropicalSemantics`, `stateInitMarker`, keys via `TropicalDir.ofAlgebra?`)
   and the runtime (`_TROPICAL`, `_STATE_INIT`) hold matching tables NO compiler guards (a missing Python row is a
   runtime `ValueError`, caught only by the runner and fixtures), and a gate-only change can no longer
@@ -82,7 +83,7 @@ Reachable from `import LeanNCD` (via `Adapter`, `Adapter32`, `RawNonlin`, `Nonli
   share every line). There is no closing destination check: the Lean compile path admits a Boolean-destination
   scatter (checked Boolean `(∧, ∃)` plan, pinned against the reference in `BoolDestScatterTest`) and the shared
   policy decides the destination, so `.booleanReach` renders a Boolean destination reading Boolean sources under
-  the Boolean algebra (a real source into it stays refused as `sourceDType`; `.realOnly`/`.maxPlus` refuse it as
+  the Boolean algebra (a real source into it only through a `realToBool` read; `.realOnly`/`.maxPlus` refuse it as
   `destinationDType`). `requireJaxScatterSupport` also passes `allowUnary := true`, so a scatter's compute half may
   carry an inline unary read (`unary_scatter`, `unary_scatter_te`, tropical `trop_unarySqrt_*`); a contextual scatter
   is refused at the top level, and `checkJaxScatterSupport`'s own default still refuses a unary read (`unaryFactor`).
