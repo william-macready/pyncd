@@ -7,7 +7,7 @@
   "old": "return _run_node(node, store, dtype, slicer, _step_axes(node), include)",
   "new": "return _run_node(node, store, dtype, slicer, 1, include)",
   "runs": ["float64", "float32"],
-  "expect": ["cannot reshape array", "grid_values"]
+  "expect": ["in absent_read_pins", "TypeError: cannot reshape array of shape (1,) (size 1) into shape (2,) (size 2)"]
  },
  {
   "label": "JS-MA-M6 (accept non-leading step context positions)",
@@ -41,9 +41,7 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
-   "AssertionError: transformer_scan eager H",
-   "AssertionError: transformer_scan32 eager H"
+   "AssertionError: ('tropical history', 'max', 'eager', Array([[  1.,   0.,   0.],\n       [  2.,   0.,   0.],\n       [  3.,   6., -inf]]"
   ]
  },
  {
@@ -58,9 +56,7 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{label}: not within rtol {RTOL[_DT]} / atol {ATOL[_DT]}: {g.tol",
-   "AssertionError: transformer_scan eager H",
-   "AssertionError: transformer_scan32 eager H"
+   "AssertionError: ('tropical history', 'max', 'eager', Array([[1., 0., 0.],\n       [2., 0., 0.],\n       [3., 0., 6.]]"
   ]
  },
  {
@@ -75,9 +71,7 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
-   "AssertionError: transformer_scan eager H",
-   "AssertionError: transformer_scan32 eager H"
+   "AssertionError: ('tropical history', 'max', 'eager', Array([[  1.,   0.,   0.],\n       [  2.,   0.,   6.],\n       [  3., -inf,   0.]]"
   ]
  },
  {
@@ -92,9 +86,7 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
-   "AssertionError: scan_scratch_unary eager Z",
-   "AssertionError: scan_scratch_unary32 eager Z"
+   "AssertionError: ('tropical history', 'max', 'eager', Array([[  1.,   0.,   0.],\n       [  2.,   0.,   0.],\n       [  3.,   6., -inf]]"
   ]
  },
  {
@@ -109,13 +101,11 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{label}: exact-zero pattern differs from Lean: {g.tolist()} vs ",
-   "AssertionError: scan_scratch_unary eager Z",
-   "AssertionError: scan_scratch_unary32 eager Z"
+   "AssertionError: ('vacuous', 'max', 'eager', Array([[1., 0., 0.],\n       [2., 1., 1.],\n       [3., 1., 2.]]"
   ]
  },
  {
-  "label": "JS-P-05 (one step too few: the last step is dropped)",
+  "label": "JS-P-05 (step count read one short of the step_extents product: the record is refused)",
   "task": "scan",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
@@ -141,9 +131,7 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{label}: not within rtol {RTOL[_DT]} / atol {ATOL[_DT]}: {g.tol",
-   "AssertionError: transformer_scan eager H",
-   "AssertionError: transformer_scan32 eager H"
+   "AssertionError: ('tropical history', 'max', 'eager', Array([[  1.,   0.,   0.],\n       [  0.,   0.,   0.],\n       [  6., -inf,   0.]]"
   ]
  }
 ]
