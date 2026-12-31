@@ -4893,6 +4893,56 @@ def grid_overflow_pins(by: dict, sfx: str) -> None:
         assert np.isfinite(lean_array(by[f"{grid}_finite{sfx}"]["expected"]["G"])).all()
 
 
+def step_extent_pins(by: dict, sfx: str) -> None:
+    """A scan's step extents are checked per axis: in the 2x3x2-step `grid3_distinct`, a node whose rows are stacked
+    for 3x2x2 steps has tables of the right length but reads other steps' rows, so it is refused, as is a record
+    without `step_extents` or with extents its nodes do not share. The neighbour, the same scan with nodes, writes
+    and `step_extents` all restacked for 3x2x2, is legal and gives Lean's values: it is the disagreement that is refused."""
+    fx = by["grid3_distinct" + sfx]
+    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+    want = {n: lean_array(e) for n, e in fx["expected"].items()}
+    ext, swapped = [2, 3, 2], [3, 2, 2]
+
+    def restack(table):
+        return np.swapaxes(np.reshape(table, (*ext, -1)), 0, 1).ravel().tolist()
+
+    def swap_terms(scan, tables=True):
+        for t in (t for n in scan["step"]["nodes"] for t in n["terms"]):
+            assert t["iteration_shape"][:3] == ext, t["iteration_shape"]
+            t["iteration_shape"][:3] = swapped
+            for f, k in ((f, k) for f in t["factors"] for k in ("safe_index", "mask", "include") if tables and k in f):
+                old, f[k] = f[k], restack(f[k])
+                assert k == "mask" or f[k] != old, ("vacuous restacking", k)
+
+    def swap_scan(scan):
+        swap_terms(scan)
+        scan["step_extents"] = swapped
+        for w in scan["step_writes"]:
+            w["index"] = restack(w["index"])
+
+    lead, own = "does not lead with step_extents", "are not the per-axis extents of 12 steps"
+    cases = [("unchanged", lambda s: None, None), ("all restacked", swap_scan, None),
+             ("rows of a 3x2x2 scan", swap_terms, lead),
+             ("shape of a 3x2x2 scan", lambda s: swap_terms(s, tables=False), lead),
+             ("no step_extents", lambda s: s.pop("step_extents"), "must be regenerated")]
+    cases += [(f"step_extents {e}", lambda s, e=e: s.update(step_extents=e), why)
+              for e, why in ((swapped, lead), ([12], "binds 3 step axes"), ([2, 3, 3], own), ([-2, -3, 2], own), ([], own), (12, own))]
+    for label, mutate, reason in cases:
+        for jit in (False, True):
+            plan = copy.deepcopy(fx["plan"])
+            mutate(next(n for n in plan["nodes"] if n.get("kind") == "scan"))
+            run = lambda xs: rt.run_named(plan, xs, JDT)
+            try:
+                got = (jax.jit(run) if jit else run)(inputs)
+            except ValueError as err:
+                assert reason is not None and reason in str(err), ("step extents", label, jit, str(err))
+                continue
+            assert reason is None, ("step extents accepted", label, jit)
+            for n, w in want.items():
+                assert np.array_equal(np.asarray(got[n]), w), ("step extents", label, jit, n)
+    print(f"step extents{sfx}: {len(cases) - 2} records that disagree with their nodes refused, 2 neighbours equal Lean (eager + jit)")
+
+
 def guard_grad_pins(by: dict, sfx: str) -> None:
     """A guard-false point of an assignment term gives its reads a zero gradient, where the discarded product or
     inline unary would otherwise meet the zero cotangent as 0 * inf: an overflowing or infinite product, and
@@ -5210,8 +5260,8 @@ def zero_scan_capture_write_pins(by: dict, sfx: str) -> None:
             f for n in s["step"]["nodes"] for t in n.get("terms", []) for f in t["factors"] if f.get("tag", "read") == "read").update(source_slot=v),
                       "scan step factor source_slot outside"))
     cases += [
-        ("empty step term iteration shape", lambda s: s["step"]["nodes"][0]["terms"][0].update(iteration_shape=[]), "step extent != 0"),
-        ("wrong step term extent", lambda s: s["step"]["nodes"][0]["terms"][0]["iteration_shape"].__setitem__(0, 1), "step extent != 0"),
+        ("empty step term iteration shape", lambda s: s["step"]["nodes"][0]["terms"][0].update(iteration_shape=[]), "does not lead with step_extents"),
+        ("wrong step term extent", lambda s: s["step"]["nodes"][0]["terms"][0]["iteration_shape"].__setitem__(0, 1), "does not lead with step_extents"),
         ("base cannot capture state", lambda s: s["base_captures"][0].update(state=s["base_captures"][0].pop("external")),
          "a base block cannot capture a scan state"),
         ("nonempty zero-step write", lambda s: s["step_writes"][0]["index"].append(0), "zero-step write index must be empty"),
@@ -6825,6 +6875,7 @@ def main() -> None:
     for name in grid_names:
         grid_values(by[name])
     grid_overflow_pins(by, sfx)
+    step_extent_pins(by, sfx)
     masked_axiswise_grad_pins(by, sfx)
     masked_preactivation_pins(by, sfx)
     print(f"{len(mod.FIXTURES) - len(grid_names)} {_DT} nonlinearity fixtures within rtol {RTOL[_DT]} / atol {ATOL[_DT]} "

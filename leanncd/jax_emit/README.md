@@ -503,7 +503,10 @@ counter. Stacked tables are as large as an unrolled program's; the gain is one t
 compile size do not grow with the layer count.
 
 The n scan axes lead the iteration basis in `stepExtents` order (`context_pos = [0, ..., n-1]`).
-`step_count` is their extent product. Factor, write and mask tables stack rows in `allCoords` order
+`step_extents` lists their extents and `step_count` is the product. The runtime refuses a record without
+`step_extents`, or whose step terms do not lead with exactly those extents: rows stacked for 3x2 steps have
+the length of 2x3 rows but belong to other steps (`step_extent_pins`). A write or `where` table carries no
+shape of its own, so only its length is checked. Factor, write and mask tables stack rows in `allCoords` order
 (last axis fastest), and the runtime visits them in that order. Dense visits axis 0 fastest; the forward
 values agree because the checker certifies every state read as componentwise at or before the current step
 and refuses a step write that copies a captured state, so any order that runs componentwise-earlier steps

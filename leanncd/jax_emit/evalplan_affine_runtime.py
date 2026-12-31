@@ -732,6 +732,12 @@ def _check_write_slots(write: dict[str, Any], block: dict[str, Any], states: lis
 
 def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> list[jax.Array]:
     steps = int(node["step_count"])
+    extents = node.get("step_extents")
+    if extents is None:
+        raise ValueError("scan record has no 'step_extents': it predates per-axis step extents and must be regenerated")
+    if (not isinstance(extents, list) or not extents or any(type(e) is not int or e < 0 for e in extents)
+            or _prod(extents) != steps):
+        raise ValueError(f"scan step_extents {extents!r} are not the per-axis extents of {steps} steps")
     if "state_init" in node:
         if node.get("semantics") != "ordered_scan_v1":
             raise ValueError("state_init requires ordered_scan_v1 semantics")
@@ -788,20 +794,18 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
     # Step block: the carry is the pre-step snapshot. Tables are STACKED step-major, so they are reshaped
     # to (T, local) once, closed over (constants of the trace), and row r is taken inside the body.
     stacked: dict[int, tuple[jax.Array, jax.Array]] = {}
-    step_axes = None
     for n in step["nodes"]:
         if "mask_context_rank" in n and steps:  # validated above; avoid the ambiguous reshape (0, -1)
             stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n["include"], dtype=bool), (steps, -1)))
         if n.get("kind", "assign") not in ("assign", "scatter"):
             continue
         axes = _step_axes(n)
-        if step_axes is not None and step_axes != axes:
-            raise ValueError("inconsistent scan step context_pos ranks")
-        step_axes = axes
+        if axes != len(extents):
+            raise ValueError(f"scan step node binds {axes} step axes, step_extents is {extents}")
         for t in n["terms"]:
             local_size = _prod(list(t["iteration_shape"][axes:]))
-            if len(t["iteration_shape"]) < axes or _prod(list(t["iteration_shape"][:axes])) != steps:
-                raise ValueError(f"step term iteration_shape {t['iteration_shape']} has step extent != {steps}")
+            if list(t["iteration_shape"][:axes]) != extents:  # per axis: 3x2 rows are not 2x3 rows
+                raise ValueError(f"step term iteration_shape {t['iteration_shape']} does not lead with step_extents {extents}")
             for f in t["factors"]:
                 if f.get("tag") == "iverson":  # include table, stacked step-major like safe_index/mask
                     if len(f["include"]) != steps * local_size:

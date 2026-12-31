@@ -1860,7 +1860,7 @@ private def recAssign (semiring : Option (String × String)) : AssignRec :=
   "{\"output_slot\": 1, \"state\": 0, \"index\": [4, 5]}"
 
 private def recScan (stateInit : Option (Array String)) : ScanRec :=
-  { dests := #[1], stateShapes := #[#[2]], stateInit, stepCount := 3,
+  { dests := #[1], stateShapes := #[#[2]], stateInit, stepCount := 6, stepExtents := #[2, 3],
     base := { numSlots := 2, inputSlots := #[0], nodes := #[] }
     baseCaptures := #[{ inputSlot := 0, source := .external 0 }], baseWrites := #[]
     step := { numSlots := 2, inputSlots := #[0], nodes := #[] }
@@ -1868,14 +1868,14 @@ private def recScan (stateInit : Option (Array String)) : ScanRec :=
 
 -- a scan carries `"state_init"` with its `"semantics"` marker only when a state does not start at zero.
 #guard (recScan none).encode.print ==
-  "{\"kind\": \"scan\", \"dests\": [1], \"state_shapes\": [[2]], \"step_count\": 3, " ++
+  "{\"kind\": \"scan\", \"dests\": [1], \"state_shapes\": [[2]], \"step_count\": 6, \"step_extents\": [2, 3], " ++
   "\"base\": {\"num_slots\": 2, \"input_slots\": [0], \"nodes\": []}, " ++
   "\"base_captures\": [{\"input_slot\": 0, \"external\": 0}], \"base_writes\": [], " ++
   "\"step\": {\"num_slots\": 2, \"input_slots\": [0], \"nodes\": []}, " ++
   "\"step_captures\": [], \"step_writes\": []}"
 #guard (recScan (some #["neg_inf"])).encode.print ==
   "{\"kind\": \"scan\", \"dests\": [1], \"state_shapes\": [[2]], \"state_init\": [\"neg_inf\"], " ++
-  "\"semantics\": \"ordered_scan_v1\", \"step_count\": 3, " ++
+  "\"semantics\": \"ordered_scan_v1\", \"step_count\": 6, \"step_extents\": [2, 3], " ++
   "\"base\": {\"num_slots\": 2, \"input_slots\": [0], \"nodes\": []}, " ++
   "\"base_captures\": [{\"input_slot\": 0, \"external\": 0}], \"base_writes\": [], " ++
   "\"step\": {\"num_slots\": 2, \"input_slots\": [0], \"nodes\": []}, " ++

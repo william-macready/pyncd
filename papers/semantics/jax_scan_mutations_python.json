@@ -20,6 +20,16 @@
   "expect": ["scan step scatter node context_pos [1] (eager): accepted"]
  },
  {
+  "label": "JS-MA-M7 (compare only the product of a step term's leading extents)",
+  "task": "scan",
+  "verifier": "evalplan_nonlin_smoke",
+  "file": "evalplan_affine_runtime.py",
+  "old": "if list(t[\"iteration_shape\"][:axes]) != extents:",
+  "new": "if _prod(list(t[\"iteration_shape\"][:axes])) != steps:",
+  "runs": ["float64", "float32"],
+  "expect": ["AssertionError: ('step extents accepted', 'rows of a 3x2x2 scan', False)"]
+ },
+ {
   "label": "JS-P-01 (step block state captures bound to the post-base states, not the carry)",
   "task": "scan",
   "verifier": "evalplan_nonlin_smoke",
@@ -116,7 +126,7 @@
    "float32"
   ],
   "expect": [
-   "    raise ValueError(f\"step term iteration_shape {t['iteration_shape']} has step extent !="
+   "are not the per-axis extents of"
   ]
  },
  {

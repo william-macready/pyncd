@@ -784,6 +784,7 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
      "dests": [outer destination slot of each state, in states order],
      "state_shapes": [[extent, ...] of each state, from the outer signature table],
      "step_count": T,                       -- product of `stepExtents`
+     "step_extents": [extent of each step axis, `stepExtents` order],
      "base": BLOCK, "base_captures": [CAPTURE, ...], "base_writes": [WRITE, ...],
      "step": BLOCK, "step_captures": [CAPTURE, ...], "step_writes": [WRITE, ...]}
     BLOCK   = {"num_slots": block-local slot count, "input_slots": [block input slots, sorted],
@@ -841,7 +842,8 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     at `-inf` and a `"pos_inf"` state (min-plus's) at `+inf` (the identities of the ordered max/min, as `0` is of the real sum); the base block runs once
     (no context) and each base write places its output tensor at `index` (one entry per output
     coordinate, `allCoords` order). The n step axes lead `iteration_shape` in `stepExtents` order;
-    the runtime validates their `context_pos`. All factor, write and mask tables stack step rows
+    the runtime validates their `context_pos` and refuses a term whose leading extents are not
+    `step_extents` (another shape of the same product would read its rows as other steps). All factor, write and mask tables stack step rows
     in `allCoords` order (last axis fastest): factor entry `r * local + j` uses row r and local
     coordinate j, `local = prod(iteration_shape[n:])`. Each visit reads the PRE-step snapshot and
     writes the NEXT states at `index[r * outSize + j]`. Rows are visited r = 0 .. T-1. Dense visits
@@ -874,6 +876,7 @@ def lowerScanNode (nodeIndex : Nat) (checked : CheckedScanPlan) : Except JaxCode
            stateInit := if nonZeroInit then some (raw.states.map fun st => stateInitMarker st.initValue)
              else none
            stepCount := stepCount
+           stepExtents := checked.stepExtents
            base, baseCaptures := raw.baseCaptures.map lowerScanCapture, baseWrites
            step, stepCaptures := raw.stepCaptures.map lowerScanCapture, stepWrites }
 
