@@ -28,8 +28,9 @@ Load-bearing properties (whole-branch review gate):
   A node with `"algebra": "boolean"` (requires `"semantics": "ordered_boolean_v1"`) runs over the
   real carrier with factor op `_ordered_min` seeded `1` and reduction/term op `_ordered_max` seeded
   with `0`; values are NOT normalised to {0, 1} (mirrors Lean: 0.5 propagates, 2.0 clamps,
-  NaN spreads). Its factors are explicit `tag: "read"` records with `real_to_bool: false` and no
-  `bool_to_tropical` key, or `tag: "iverson"` records.
+  NaN spreads). Its factors are explicit `tag: "read"` records with a boolean `real_to_bool` and no
+  `bool_to_tropical` key, or `tag: "iverson"` records. `real_to_bool: true` (a real source, never with an
+  inline unary) casts the value read to `1`/`0` by `_is_true`, which `bool_to_tropical` uses too.
   An Iverson factor is admitted in every algebra. Its `include` table (0/1 per coordinate of the term's
   full iteration shape, decided in Lean) guards the term; the runtime evaluates no predicate. Where any
   table is 0, or a read is out of range (next item), the term still gathers every read, but their factors
@@ -264,6 +265,14 @@ def _algebra(node, dtype):
     raise ValueError(f"unknown algebra {tag!r}")
 
 
+def _is_true(x, dtype):
+    """Lean's truth test (`Carrier.isTrue`, "not equal to zero"): any bit below the sign bit is set, so NaN
+    and a subnormal are true and both zeros false. Read from the bits because XLA compares a subnormal
+    equal to zero."""
+    bits = jnp.int64 if dtype == jnp.float64 else jnp.int32
+    return (jax.lax.bitcast_convert_type(x, bits) << 1) != 0
+
+
 def _check_factors(terms, algebra):
     boolean = algebra[0] is _ordered_min
     tropical = algebra[4]
@@ -287,8 +296,10 @@ def _check_factors(terms, algebra):
                 if f.get("real_to_bool") is not False:
                     raise ValueError("real_to_bool is not supported")
             elif boolean:
-                if f.get("tag") != "read" or f.get("real_to_bool") is not False or "bool_to_tropical" in f:
-                    raise ValueError("boolean read requires explicit tag read, real_to_bool false, no bool_to_tropical")
+                cast = f.get("real_to_bool")
+                if f.get("tag") != "read" or type(cast) is not bool or (cast and "unary" in f) or "bool_to_tropical" in f:
+                    raise ValueError("boolean read requires explicit tag read, a boolean real_to_bool "
+                                     "(false with a unary), no bool_to_tropical")
             elif any(k in f for k in ("bool_to_tropical", "real_to_bool")):
                 raise ValueError("real read cast metadata is not supported")
 
@@ -373,8 +384,9 @@ def _run_term(
             if not tropical:
                 value = jnp.where(mask, value, dtype(0))
             value = _apply_unary(f["unary"], value, dtype)
-        elif f.get("bool_to_tropical", False):
-            value = jnp.where(value != dtype(0), factor_id, reduce_id)
+        elif f.get("bool_to_tropical", False) or f.get("real_to_bool", False):
+            # the two sort casts: a true value becomes the factor identity, a false one the reduction identity
+            value = jnp.where(_is_true(value, dtype), factor_id, reduce_id)
         factor_tensors.append(jnp.reshape(value, iter_shape))
 
     keep = None if guard is None else jnp.reshape(guard, iter_shape)

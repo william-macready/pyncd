@@ -262,7 +262,7 @@ and checked by the emitter's own pins and by the real-JAX-versus-Dense runs of `
 | `f64`, min-plus (`admittedAlgebraMin`) | required | `affineReference`: required (`.maxPlus` / `.booleanReach` admit every `TropicalDir` through `admitsTropical`); `einsumOnly`: forbidden | forbidden |
 | `bool` destination, Boolean algebra | required | `affineReference`: required (`.booleanReach`); `einsumOnly`: forbidden (`unsupportedDestDType`) | forbidden |
 | `bool` source into a sum-product destination | required | `affineReference`: required (`.booleanReach`, the `Closed` shape); `einsumOnly`: forbidden (`unsupportedSourceDType`) | forbidden |
-| real source in a Boolean statement (`realToBool` read) | required | forbidden (`unsupportedSourceDType`) | forbidden |
+| real source in a Boolean statement (`realToBool` read) | required | `affineReference`: required (`.booleanReach`; the value read is cast by its bits); `einsumOnly`: forbidden (`unsupportedDestDType`) | forbidden |
 | `bool` source under max-plus or min-plus, checked cast flag true or false | required | `affineReference`: required; exact flag preserved (min-plus: true -> `0`, false -> `+inf`) | forbidden |
 | unary read (`ReadPlan.unary`) | required | `affineReference`: required, in assignments, scatter compute halves and a scan block's scratch scatter (opt-in `allowUnary`, tolerance-compared, unchecked domain precondition); `einsumOnly` and the candidate conversions: forbidden (`unaryFactor`) | forbidden |
 | Iverson factor in a Boolean-algebra node | required | `affineReference`: required (static `include` table, `iversonIncludeTable`); `einsumOnly`: forbidden (its Boolean destination is refused first) | forbidden |
@@ -335,7 +335,7 @@ The renderer's `.maxPlus` profile admits max-plus and its Boolean-source reads, 
 an outer contextual assignment. Its `.booleanReach` profile (what `lowerAffineNode` and
 `lowerScanNode` pass) admits everything `.maxPlus` does plus a Boolean destination under
 `admittedAlgebraBool` and a Boolean source under the real sum-product algebra; a real source in a
-Boolean statement (`realToBool`) stays refused (`sourceDType` at the gate). All profiles preserve checker revalidation before policy.
+Boolean statement is admitted only through its `realToBool` read. All profiles preserve checker revalidation before policy.
 `contextPos`/`contextShape` disagreement is never conflated with the context
 rejection — `checkAssign` rejects it first as `contextProjectionMismatch`, so no `CheckedAssignPlan`
 for it exists to reach the gate. Signature-context
@@ -391,8 +391,8 @@ too (Slice B2): the Lean compile path admits it (the checked Boolean scatter agr
 `papers/boolean_dest_scatter_record.md`), the gate has no closing destination check, so `.booleanReach`
 renders a Boolean destination reading Boolean sources under the Boolean algebra, and `_run_scatter_node` folds
 it with `_algebra`'s Boolean pair (`_ordered_max` from `0`: a collision of two true writes stays `1`, an unwritten
-cell is `0`). `scatter_mode="fast"` still refuses it (real-only). A REAL source into a Boolean destination stays
-refused (`sourceDType`: a `realToBool` read has no JAX form). The `boolDest_*` fixtures
+cell is `0`). `scatter_mode="fast"` still refuses it (real-only). A REAL source into a Boolean destination is
+cast at the read (`realToBool`, fixture `boolDest_cast`). The `boolDest_*` fixtures
 (`boolDestCases` in `EvalPlanScatterSmoke.lean`, both precisions, bit-identical to Lean) carry one unrelated
 `Z[m] := W[m]` statement that makes the schedule binary32.
 
@@ -421,13 +421,13 @@ ordered mode only, and the driver asserts that refusal on every tropical fixture
 | --- | --- |
 | scatter under `einsumOnly` | `unsupportedStep` (einsum is a gather; no scatter form) |
 | scatter in the evidence path | `lowerCheckPlanToCandidate` / `JaxExecutableWellFormed`: `unsupportedStep` (no `ExecutionEvidence` for a scatter) |
-| contextful scatter, a real source into a Boolean destination | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. (contextful earlier by `checkScatter`; a real source into a Boolean destination as `sourceDType`) |
+| contextful scatter | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. (contextful earlier by `checkScatter`) |
 | unary-read scatter under the gate's default policy (`allowUnary := false`) | `unaryFactor`; the `affineReference` renderer passes `allowUnary := true`, so it renders (see "Unary reads") |
 | tropical scatter under `scatter_mode="fast"` | the runtime: `ValueError` (fast mode is real-only) |
 | scan under `einsumOnly`, the candidate conversions or the evidence path | `unsupportedStep` (`affineReference` itself lowers single-axis real scans; see "Scan (affineReference)") |
 
 Run: `./run-evalplan-scatter.sh` (also builds `Eval.ExplicitF64`; generates `EvalPlanScatterSmoke.lean`'s
-25 binary64 and 20 binary32 fixtures, among them `boolSrc`, `realSrc`,
+26 binary64 and 21 binary32 fixtures, among them `boolSrc`, `realSrc`,
 `overlap`, `zeroCollide` and `unarySqrt` in each tropical direction (`trop_<kind>_max`/`trop_<kind>_min`) plus the
 real-destination Boolean-source `realBoolSrc`; then `evalplan_scatter_smoke.py float64|float32`: eager and jit bit comparison
 against Lean for every fixture, a pinned collision-order case, a signed-zero case, a gradient, each fixture's
@@ -771,7 +771,8 @@ fixture alone, in both precisions (every 0/1 fixture still passes under them).
 
 **Record contract** (emitter doc comment of `renderScanNode` in `EvalPlanCodegen.lean` is the source of truth):
 - A Boolean-algebra node carries `"algebra": "boolean"` and `"semantics": "ordered_boolean_v1"`; each read factor
-  carries `"tag": "read"` and `"real_to_bool": false`, with no `bool_to_tropical` key.
+  carries `"tag": "read"` and `"real_to_bool"` (`true` for a real source, the checked `realToBool` flag), with no
+  `bool_to_tropical` key.
 - An Iverson factor is `{"tag": "iverson", "include": [0|1, ...]}`: one entry per coordinate of its term's full
   `iteration_shape` (the iteration basis in positional order, in `allCoords` order; for compiled plans context,
   then output, then reduction positions; `1` where the predicate holds), decided in Lean by `iversonIncludeTable`. In a scan step block the table is stacked step-major, like
@@ -782,10 +783,14 @@ fixture alone, in both precisions (every 0/1 fixture still passes under them).
 **Runtime semantics** (`evalplan_affine_runtime.py`): the factor fold is `_ordered_min` seeded `1`, the reduction
 and term fold is `_ordered_max` seeded `0`. Both are `where`-based and follow Lean's tie rule: min keeps its first
 argument on a tie, max its second. NaN spreads. Values are not normalised to {0, 1} (`0.5` propagates) and Boolean
-inputs are not validated. Where an Iverson factor's `include` entry is 0 the term's product is the reduction identity (Boolean and real `0`, max-plus `-inf`); the runtime evaluates no predicate.
+inputs are not validated. A read with `real_to_bool: true` is the exception: it yields `1` or `0` by Lean's truth
+test (not equal to zero, so NaN is true and `-0` false), and an out-of-range read is still the reduction identity, never
+cast. The test reads the bits (`_is_true`, shared with the tropical Boolean cast), because XLA compares a subnormal
+equal to zero. A subnormal that JAX ARITHMETIC would have produced is already flushed to zero before the cast (see
+the flush-to-zero limit above), where Dense keeps it and reads true. Where an Iverson factor's `include` entry is 0 the term's product is the reduction identity (Boolean and real `0`, max-plus `-inf`); the runtime evaluates no predicate.
 The runtime fails loud on an `include` that is not one 0/1 entry per
 iteration coordinate, an `include` key on a read, a `boolean` algebra tag without `ordered_boolean_v1`, a Boolean read
-missing `tag`/`real_to_bool: false` or carrying `bool_to_tropical`, and a node whose `algebra` tag was dropped while its
+missing `tag` or a boolean `real_to_bool`, combining `real_to_bool: true` with `unary`, or carrying `bool_to_tropical`, and a node whose `algebra` tag was dropped while its
 reads still carry `real_to_bool`/`bool_to_tropical`. It does not catch TOTAL loss of the Boolean metadata: a node with
 `algebra`, `semantics` and every read key stripped is a valid real record (with an Iverson factor too since the Iverson lift) and runs as sum-product
 (observed: two empty-factor terms give `2.0` where the Boolean node gives `1.0`; a one-read term over three ones gives
@@ -833,8 +838,8 @@ statement is admitted (true -> `0`, false -> `+inf`, the exact checked cast flag
 `_ordered_min` keeps its FIRST operand, so the first minimal element receives the gradient (the max-plus rule mirrored; pinned by
 `min_multi_term_tie_grad`); `bool_min_tie_order` pins the signed-zero tie order of the forward value.
 
-Min-plus scatter is admitted by the tropical-scatter slice ("Scatter steps" above), through the same runtime lines as max-plus. Boolean-destination scatter is admitted by Slice B2 (see above). Still refused: the einsum, candidate and evidence paths, a real
-source in a Boolean statement (`realToBool`), and cross-sort casts the DSL refuses (`sortCastUnsupported`). Pointwise and axiswise nodes carry no algebra field and are unchanged.
+Min-plus scatter is admitted by the tropical-scatter slice ("Scatter steps" above), through the same runtime lines as max-plus. Boolean-destination scatter is admitted by Slice B2 (see above). Still refused: the einsum, candidate and evidence paths, and
+cross-sort casts the DSL refuses (`sortCastUnsupported`). Pointwise and axiswise nodes carry no algebra field and are unchanged.
 
 Silent-misrender hazards (each renders fine and computes the wrong thing, so each has a pin): (1) a gate that admits a direction
 while the emitter picks record keys independently renders min-plus as real with init `0`; the single descriptor removes the class,
@@ -871,14 +876,16 @@ This is targeted runtime metadata validation, not a general record parser or a c
 
 `scan_context_zero`, `scan_context_zero_min` (consistent one-row `Y` inputs) and `bool_scan_zero` now come
 from Lean's extent-one programs and reference execution. The old zero-step refusals clone these records,
-not multi-step records with only `step_count` changed. The max-plus runner now prints **158 checked views,
-80 refusals, 56 source views, 5 gradient input points, 20 point-forward views, 20 gradient views,
-8 min-plus gradient views** per precision; the generator emits **19 max-plus/real, 18 min-plus,
+not multi-step records with only `step_count` changed. The max-plus runner now prints **168 checked views,
+82 refusals, 56 source views, 5 gradient input points, 20 point-forward views, 20 gradient views,
+8 min-plus gradient views** per precision; the generator emits **20 max-plus/real, 19 min-plus,
 14 state-scatter (max-plus and min-plus, `state_scatter_trop_max` / `state_scatter_trop_min`, the two-writer max-plus group
 `state_scatter_group_max`, slice 2, see the record's section 39, and the diagonal row `state_scatter_diag_max` plus its externally driven
 twin `state_scatter_ext_max`, slice 3 and the scan-dependence marker, section 40, and the two single-axis shifted writers
 `state_scatter_shift_group_max`, the group trigger, section 41, the four `ctc_{shift,k}_max[_trap]` CTC forward fixtures, section 42, and their four batched twins `ctc_b{shift,k}_max[_trap]`, section 44),
-28 Boolean** fixtures (the Boolean ones are `state_scatter_bool`, slice 1b, see the record's section 38, the four `ctc_{shift,k}_bool[_trap]` CTC forward fixtures, section 42, and their four batched twins, section 44).
+31 Boolean** fixtures (among them the real-source casts `bool_real_cast` (both zeros, both widths' least subnormal,
+NaN, infinity), `bool_real_cast_oob` (an out-of-range real read is not cast) and `bool_scan_real_cast` (in a scan base
+and step), and `state_scatter_bool`, slice 1b, see the record's section 38, the four `ctc_{shift,k}_bool[_trap]` CTC forward fixtures, section 42, and their four batched twins, section 44).
 
 `kv_nat_zero` / `kv_nat_zero32` retain exactly the same zero-step outputs and empty tables, with a
 never-executed step-only `relu` added to provide a genuine pointwise donor (plan pin `(11, 1, 1)`,

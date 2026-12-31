@@ -1602,7 +1602,7 @@ def gateAccepts (r : Option (Except JaxSupportError Unit)) : Bool :=
       (boolSrcScatter admittedAlgebraBool false) pf with
    | some (.error (.destinationDType (some 0) 1 .bool)) => true | _ => false)
 -- A REAL source into a Boolean destination: `destinationDType` under `.realOnly`/`.maxPlus`; under
--- `.booleanReach` the SOURCE is what the policy refuses (a `realToBool` read stays refused).
+-- `.booleanReach` the SOURCE is what the policy refuses (this read carries no `realToBool` flag).
 #guard (match scatterGate #[ { shape := #[3], dtype := .f64 }, { shape := #[3], dtype := .bool } ]
       { idScatter with compute := { idAssign with algebra := admittedAlgebraBool } } .booleanReach with
    | some (.error (.sourceDType (some 0) 0 0 .f64)) => true | _ => false)
@@ -2011,20 +2011,20 @@ def boolConjMixedAssign : AssignPlan :=
 #guard profChecks false boolConjRealSigs boolConjMixedAssign
 #guard profVerdict .booleanReach false boolConjRealSigs boolConjMixedAssign == some (.sourceDType (some 7) 0 1 .f64)
 
--- Pin 4 (the `realToBool` cast flag stays refused). Donor `boolDestAssign` over the REAL source
--- `boolDestSigs`, whose read gains `realToBool := true`: the checker admits it (S3b-ii D1) but the
--- cast needs a non-Boolean source, which the new profile refuses in a Boolean statement. The accept
--- neighbour is pin 1 (the same statement over a Boolean source and no flag).
+-- Pin 4 (a `realToBool` read is admitted under `.booleanReach` only). Donor `boolDestAssign` over the
+-- REAL source `boolDestSigs`, whose read gains `realToBool := true`: the checker sets the flag on a
+-- non-Boolean source under the Boolean algebra only, and the runtime casts the value read. The
+-- neighbour is pin 5: the same statement and source without the flag stays refused.
 def boolCastAssign : AssignPlan :=
   { boolDestAssign with terms := #[{ boolDestAssign.terms[0]! with
       factors := #[.read { idRead with realToBool := true }] }] }
 #guard profChecks false boolDestSigs boolCastAssign
-#guard profVerdict .booleanReach false boolDestSigs boolCastAssign == some (.sourceDType (some 7) 0 0 .f64)
+#guard profVerdict .booleanReach false boolDestSigs boolCastAssign == none
 #guard profVerdict .realOnly false boolDestSigs boolCastAssign == some (.destinationDType (some 7) 1 .bool)
 #guard profVerdict .maxPlus false boolDestSigs boolCastAssign == some (.destinationDType (some 7) 1 .bool)
 
 -- Pin 5 (a REAL source in a Boolean statement, no flag): donor `boolDestAssign` over `boolDestSigs`
--- (Fixture 1). Refused by the new profile at the source; the accept neighbour is pin 1.
+-- (Fixture 1). Refused at the source: the flag, not the profile, admits a real source (pin 4).
 #guard profChecks false boolDestSigs boolDestAssign
 #guard profVerdict .booleanReach false boolDestSigs boolDestAssign == some (.sourceDType (some 7) 0 0 .f64)
 #guard profVerdict .realOnly false boolDestSigs boolDestAssign == some (.destinationDType (some 7) 1 .bool)
@@ -2102,8 +2102,8 @@ def tropicalDirListed : TropicalDir → Bool
 `checkJaxScatterSupport` no longer has a closing destination check: the shared policy decides the destination,
 so a Boolean destination reading Boolean sources under the Boolean algebra is ADMITTED under `.booleanReach`
 (reused: `scatterGate`, `boolSrcScatter`, `gateAccepts`, `boolBoolSigs`; the all-Boolean plan is the one the
-`.realOnly`/`.maxPlus` refusal above uses). Every other profile still refuses it, and a real source into a
-Boolean destination is still refused as `sourceDType` (a `realToBool` read has no JAX form; pinned above). -/
+`.realOnly`/`.maxPlus` refusal above uses). Every other profile still refuses it. A real source into a
+Boolean destination is admitted only through a `realToBool` read (pins 4 and 5 above). -/
 
 #guard gateAccepts (scatterGate boolBoolSigs (boolSrcScatter admittedAlgebraBool false) .booleanReach)
 
@@ -2177,5 +2177,8 @@ def bcTerm : TermPlan := bcAssign.terms[0]!
 -- a term with no factor covers nothing: every output position is broadcast (the emitter's `emptyTerm`
 -- refusal is a separate, earlier check).
 #guard einsumTermCoverage { bcTerm with factors := #[] } == .broadcast #[0, 1]
+
+-- Pin 4 at binary32: the cast read is admitted over a `.float32` real source too.
+#guard profVerdict .booleanReach true boolDestSigs32 boolCastAssign == none
 
 end LeanNCD.Eval.Plan.ExecutableTest

@@ -192,8 +192,8 @@ def tropCases : List (String × TLProgram × Ins × Nat) :=
 
 /-! ## Boolean-DESTINATION scatter: Boolean sources into a `predicate`, both precisions
 
-The programs of `BoolDestScatterTest` that the JAX bridge can render (Boolean sources only: a real source
-into a Boolean destination needs a `realToBool` read, which has no JAX form). A schedule whose tensors are
+Programs of `BoolDestScatterTest` over Boolean sources, plus `cast`, whose real source is read by truth
+(`realToBool`). A schedule whose tensors are
 all `predicate`s is binary64, so each carries one unrelated statement `Z[m] := W[m]` that the binary32
 corpus needs to be binary32. Names carry the `boolDest_` stem the verifier keys its algebra check on. -/
 
@@ -227,12 +227,19 @@ def boolDestTwoTermsProg : TLProgram := tlprog!{
   Out[2*i] := E[i] + F[i]
   Z[m] := W[m] }
 
+-- A REAL source cast by truth into a Boolean destination: 0.5 and -3 are true, both zeros false.
+def boolDestCastProg : TLProgram := tlprog!{
+  predicate Out(i)
+  Out[2*i] := A[i, j]
+  Z[m] := W[m] }
+
 def boolDestCases : List (String × TLProgram × Ins × Nat) :=
   let w : String × List Nat × List Float := ("W", [2], [1, 2])
   [ ("collide", boolDestCollideProg, [("E", [3, 2], [1, 1, 0, 0, 0, 1]), w], 1),
     ("diag", boolDestDiagProg, [("E", [2], [1, 1]), w], 1),
     ("andOr", boolDestAndOrProg, [("E", [3, 2], [1, 1, 0, 1, 1, 0]), ("X", [2], [1, 1]), w], 1),
-    ("twoTerms", boolDestTwoTermsProg, [("E", [3], [1, 0, 1]), ("F", [3], [0, 0, 1]), w], 1) ]
+    ("twoTerms", boolDestTwoTermsProg, [("E", [3], [1, 0, 1]), ("F", [3], [0, 0, 1]), w], 1),
+    ("cast", boolDestCastProg, [("A", [3, 2], [0.5, 0.0, -0.0, 0.0, 0.0, -3.0]), w], 1) ]
 
 /-- The corpus tail shared by both precisions: every case in every direction, then the real-destination
     Boolean-source fixture, then the Boolean-destination cases. `emit` is `fixture64`/`fixture32` applied

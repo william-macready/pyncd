@@ -186,6 +186,10 @@ def tropicalRaw (alg : ContractionAlgebra) (tag : String) : IO (List String) := 
     out := out ++ [← rawFixture (if isMax then s!"bool_to_tropical_{flag}" else s!"bool_to_tropical_{tag}_{flag}")
       #[⟨#[7], .bool⟩, ⟨#[7], .f64⟩]
       (vectorRaw alg { r with boolToTropical := flag } 7) #[dense [7] values]]
+  -- The tropical cast reads truth as `realToBool` does: a subnormal Boolean value is true, `-0` false.
+  out := out ++ [← rawFixture s!"{tag}_bool_cast_subnormal" #[⟨#[3], .bool⟩, ⟨#[3], .f64⟩]
+    (vectorRaw alg { r with sourceShape := #[3], boolToTropical := true } 3)
+    #[dense [3] #[Float.ofBits 1, 1.401298464324817e-45, nz]]]
   let empty : AssignPlan := { contextShape := #[], destinationSlot := 0, outputShape := #[], algebra := alg, terms := #[] }
   out := out ++ [← rawFixture s!"{tag}_empty_terms" #[⟨#[], .f64⟩] empty #[]]
   out := out ++ [← rawFixture s!"{tag}_empty_factors" #[⟨#[], .f64⟩]
@@ -342,6 +346,19 @@ def blAssign (dest : Nat) (outShape : Array Nat) (terms : Array TermPlan) : Assi
 
 def blSig (shape : Array Nat) : TensorSignature := ⟨shape, .bool⟩
 
+/-- Reachability over a REAL weighted adjacency: the base and the step each read a real input inside a
+    Boolean statement, so both records carry the cast. The weights are neither 0 nor 1. -/
+def blScanCastProg : TLProgram := tlprog!{
+  axis j : ℕ = 3
+  axis k : ℕ = 3
+  iter h = 4
+  tensor f64 Seed(j), Edge(k, j), Closed(j)
+  predicate S(j, h)
+  S[j, 0] := Seed[j]
+  S[j, h +1] := S[k, h] · Edge[k, j]
+  Closed[j] := S[j, 3]
+}
+
 def blStepProg : TLProgram := tlprog!{
   axis j : ℕ = 3
   iter l = 4
@@ -489,6 +506,20 @@ def booleanRaw : IO (List String) := do
     (blAssign 0 #[] #[{ contextPos := #[], iterationShape := #[], outputPos := #[], reductionPos := #[], factors := #[] }]) #[]]
   out := out ++ [← rawFixture "bool_zero_reduction" #[blSig #[]]
     (blAssign 0 #[] #[{ contextPos := #[], iterationShape := #[0], outputPos := #[], reductionPos := #[0], factors := #[] }]) #[]]
+  -- (k) a REAL source in a Boolean statement is cast by truth (`realToBool`): a nonzero value, NaN and a
+  -- subnormal included, reads as 1 and both zeros as 0. The Boolean factor beside it is not cast.
+  let sub32 : Float := 1.401298464324817e-45  -- the least binary32 subnormal
+  let sub64 : Float := Float.ofBits 1         -- the least binary64 subnormal, 0 in binary32
+  out := out ++ [← rawFixture "bool_real_cast" #[⟨#[9], .f64⟩, blSig #[9], blSig #[9]]
+    (blVec 2 9 #[#[.read { (blId 0 9) with realToBool := true }, .read (blId 1 9)]])
+    #[dense [9] #[0, nz, sub32, sub64, nan, 0.5, -3, inf, 2], dense [9] #[1, 1, 1, 1, 1, 0.5, 0.25, 1, 1]]]
+  -- `Y[i] := E[i] · A[i+1]`: the last read of `A` is out of range, so that cell is the identity, not a cast.
+  out := out ++ [← rawFixture "bool_real_cast_oob" #[blSig #[3], ⟨#[3], .f64⟩, blSig #[3]]
+    (blVec 2 3 #[#[.read (blId 0 3),
+      .read { (blId 1 3) with map := LeanNCD.Eval.Plan.AffineMap.mk #[#[1]] #[1], realToBool := true }]])
+    #[dense [3] #[1, 1, 1], dense [3] #[7, 0, 2]]]
+  out := out ++ [← blScanFixture "bool_scan_real_cast" blScanCastProg
+    (HashMap.ofList [("Seed", dense [3] #[0.5, 0, 0]), ("Edge", dense [3, 3] #[0, 2, 0, 0, 0, -1, 0.25, 0, 0])])]
   return out
 
 /-- A scan whose BASE block carries an Iverson factor: `D[j, 0] := max_k X[j,k] · [k ≤ j]`, then

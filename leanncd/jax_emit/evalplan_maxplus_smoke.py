@@ -207,9 +207,9 @@ def verify(precision, checked_path, logic_path=None):
 
     checked_module = load(checked_path)
     fixtures = checked_module.ADVERSARIAL
-    assert len(fixtures) == 51, "19 max-plus/real fixtures, the 18 min-plus ones, then the 6 state-scatter ones (max, min, the max group, the diagonal row, the external-only diagonal, the shift group), then the 4 max-plus CTC ones and the 4 batched ones"
+    assert len(fixtures) == 53, "20 max-plus/real fixtures, the 19 min-plus ones, then the 6 state-scatter ones (max, min, the max group, the diagonal row, the external-only diagonal, the shift group), then the 4 max-plus CTC ones and the 4 batched ones"
     bool_fixtures = checked_module.BOOLEAN
-    assert len(bool_fixtures) == 28, "19 Boolean raw fixtures, then the state-scatter one, then the 4 Boolean CTC ones and the 4 batched ones"
+    assert len(bool_fixtures) == 31, "22 Boolean raw fixtures, then the state-scatter one, then the 4 Boolean CTC ones and the 4 batched ones"
     for f in fixtures + bool_fixtures:
         for jit in (False, True):
             output = run(f, jit)
@@ -658,6 +658,14 @@ def verify(precision, checked_path, logic_path=None):
             "bool_bare_oob_negzero", jit, negzero)
         assert float(values("bool_empty_factors", jit)) == 1
         assert float(values("bool_zero_reduction", jit)) == 0
+        # A real read is cast by truth, from its bits: XLA's float comparison would call a subnormal zero.
+        # The Boolean factor beside it keeps 0.5 and 0.25. The binary64 subnormal is 0 in binary32.
+        cast = values("bool_real_cast", jit)
+        assert np.array_equal(cast, np.asarray([0, 0, 1, int(precision == 64), 1, .5, .25, 1, 1], dtype=nd)), (
+            "bool_real_cast", jit, cast)
+        assert np.array_equal(values("bool_real_cast_oob", jit), np.asarray([0, 1, 0], dtype=nd))
+        reach = np.asarray(run(bby["bool_scan_real_cast"], jit)[0])
+        assert np.array_equal(reach, np.asarray([[1, 0, 0, 1], [0, 1, 0, 0], [0, 0, 1, 0]], dtype=nd)), reach
         # `_ordered_min` scalar contract (Lean `minNaN`): first operand on a signed-zero tie, NaN spreads.
         a = jnp.asarray([0., -0., np.nan, 2., np.nan], dtype=dt)
         b = jnp.asarray([-0., 0., 3., np.nan, np.nan], dtype=dt)
@@ -686,8 +694,10 @@ def verify(precision, checked_path, logic_path=None):
     refusal("bool_max_plus_semantics", t, lambda n: n.update(semantics="ordered_max_plus_v1"))
     refusal("bool_min_plus_semantics", t, lambda n: n.update(semantics="ordered_min_plus_v1"))
     refusal("semantics_without_algebra", t, lambda n: n.pop("algebra"))
-    refusal("bool_real_to_bool_true", t, lambda n: read_factor(n).update(real_to_bool=True))
+    refusal("bool_real_to_bool_not_bool", t, lambda n: read_factor(n).update(real_to_bool=1))
     refusal("bool_real_to_bool_missing", t, lambda n: read_factor(n).pop("real_to_bool"))
+    # a cast and an inline unary on one read: the unary would win and the cast would be dropped
+    refusal("bool_real_to_bool_unary", t, lambda n: read_factor(n).update(real_to_bool=True, unary="exp"))
     refusal("bool_bool_to_tropical_key", t, lambda n: read_factor(n).update(bool_to_tropical=False))
     refusal("bool_missing_tag", t, lambda n: read_factor(n).pop("tag"))
     refusal("bool_unknown_tag", t, lambda n: read_factor(n).update(tag="future"))
@@ -719,7 +729,8 @@ def verify(precision, checked_path, logic_path=None):
     bool_reason = {name: "ordered_boolean_v1 semantics" for name in (
         "bool_unknown_semantics", "bool_missing_semantics", "bool_max_plus_semantics", "bool_min_plus_semantics")}
     bool_reason.update({name: "boolean read requires" for name in (
-        "bool_real_to_bool_true", "bool_real_to_bool_missing", "bool_bool_to_tropical_key", "bool_missing_tag")})
+        "bool_real_to_bool_not_bool", "bool_real_to_bool_missing", "bool_real_to_bool_unary",
+        "bool_bool_to_tropical_key", "bool_missing_tag")})
     bool_reason.update({name: "include must be one 0/1 entry" for name in (
         "bool_include_short", "bool_include_long", "bool_include_entry_2", "bool_include_entry_true",
         "bool_scan_empty_step_bad_include", "bool_scan_empty_step_include_entry_2")})

@@ -28,9 +28,9 @@ them (plan "Two explicit lowerings"):
   graph's real sum-product algebra for a `Closed`-shaped node) and, in Boolean-algebra nodes only,
   an Iverson factor (lowered to a static `include` table, `iversonIncludeTable`; real, tropical and Boolean
   nodes alike) are rendered.
-  A `realToBool` cast (a
-  real source in a Boolean statement) and outer contextual assignments still fail loud with located
-  typed errors (`.scatter`/`.pointwise`/`.axiswise`/`.scan` steps have their own records and gates,
+  A real source in a Boolean statement is rendered through its `realToBool` read (the runtime casts it
+  by truth). Outer contextual assignments still fail loud with located typed errors
+  (`.scatter`/`.pointwise`/`.axiswise`/`.scan` steps have their own records and gates,
   see below). Under the default `.realOnly` profile (`einsumOnly`, the candidate conversions, the
   evidence path, scatter compute) every Boolean destination/source and Iverson factor is still
   refused, and the `.maxPlus` profile admits exactly the tropical statements. No `einsum`/`jnp.sum`/tree
@@ -567,7 +567,7 @@ private def lowerAffineFactor (iterationShape : Array Nat) (f : ReadPlan) (semir
     (match semiring with
     | .real => none
     | .tropical _ => some (.tropical f.boolToTropical)
-    | .boolean => some .boolean)
+    | .boolean => some (.boolean f.realToBool))
 
 /-- PRIVATE (Task 4.5): lowers one term's semantics; same gate. An Iverson factor lowers to its static
     include table in every admitted algebra (real sum-product, tropical, Boolean): the runtime evaluates
@@ -605,7 +605,7 @@ private def lowerAffineFields (nodeIndex : Nat) (a : AssignPlan) :
     the scatter checker is re-run under `sigs`, then the one JAX support policy grades the compute
     half. Located at `nodeIndex`. Passes `.booleanReach` (the assignment renderer's profile): real,
     max-plus, min-plus and Boolean destinations, Boolean sources under tropical or real statements; a
-    real source into a Boolean DESTINATION is refused as `sourceDType`. Opts into inline unary reads
+    real source into a Boolean DESTINATION only through a `realToBool` read. Opts into inline unary reads
     (`allowUnary := true`), like the assignment renderer: the compute half is lowered by the same
     `lowerAffineFields` and the runtime applies the function after the zero-pad. -/
 def requireJaxScatterSupport (sigs : Array TensorSignature) (nodeIndex : Nat)
@@ -814,7 +814,7 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
     record carries `algebra`/`semantics` (`tropicalAlgebraTag`/
     `tropicalSemantics`) exactly when `TropicalDir.ofAlgebra?` knows its assignment's algebra (under
     either storage kind; `TropicalDir.algebra`), and then every one of its factors carries
-    `tag`/`bool_to_tropical`/`real_to_bool` (`real_to_bool` is always `False`: not supported).
+    `tag`/`bool_to_tropical`/`real_to_bool` (`real_to_bool` is always `False` under a tropical algebra).
 
     Boolean keys (the `.booleanReach` profile; emitted exactly when the assignment's algebra is
     `admittedAlgebraBool`, a Boolean-destination statement over the real carrier; a scan with Boolean
@@ -822,7 +822,7 @@ private def lowerScanWrites (nodeIndex : Nat) (stateShapes : Array (Array Nat))
 
     ```
     assign NODE  += "algebra": "boolean", "semantics": "ordered_boolean_v1"
-    read FACTOR  += "tag": "read", "real_to_bool": False         -- no "bool_to_tropical" key
+    read FACTOR  += "tag": "read", "real_to_bool": True | False  -- no "bool_to_tropical" key
     IVERSON FACTOR = {"tag": "iverson", "include": [0 | 1, ...]}
     ```
 
@@ -964,10 +964,10 @@ def renderAffineAssign (sigs : Array TensorSignature) (c : CheckedAssignPlan) :
     table checks the assignment and gates its rendering, so a Boolean-source or otherwise
     unsupported fixture fails loud here instead of producing Python. "Unsupported" is the
     `affineReference` policy (`lowerAffineNode` runs `requireJaxSupport` under the `.booleanReach`
-    profile): a real source in a Boolean
+    profile): an uncast real source in a Boolean
     statement or a contextual assignment is refused, but a max-plus or min-plus assignment and its
-    Boolean-source reads (explicit cast flag), and a Boolean-algebra assignment (Iverson factors
-    lowered to include tables, here and in real and tropical nodes) are rendered.
+    Boolean-source reads (explicit cast flag), and a Boolean-algebra assignment (`realToBool` reads;
+    Iverson factors lowered to include tables, here and in real and tropical nodes) are rendered.
     `{"name", "kind": "assign", "assign", "store", "expected"}`. The one assign-fixture builder
     every `jax_emit` driver needs — shared here, on `EvalPlanCodegen`, so a new driver can call it
     directly instead of re-deriving the same check→run→render sequence. -/

@@ -363,8 +363,10 @@ def cubeEnv : NamedDenseEnv := HashMap.ofList [("S", zeros [2,2]), ("T", zeros [
   | some s => has s "\"step_count\": 4" && has s "\"include\": [1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0]"
   | none => false
 
--- A scan the support gate refuses renders as that refusal, never as a record: a Boolean state
--- whose step reads a real tensor is `sourceDType` under `.booleanReach`.
+-- A scan the support gate refuses renders as that refusal, never as a record. A Boolean state whose
+-- step reads a real tensor renders (the read is cast by truth); the same scan with that cast flag
+-- cleared, which the checker still admits, is `sourceDType` under `.booleanReach`. The DSL compiles
+-- no such scan, so it is built from the checked one.
 def brRealSource : TLProgram := tlprog!{
   axis i : ℕ = 3, j : ℕ = 3, k : ℕ = 3
   iter h = 3
@@ -372,13 +374,25 @@ def brRealSource : TLProgram := tlprog!{
   tensor f64 W(k, j)
   Reach[i, j, 0] := [i = j]
   Reach[i, j, h +1] := Reach[i, j, h] + Reach[i, k, h] · W[k, j] }
+
+private def uncast (s : RawScanPlan) : RawScanPlan :=
+  { s with stepBlock := { s.stepBlock with steps := s.stepBlock.steps.map fun
+      | .assign a => .assign { a with terms := a.terms.map fun t =>
+          { t with factors := t.factors.map fun
+              | .read r => .read { r with realToBool := false }
+              | .iverson b => .iverson b } }
+      | st@(.scatter _) | st@(.pointwise _) | st@(.axiswise _) => st } }
+
 #guard match brPrepared? brRealSource (HashMap.ofList [("W", zeros [3,3])]) false with
   | none => false
-  | some pp => (renderAffinePlanNamed pp).toOption.isNone &&
+  | some pp => (renderAffinePlanNamed pp).toOption.isSome &&
       pp.plan.checkedNodes.toList.zipIdx.any fun (n, i) => match n with
-        | .scan c => match checkJaxScanSupport i c (profile := .booleanReach), renderScanNode i c with
-          | .error e, .error r => r == codegenErrorOfSupport e
-          | .ok (), _ | .error _, .ok _ => false
+        | .scan c => match checkScanPlan c.sigs (uncast c.raw) with
+          | .error _ => false
+          | .ok stripped =>
+            match checkJaxScanSupport i stripped (profile := .booleanReach), renderScanNode i stripped with
+            | .error e, .error r => r == codegenErrorOfSupport e
+            | .ok (), _ | .error _, .ok _ => false
         | .local _ => false
 
 end ScanAffineEmitTest

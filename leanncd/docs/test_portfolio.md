@@ -358,13 +358,13 @@ The six Boolean reachability cases also run through named/positional JAX eager/J
 under the `.booleanReach` render profile (a superset of `.maxPlus`), their values checked by the unmodified
 BFS oracle with no tolerance (14 of 14 logic fixtures carry JAX fields; the fourteenth, `reachability_weighted`, feeds non-0/1 `Edge` values through both entry points and is checked by a walk-enumeration oracle). Pins: the gate arms in
 [`ExecutableTest.lean`](../test/Eval/Plan/ExecutableTest.lean) (assignment gate and scan gate sections for
-`.booleanReach`: Boolean destination and source accepted, real source in a Boolean statement and `realToBool`
-refused, `.realOnly`/`.maxPlus` refusals unchanged, f32 twins; and the block "The scatter gate under each `JaxRenderProfile`": `checkJaxScatterSupport` admits real, max-plus and min-plus scatter and Boolean-source reads per profile and refuses any non-real destination under every profile) and
+`.booleanReach`: Boolean destination and source accepted, a real source in a Boolean statement accepted through its
+`realToBool` read, `.realOnly`/`.maxPlus` refusals unchanged, f32 twins; and the block "The scatter gate under each `JaxRenderProfile`": `checkJaxScatterSupport` admits real, max-plus and min-plus scatter and Boolean-source reads per profile and refuses any non-real destination under every profile) and
 [`ScanJaxGateTest.lean`](../test/Eval/Plan/ScanJaxGateTest.lean) (the compiled `reachProg` scan under all three profiles);
 the emitter's Boolean record keys and Iverson `include` tables in
 [`ScanAffineEmitTest.lean`](../jax_emit/ScanAffineEmitTest.lean) (`reachProg`, `Closed`, f32, step-dependent toy)
 and the in-file guards of `EvalPlanCodegen.lean` (per-predicate-family `iversonIncludeTable` pins, the
-`iversonPredicateFailed` backstop, tropical scatter now rendering, a real-destination Boolean-source scatter and a unary-read scatter rendering with its `"unary"` key); the runtime and verifier in `evalplan_maxplus_smoke.py` (19 raw Boolean
+`iversonPredicateFailed` backstop, tropical scatter now rendering, a real-destination Boolean-source scatter and a unary-read scatter rendering with its `"unary"` key); the runtime and verifier in `evalplan_maxplus_smoke.py` (22 raw Boolean
 fixtures, 18 metadata-refusal cases, the six reachability fixtures, `positional_ran`). Mutation records:
 `papers/semantics/jax_boolean_reach_mutations_post.json` (9 Lean entries) and
 `papers/semantics/jax_boolean_reach_mutations_python.json` (33 runtime/verifier entries).

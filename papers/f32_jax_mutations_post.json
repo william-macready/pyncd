@@ -152,8 +152,8 @@
     "label": "J13 (bool source admitted under float32 evidence)",
     "task": "1",
     "file": "LeanNCD/Eval/Plan/Executable.lean",
-    "old": "            unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) do\n",
-    "new": "            unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) || (kind == .float32 && srcSig.dtype == .bool) do\n",
+    "old": "            unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) ||\n",
+    "new": "            unless (srcSig.dtype == realDType && !boolean) || (boolSourceOk && srcSig.dtype == .bool) || (kind == .float32 && srcSig.dtype == .bool) ||\n",
     "targets": [
       "JaxEmit"
     ],

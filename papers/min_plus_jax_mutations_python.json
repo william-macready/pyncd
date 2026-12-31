@@ -72,8 +72,8 @@
   "label": "R5 (a false Boolean source casts to -inf under every tropical algebra, wrong for min-plus where it is +inf)",
   "task": "MP",
   "file": "evalplan_affine_runtime.py",
-  "old": "value = jnp.where(value != dtype(0), factor_id, reduce_id)",
-  "new": "value = jnp.where(value != dtype(0), factor_id, dtype(-math.inf))",
+  "old": "value = jnp.where(_is_true(value, dtype), factor_id, reduce_id)",
+  "new": "value = jnp.where(_is_true(value, dtype), factor_id, dtype(-math.inf))",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [
    "float64"
