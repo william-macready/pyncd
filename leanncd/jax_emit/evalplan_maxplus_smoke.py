@@ -177,6 +177,16 @@ def verify_gradient_points(precision, logic, runtime, *, modes=(False, True), ca
     return report
 
 
+def refuse_fast_scan_scatter(runtime, node, store, dtype, name):
+    """A scan's step block gets the scatter mode, so "fast" is real-only there as at top level."""
+    try:
+        runtime._exec_node(node, store, dtype, "fast")
+    except ValueError as error:
+        assert "real-only" in str(error), (name, str(error))
+    else:
+        raise AssertionError((name, "fast mode ran a non-real scatter inside a scan"))
+
+
 def verify(precision, checked_path, logic_path=None):
     jax.config.update("jax_enable_x64", precision == 64)
     import jax.numpy as jnp
@@ -239,6 +249,7 @@ def verify(precision, checked_path, logic_path=None):
         scatters = [n for n in step_nodes if n.get("kind") == "scatter"]
         assert len(scatters) == 1 and scatters[0]["algebra"] == algebra and list(scatters[0]["dest_shape"]) == [6], (f["name"], scatters)
         assert sorted(int(v) for v in scatters[0]["dest_flat_index"]) == [0, 1, 3, 4], f["name"]  # cells 2 and 5 are never written
+        refuse_fast_scan_scatter(rt, f["scan" + suffix], [array(t) for t in f["store" + suffix]], dt, f["name"])
         for jit in (False, True):
             outs = [np.asarray(a) for a in run(f, jit)]
             states = [a for a in outs if a.shape == (6, 3)]

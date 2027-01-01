@@ -656,7 +656,7 @@ def _exec_node(
     if kind == "assign":
         return _run_compute(node, store, dtype, slicer)
     if kind == "scan":
-        return _run_scan_node(node, store, dtype)
+        return _run_scan_node(node, store, dtype, scatter_mode)
     if kind == "scatter":
         return _run_scatter_node(node, store, dtype, scatter_mode, slicer)
     if kind == "pointwise":
@@ -733,8 +733,10 @@ def _bind_captures(
     return local
 
 
-def _run_block(block: dict[str, Any], local: list[Any], dtype: Any, slicer: Any = None) -> list[Any]:
-    _run_nodes(block["nodes"], local, dtype, slicer=slicer)
+def _run_block(
+    block: dict[str, Any], local: list[Any], dtype: Any, scatter_mode: str, slicer: Any = None
+) -> list[Any]:
+    _run_nodes(block["nodes"], local, dtype, scatter_mode, slicer)
     return local
 
 
@@ -744,7 +746,9 @@ def _check_write_slots(write: dict[str, Any], block: dict[str, Any], states: lis
     _check_slot(write["output_slot"], block["num_slots"], what + " output_slot")
 
 
-def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> list[jax.Array]:
+def _run_scan_node(
+    node: dict[str, Any], store: list[jax.Array], dtype: Any, scatter_mode: str = "ordered"
+) -> list[jax.Array]:
     steps = int(node["step_count"])
     extents = node.get("step_extents")
     if extents is None:
@@ -766,7 +770,8 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
               for s, i in zip(node["state_shapes"], inits)]
 
     # Base block: once, no context.
-    local = _run_block(node["base"], _bind_captures(node["base"], node["base_captures"], store, None), dtype)
+    local = _run_block(node["base"], _bind_captures(node["base"], node["base_captures"], store, None), dtype,
+                       scatter_mode)
     for w in node["base_writes"]:
         _check_write_slots(w, node["base"], states, "base write")
         i = w["state"]
@@ -861,7 +866,7 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
                 jax.lax.dynamic_index_in_dim(mask, r, 0, keepdims=False),
             )
 
-        blk = _run_block(step, _bind_captures(step, node["step_captures"], store, carry), dtype, slicer)
+        blk = _run_block(step, _bind_captures(step, node["step_captures"], store, carry), dtype, scatter_mode, slicer)
         nxt = list(carry)  # writes land on a copy; `carry` itself stays the pre-step snapshot
         for w, tbl in zip(node["step_writes"], write_idx):
             if tbl is not None:

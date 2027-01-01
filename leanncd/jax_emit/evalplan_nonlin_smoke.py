@@ -4874,6 +4874,23 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     print(f"scan step scatter node pins: {len(cases)} malformed scratch-scatter nodes rejected (eager + jit)")
 
 
+def scan_scatter_mode_pins(by: dict, sfx: str) -> None:
+    """`scatter_mode` reaches a scratch scatter in a scan's step block: "fast" traces it as a scatter-add and
+    "ordered" does not. `state_scatter_up` writes each cell once, so both give the same bits."""
+    fx = by["state_scatter_up" + sfx]
+    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+    runs = {mode: (lambda xs, m=mode: rt.run_named(fx["plan"], xs, JDT, m)) for mode in ("ordered", "fast")}
+    adds = {mode: str(jax.make_jaxpr(run)(inputs)).count("scatter-add") for mode, run in runs.items()}
+    assert adds["ordered"] == 0 and adds["fast"] > 0, adds
+    for jit in (False, True):
+        got = {mode: (jax.jit(run) if jit else run)(inputs) for mode, run in runs.items()}
+        require_outputs(got["fast"], got["ordered"], fx["name"])
+        for name, want in got["ordered"].items():
+            assert np.array_equal(bits(want), bits(got["fast"][name])), (fx["name"], jit, name)
+    print(f"scatter_mode reaches a scan step scatter: {fx['name']} traced with {adds['fast']} scatter-add under fast, "
+          "none under ordered, same bits")
+
+
 def listed_fn_pins(by: dict, sfx: str) -> None:
     """A name in the runtime's function table that has no formula is refused, never evaluated to nothing. The
     unmodified fixtures are the legal neighbours."""
@@ -7301,6 +7318,7 @@ def main() -> None:
     # THE CTC FORWARD ALGORITHM in two forms (a carry plus shifted writers: the group trigger; one multi-axis writer): see `ctc_pins`.
     ctc_pins(by, sfx)
     scan_scatter_node_pins(by, sfx)
+    scan_scatter_mode_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see
     # `rnn_gru_pins`, `rnn_lstm_pins`, `rnn_bi_pins`.
