@@ -45,16 +45,16 @@ def load_generated_module(path: Path) -> ModuleType:
     return module
 
 
-def reconstruct(entry: dict) -> jax.Array:
-    """Rebuild an exact float64 tensor from a `{"shape": .., "bits": ..}` entry. A destination-slot
-    placeholder (declared shape, empty data) that the runtime never reads is materialized as zeros
-    of the declared shape so the positional store stays well-formed. Any other length mismatch is
-    refused."""
+def reconstruct(entry: dict, placeholder: bool = False) -> jax.Array:
+    """Rebuild an exact float64 tensor from a `{"shape": .., "bits": ..}` entry, which must hold one value
+    per element of its shape. With `placeholder` (an assignment fixture's destination slot: declared shape,
+    empty data, never read by the runtime), empty data is materialized as zeros of the shape so the
+    positional store stays well-formed."""
     shape = tuple(entry["shape"])
     bits = entry["bits"]
     size = math.prod(shape) if shape else 1
     arr = np.array(bits, dtype=np.uint64).view(np.float64)
-    if arr.shape[0] == 0:
+    if arr.shape[0] == 0 and placeholder:
         arr = np.zeros(size, dtype=np.float64)
     if arr.shape[0] != size:
         raise AssertionError(f"entry holds {arr.shape[0]} values for shape {shape}")
@@ -90,7 +90,7 @@ def run_named_fixture(f: dict) -> None:
 
 def run_assign_fixture(f: dict) -> None:
     node = f["assign"]
-    store = [reconstruct(e) for e in f["store"]]
+    store = [reconstruct(e, placeholder=i == node["dest"]) for i, e in enumerate(f["store"])]
     eager = rt.run_assign(node, store)
     jitted = jax.jit(lambda s: rt.run_assign(node, s))(store)
     require_bit_identical(eager, f["expected"], f"{f['name']} eager")
@@ -319,6 +319,29 @@ def check_run_assign_refusals() -> None:
                    lambda: rt.run_assign({**node, "context_pos": [0]}, store))
 
 
+def check_placeholders(by_name: dict[str, dict]) -> None:
+    """Empty data stands for a tensor only in an assignment's destination slot: a named input, an assignment
+    source and a positional input are each refused with their data emptied."""
+    def emptied(entry: dict) -> dict:
+        return {**entry, "bits": []}
+
+    named, assign, positional = by_name["zeroReduction"], by_name["ptc"], by_name["positionalGraph"]
+    dest = assign["assign"]["dest"]
+    assert assign["store"][dest]["bits"] == [] and dest != 0, assign["store"]
+    run_assign_fixture(assign)  # its destination is a placeholder; slot 0 is a source
+    cases = [
+        ("named input", named["inputs"]["A"], lambda: run_named_fixture(
+            {**named, "inputs": {**named["inputs"], "A": emptied(named["inputs"]["A"])}})),
+        ("assignment source", assign["store"][0], lambda: run_assign_fixture(
+            {**assign, "store": [emptied(assign["store"][0]), *assign["store"][1:]]})),
+        ("positional input", positional["inputs"][0], lambda: run_positional_fixture(
+            {**positional, "inputs": [emptied(positional["inputs"][0]), *positional["inputs"][1:]]})),
+    ]
+    for label, entry, call in cases:
+        expect_refusal(AssertionError, f"entry holds 0 values for shape {tuple(entry['shape'])}",
+                       f"emptied {label}", call)
+
+
 def run_hand_scan(scan: dict, **run_args: Any) -> list[float]:
     """`run_named` over one hand-built scan with one 4-cell state, over the input `A = [1, 2]`. `scan` gives
     the record fields that differ from a scan with no steps and two empty blocks."""
@@ -412,8 +435,9 @@ def main() -> None:
     module =load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES
     by_name = {f["name"]: f for f in fixtures}
+    check_placeholders(by_name)
 
-    named = [f for f in fixtures if f["kind"] == "named"]
+    named =[f for f in fixtures if f["kind"] == "named"]
     assign = [f for f in fixtures if f["kind"] == "assign"]
     positional = [f for f in fixtures if f["kind"] == "positional"]
     if len(named) != 9:

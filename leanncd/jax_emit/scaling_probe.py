@@ -69,7 +69,7 @@ def main() -> None:
     module = load_generated_module(generated_path)
     f = module.FIXTURES[0]
     node = f["assign"]
-    store = [reconstruct(e) for e in f["store"]]
+    store = [reconstruct(e, placeholder=i == node["dest"]) for i, e in enumerate(f["store"])]
 
     # --- affine-table path: first call (eager, pays any internal fori_loop/vmap compilation),
     # then JIT compile+first-run, then a median of steady-state JIT calls ------------------------

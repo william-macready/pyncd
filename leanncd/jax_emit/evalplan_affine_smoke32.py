@@ -40,19 +40,57 @@ FIXED_FIXTURES = (
 )
 
 
-def reconstruct32(entry: dict) -> jax.Array:
+def reconstruct32(entry: dict, placeholder: bool = False) -> jax.Array:
     if entry.get("dtype") != "float32":
         raise AssertionError(f"expected a float32-tagged entry, got {entry.get('dtype')!r}")
     shape = tuple(entry["shape"])
     size = math.prod(shape) if shape else 1
     arr = np.array(entry["bits"], dtype=np.uint32).view(np.float32)
-    if arr.shape[0] == 0 and size != 0:
-        # A destination-slot placeholder (declared shape, empty data) the runtime never reads —
-        # materialized as zeros so the positional store stays well-formed (as the binary64 smoke does).
+    if arr.shape[0] == 0 and placeholder:
+        # An assignment fixture's destination slot (declared shape, empty data), which the runtime never
+        # reads: materialized as zeros so the positional store stays well-formed (as the binary64 smoke does).
         arr = np.zeros(size, dtype=np.float32)
     if arr.shape[0] != size:
         raise AssertionError(f"entry holds {arr.shape[0]} values for shape {shape}")
     return jnp.asarray(arr.reshape(shape))
+
+
+def arguments32(f: dict):
+    """The tensors a fixture's run takes: inputs by name, an assignment's store, or positional inputs. Only an
+    assignment's destination slot may be emitted with empty data."""
+    if f["kind"] == "named":
+        return {n: reconstruct32(e) for n, e in f["inputs"].items()}
+    if f["kind"] == "assign":
+        return [reconstruct32(e, placeholder=i == f["assign"]["dest"]) for i, e in enumerate(f["store"])]
+    return [reconstruct32(e) for e in f["inputs"]]
+
+
+def check_placeholders32(by_name: dict[str, dict]) -> None:
+    """Empty data stands for a tensor only in an assignment's destination slot: a named input, an assignment
+    source and a positional input are each refused with their data emptied."""
+    def emptied(entry: dict) -> dict:
+        return {**entry, "bits": []}
+
+    assign, positional = by_name["f32Pad"], by_name["f32ProductChain"]
+    dest = assign["assign"]["dest"]
+    assert assign["store"][dest]["bits"] == [] and dest != 0, assign["store"]
+    arguments32(assign)  # its destination is a placeholder; slot 0 is the source
+    cases = [(f"{name} input A", by_name[name], {**by_name[name], "inputs": {
+                 **by_name[name]["inputs"], "A": emptied(by_name[name]["inputs"]["A"])}})
+             for name in ("reduction64", "termSum4", "termSum64")]
+    cases.append(("assignment source", assign,
+                  {**assign, "store": [emptied(assign["store"][0]), *assign["store"][1:]]}))
+    cases.append(("positional input", positional,
+                  {**positional, "inputs": [emptied(positional["inputs"][0]), *positional["inputs"][1:]]}))
+    for label, accepted, refused in cases:
+        arguments32(accepted)
+        try:
+            arguments32(refused)
+        except AssertionError as e:
+            if "entry holds 0 values for shape" not in str(e):
+                raise
+        else:
+            raise AssertionError(f"emptied {label}: accepted")
 
 
 # KNOWN, MEASURED XLA CPU divergences from the Lean binary32 reference (prototype notes §3), pinned
@@ -109,7 +147,8 @@ def main() -> None:
     require_inventory([f["name"] for f in fixtures],
                       [*FIXED_FIXTURES, *(f"corpus{k}" for k in range(0, AFFINE_CORPUS_CASES, stride))],
                       f"binary32 affine, corpus stride {stride}")
-    checks = eager_checks = jit_checks = 0
+    check_placeholders32({f["name"]: f for f in fixtures})
+    checks =eager_checks = jit_checks = 0
     kinds = {"named": 0, "assign": 0, "positional": 0}
     t_eager = t_jit = 0.0
     f32 = jnp.float32
@@ -117,20 +156,18 @@ def main() -> None:
         name, kind = f["name"], f["kind"]
         kinds[kind] += 1
         do_jit = not name.startswith("corpus") or int(name[len("corpus"):]) % jit_stride == 0
+        args = arguments32(f)
         if kind == "named":
             plan = f["plan"]
-            args = {n: reconstruct32(e) for n, e in f["inputs"].items()}
-            fn = lambda a, plan=plan: rt.run_named(plan, a, dtype=f32)
+            fn =lambda a, plan=plan: rt.run_named(plan, a, dtype=f32)
             pairs = lambda out: [(out[n], e, n) for n, e in f["expected"].items()]
         elif kind == "assign":
             node = f["assign"]
-            args = [reconstruct32(e) for e in f["store"]]
-            fn = lambda a, node=node: rt.run_assign(node, a, dtype=f32)
+            fn =lambda a, node=node: rt.run_assign(node, a, dtype=f32)
             pairs = lambda out: [(out, f["expected"], "result")]
         else:
             plan = f["plan"]
-            args = [reconstruct32(e) for e in f["inputs"]]
-            fn = lambda a, plan=plan: rt.run_plan_positional(plan, a, dtype=f32)
+            fn =lambda a, plan=plan: rt.run_plan_positional(plan, a, dtype=f32)
             pairs = lambda out: [(out[k], e, f"slot {k}") for k, e in enumerate(f["expected_store"])]
         t0 = time.perf_counter()
         result = fn(args)
