@@ -9,11 +9,14 @@ corpus cannot.
 
 from __future__ import annotations
 
+import copy
+import functools
 import importlib.util
 import math
 import os
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -317,6 +320,8 @@ def check_run_assign_refusals() -> None:
                    "scatter node to run_assign", lambda: rt.run_assign(scatter, store))
     expect_refusal(ValueError, "context_pos [0] marks a scan step node", "context_pos to run_assign",
                    lambda: rt.run_assign({**node, "context_pos": [0]}, store))
+    expect_refusal(ValueError, "assign node record has unknown keys ['extra']", "unknown key to run_assign",
+                   lambda: rt.run_assign({**node, "extra": 1}, store))
 
 
 def check_placeholders(by_name: dict[str, dict]) -> None:
@@ -375,6 +380,110 @@ def check_scan_base_scatter_mode() -> None:
                    "max-plus scatter in a scan base block", lambda: run(max_plus, cast, "fast"))
 
 
+def every_record_kind(steps: int) -> dict:
+    """A legal plan holding every record kind and every optional key the runtime reads, with a scan of the
+    given number of steps (at 0 its step block is validated but never traced)."""
+    def read(cells: int = 2, **cast: Any) -> dict:
+        return {"source_slot": 0, "safe_index": [0, 1] * (cells // 2), "mask": [True] * cells, **cast}
+
+    def assign(dest: int, factors: list[dict], shape: tuple = (2,), **extra: Any) -> dict:
+        term = {"iteration_shape": list(shape), "output_pos": [len(shape) - 1], "reduction_pos": [],
+                "factors": factors}
+        return {"dest": dest, "output_shape": [2], "terms": [term], **extra}
+
+    def iverson(cells: int) -> dict:
+        return {"tag": "iverson", "include": [1] * cells}
+
+    def step_assign(dest: int, factors: list[dict], **extra: Any) -> dict:
+        return assign(dest, factors, (steps, 2), context_pos=[0], **extra)
+
+    pointwise = {"kind": "pointwise", "source": 0, "dest": 5, "shape": [2], "fn": "relu"}
+    axiswise = {"kind": "axiswise", "source": 0, "dest": 6, "shape": [2], "axis_pos": 0, "fn": "softmax",
+                "include": [1, 1]}
+    scatter = {"kind": "scatter", "dest_shape": [4], "dest_flat_index": [1, 3]}
+    step = {"num_slots": 6, "input_slots": [0, 1], "nodes": [
+        step_assign(2, [read(2 * steps, unary="exp"), iverson(2 * steps)]),
+        step_assign(3, [read(2 * steps)], kind="scatter", dest_shape=[2], dest_flat_index=[0, 1]),
+        {**pointwise, "source": 2, "dest": 4},
+        {**axiswise, "source": 2, "dest": 5, "include": [1] * (2 * steps), "mask_context_rank": 1},
+    ]}
+    scan = {"kind": "scan", "dests": [7], "state_shapes": [[4]], "state_init": ["zero"],
+            "semantics": "ordered_scan_v1", "step_count": steps, "step_extents": [steps],
+            "base": {"num_slots": 2, "input_slots": [0], "nodes": [assign(1, [read()])]},
+            "base_captures": [{"input_slot": 0, "external": 0}],
+            "base_writes": [{"state": 0, "output_slot": 1, "index": [0, 1]}],
+            "step": step,
+            "step_captures": [{"input_slot": 0, "external": 0}, {"input_slot": 1, "state": 0}],
+            "step_writes": [{"state": 0, "output_slot": 5, "index": list(range(2 * steps))}]}
+    tropical = {"tag": "read", "bool_to_tropical": False, "real_to_bool": False}
+    nodes = [
+        assign(1, [read(), iverson(2)], kind="assign"),
+        assign(2, [read(tag="read", real_to_bool=True)], algebra="boolean", semantics="ordered_boolean_v1"),
+        assign(3, [read(**tropical)], algebra="max_plus", semantics="ordered_max_plus_v1"),
+        {**assign(4, [read()]), **scatter},
+        pointwise, axiswise, scan,
+    ]
+    return {"num_slots": 8, "input_slots": [0], "storage": "float64", "input_shapes": [[2]],
+            "required_inputs": [("A", 0)], "materialized": [("S", 7)], "nodes": nodes}
+
+
+def dict_paths(x: Any, path: tuple = ()) -> Any:
+    if isinstance(x, dict):
+        yield path
+    if isinstance(x, (dict, list)):
+        for key, value in x.items() if isinstance(x, dict) else enumerate(x):
+            yield from dict_paths(value, path + (key,))
+
+
+def check_unknown_record_keys() -> None:
+    """A key the runtime does not read is refused in every record, never ignored, whether or not the scan step
+    block it sits in ever runs. A key that only another kind of record reads is unknown too."""
+    inputs = {"A": jnp.asarray([1.0, 2.0], dtype=jnp.float64)}
+    want = {"plan": 1, "block": 2, "assign node": 5, "scatter node": 2, "pointwise node": 2,
+            "axiswise node": 2, "scan node": 1, "term": 7, "read factor": 7, "iverson factor": 2,
+            "external capture": 2, "state capture": 1, "write": 2}
+    with jax.disable_jit():  # the refusals are Python-level checks: skip compiling a plan once per key
+        for steps in (2, 0):
+            plan = every_record_kind(steps)
+            assert rt.run_named(plan, inputs)["S"].shape == (4,)  # the legal neighbour of every case
+            seen: Counter = Counter()
+            for path in dict_paths(plan):
+                bad = copy.deepcopy(plan)
+                functools.reduce(lambda x, key: x[key], path, bad)["extra"] = 1
+                try:
+                    rt.run_named(bad, inputs)
+                except ValueError as e:
+                    what, found, keys = str(e).partition(" record has unknown keys ")
+                    assert found and keys == "['extra']", (steps, path, str(e))
+                    seen[what] += 1
+                else:
+                    raise AssertionError(f"{steps} steps, unknown key at {path}: accepted")
+            assert seen == want, (steps, seen)
+
+        plan = every_record_kind(2)
+        pointwise = next(n for n in plan["nodes"] if n.get("kind") == "pointwise")
+        expect_refusal(ValueError, "pointwise node record has unknown keys ['context_pos']",
+                       "context_pos on a pointwise node", lambda: rt.run_named(
+                           {**plan, "nodes": [{**pointwise, "context_pos": [0]}]}, inputs))
+        plan["nodes"][-1]["step_captures"][0]["state"] = 0
+        expect_refusal(ValueError, "external capture record has unknown keys ['state']",
+                       "capture naming both sources", lambda: rt.run_named(plan, inputs))
+        # The positional entry is a second reader of the plan record; the bare record is its neighbour.
+        bare = {"num_slots": 0, "input_slots": [], "storage": "float64", "input_shapes": [], "nodes": []}
+        rt.run_plan_positional(bare, [])
+        expect_refusal(ValueError, "plan record has unknown keys ['extra']", "unknown key, positional entry",
+                       lambda: rt.run_plan_positional({**bare, "extra": 1}, []))
+
+
+def check_unknown_dtypes() -> None:
+    """A precision the runtime has no facts for is refused by name, never given the binary64 ones."""
+    plan = {"num_slots": 0, "input_slots": [], "storage": "float16", "input_shapes": [], "nodes": []}
+    expect_refusal(ValueError, "unknown plan storage 'float16'", "unknown storage",
+                   lambda: rt.run_plan_positional(plan, []))
+    expect_refusal(ValueError, "no gelu_scale constant for dtype", "float16 constant",
+                   lambda: rt._nonlin_const("gelu_scale", jnp.float16))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -431,6 +540,8 @@ def main() -> None:
     check_every_result_lands()
     check_run_assign_refusals()
     check_scan_base_scatter_mode()
+    check_unknown_record_keys()
+    check_unknown_dtypes()
 
     module = load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES
@@ -490,6 +601,7 @@ def main() -> None:
     )
     print("eager + jit bit-identical to Dense for every fixture")
     print("positional arity: missing/extra inputs refused, graph and zero-node plans")
+    print("unknown keys: refused in every record kind, with and without scan steps")
     print("input signatures: wrong shape, empty buffer and wrong storage refused at both entry points")
     print("runtime import before x64 enable: eager + jit float64 zero bits passed")
     print("grad(sum(Y), A): shift=[0,1,1], scale=[1,0,1]")

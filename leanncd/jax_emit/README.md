@@ -253,6 +253,12 @@ a record whose `required_inputs` slots are not a one-to-one cover of `input_slot
 `KeyError`. Header-less node records (`run_assign`, `_run_scan_node`) carry no
 signatures.
 
+### Record keys
+
+The runtime refuses (`ValueError`) a key that the record holding it does not have, so a key that `PlanRec.lean`
+emits and the runtime does not read cannot pass as a no-op. `_KEYS` in `evalplan_affine_runtime.py` lists the
+keys of each record kind. A new record key is added there together with the code that reads it.
+
 ### Current rendering and evidence boundary
 
 The checked Dense backend admits more than any individual JAX entry point. Unsupported features
