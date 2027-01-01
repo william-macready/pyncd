@@ -16,6 +16,10 @@ if [[ -z "${PYTHON:-}" ]]; then
     PYTHON="$(dirname "$common")/leanncd/jax_emit/.cache/python/bin/python"
   fi
 fi
+# Some runners start the interpreter from another directory. A bare command name is left to PATH.
+if [[ "$PYTHON" == */* && "$PYTHON" != /* ]]; then
+  PYTHON="$PWD/$PYTHON"
+fi
 export PYTHON
 LOGS="$HERE/.cache/run-all"
 
