@@ -15,7 +15,7 @@ import numpy as np
 
 from evalplan_affine_corpus import load_module, matches_bits, reconstruct
 from evalplan_affine_runtime import require_x64
-from verifier_checks import require_asserts
+from verifier_checks import require_asserts, require_outputs
 
 require_asserts()
 
@@ -79,8 +79,10 @@ def compare(case: dict, forward, inputs: dict) -> str | None:
         actual = forward(inputs)
     except (TypeError, ValueError) as exc:
         return f"forward raised {type(exc).__name__}: {exc}"
-    if actual.keys() != case["expected"].keys():
-        return f"expected outputs {list(case['expected'])}, got {list(actual)}"
+    try:
+        require_outputs(actual, case["expected"], "forward")
+    except AssertionError as exc:
+        return str(exc)
     for name, expected in case["expected"].items():
         if not matches_bits(actual[name], expected):
             arr = np.asarray(actual[name])

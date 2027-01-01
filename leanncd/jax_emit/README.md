@@ -51,6 +51,9 @@ For JAX max-plus and Boolean-reachability execution, use
 This separate runner generates checked/source fixtures and verifies both precisions without installing
 dependencies; the selected interpreter must already provide the experiment's JAX environment.
 
+`verifier_checks.py` holds the checks the Python verifiers share (assertions enabled, exact output keys,
+exact fixture names).
+
 Plus one Lean-only check, not a runner:
 
 - **`check-lean-drivers.sh [STRIDE]`**: builds `LeanNCD JaxEmit Tests`, then runs the eight Lean
