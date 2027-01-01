@@ -23,7 +23,7 @@ sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
 import evalplan_affine_smoke as curated  # noqa: E402
-from verifier_checks import require_asserts  # noqa: E402
+from verifier_checks import require_asserts, require_outputs  # noqa: E402
 
 require_asserts()
 
@@ -103,9 +103,10 @@ def check_case(case: dict, *, jitted: bool, last_only: bool) -> int:
         actual = jax.jit(lambda xs: rt.run_named(plan, xs))(inputs)
     else:
         actual = rt.run_named(plan, inputs)
+    require_outputs(actual, [name for name, _ in case["expected"]], f"corpus case {case['index']}")
     mismatches = 0
     for name, expected in selected_expected(case, last_only):
-        if name not in actual or not matches_bits(actual[name], expected):
+        if not matches_bits(actual[name], expected):
             mismatches += 1
     return mismatches
 

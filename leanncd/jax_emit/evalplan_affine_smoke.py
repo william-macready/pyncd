@@ -31,7 +31,7 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import require_asserts  # noqa: E402
+from verifier_checks import require_asserts, require_outputs  # noqa: E402
 
 require_asserts()
 
@@ -81,6 +81,8 @@ def run_named_fixture(f: dict) -> None:
     inputs = {name: reconstruct(e) for name, e in f["inputs"].items()}
     eager = rt.run_named(plan, inputs)
     jitted = jax.jit(lambda inp: rt.run_named(plan, inp))(inputs)
+    require_outputs(eager, f["expected"], f"{f['name']} eager")
+    require_outputs(jitted, f["expected"], f"{f['name']} jit")
     for name, exp in f["expected"].items():
         require_bit_identical(eager[name], exp, f"{f['name']} eager {name}")
         require_bit_identical(jitted[name], exp, f"{f['name']} jit {name}")
@@ -100,6 +102,8 @@ def run_positional_fixture(f: dict) -> None:
     inputs = [reconstruct(e) for e in f["inputs"]]
     eager = rt.run_plan_positional(plan, inputs)
     jitted = jax.jit(lambda xs: rt.run_plan_positional(plan, xs))(inputs)
+    require_outputs(range(len(eager)), range(len(f["expected_store"])), f"{f['name']} eager slots")
+    require_outputs(range(len(jitted)), range(len(f["expected_store"])), f"{f['name']} jit slots")
     for slot, exp in enumerate(f["expected_store"]):
         require_bit_identical(eager[slot], exp, f"{f['name']} eager slot {slot}")
         require_bit_identical(jitted[slot], exp, f"{f['name']} jit slot {slot}")

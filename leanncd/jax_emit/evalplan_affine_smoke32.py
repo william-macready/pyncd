@@ -28,7 +28,7 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import require_asserts  # noqa: E402
+from verifier_checks import require_asserts, require_outputs  # noqa: E402
 
 require_asserts()
 
@@ -81,6 +81,14 @@ def require_bits32(actual: jax.Array, entry: dict, label: str, fixture: str = ""
         raise AssertionError(f"{label}: not bit-identical at {bad}: {got[bad]:#010x} vs {want[bad]:#010x}")
 
 
+def require_all_outputs(f: dict, out, label: str) -> None:
+    """Named and positional results carry a set of outputs; an assignment's result is one tensor."""
+    if f["kind"] == "named":
+        require_outputs(out, f["expected"], label)
+    elif f["kind"] == "positional":
+        require_outputs(range(len(out)), range(len(f["expected_store"])), label)
+
+
 def main() -> None:
     spec = importlib.util.spec_from_file_location("g32", Path(sys.argv[1]).resolve())
     g = importlib.util.module_from_spec(spec)
@@ -113,13 +121,17 @@ def main() -> None:
             fn = lambda a, plan=plan: rt.run_plan_positional(plan, a, dtype=f32)
             pairs = lambda out: [(out[k], e, f"slot {k}") for k, e in enumerate(f["expected_store"])]
         t0 = time.perf_counter()
-        for out, exp, lbl in pairs(fn(args)):
+        result = fn(args)
+        require_all_outputs(f, result, f"{name} eager")
+        for out, exp, lbl in pairs(result):
             require_bits32(out, exp, f"{name} eager {lbl}", name)
             eager_checks += 1
         t_eager += time.perf_counter() - t0
         if do_jit:
             t0 = time.perf_counter()
-            for out, exp, lbl in pairs(jax.jit(fn)(args)):
+            result = jax.jit(fn)(args)
+            require_all_outputs(f, result, f"{name} jit")
+            for out, exp, lbl in pairs(result):
                 require_bits32(out, exp, f"{name} jit {lbl}", name)
                 jit_checks += 1
             t_jit += time.perf_counter() - t0

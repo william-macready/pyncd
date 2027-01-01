@@ -10,7 +10,7 @@ import jax
 import numpy as np
 
 import ctc_reference as ctc
-from verifier_checks import require_asserts
+from verifier_checks import require_asserts, require_outputs
 
 require_asserts()
 
@@ -149,12 +149,14 @@ def verify_gradient_points(precision, logic, runtime, *, modes=(False, True), ca
                 view = f"{'positional' if positional else 'named'} {'jit' if jit else 'eager'}"
                 label = f"{name} float{precision} {view}"
                 got_forward = forward_fn(parameters, allow)
+                require_outputs(got_forward, wanted_forward, f"point_forward {label}")
                 for n, wanted in wanted_forward.items():
                     got = np.asarray(got_forward[n])
                     assert got.dtype == wanted.dtype and got.shape == wanted.shape
                     assert np.array_equal(got.view(ud), wanted.view(ud)), \
                         f"point_forward {label} {n}: {got!r} != {wanted!r}"
                 got_grad = grad_fn(parameters, allow)
+                require_outputs(got_grad, wanted_grad, f"point_gradient {label}")
                 for n, wanted in wanted_grad.items():
                     got = np.asarray(got_grad[n])
                     assert got.dtype == wanted.dtype and got.shape == wanted.shape
@@ -896,6 +898,7 @@ def verify(precision, checked_path, logic_path=None):
                     if f["name"].startswith("reachability"):
                         assert {n: tuple(np.shape(a)) for n, a in got.items()} == \
                             {"Reach": (6, 6, 7), "Closed": (6, 6)}, (f["name"], jit, positional)
+                    require_outputs(got, f["plan" + suffix], f"{f['name']} logic {jit=} {positional=}")
                     for n, a in got.items():
                         check(a, f["plan" + suffix][n], (f["name"], n, jit, positional))
                     f["plan" + suffix] = {n: entry(a) for n, a in got.items()}

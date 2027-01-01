@@ -32,7 +32,7 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import require_asserts  # noqa: E402
+from verifier_checks import require_asserts, require_outputs  # noqa: E402
 
 require_asserts()
 
@@ -100,6 +100,8 @@ def run_fast_fixture(f: dict) -> bool:
     eager = rt.run_named(plan, inputs, JDT, "fast")
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT, "fast"))(inputs)
     same = True
+    require_outputs(eager, f["expected"], f"{f['name']} fast eager")
+    require_outputs(jitted, f["expected"], f"{f['name']} fast jit")
     for name, exp in f["expected"].items():
         for tag, res in (("eager", eager), ("jit", jitted)):
             label = f"{f['name']} fast {tag} {name}"
@@ -132,6 +134,8 @@ def run_fixture(f: dict) -> None:
     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
     eager = rt.run_named(plan, inputs, JDT)
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT))(inputs)
+    require_outputs(eager, f["expected"], f"{f['name']} eager")
+    require_outputs(jitted, f["expected"], f"{f['name']} jit")
     for name, exp in f["expected"].items():
         require_bits(eager[name], exp, f"{f['name']} eager {name}")
         if f["name"] not in JIT_SKIP:

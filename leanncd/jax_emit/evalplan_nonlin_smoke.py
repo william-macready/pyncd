@@ -33,7 +33,7 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
 import ctc_reference as ctc  # noqa: E402  (numpy oracles and the frozen torch `ctc_loss` constants; torch itself is not imported)
-from verifier_checks import require_asserts  # noqa: E402
+from verifier_checks import require_asserts, require_outputs  # noqa: E402
 
 require_asserts()
 
@@ -445,6 +445,8 @@ def run_fixture(f: dict) -> None:
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT))(inputs)
     if any(n.get("kind") == "scan" for n in plan["nodes"]) or f["name"].startswith(("transformer_unrolled", "conv1d_", "unet1d_", "unet2d_", "gnn_", "moe_")):
         EAGER[f["name"]] = {"eager": eager, "jit": jitted}
+    require_outputs(eager, f["expected"], f"{f['name']} eager")
+    require_outputs(jitted, f["expected"], f"{f['name']} jit")
     for name, exp in f["expected"].items():
         nan_layer = (f["name"], name) in NAN_LAYER_OUTPUTS
         nan_time = (f["name"], name) in NAN_TIME_OUTPUTS
@@ -4878,6 +4880,7 @@ def grid_values(f: dict) -> None:
     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
     run = lambda xs: rt.run_named(plan, xs, JDT)
     for mode, outputs in (("eager", run(inputs)), ("jit", jax.jit(run)(inputs))):
+        require_outputs(outputs, f["expected"], f"{f['name']} {mode}")
         for name, entry in f["expected"].items():
             got, want = np.asarray(outputs[name]), lean_array(entry)
             assert got.shape == want.shape and got.dtype == want.dtype, (f["name"], mode, name)
