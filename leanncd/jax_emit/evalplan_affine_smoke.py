@@ -252,8 +252,9 @@ def check_input_signatures(f: dict) -> None:
 
 
 def check_gather_table_range() -> None:
-    """A read of a nonempty source needs every `safe_index` entry inside it, live or masked; a read of an
-    empty source is never gathered, so its placeholder entries are accepted."""
+    """A read of a nonempty source needs every `safe_index` entry inside it, live or masked, in a scan step
+    block's stacked table too; a read of an empty source is never gathered, so its placeholder entries are
+    accepted."""
     def run(cells: int, safe_index: list[int], mask: list[bool]) -> list[float]:
         node = {"dest": 1, "output_shape": [2], "terms": [{
             "iteration_shape": [2], "output_pos": [0], "reduction_pos": [],
@@ -267,6 +268,19 @@ def check_gather_table_range() -> None:
     for safe_index, mask in (([0, 3], [True, True]), ([-1, 0], [True, True]), ([0, 3], [True, False])):
         expect_refusal(ValueError, "gather table: index outside [0, 3)", f"safe_index {safe_index} {mask}",
                        lambda safe_index=safe_index, mask=mask: run(3, safe_index, mask))
+
+    def run_step(safe_index: list[int]) -> list[float]:  # two steps of two cells each, reading `A`
+        node = {"dest": 1, "context_pos": [0], "output_shape": [2], "terms": [{
+            "iteration_shape": [2, 2], "output_pos": [1], "reduction_pos": [],
+            "factors": [{"source_slot": 0, "safe_index": safe_index, "mask": [True] * 4}]}]}
+        return run_hand_scan({"step_count": 2, "step_extents": [2],
+                              "step": {"num_slots": 2, "input_slots": [0], "nodes": [node]},
+                              "step_captures": [{"input_slot": 0, "external": 0}],
+                              "step_writes": [{"state": 0, "output_slot": 1, "index": [0, 1, 2, 3]}]})
+
+    assert run_step([0, 1, 1, 0]) == [1.0, 2.0, 2.0, 1.0]
+    expect_refusal(ValueError, "gather table: index outside [0, 2)", "scan step safe_index",
+                   lambda: run_step([0, 1, 1, 2]))
 
 
 def check_every_result_lands() -> None:
