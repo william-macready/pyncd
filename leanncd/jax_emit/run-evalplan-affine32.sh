@@ -35,4 +35,4 @@ mkdir -p "$CACHE_DIR"
   "$LAKE" env lean --run "$HERE/EvalPlanAffineSmoke32.lean" "$GENERATED" "$STRIDE"
 )
 
-"$PYTHON" "$HERE/evalplan_affine_smoke32.py" "$GENERATED" "$JIT_STRIDE"
+"$PYTHON" "$HERE/evalplan_affine_smoke32.py" "$GENERATED" "$JIT_STRIDE" "$STRIDE"

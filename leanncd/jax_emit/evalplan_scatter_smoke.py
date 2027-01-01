@@ -32,9 +32,19 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import require_asserts, require_outputs  # noqa: E402
+from verifier_checks import require_asserts, require_inventory, require_outputs  # noqa: E402
 
 require_asserts()
+
+# The fixtures `EvalPlanScatterSmoke.lean` emits: every stem in both precisions (binary32 names end in `32`),
+# plus the binary64-only ones.
+_BOTH_PRECISIONS = (
+    "stride", "multi", "contract", "empty", "b5Overlap", "realBoolSrc",
+    *(f"boolDest_{k}" for k in ("collide", "diag", "andOr", "twoTerms", "cast")),
+    *(f"trop_{k}_{d}" for k in ("boolSrc", "realSrc", "overlap", "zeroCollide", "unarySqrt") for d in ("max", "min")),
+)
+FIXTURE_NAMES = {"float64": (*_BOTH_PRECISIONS, "shift", "const", "b5", "chain", "negZero"),
+                 "float32": tuple(s + "32" for s in _BOTH_PRECISIONS)}
 
 # Scale-relative tolerance for fast-mode fixtures whose scatter table has colliding writes (XLA's accumulation order for
 # colliding scatter-add updates is unspecified): |fast - lean| <= RTOL * max|lean| elementwise.
@@ -222,6 +232,7 @@ def main() -> None:
     spec = importlib.util.spec_from_file_location("gen_scatter", Path(sys.argv[2]).resolve())
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    require_inventory([f["name"] for f in mod.FIXTURES], FIXTURE_NAMES[_DT], f"{_DT} scatter")
     by = {f["name"]: f for f in mod.FIXTURES}
     for f in mod.FIXTURES:
         run_fixture(f)

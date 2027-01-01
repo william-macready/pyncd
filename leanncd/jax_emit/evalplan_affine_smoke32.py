@@ -28,9 +28,16 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import require_asserts, require_outputs  # noqa: E402
+from verifier_checks import AFFINE_CORPUS_CASES, require_asserts, require_inventory, require_outputs  # noqa: E402
 
 require_asserts()
+
+# The fixtures `EvalPlanAffineSmoke32.lean` emits besides the sampled corpus cases.
+FIXED_FIXTURES = (
+    "baseline", "reduction64", "termSum4", "factorProduct3", "mixedMagnitude", "contraction64x64", "termSum64",
+    "f32Identity", "f32ReductionRounding", "f32MultiplicationRounding", "f32FactorOrder", "f32Efp", "f32Zerd",
+    "f32TermOrder", "f32Pad", "f32ProductChain", "f32ReductionGraph",
+)
 
 
 def reconstruct32(entry: dict) -> jax.Array:
@@ -96,7 +103,12 @@ def main() -> None:
     # Optional JIT sampling for corpus cases: every non-corpus fixture is always JIT-checked; corpus
     # case k (its `corpus<k>` name) is JIT-checked iff k % jit_stride == 0. Default 1 = every case.
     jit_stride = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    # Must be the stride the driver sampled the corpus with; 100 is the driver's default.
+    stride = int(sys.argv[3]) if len(sys.argv) > 3 else 100
     fixtures = g.FIXTURES
+    require_inventory([f["name"] for f in fixtures],
+                      [*FIXED_FIXTURES, *(f"corpus{k}" for k in range(0, AFFINE_CORPUS_CASES, stride))],
+                      f"binary32 affine, corpus stride {stride}")
     checks = eager_checks = jit_checks = 0
     kinds = {"named": 0, "assign": 0, "positional": 0}
     t_eager = t_jit = 0.0

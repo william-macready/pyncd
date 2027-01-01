@@ -23,11 +23,11 @@ sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
 import evalplan_affine_smoke as curated  # noqa: E402
-from verifier_checks import require_asserts, require_outputs  # noqa: E402
+from verifier_checks import AFFINE_CORPUS_CASES, require_asserts, require_outputs  # noqa: E402
 
 require_asserts()
 
-EXPECTED_COUNT = 3832
+EXPECTED_COUNT = AFFINE_CORPUS_CASES
 FEATURE_NAMES = (
     "nonzero_bias",
     "nonunit_or_multiaxis_coeff",

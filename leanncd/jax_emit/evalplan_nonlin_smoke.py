@@ -6929,8 +6929,11 @@ def main() -> None:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     by = {f["name"]: f for f in mod.FIXTURES}
+    # `EvalPlanNonlinSmoke.lean` emits this many distinct fixtures per precision.
+    count = {"float64": 136, "float32": 127}[_DT]
+    assert len(mod.FIXTURES) == len(by) == count, ("fixture count", len(mod.FIXTURES), len(by), count)
     sfx = "" if _DT == "float64" else "32"
-    grids = ("order", "finite", "absent", "absent_finite", "absent_max", "hist_max", "hist_min", "rc6", "rc8", "rc10", "rc10m",
+    grids =("order", "finite", "absent", "absent_finite", "absent_max", "hist_max", "hist_min", "rc6", "rc8", "rc10", "rc10m",
              "a1", "a2", "a3", "a4", "b1", "b2", "d1", "mixed", "scatter")
     grid_names = (["grid_" + tag + sfx for tag in grids] +
                   ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
