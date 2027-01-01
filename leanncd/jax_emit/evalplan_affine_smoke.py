@@ -308,15 +308,15 @@ def main() -> None:
     if len(positional) != 1:
         raise AssertionError(f"expected 1 positional graph fixture, got {len(positional)}")
 
-    # Eager + JIT bit-exact agreement for every hand fixture.
-    for f in named:
-        run_named_fixture(f)
-    for f in assign:
-        run_assign_fixture(f)
-    for f in positional:
-        run_positional_fixture(f)
-        check_positional_arity(f)
-        check_input_signatures(f)
+    # Eager + JIT bit-exact agreement for every hand fixture; a kind with no entry here fails the run.
+    checks = {
+        "named": (run_named_fixture,),
+        "assign": (run_assign_fixture,),
+        "positional": (run_positional_fixture, check_positional_arity, check_input_signatures),
+    }
+    for f in fixtures:
+        for check in checks[f["kind"]]:
+            check(f)
 
     # Gradient checks through the ordered runtime.
     check_grad_named(by_name["shift"], "A", [0.0, 1.0, 1.0])
