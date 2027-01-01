@@ -33,6 +33,9 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
 import ctc_reference as ctc  # noqa: E402  (numpy oracles and the frozen torch `ctc_loss` constants; torch itself is not imported)
+from verifier_checks import require_asserts  # noqa: E402
+
+require_asserts()
 
 # Chosen from the MEASURED differences below (see README): each is a stated margin over the worst
 # observed relative / absolute difference of any function, eager or jit, over this corpus.

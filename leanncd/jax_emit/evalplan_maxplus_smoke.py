@@ -10,6 +10,9 @@ import jax
 import numpy as np
 
 import ctc_reference as ctc
+from verifier_checks import require_asserts
+
+require_asserts()
 
 
 def load(path):

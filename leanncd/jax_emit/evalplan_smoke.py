@@ -7,6 +7,9 @@ from pathlib import Path
 from types import ModuleType
 
 import jax
+from verifier_checks import require_asserts
+
+require_asserts()
 
 # Item 1: enable JAX x64 before importing anything from the generated module. The generated
 # module's INPUT_BITS/EXPECTED_OUTPUT_BITS are exact float64 bit patterns (`Float.toBits`

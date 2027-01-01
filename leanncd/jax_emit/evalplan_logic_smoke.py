@@ -17,6 +17,10 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+from verifier_checks import require_asserts
+
+require_asserts()
+
 
 @dataclass(frozen=True)
 class Tensor:

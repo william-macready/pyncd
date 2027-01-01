@@ -29,11 +29,14 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
+from verifier_checks import require_asserts  # noqa: E402
 from evalplan_affine_smoke import (  # noqa: E402
     load_generated_module,
     reconstruct,
     require_bit_identical,
 )
+
+require_asserts()
 
 STEADY_STATE_REPEATS = 20
 

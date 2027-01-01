@@ -32,6 +32,9 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
+from verifier_checks import require_asserts  # noqa: E402
+
+require_asserts()
 
 # Scale-relative tolerance for fast-mode fixtures whose scatter table has colliding writes (XLA's accumulation order for
 # colliding scatter-add updates is unspecified): |fast - lean| <= RTOL * max|lean| elementwise.

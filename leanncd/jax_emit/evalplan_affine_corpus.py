@@ -23,6 +23,9 @@ sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
 import evalplan_affine_smoke as curated  # noqa: E402
+from verifier_checks import require_asserts  # noqa: E402
+
+require_asserts()
 
 EXPECTED_COUNT = 3832
 FEATURE_NAMES = (

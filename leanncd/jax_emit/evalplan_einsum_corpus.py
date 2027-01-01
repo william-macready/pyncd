@@ -15,6 +15,9 @@ import numpy as np
 
 from evalplan_affine_corpus import load_module, matches_bits, reconstruct
 from evalplan_affine_runtime import require_x64
+from verifier_checks import require_asserts
+
+require_asserts()
 
 EXPECTED_TIERS = {1: 225, 2: 1800, 3: 1800, 4: 100, 5: 3}
 
