@@ -3,8 +3,9 @@
 Reviewed at `3960b79b2`, 2026-12-31, for clarity, maintainability and extensibility against the
 [design rules](design_rules.md). The rules were written for Lean; their intent is applied to Python here.
 
-**Status, 2027-01-01:** the first task (safety net and small runtime fixes) is done. **Next: R4 with R10 and R11**
-(section 4). The findings in Parts A and B are as written at the review; section 4 lists which are fixed.
+**Status, 2027-01-01:** two tasks are done: the safety net with small runtime fixes, and unknown record keys (R4
+with R10 and R11). **Next: the algebra change, R7 with R8, after settling V20** (section 4). The findings in Parts A
+and B are as written at the review; section 4 lists which are fixed.
 
 ## 1. Scope
 
@@ -340,14 +341,35 @@ All nine runners passed on unchanged code before the work and on the final code 
 **One behaviour change to know about:** under `scatter_mode="fast"`, a max-plus, min-plus or Boolean scatter inside a
 scan is now refused, as it already was at top level. It used to run ordered.
 
-### Left open by that work
+### Done: unknown record keys
+
+All nine runners passed on the changed runtime (only a docstring in it changed afterwards), and no Lean file
+changed.
+
+| Item | What it does now |
+|---|---|
+| R4 | `_KEYS` lists the keys of every record kind, and any other key is refused. That holds in a scan step block with no step to run |
+| R10 | `_kind` and `_is_iverson` own the two defaults. `_check_factors` still reads the tag itself, to refuse an unknown one |
+| R11 | `_DTYPES` derives from `_STORAGE_DTYPES`; an unknown `storage`, and a constant for an unknown dtype, raise `ValueError` |
+
+**Behaviour changes to know about:**
+
+- A record with an extra key used to run and now raises. This includes `context_pos` on a `pointwise` or `axiswise`
+  node, which was ignored.
+- A new Lean record key now needs an entry in `_KEYS` as well as the code that reads it.
+
+Each new refusal is pinned in `evalplan_affine_smoke.py` by a legal plan holding every record kind, which gets a stray
+key in each of its records in turn, with and without scan steps. The hand mutants are listed in the commit message.
+One live mutant, `ln7` M5, was moved to the storage comparison: the derived `_DTYPES` made its old edit fail earlier.
+
+### Left open by these two tasks
 
 | Gap | Where it belongs |
 |---|---|
 | An output that Lean stops exporting still passes in affine and scatter: `expected` is built from the same names | V8 |
 | Affine counts fixtures per kind, affine32 checks names only, nonlin checks a count; a fixture replaced by another can pass. The logic verifier keeps its own name assert | V3, V13 |
 | Nonlin's `zip`s were not checked for short inputs | V9 |
-| A top-level `pointwise` or `axiswise` node ignores `context_pos` | R5 |
+| A `mask_context_rank` other than the scan's axis count is accepted and runs as rank 1; Lean refuses it | R5 |
 | An unknown `unary` or `fn` is accepted when the extent it would apply to is empty; a non-real scatter in a zero-step scan is not refused under `"fast"` | R5 |
 | `unary` names are not checked before execution | R6 |
 | A top-level `safe_index` or `mask` of the wrong size has no explicit check (not probed) | R5 |
@@ -373,19 +395,30 @@ scan is now refused, as it already was at top level. It used to run ordered.
 A floor of `1e-3` passes everywhere today, so the fix needs no exceptions. A floor of `1e-2` would fail
 `kv_history_grad_pins`.
 
-### Next step: unknown record keys
+### Next step: the algebra change
 
-R4, with R10 and R11. It is the most valuable single fix, and the verifiers that will judge it now fail closed. It is
-a new refusal, so each record kind needs a pin, a legal neighbour and a mutant, and the review should look
-specifically for a legal record that it rejects. It does not need a plan document.
+R7 with R8, in one change so that mutation entries are re-anchored once. It is now the main remaining way for a new
+Lean feature to change results with no error: a second algebra with the Boolean factor op would be validated as
+Boolean (A.4). It refuses nothing new, so it is judged by the runners giving the same results and by the mutants.
+
+**Settle V20 first**, because R7 changes what `_algebra` returns and the max-plus verifier calls it. The recommendation
+is to declare the private names the verifiers use as a supported test surface, in one comment in the runtime, and to
+add no public entry points. Those names are `_run_block`, `_run_scan_node`, `_algebra`, `_ordered_min`, `_ordered_max`,
+`_ordered_add`, `_NONLIN_FNS` and `_nonlin_const`.
+
+For R7 and R8:
+
+- A `NamedTuple` keeps the `==` comparison of `_algebra` results in the max-plus verifier working.
+- Keep the local names in `_run_term` and `_check_factors` so that their anchors survive; 18 entries sit in `_run_term`.
+- The same unpacking sits in `_run_node` and `_run_scatter_node`, which need the new field names or the old order.
+- The `semiringOf` fallback to `.real` on the Lean side (A.4) is a separate, Lean change and is not part of this.
 
 ### Later tasks
 
-1. **Algebra:** R7 with R8 in one change, re-anchoring once. Settle V20 first.
-2. **Gradient floors:** V6, with one `directional_fd(..., floor=1e-3)`.
-3. **Verifier consolidation:** V15, V16, V13 with the rest of V3.
-4. **Move-only split:** V14 with V18, then V17 and V19.
-5. **Only when needed:** R5 (with R9) just before the next feature that adds a node kind or a per-step table.
+1. **Gradient floors:** V6, with one `directional_fd(..., floor=1e-3)`.
+2. **Verifier consolidation:** V15, V16, V13 with the rest of V3.
+3. **Move-only split:** V14 with V18, then V17 and V19.
+4. **Only when needed:** R5 (with R9) just before the next feature that adds a node kind or a per-step table.
 
 V10, V12, V21 and R16 can go anywhere.
 

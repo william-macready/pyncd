@@ -18,8 +18,8 @@ Input grammar: the records of `PlanRec.lean`. The scan record's contract is also
 
 Refusals (`ValueError` unless said otherwise):
 
-* a `dtype` other than those two; a tensor not in `dtype`, or a plan whose `storage` is the other one
-  (`TypeError`); `jnp.float64` without x64 (`RuntimeError`);
+* a `dtype` or a plan `storage` other than those two; a tensor not in `dtype`, or a plan whose `storage` is
+  the other one (`TypeError`); `jnp.float64` without x64 (`RuntimeError`);
 * a plan without input signatures or with inconsistent input bindings, or inputs that do not match them by
   count, shape or name;
 * an unknown node kind, algebra, semantics marker, factor tag, unary or nonlinearity name, or `scatter_mode`.
@@ -30,12 +30,14 @@ Refusals (`ValueError` unless said otherwise):
   size, a gather or placement index out of range, a shape or axis that contradicts its tensor, and malformed
   scan metadata (extents, initial values, captures, writes, step positions);
 * a slot written twice, a materialized output never written, `context_pos` on an assignment or scatter node
-  outside a scan step block (no other node kind reads it), a node other than an assignment given to
-  `run_assign`, and `scatter_mode="fast"` on a non-real scatter node that runs.
+  outside a scan step block, a node other than an assignment given to `run_assign`, and
+  `scatter_mode="fast"` on a non-real scatter node that runs;
+* a key that the record holding it does not have (`_KEYS`): plan, block, node, term, factor, capture or
+  write. A scan step block is held to this even when it has no step to run.
 
-These checks do not validate a whole record: its meaning rests on the Lean checker, a key the runtime does
-not read is ignored, and unary domains (`log`, `sqrt`, reciprocal) are unchecked. A missing input name, and
-most missing record keys, surface as `KeyError`.
+These checks do not validate a whole record: its meaning rests on the Lean checker, and unary domains
+(`log`, `sqrt`, reciprocal) are unchecked. A missing input name, and most missing record keys, surface as
+`KeyError`.
 """
 
 from __future__ import annotations
@@ -57,8 +59,55 @@ def require_x64() -> None:
         )
 
 
-_DTYPES = (jnp.float64, jnp.float32)
+_STORAGE_DTYPES = {"float64": jnp.float64, "float32": jnp.float32}
+_DTYPES = tuple(_STORAGE_DTYPES.values())
 SCATTER_MODES = ("ordered", "fast")
+
+# The keys of each record, keyed by the name error messages give it: the grammar `PlanRec.lean` owns.
+# Any other key is refused, so a feature Lean emits and this runtime lacks cannot pass as a no-op.
+_ASSIGN_KEYS = frozenset({"kind", "dest", "output_shape", "terms", "algebra", "semantics", "context_pos"})
+_BLOCK_KEYS = frozenset({"num_slots", "input_slots", "nodes"})
+_KEYS = {
+    "plan": _BLOCK_KEYS | {"storage", "input_shapes", "required_inputs", "materialized"},
+    "block": _BLOCK_KEYS,  # a scan's base or step block
+    "assign node": _ASSIGN_KEYS,
+    "scatter node": _ASSIGN_KEYS | {"dest_shape", "dest_flat_index"},
+    "pointwise node": frozenset({"kind", "source", "dest", "shape", "fn"}),
+    "axiswise node": frozenset({"kind", "source", "dest", "shape", "axis_pos", "fn", "include",
+                                "mask_context_rank"}),
+    "scan node": frozenset({"kind", "dests", "state_shapes", "state_init", "semantics", "step_count",
+                            "step_extents", "base", "base_captures", "base_writes", "step", "step_captures",
+                            "step_writes"}),
+    "term": frozenset({"iteration_shape", "output_pos", "reduction_pos", "factors"}),
+    "read factor": frozenset({"source_slot", "safe_index", "mask", "unary", "tag", "bool_to_tropical",
+                              "real_to_bool"}),
+    "iverson factor": frozenset({"tag", "include"}),
+    "external capture": frozenset({"input_slot", "external"}),
+    "state capture": frozenset({"input_slot", "state"}),
+    "write": frozenset({"output_slot", "state", "index"}),
+}
+
+
+def _known_keys(record: dict[str, Any], what: str) -> None:
+    """Refuse a key the `what` record does not have. A check that names one key's fault more precisely (a
+    cast key, `include` on a read, a step-mask marker) runs before this."""
+    unknown = record.keys() - _KEYS[what]
+    if unknown:
+        raise ValueError(f"{what} record has unknown keys {sorted(unknown)}")
+
+
+def _kind(node: dict[str, Any]) -> Any:
+    return node.get("kind", "assign")  # an assignment record carries no "kind"
+
+
+def _known_node_keys(node: dict[str, Any]) -> None:
+    what = f"{_kind(node)} node"
+    if what in _KEYS:  # an unknown kind is its dispatcher's refusal
+        _known_keys(node, what)
+
+
+def _is_iverson(factor: dict[str, Any]) -> bool:
+    return factor.get("tag") == "iverson"  # a read carries `tag: "read"` or no tag
 
 
 def _require_scatter_mode(scatter_mode: Any) -> None:
@@ -77,9 +126,6 @@ def _require_dtype(dtype: Any, tensors: Any) -> None:
             raise TypeError(f"reference dtype is {jnp.dtype(dtype)}, but a tensor has {t.dtype}")
 
 
-_STORAGE_DTYPES = {"float64": jnp.float64, "float32": jnp.float32}
-
-
 def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
     """Assert the record's checked input signatures: `dtype` is the plan's `storage`, and each bound
     `(slot, label, tensor)` has the shape the plan was checked for at that input slot. The record is a
@@ -91,6 +137,8 @@ def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
         if key not in plan:
             raise ValueError(f"plan record has no {key!r}: it predates input signatures and must be regenerated")
     storage = plan["storage"]
+    if storage not in _STORAGE_DTYPES:
+        raise ValueError(f"unknown plan storage {storage!r}; expected one of {tuple(_STORAGE_DTYPES)}")
     if _STORAGE_DTYPES[storage] != dtype:
         raise TypeError(f"plan storage is {storage}, but dtype is {jnp.dtype(dtype)}")
     if len(plan["input_slots"]) != len(plan["input_shapes"]):
@@ -256,6 +304,7 @@ def _check_factors(terms, algebra, store=None):
                 if (not isinstance(include, list) or len(include) != _prod(list(term["iteration_shape"]))
                         or any(type(e) is not int or e not in (0, 1) for e in include)):
                     raise ValueError("iverson include must be one 0/1 entry per iteration coordinate")
+                _known_keys(f, "iverson factor")
                 continue
             if "include" in f:
                 raise ValueError("include is only valid on an iverson factor")
@@ -274,10 +323,12 @@ def _check_factors(terms, algebra, store=None):
                                      "(false with a unary), no bool_to_tropical")
             elif any(k in f for k in ("bool_to_tropical", "real_to_bool")):
                 raise ValueError("real read cast metadata is not supported")
+            _known_keys(f, "read factor")
             if store is not None:
                 size = store[f["source_slot"]].size
                 if size:
                     _check_index(f["safe_index"], size, "gather table")
+        _known_keys(term, "term")
 
 
 def _run_term(
@@ -327,7 +378,7 @@ def _run_term(
         spread = [n if p in output_pos else 1 for p, n in enumerate(iter_shape)]
         guard = jnp.ravel(jnp.broadcast_to(jnp.reshape(jnp.transpose(include, axes), spread), iter_shape))
     for f in factors:
-        if f.get("tag") == "iverson":
+        if _is_iverson(f):
             table = "include"  # a static 0/1 table decided in Lean (no predicate here)
         elif all(f["mask"]) or ("unary" in f and not tropical):
             continue  # in range everywhere, or f(0) where it is not
@@ -339,7 +390,7 @@ def _run_term(
     # --- gather one full iteration-space tensor per read ----------------------------------------
     factor_tensors: list[jax.Array] = []
     for f in factors:
-        if f.get("tag") == "iverson":
+        if _is_iverson(f):
             continue
         source = store[f["source_slot"]]
         src_flat = jnp.reshape(source, (-1,))
@@ -514,7 +565,9 @@ _F64_CONST = {"gelu_scale": 0.7978845608028654, "gelu_cubic": 0.044715, "leak_sl
 def _nonlin_const(name: str, dtype: Any) -> jax.Array:
     if dtype == jnp.float32:
         return jnp.asarray(np.array([_F32_CONST_BITS[name]], dtype=np.uint32).view(np.float32)[0])
-    return jnp.asarray(_F64_CONST[name], dtype=dtype)
+    if dtype == jnp.float64:
+        return jnp.asarray(_F64_CONST[name], dtype=dtype)
+    raise ValueError(f"no {name} constant for dtype {jnp.dtype(dtype)}")
 
 
 _NONLIN_FNS = {
@@ -640,7 +693,8 @@ def _exec_node(
     A scan returns a LIST of state tensors (one per `dests`); every other kind returns one tensor.
     `slicer` is passed only while executing a scan's step block (see `_run_scan_node`), and `producer` only
     to an axiswise node (see `_run_axiswise_node`)."""
-    kind = node.get("kind", "assign")
+    kind = _kind(node)
+    _known_node_keys(node)
     if kind == "assign":
         return _run_compute(node, store, dtype, slicer)
     if kind == "scan":
@@ -662,9 +716,9 @@ def _run_nodes(
     node's source can still be evaluated from `store` when that node runs."""
     assigned: dict[int, dict[str, Any]] = {}  # slot -> the assignment node that wrote it
     for node in nodes:
-        producer = assigned.get(node["source"]) if node.get("kind") == "axiswise" else None
+        producer = assigned.get(node["source"]) if _kind(node) == "axiswise" else None
         _store_result(store, node, _exec_node(node, store, dtype, scatter_mode, slicer, producer))
-        if node.get("kind", "assign") == "assign":
+        if _kind(node) == "assign":
             assigned[node["dest"]] = node
 
 
@@ -717,8 +771,10 @@ def _bind_captures(
         else:
             _check_slot(c["state"], len(states), "scan capture state")
             local[slot] = states[c["state"]]
+        _known_keys(c, "external capture" if "external" in c else "state capture")
     if seen != inputs:
         raise ValueError("scan captures must cover block inputs")
+    _known_keys(block, "block")
     return local
 
 
@@ -733,6 +789,7 @@ def _check_write_slots(write: dict[str, Any], block: dict[str, Any], states: lis
     _check_slot(write["state"], len(states), what + " state")
     # A block output may be a captured input; no node producer is required.
     _check_slot(write["output_slot"], block["num_slots"], what + " output_slot")
+    _known_keys(write, "write")
 
 
 def _run_scan_node(
@@ -773,7 +830,7 @@ def _run_scan_node(
     step = node["step"]
     _bind_captures(step, node["step_captures"], store, states)
     for n in step["nodes"]:  # validate metadata without evaluating a hypothetical step
-        kind = n.get("kind", "assign")
+        kind = _kind(n)
         if kind not in ("assign", "pointwise", "axiswise", "scatter"):
             raise ValueError(f"unsupported scan step node kind {kind!r}")
         if kind == "scatter":  # a scratch scatter: static placement table, checked as at top level
@@ -786,7 +843,7 @@ def _run_scan_node(
             _check_slot(n["source"], step["num_slots"], "scan step source")
         if "mask_context_rank" in n:  # step-aware mask marker: only a stacked step-major axiswise table carries it
             rank = n["mask_context_rank"]
-            if n.get("kind") != "axiswise":
+            if kind != "axiswise":
                 raise ValueError("step-mask marker on a node that is not axiswise")
             if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
                 raise ValueError(f"step-mask marker mask_context_rank {rank!r} is not an int >= 1")
@@ -796,8 +853,9 @@ def _run_scan_node(
             _check_factors(n["terms"], _algebra(n, dtype))
             for term in n["terms"]:
                 for factor in term["factors"]:
-                    if factor.get("tag", "read") == "read":
+                    if not _is_iverson(factor):
                         _check_slot(factor["source_slot"], step["num_slots"], "scan step factor source_slot")
+        _known_node_keys(n)
 
     # Step block: the carry is the pre-step snapshot. Tables are STACKED step-major, so they are reshaped
     # to (T, local) once, closed over (constants of the trace), and row r is taken inside the body.
@@ -805,7 +863,7 @@ def _run_scan_node(
     for n in step["nodes"]:
         if "mask_context_rank" in n and steps:  # validated above; avoid the ambiguous reshape (0, -1)
             stacked[id(n)] = (None, jnp.reshape(jnp.asarray(n["include"], dtype=bool), (steps, -1)))
-        if n.get("kind", "assign") not in ("assign", "scatter"):
+        if _kind(n) not in ("assign", "scatter"):
             continue
         axes = _step_axes(n)
         if axes != len(extents):
@@ -815,7 +873,7 @@ def _run_scan_node(
             if list(t["iteration_shape"][:axes]) != extents:  # per axis: 3x2 rows are not 2x3 rows
                 raise ValueError(f"step term iteration_shape {t['iteration_shape']} does not lead with step_extents {extents}")
             for f in t["factors"]:
-                if f.get("tag") == "iverson":  # include table, stacked step-major like safe_index/mask
+                if _is_iverson(f):  # include table, stacked step-major like safe_index/mask
                     if len(f["include"]) != steps * local_size:
                         raise ValueError("step factor table is not steps * local entries")
                     if steps:
@@ -871,7 +929,7 @@ def _run_scan_node(
 def _store_result(store: list[Any], node: dict[str, Any], result: Any) -> None:
     """Commit one node's result: a scan fills each of its `dests` (one per state), every other kind its one
     `dest`. A filled slot (an input, or an earlier write) is refused: a checked plan writes each slot once."""
-    scan = node.get("kind") == "scan"
+    scan = _kind(node) == "scan"
     for d, t in zip(node["dests"] if scan else [node["dest"]], result if scan else [result], strict=True):
         if store[d] is not None:
             raise ValueError(f"destination slot {d} is already filled: a checked plan writes each slot once")
@@ -883,9 +941,10 @@ def run_assign(node: dict[str, Any], store: list[jax.Array], dtype: Any = jnp.fl
     result tensor — the direct parallel of `runDenseAssign` (`runDenseAssign32` for float32). Any other
     kind, and a scan step node (`context_pos`), is refused."""
     _require_dtype(dtype, store)
-    kind = node.get("kind", "assign")
+    kind = _kind(node)
     if kind != "assign":
         raise ValueError(f"run_assign executes an assignment node, got kind {kind!r}")
+    _known_node_keys(node)
     return _run_compute(node, store, dtype)
 
 
@@ -909,6 +968,7 @@ def run_plan_positional(
     _require_dtype(dtype, inputs)
     _require_signature(plan, dtype, [(s, f"at position {i}", t)
                                      for i, (s, t) in enumerate(zip(plan["input_slots"], inputs))])
+    _known_keys(plan, "plan")
     for slot, tensor in zip(plan["input_slots"], inputs):
         store[slot] = tensor
     _run_nodes(plan["nodes"], store, dtype, scatter_mode)
@@ -931,6 +991,7 @@ def run_named(
     _require_named_inputs(plan, inputs_by_name)
     _require_signature(plan, dtype, [(slot, name, inputs_by_name[name])
                                      for name, slot in plan["required_inputs"]])
+    _known_keys(plan, "plan")
     for name, slot in plan["required_inputs"]:
         store[slot] = inputs_by_name[name]
     _run_nodes(plan["nodes"], store, dtype, scatter_mode)

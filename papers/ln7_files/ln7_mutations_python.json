@@ -63,8 +63,8 @@
   "label": "M5 (the float32 storage arm names float64: a binary32 record rejects binary32 calls)",
   "task": "3",
   "file": "evalplan_affine_runtime.py",
-  "old": "{\"float64\": jnp.float64, \"float32\": jnp.float32}",
-  "new": "{\"float64\": jnp.float64, \"float32\": jnp.float64}",
+  "old": "    if _STORAGE_DTYPES[storage] != dtype:\n",
+  "new": "    if {**_STORAGE_DTYPES, \"float32\": jnp.float64}[storage] != dtype:\n",
   "verifier": "evalplan_affine_smoke",
   "runs": [
    "float64"
