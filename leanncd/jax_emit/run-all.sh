@@ -4,15 +4,28 @@
 # Excluded: run.sh (fetches and builds an upstream project) and the scaling probe (a measurement).
 #
 # Usage: ./run-all.sh   (PYTHON selects the JAX interpreter, as for the single runners)
+# A linked git worktree with no environment of its own uses the primary checkout's.
 
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-export PYTHON="${PYTHON:-$HERE/.cache/python/bin/python}"
+if [[ -z "${PYTHON:-}" ]]; then
+  PYTHON="$HERE/.cache/python/bin/python"
+  if [[ ! -x "$PYTHON" ]]; then
+    common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)
+    PYTHON="$(dirname "$common")/leanncd/jax_emit/.cache/python/bin/python"
+  fi
+fi
+export PYTHON
 LOGS="$HERE/.cache/run-all"
 
 if [[ $# -ne 0 ]]; then
   echo "usage: run-all.sh" >&2
+  exit 2
+fi
+# This switch makes the affine corpus runner exit 0 without its normal comparison.
+if [[ -n "${JAX_CORPUS_CORRUPT_EARLIER:-}" ]]; then
+  echo "unset JAX_CORPUS_CORRUPT_EARLIER: it replaces the affine corpus check with a negative control." >&2
   exit 2
 fi
 if ! "$PYTHON" -c 'import jax' >/dev/null 2>&1; then
