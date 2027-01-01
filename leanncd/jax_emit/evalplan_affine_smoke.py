@@ -301,7 +301,7 @@ def check_run_assign_refusals() -> None:
     scatter = {**node, "kind": "scatter", "dest_shape": [4], "dest_flat_index": [1, 3]}
     expect_refusal(ValueError, "run_assign executes an assignment node, got kind 'scatter'",
                    "scatter node to run_assign", lambda: rt.run_assign(scatter, store))
-    expect_refusal(ValueError, "step assignment needs a step slicer", "context_pos to run_assign",
+    expect_refusal(ValueError, "context_pos [0] marks a scan step node", "context_pos to run_assign",
                    lambda: rt.run_assign({**node, "context_pos": [0]}, store))
 
 

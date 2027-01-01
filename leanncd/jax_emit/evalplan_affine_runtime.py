@@ -315,8 +315,8 @@ def _check_factors(terms, algebra, store=None):
 
 
 def _run_term(
-    term: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None, shift: int = 0,
-    algebra: Any = None, include: Any = None,
+    term: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any, shift: int,
+    algebra: Any, include: Any,
 ) -> jax.Array:
     """One term over its iteration box. `slicer`/`shift` serve a scan step block only: `shift = n` drops
     the leading step axes (never output or reduction axes) from the shape and the position lists, and
@@ -338,7 +338,7 @@ def _run_term(
     if min(output_pos + reduction_pos, default=0) < 0:
         raise ValueError(f"term uses one of the first {shift} step positions as an output or reduction axis")
     factors = term["factors"]
-    factor_op, factor_id, reduce_op, reduce_id, tropical = algebra or _algebra({}, dtype)
+    factor_op, factor_id, reduce_op, reduce_id, tropical = algebra
 
     out_extents = [iter_shape[p] for p in output_pos]
     red_extents = [iter_shape[p] for p in reduction_pos]
@@ -464,7 +464,8 @@ def _run_compute(
     `include` guards every term (see `_run_term`): an excluded output cell is the reduction identity."""
     if "context_pos" in node:
         if slicer is None:
-            raise ValueError(f"step assignment needs a step slicer and context_pos range(n), got {node['context_pos']!r}")
+            raise ValueError(f"context_pos {node['context_pos']!r} marks a scan step node: there is no step slicer "
+                             "outside a scan step block")
         return _run_node(node, store, dtype, slicer, _step_axes(node), include)
     return _run_node(node, store, dtype, include=include)
 
@@ -476,7 +477,7 @@ def _step_axes(node: dict[str, Any]) -> int:
     pos = node.get("context_pos")
     if (not isinstance(pos, list) or not pos or any(type(i) is not int for i in pos)
             or pos != list(range(len(pos)))):
-        raise ValueError(f"step assignment needs a step slicer and context_pos range(n), got {pos!r}")
+        raise ValueError(f"a scan step node's context_pos must be range(n) with n >= 1, got {pos!r}")
     return len(pos)
 
 

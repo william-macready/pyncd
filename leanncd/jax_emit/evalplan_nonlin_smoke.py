@@ -4855,11 +4855,11 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
          "scan step scatter: index outside"),
         ("negative destination index", lambda s: scat(s)["dest_flat_index"].__setitem__(0, -1), "scan step scatter: index outside [0, 30)"),
         ("table length != source cells", lambda s: scat(s)["dest_flat_index"].pop(), "scan step scatter table is not one entry per source coordinate"),
-        ("missing marker", lambda s: scat(s).pop("context_pos"), "step assignment needs a step slicer and context_pos"),
+        ("missing marker", lambda s: scat(s).pop("context_pos"), "context_pos must be range(n) with n >= 1, got None"),
     ]
     for pos in ([1], [0, 2], [1, 0], []):
         cases.append((f"context_pos {pos}", lambda s, p=pos: scat(s).update(context_pos=p),
-                      "step assignment needs a step slicer and context_pos"))
+                      f"context_pos must be range(n) with n >= 1, got {pos}"))
     for label, mutate, reason in cases:
         for jit in (False, True):
             plan = copy.deepcopy(fx["plan"])
