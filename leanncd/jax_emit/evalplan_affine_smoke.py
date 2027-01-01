@@ -305,6 +305,39 @@ def check_run_assign_refusals() -> None:
                    lambda: rt.run_assign({**node, "context_pos": [0]}, store))
 
 
+def run_hand_scan(scan: dict, **run_args: Any) -> list[float]:
+    """`run_named` over one hand-built scan with one 4-cell state, over the input `A = [1, 2]`. `scan` gives
+    the record fields that differ from a scan with no steps and two empty blocks."""
+    empty = {"num_slots": 0, "input_slots": [], "nodes": []}
+    record = {"kind": "scan", "dests": [1], "step_count": 0, "step_extents": [0], "state_shapes": [[4]],
+              "base": empty, "base_captures": [], "base_writes": [],
+              "step": empty, "step_captures": [], "step_writes": [], **scan}
+    plan = {"num_slots": 2, "input_slots": [0], "storage": "float64", "input_shapes": [[2]],
+            "required_inputs": [("A", 0)], "materialized": [("S", 1)], "nodes": [record]}
+    out = rt.run_named(plan, {"A": jnp.asarray([1.0, 2.0], dtype=jnp.float64)}, **run_args)
+    return np.asarray(out["S"]).tolist()
+
+
+def check_scan_base_scatter_mode() -> None:
+    """A scan's base block runs its scatter under the caller's `scatter_mode`: `"fast"` places a real one and
+    refuses a max-plus one, which `"ordered"` places."""
+    def run(algebra: dict, cast: dict, mode: str) -> list[float]:
+        scatter = {"kind": "scatter", "dest": 1, "output_shape": [2], "dest_shape": [4], "dest_flat_index": [1, 3],
+                   "terms": [{"iteration_shape": [2], "output_pos": [0], "reduction_pos": [], "factors": [
+                       {"source_slot": 0, "safe_index": [0, 1], "mask": [True, True], **cast}]}], **algebra}
+        return run_hand_scan({"base": {"num_slots": 2, "input_slots": [0], "nodes": [scatter]},
+                              "base_captures": [{"input_slot": 0, "external": 0}],
+                              "base_writes": [{"state": 0, "output_slot": 1, "index": [0, 1, 2, 3]}]},
+                             scatter_mode=mode)
+
+    assert run({}, {}, "fast") == [0.0, 1.0, 0.0, 2.0]
+    max_plus = {"algebra": "max_plus", "semantics": "ordered_max_plus_v1"}
+    cast = {"tag": "read", "bool_to_tropical": False, "real_to_bool": False}
+    assert run(max_plus, cast, "ordered") == [-math.inf, 1.0, -math.inf, 2.0]
+    expect_refusal(ValueError, "max_plus scatter needs scatter_mode='ordered'",
+                   "max-plus scatter in a scan base block", lambda: run(max_plus, cast, "fast"))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -360,8 +393,9 @@ def main() -> None:
     check_gather_table_range()
     check_every_result_lands()
     check_run_assign_refusals()
+    check_scan_base_scatter_mode()
 
-    module = load_generated_module(Path(sys.argv[-1]).resolve())
+    module =load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES
     by_name = {f["name"]: f for f in fixtures}
 
