@@ -89,8 +89,8 @@ _KEYS = {
 
 
 def _known_keys(record: dict[str, Any], what: str) -> None:
-    """Refuse a key the `what` record does not have. Runs after that record's own checks, whose messages
-    name the fault more precisely."""
+    """Refuse a key the `what` record does not have. A check that names one key's fault more precisely (a
+    cast key, `include` on a read, a step-mask marker) runs before this."""
     unknown = record.keys() - _KEYS[what]
     if unknown:
         raise ValueError(f"{what} record has unknown keys {sorted(unknown)}")

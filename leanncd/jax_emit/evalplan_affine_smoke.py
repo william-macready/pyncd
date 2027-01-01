@@ -420,7 +420,8 @@ def every_record_kind(steps: int) -> dict:
         assign(1, [read(), iverson(2)], kind="assign"),
         assign(2, [read(tag="read", real_to_bool=True)], algebra="boolean", semantics="ordered_boolean_v1"),
         assign(3, [read(**tropical)], algebra="max_plus", semantics="ordered_max_plus_v1"),
-        {**assign(4, [read()]), **scatter},
+        # non-real here, real in the step block: both of a scatter node's algebra keys are held legal
+        {**assign(4, [read(**tropical)], algebra="max_plus", semantics="ordered_max_plus_v1"), **scatter},
         pointwise, axiswise, scan,
     ]
     return {"num_slots": 8, "input_slots": [0], "storage": "float64", "input_shapes": [[2]],
