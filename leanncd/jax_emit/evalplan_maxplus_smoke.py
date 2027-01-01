@@ -497,7 +497,7 @@ def verify(precision, checked_path, logic_path=None):
 
     # Validate metadata even for empty domains: no silently ignored invalid tags.
     # Each tropical direction gets the same metadata rules: `("", max-plus template)` and `("min_", min-plus
-    # template)`. The min-plus refusals are additionally pinned to their messages (`unknown_reason` below).
+    # template)`. Every refusal is pinned to its message (`unknown_reason` below).
     cases = []
     f = copy.deepcopy(by["bool_to_tropical_true"])
     f["assign" + suffix].update(algebra="no_such_algebra")
@@ -587,19 +587,23 @@ def verify(precision, checked_path, logic_path=None):
         "unknown_init", "init_count", "init_inf_spelling", "init_wrong_case", "init_not_a_string")})
     unknown_reason.update({name: "min-plus requires ordered_min_plus_v1" for name in (
         "min_unknown_semantics", "min_missing_semantics", "min_plus_with_max_semantics")})
-    unknown_reason.update({"empty_step_bad_factor_metadata": "explicit cast metadata",
-                           "max_plus_with_min_semantics": "max-plus requires ordered_max_plus_v1",
-                           "min_missing_cast": "explicit cast metadata", "min_non_bool_cast": "explicit cast metadata",
-                           "empty_step_min_bad_factor_metadata": "explicit cast metadata",
-                           "min_real_to_bool": "real_to_bool is not supported",
+    unknown_reason.update({name: "max-plus requires ordered_max_plus_v1" for name in (
+        "unknown_semantics", "missing_semantics", "max_plus_with_min_semantics")})
+    unknown_reason.update({name: "explicit cast metadata" for name in (
+        "missing_cast", "non_bool_cast", "min_missing_cast", "min_non_bool_cast",
+        "empty_step_bad_factor_metadata", "empty_step_min_bad_factor_metadata")})
+    unknown_reason.update({name: "real_to_bool is not supported" for name in ("real_to_bool", "min_real_to_bool")})
+    unknown_reason.update({"unknown_scan_semantics": "state_init requires ordered_scan_v1",
                            "min_semantics_without_algebra": "legacy metadata-free"})
+    assert set(unknown_reason) == {name for name, _ in cases}, ("refusal cases without a pinned message",
+                                                                set(unknown_reason) ^ {name for name, _ in cases})
     for name, f in cases:
         for jit in (False, True):
             try:
                 run(f, jit)
             except ValueError as error:
                 # (A refusal pinned to a message cannot keep passing for the wrong reason.)
-                assert unknown_reason.get(name, "") in str(error), (name, jit, str(error))
+                assert unknown_reason[name] in str(error), (name, jit, str(error))
                 report["refusals"].append({"name": name, "jit": jit, "error": str(error)})
             else:
                 raise AssertionError(("metadata silently admitted", name, jit))
