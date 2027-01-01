@@ -413,7 +413,7 @@ write private slots and its collision is in the ordered collector assign) within
 `RTOL` (`1e-12` binary64, `1e-5` binary32), and against random well-conditioned inputs (fast vs ordered).
 On this CPU backend those fixtures (including the `1e16`/`2^24` ordering pins) and 200 random trials per
 fixture were nonetheless bit-identical to ordered/Lean (XLA CPU applies updates in order): an
-observation that proves nothing about other backends or a future XLA. The static table is range-checked at trace time (`ValueError`), because JAX's default
+observation that proves nothing about other backends or a future XLA. The static table is range-checked at trace time under both modes (`ValueError`), because JAX's default
 for a scatter would silently DROP an out-of-range update; with the check, `promise_in_bounds` is a fact.
 The verifier tells the folds apart by counting `scatter-add` primitives in the traced program (default
 and ordered: none; fast: one per non-empty scatter node), since results alone cannot. Fast mode is

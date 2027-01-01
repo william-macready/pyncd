@@ -251,6 +251,24 @@ def check_input_signatures(f: dict) -> None:
                        f"{f['name']} input {i} reshaped", lambda bad=bad: rt.run_plan_positional(plan, bad))
 
 
+def check_gather_table_range() -> None:
+    """A read of a nonempty source needs every `safe_index` entry inside it, live or masked; a read of an
+    empty source is never gathered, so its placeholder entries are accepted."""
+    def run(cells: int, safe_index: list[int], mask: list[bool]) -> list[float]:
+        node = {"dest": 1, "output_shape": [2], "terms": [{
+            "iteration_shape": [2], "output_pos": [0], "reduction_pos": [],
+            "factors": [{"source_slot": 0, "safe_index": safe_index, "mask": mask}]}]}
+        source = jnp.arange(1, cells + 1, dtype=jnp.float64)
+        return np.asarray(rt.run_assign(node, [source, None])).tolist()
+
+    assert run(3, [0, 2], [True, True]) == [1.0, 3.0]  # first and last cells
+    assert run(3, [2, 0], [True, False]) == [3.0, 0.0]  # a masked position's placeholder
+    assert run(0, [0, 0], [False, False]) == [0.0, 0.0]  # an empty source's placeholders
+    for safe_index, mask in (([0, 3], [True, True]), ([-1, 0], [True, True]), ([0, 3], [True, False])):
+        expect_refusal(ValueError, "gather table: index outside [0, 3)", f"safe_index {safe_index} {mask}",
+                       lambda safe_index=safe_index, mask=mask: run(3, safe_index, mask))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -303,6 +321,7 @@ def main() -> None:
     # x64 dtype gate at the caller boundary, before any bit comparison.
     rt.require_x64()
     check_import_before_x64()
+    check_gather_table_range()
 
     module = load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES

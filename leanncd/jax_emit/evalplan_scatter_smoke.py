@@ -200,17 +200,26 @@ def run_fast(mod, by: dict) -> None:
             assert "scatter_mode" in str(e), e
         else:
             raise AssertionError("unknown scatter_mode was accepted")
-    for bad in (10**6, -1):
+    # Both folds refuse a placement outside the destination; the first and last cells are accepted.
+    cells = int(np.prod(next(n for n in f["plan"]["nodes"] if n.get("kind") == "scatter")["dest_shape"]))
+
+    def placed_at(cell: int) -> dict:
         plan = {**f["plan"], "nodes": [dict(n) for n in f["plan"]["nodes"]]}
         node = next(n for n in plan["nodes"] if n.get("kind") == "scatter")
-        node["dest_flat_index"] = [bad] + list(node["dest_flat_index"][1:])
-        try:
-            rt.run_named(plan, ins, JDT, "fast")
-        except ValueError as e:
-            assert "outside" in str(e), e
-        else:
-            raise AssertionError(f"fast mode accepted out-of-range placement {bad}")
-    print("fast mode: unknown scatter_mode and out-of-range placement rejected")
+        node["dest_flat_index"] = [cell] + list(node["dest_flat_index"][1:])
+        return plan
+
+    for mode in ("ordered", "fast"):
+        for cell in (0, cells - 1):
+            rt.run_named(placed_at(cell), ins, JDT, mode)
+        for bad in (cells, -1):
+            try:
+                rt.run_named(placed_at(bad), ins, JDT, mode)
+            except ValueError as e:
+                assert "scatter table: index outside" in str(e), e
+            else:
+                raise AssertionError(f"{mode} mode accepted out-of-range placement {bad}")
+    print("unknown scatter_mode rejected; out-of-range placement rejected in ordered and fast mode")
     # Fast mode is real-only: every tropical fixture must be refused loudly, never silently summed.
     trop = [f for f in mod.FIXTURES if tropical(f["plan"])]
     assert trop, "no tropical fixture to check the fast-mode refusal on"

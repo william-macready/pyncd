@@ -63,14 +63,15 @@ Load-bearing properties (whole-branch review gate):
   folds with) and absorbs the source values one at a time, in the static `dest_flat_index` order (the
   dense worker's `allCoords` order), each with `dest[c] = reduce_op(dest[c], v)` (`+` for real) in a
   sequential `fori_loop` — the same left fold `runDenseScatter`/`runDenseScatter32` perform, so
-  colliding writes agree bit-for-bit. Placement indices are static and checked in range by Lean; the
-  runtime never relies on JAX's out-of-bounds scatter behavior. A node of unknown kind fails loud.
+  colliding writes agree bit-for-bit. Placement indices are static, checked in range by Lean and again
+  at trace time under either fold (`ValueError`); the runtime never relies on JAX's out-of-bounds scatter
+  behavior. A node of unknown kind fails loud.
   `scatter_mode="fast"` (opt-in; default `"ordered"`) replaces ONLY this fold with one vectorised
   `zeros.at[dest_flat_index].add(source)` (XLA scatter-add, same static table, same compute half);
   it is real-only, and a tropical or Boolean scatter node under it raises `ValueError`.
   It is bit-identical to ordered/Lean when no two source coordinates share a destination cell (or
   every partial sum is exactly representable); with collisions XLA's accumulation order is
-  unspecified, so float results agree only within rounding. The table is range-checked at trace time.
+  unspecified, so float results agree only within rounding.
 * **Pointwise and axiswise nodes (`"kind": "pointwise"` / `"axiswise"`).** One source slot to one
   destination slot, shape-preserving. Each formula mirrors `LeanNCD.Eval.Nonlin` operation for
   operation: relu is `where(0 <= x, x, 0)` (Lean's `max 0 x`), row sums and the softmax row maximum
@@ -274,7 +275,9 @@ def _is_true(x, dtype):
     return (jax.lax.bitcast_convert_type(x, bits) << 1) != 0
 
 
-def _check_factors(terms, algebra):
+def _check_factors(terms, algebra, store=None):
+    """Factor metadata for `algebra`; with `store`, also each read's `safe_index` range over its source:
+    every entry, masked or not, lies inside a nonempty source. An empty source is never gathered."""
     boolean = algebra[0] is _ordered_min
     tropical = algebra[4]
     for term in terms:
@@ -305,6 +308,10 @@ def _check_factors(terms, algebra):
                                      "(false with a unary), no bool_to_tropical")
             elif any(k in f for k in ("bool_to_tropical", "real_to_bool")):
                 raise ValueError("real read cast metadata is not supported")
+            if store is not None:
+                size = store[f["source_slot"]].size
+                if size:
+                    _check_index(f["safe_index"], size, "gather table")
 
 
 def _run_term(
@@ -434,7 +441,7 @@ def _run_node(
     terms = node["terms"]
     algebra = _algebra(node, dtype)
     _, _, reduce_op, reduce_id, _ = algebra
-    _check_factors(terms, algebra)
+    _check_factors(terms, algebra, store)
     if not terms:
         # Empty term array yields an all-zero output.
         return jnp.full(output_shape, reduce_id, dtype=dtype)
@@ -493,15 +500,14 @@ def _run_scatter_node(
     idx = node["dest_flat_index"]
     if int(source.shape[0]) != len(idx):
         raise ValueError(f"scatter table has {len(idx)} entries for {int(source.shape[0])} sources")
+    _check_index(idx, _prod(list(dest_shape)), "scatter table")
     dest = jnp.full((_prod(list(dest_shape)),), reduce_id, dtype=dtype)  # unwritten cells hold reduceId
     if not idx:
         return jnp.reshape(dest, dest_shape)  # empty source box: nothing is written
     idx_arr = jnp.asarray(idx, dtype=_index_dtype())
     if scatter_mode == "fast":
-        if min(idx) < 0 or max(idx) >= int(dest.shape[0]):
-            raise ValueError(f"scatter table has an index outside [0, {int(dest.shape[0])})")
-        # Static table checked just above, so "promise_in_bounds" is a fact, not a hope; JAX's default
-        # would silently DROP an out-of-range update.
+        # The static table is range-checked above, so "promise_in_bounds" is a fact, not a hope; JAX's
+        # default would silently DROP an out-of-range update.
         out = dest.at[idx_arr].add(source, mode="promise_in_bounds")
         return jnp.reshape(out, dest_shape)
 
