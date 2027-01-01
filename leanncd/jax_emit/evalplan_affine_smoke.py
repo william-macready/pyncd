@@ -269,6 +269,26 @@ def check_gather_table_range() -> None:
                        lambda safe_index=safe_index, mask=mask: run(3, safe_index, mask))
 
 
+def check_every_result_lands() -> None:
+    """A materialized slot that no node wrote is refused, never returned as `None`, and a scan pairs its
+    `dests` with its states one to one, so no state is dropped."""
+    def run(dests: list[int], materialized: list[tuple[str, int]]) -> dict:
+        empty = {"num_slots": 0, "input_slots": [], "nodes": []}
+        scan = {"kind": "scan", "dests": dests, "step_count": 0, "step_extents": [0], "state_shapes": [[1], [2]],
+                "base": empty, "base_captures": [], "base_writes": [],
+                "step": empty, "step_captures": [], "step_writes": []}
+        return rt.run_named({"num_slots": 3, "input_slots": [], "storage": "float64", "input_shapes": [],
+                             "required_inputs": [], "materialized": materialized, "nodes": [scan]}, {})
+
+    out = run([0, 1], [("S", 0), ("T", 1)])
+    assert {name: t.shape for name, t in out.items()} == {"S": (1,), "T": (2,)}, out
+    expect_refusal(ValueError, "materialized 'U': slot 2 was never written", "unwritten materialized slot",
+                   lambda: run([0, 1], [("S", 0), ("U", 2)]))
+    for dests in ([0], [0, 1, 2]):
+        expect_refusal(ValueError, "zip() argument 2 is", f"two states, dests {dests}",
+                       lambda dests=dests: run(dests, [("S", 0)]))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -322,6 +342,7 @@ def main() -> None:
     rt.require_x64()
     check_import_before_x64()
     check_gather_table_range()
+    check_every_result_lands()
 
     module = load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES

@@ -889,10 +889,10 @@ def _run_scan_node(
 
 
 def _store_result(store: list[Any], node: dict[str, Any], result: Any) -> None:
-    """Commit one node's result: a scan fills each of its `dests`, every other kind its one `dest`. A filled
-    slot (an input, or an earlier write) is refused: a checked plan writes each slot once."""
+    """Commit one node's result: a scan fills each of its `dests` (one per state), every other kind its one
+    `dest`. A filled slot (an input, or an earlier write) is refused: a checked plan writes each slot once."""
     scan = node.get("kind") == "scan"
-    for d, t in zip(node["dests"] if scan else [node["dest"]], result if scan else [result]):
+    for d, t in zip(node["dests"] if scan else [node["dest"]], result if scan else [result], strict=True):
         if store[d] is not None:
             raise ValueError(f"destination slot {d} is already filled: a checked plan writes each slot once")
         store[d] = t
@@ -952,5 +952,7 @@ def run_named(
     _run_nodes(plan["nodes"], store, dtype, scatter_mode)
     outputs: dict[str, jax.Array] = {}
     for name, slot in plan["materialized"]:
+        if store[slot] is None:
+            raise ValueError(f"materialized {name!r}: slot {slot} was never written")
         outputs[name] = store[slot]
     return outputs
