@@ -45,13 +45,16 @@ def load_generated_module(path: Path) -> ModuleType:
 def reconstruct(entry: dict) -> jax.Array:
     """Rebuild an exact float64 tensor from a `{"shape": .., "bits": ..}` entry. A destination-slot
     placeholder (declared shape, empty data) that the runtime never reads is materialized as zeros
-    of the declared shape so the positional store stays well-formed."""
+    of the declared shape so the positional store stays well-formed. Any other length mismatch is
+    refused."""
     shape = tuple(entry["shape"])
     bits = entry["bits"]
     size = math.prod(shape) if shape else 1
     arr = np.array(bits, dtype=np.uint64).view(np.float64)
-    if arr.shape[0] != size:
+    if arr.shape[0] == 0:
         arr = np.zeros(size, dtype=np.float64)
+    if arr.shape[0] != size:
+        raise AssertionError(f"entry holds {arr.shape[0]} values for shape {shape}")
     return jnp.asarray(arr.reshape(shape))
 
 
