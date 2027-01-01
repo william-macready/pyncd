@@ -21,7 +21,8 @@ Load-bearing properties (whole-branch review gate):
   sum-product (factor op `multiply` seeded `1`, reduction/term op `add` seeded `0`). A node
   with `"algebra": "max_plus"` (which requires `"semantics": "ordered_max_plus_v1"`) uses factor op
   `_ordered_add` seeded `0` and reduction/term op `_ordered_max` seeded with `-inf`; its
-  factors must carry explicit `bool_to_tropical`/`real_to_bool` cast metadata (`_check_factors`).
+  factors must carry explicit `bool_to_tropical`/`real_to_bool` cast metadata (`_check_factors`),
+  never a true cast with an inline unary.
   `"algebra": "min_plus"` (requires `"semantics": "ordered_min_plus_v1"`) is the mirror: the same factor op
   `_ordered_add` seeded `0`, reduction/term op `_ordered_min` seeded with `+inf` (a false
   Boolean source casts to `+inf`, a true one to `0`); the tropical cast-metadata rule applies unchanged.
@@ -295,6 +296,8 @@ def _check_factors(terms, algebra):
                     raise ValueError(f"{name} read requires explicit cast metadata")
                 if f.get("real_to_bool") is not False:
                     raise ValueError("real_to_bool is not supported")
+                if f["bool_to_tropical"] and "unary" in f:  # the unary would win and the cast be dropped
+                    raise ValueError("a tropical read with a unary cannot be cast: bool_to_tropical must be false")
             elif boolean:
                 cast = f.get("real_to_bool")
                 if f.get("tag") != "read" or type(cast) is not bool or (cast and "unary" in f) or "bool_to_tropical" in f:

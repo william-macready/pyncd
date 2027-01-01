@@ -718,6 +718,10 @@ def verify(precision, checked_path, logic_path=None):
     refusal("bool_real_to_bool_missing", t, lambda n: read_factor(n).pop("real_to_bool"))
     # a cast and an inline unary on one read: the unary would win and the cast would be dropped
     refusal("bool_real_to_bool_unary", t, lambda n: read_factor(n).update(real_to_bool=True, unary="exp"))
+    # the tropical counterpart; the unmodified record, an uncast unary read, is pinned by value below
+    for direction in ("max", "min"):
+        refusal(f"{direction}_bool_to_tropical_unary", direction + "_reciprocal_partial_oob",
+                lambda n: read_factor(n).update(bool_to_tropical=True))
     refusal("bool_bool_to_tropical_key", t, lambda n: read_factor(n).update(bool_to_tropical=False))
     refusal("bool_missing_tag", t, lambda n: read_factor(n).pop("tag"))
     refusal("bool_unknown_tag", t, lambda n: read_factor(n).update(tag="future"))
@@ -756,6 +760,8 @@ def verify(precision, checked_path, logic_path=None):
         "bool_scan_empty_step_bad_include", "bool_scan_empty_step_include_entry_2")})
     bool_reason.update({"semantics_without_algebra": "legacy metadata-free", "bool_unknown_tag": "unknown factor tag",
                         "bool_read_with_include": "only valid on an iverson factor"})
+    bool_reason.update({name: "tropical read with a unary" for name in (
+        "max_bool_to_tropical_unary", "min_bool_to_tropical_unary")})
     assert set(bool_reason) == {name for name, _ in bool_cases}
     # A Boolean scan record carries no `state_init`/`semantics`: zero init, never refused.
     assert "state_init" not in bby[s]["scan" + suffix] and "semantics" not in bby[s]["scan" + suffix]
