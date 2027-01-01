@@ -6,8 +6,9 @@ See the root [JAX quickstart](../../README.md#jax-leanncdjax_emit) and [support 
 
 This directory is production code in the gated, non-default `JaxEmit` library (decision D6; it was
 `experiments/jax_bridge`, library `JaxExperiment`). The oldest sections below still describe the first
-runners as "experiments". It holds six isolated runners, none of which changes LeanNCD's dependencies
-or toolchain:
+runners as "experiments". No runner changes LeanNCD's dependencies or toolchain. **`run-all.sh`** runs the
+nine differential runners here and reports one verdict each; it exits nonzero unless all pass. It excludes
+`run.sh` and the scaling probe.
 
 - **`run.sh`**: upstream `NetSpec` -> generated JAX. Evaluates the
   [`lean4-mlir`](https://github.com/brettkoonce/lean4-mlir) JAX bridge, an upstream code
@@ -29,6 +30,10 @@ or toolchain:
 - **`run-evalplan-affine32.sh`**: the binary32 counterpart (slice F32-JAX): named, corpus,
   standalone-assign and positional fixtures retagged `.float32` through the same ordered runtime
   (`dtype=jnp.float32`, x64 disabled), compared bit for bit with the Lean binary32 reference.
+- **`run-evalplan-scatter.sh`**: scatter fixtures in both precisions, compared bit for bit with Lean (see
+  "Scatter steps").
+- **`run-evalplan-nonlin.sh`**: pointwise, axiswise and scan fixtures in both precisions (see "Pointwise and
+  axiswise steps" and "Scan (affineReference)").
 - **`run-scaling-probe.sh`**: one mid-sized (64x64, 4,096-coordinate) contraction through the same
   affine reference, measured against native `jnp.einsum` computing the same contraction — not a
   permanent test, a one-off measurement for `papers/jax_evalplan_architecture.md` §7.6 row 2.
@@ -49,6 +54,9 @@ For JAX max-plus and Boolean-reachability execution, use
 `python3 leanncd/jax_emit/run-evalplan-maxplus.py --python /path/to/jax/python`.
 This separate runner generates checked/source fixtures and verifies both precisions without installing
 dependencies; the selected interpreter must already provide the experiment's JAX environment.
+
+`verifier_checks.py` holds the checks the Python verifiers share (assertions enabled, exact output keys,
+exact fixture names).
 
 Plus one Lean-only check, not a runner:
 
@@ -409,7 +417,7 @@ write private slots and its collision is in the ordered collector assign) within
 `RTOL` (`1e-12` binary64, `1e-5` binary32), and against random well-conditioned inputs (fast vs ordered).
 On this CPU backend those fixtures (including the `1e16`/`2^24` ordering pins) and 200 random trials per
 fixture were nonetheless bit-identical to ordered/Lean (XLA CPU applies updates in order): an
-observation that proves nothing about other backends or a future XLA. The static table is range-checked at trace time (`ValueError`), because JAX's default
+observation that proves nothing about other backends or a future XLA. The static table is range-checked at trace time under both modes (`ValueError`), because JAX's default
 for a scatter would silently DROP an out-of-range update; with the check, `promise_in_bounds` is a fact.
 The verifier tells the folds apart by counting `scatter-add` primitives in the traced program (default
 and ordered: none; fast: one per non-empty scatter node), since results alone cannot. Fast mode is
@@ -424,7 +432,7 @@ ordered mode only, and the driver asserts that refusal on every tropical fixture
 | contextful scatter | the compute-half gate (`checkJaxScatterSupport`): `unsupportedAlgebra` etc. (contextful earlier by `checkScatter`) |
 | unary-read scatter under the gate's default policy (`allowUnary := false`) | `unaryFactor`; the `affineReference` renderer passes `allowUnary := true`, so it renders (see "Unary reads") |
 | tropical scatter under `scatter_mode="fast"` | the runtime: `ValueError` (fast mode is real-only) |
-| scan under `einsumOnly`, the candidate conversions or the evidence path | `unsupportedStep` (`affineReference` itself lowers single-axis real scans; see "Scan (affineReference)") |
+| scan under `einsumOnly`, the candidate conversions or the evidence path | `unsupportedStep` (`affineReference` itself lowers scans over one or more step axes, real, max-plus, min-plus and Boolean; see "Scan (affineReference)") |
 
 Run: `./run-evalplan-scatter.sh` (also builds `Eval.ExplicitF64`; generates `EvalPlanScatterSmoke.lean`'s
 26 binary64 and 21 binary32 fixtures, among them `boolSrc`, `realSrc`,

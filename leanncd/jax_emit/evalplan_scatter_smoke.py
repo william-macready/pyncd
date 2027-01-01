@@ -32,6 +32,19 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
+from verifier_checks import require_asserts, require_inventory, require_outputs  # noqa: E402
+
+require_asserts()
+
+# The fixtures `EvalPlanScatterSmoke.lean` emits: every stem in both precisions (binary32 names end in `32`),
+# plus the binary64-only ones.
+_BOTH_PRECISIONS = (
+    "stride", "multi", "contract", "empty", "b5Overlap", "realBoolSrc",
+    *(f"boolDest_{k}" for k in ("collide", "diag", "andOr", "twoTerms", "cast")),
+    *(f"trop_{k}_{d}" for k in ("boolSrc", "realSrc", "overlap", "zeroCollide", "unarySqrt") for d in ("max", "min")),
+)
+FIXTURE_NAMES = {"float64": (*_BOTH_PRECISIONS, "shift", "const", "b5", "chain", "negZero"),
+                 "float32": tuple(s + "32" for s in _BOTH_PRECISIONS)}
 
 # Scale-relative tolerance for fast-mode fixtures whose scatter table has colliding writes (XLA's accumulation order for
 # colliding scatter-add updates is unspecified): |fast - lean| <= RTOL * max|lean| elementwise.
@@ -97,6 +110,8 @@ def run_fast_fixture(f: dict) -> bool:
     eager = rt.run_named(plan, inputs, JDT, "fast")
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT, "fast"))(inputs)
     same = True
+    require_outputs(eager, f["expected"], f"{f['name']} fast eager")
+    require_outputs(jitted, f["expected"], f"{f['name']} fast jit")
     for name, exp in f["expected"].items():
         for tag, res in (("eager", eager), ("jit", jitted)):
             label = f"{f['name']} fast {tag} {name}"
@@ -129,6 +144,8 @@ def run_fixture(f: dict) -> None:
     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
     eager = rt.run_named(plan, inputs, JDT)
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT))(inputs)
+    require_outputs(eager, f["expected"], f"{f['name']} eager")
+    require_outputs(jitted, f["expected"], f"{f['name']} jit")
     for name, exp in f["expected"].items():
         require_bits(eager[name], exp, f"{f['name']} eager {name}")
         if f["name"] not in JIT_SKIP:
@@ -144,6 +161,7 @@ def run_fast(mod, by: dict) -> None:
     real = [f for f in mod.FIXTURES if not tropical(f["plan"])]
     cols = [f["name"] for f in real if collides(f["plan"])]
     assert sorted(cols) == sorted(k for k in by if k.startswith(("multi", "contract", "realBoolSrc"))), cols
+    assert len(cols) == 3, cols
     agree = {f["name"]: run_fast_fixture(f) for f in real}
     n_exact = len(real) - len(cols)
     print(f"fast mode: {n_exact} collision-free fixtures bit-identical to Lean, {len(cols)} colliding "
@@ -160,7 +178,9 @@ def run_fast(mod, by: dict) -> None:
         raise AssertionError("tolerance check accepts a 1e-3 relative perturbation: vacuous")
     # Well-conditioned colliding inputs: fast within RTOL of ordered (same plan, random values).
     rng = np.random.default_rng(0)
-    for name in cols + [k for k in by if k.startswith("b5")]:  # b5*: private slots + ordered collector
+    b5 = [k for k in by if k.startswith("b5")]  # b5*: private slots + ordered collector
+    assert len(b5) == (2 if _DT == "float64" else 1), b5
+    for name in cols + b5:
         f = by[name]
         for _ in range(3):
             ins = {n: jnp.asarray(rng.normal(size=tuple(e["shape"])).astype(NDT)) for n, e in f["inputs"].items()}
@@ -180,17 +200,26 @@ def run_fast(mod, by: dict) -> None:
             assert "scatter_mode" in str(e), e
         else:
             raise AssertionError("unknown scatter_mode was accepted")
-    for bad in (10**6, -1):
+    # Both folds refuse a placement outside the destination; the first and last cells are accepted.
+    cells = int(np.prod(next(n for n in f["plan"]["nodes"] if n.get("kind") == "scatter")["dest_shape"]))
+
+    def placed_at(cell: int) -> dict:
         plan = {**f["plan"], "nodes": [dict(n) for n in f["plan"]["nodes"]]}
         node = next(n for n in plan["nodes"] if n.get("kind") == "scatter")
-        node["dest_flat_index"] = [bad] + list(node["dest_flat_index"][1:])
-        try:
-            rt.run_named(plan, ins, JDT, "fast")
-        except ValueError as e:
-            assert "outside" in str(e), e
-        else:
-            raise AssertionError(f"fast mode accepted out-of-range placement {bad}")
-    print("fast mode: unknown scatter_mode and out-of-range placement rejected")
+        node["dest_flat_index"] = [cell] + list(node["dest_flat_index"][1:])
+        return plan
+
+    for mode in ("ordered", "fast"):
+        for cell in (0, cells - 1):
+            rt.run_named(placed_at(cell), ins, JDT, mode)
+        for bad in (cells, -1):
+            try:
+                rt.run_named(placed_at(bad), ins, JDT, mode)
+            except ValueError as e:
+                assert "scatter table: index outside" in str(e), e
+            else:
+                raise AssertionError(f"{mode} mode accepted out-of-range placement {bad}")
+    print("unknown scatter_mode rejected; out-of-range placement rejected in ordered and fast mode")
     # Fast mode is real-only: every tropical fixture must be refused loudly, never silently summed.
     trop = [f for f in mod.FIXTURES if tropical(f["plan"])]
     assert trop, "no tropical fixture to check the fast-mode refusal on"
@@ -212,6 +241,7 @@ def main() -> None:
     spec = importlib.util.spec_from_file_location("gen_scatter", Path(sys.argv[2]).resolve())
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    require_inventory([f["name"] for f in mod.FIXTURES], FIXTURE_NAMES[_DT], f"{_DT} scatter")
     by = {f["name"]: f for f in mod.FIXTURES}
     for f in mod.FIXTURES:
         run_fixture(f)
@@ -239,7 +269,9 @@ def main() -> None:
 
     # Tropical signed zero: the source passes through the tropical ⊗ (`0.0 + v`) before the collision fold,
     # so Lean's written cells are +0.0 even where every input there was -0.0.
-    for k in (k for k in by if "zeroCollide" in k):
+    zero = [k for k in by if "zeroCollide" in k]
+    assert len(zero) == 2, zero  # max-plus and min-plus, in this module's precision
+    for k in zero:
         out = np.array(by[k]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
         assert (out == 0).sum() == 5 and not np.signbit(out[out == 0]).any(), f"{k}: {out!r}"
     print("tropical signed zero pinned: every written zero cell is +0.0 in Lean's output")

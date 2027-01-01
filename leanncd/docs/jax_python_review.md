@@ -3,6 +3,9 @@
 Reviewed at `3960b79b2`, 2026-12-31, for clarity, maintainability and extensibility against the
 [design rules](design_rules.md). The rules were written for Lean; their intent is applied to Python here.
 
+**Status, 2027-01-01:** the first task (safety net and small runtime fixes) is done. **Next: R4 with R10 and R11**
+(section 4). The findings in Parts A and B are as written at the review; section 4 lists which are fixed.
+
 ## 1. Scope
 
 Lean never launches Python. It emits plan records (or, under `einsumOnly`, standalone `jnp.einsum` code), and one
@@ -51,12 +54,9 @@ If only a few things are done:
 - **33 of those entries quote verifier source in `expect`** (tracebacks print source lines). The quoted `raise` and
   `assert` statements and label formats must stay byte-identical, or the entries must be observed again.
 - **No automatic gate judges this code.** `golden.sh` hashes Lean driver output only, and `full-build.sh` reports that
-  the JAX runners were not run. A runtime change is judged by the five runners (`run-evalplan-affine.sh`,
-  `-affine32.sh`, `-scatter.sh`, `-nonlin.sh`, `run-evalplan-maxplus.py`), then `run-evalplan-affine-corpus.sh` once,
-  then `check-live-manifests.py` and `mutation_python_manifest.py` for each manifest whose anchors moved.
+  the JAX runners were not run. A runtime change is judged by `jax_emit/run-all.sh` (nine runners), then
+  `check-live-manifests.py` and `mutation_python_manifest.py` for each manifest whose anchors moved.
 - **`check-hygiene.py` scans Lean only,** so none of the design rules is enforced on Python.
-- **Regenerate the cached modules first.** The cached max-plus bundle points at a deleted scratch directory, and the
-  cached nonlin modules predate `step_extents`.
 
 ---
 
@@ -325,32 +325,67 @@ and driver counts in `full-build.sh` and the README that disagree with `check-le
 
 ## 4. Suggested order
 
-### First task: safety net and small runtime fixes
+### Done: safety net and small runtime fixes
 
-These share one verification pass, so they are cheaper together. One commit per fix.
+All nine runners passed on unchanged code before the work and on the final code after it. No Lean file changed.
 
 | Part | Items |
 |---|---|
-| Baseline | Add the run-all command (V22) and run every runner before changing anything |
-| False passes | V1, V2, V4, V5, V7, V8, V9 |
-| Inventories | V3 for scatter and affine32; for nonlin, a fixture count per precision, which V13's traits table later replaces |
-| Small verifier items | V11; V6 measurement only (print the smallest `dot`, decide the fix afterwards) |
-| Runtime, size S | R6, R1, R3, R14, R15, R12, R2, R13 |
+| Run-all command | V22: `jax_emit/run-all.sh` |
+| False passes | V1, V2, V4, V5, V7, V8 (in part, below), V9 |
+| Inventories | V3 in part: fixture names in scatter and affine32, a count per precision in nonlin |
+| Small verifier items | V11; V6 measured only |
+| Runtime | R1, R2, R3, R6, R12, R13, R14, R15 |
 
-- Each new runtime refusal needs a pinning test, its nearest legal neighbour and a mutation that fails it (rule E1).
-  This is most of the added work.
-- Keep the statements that mutation entries quote byte-identical (section 3).
-- No Lean change should be needed, so the golden baseline should not move.
+**One behaviour change to know about:** under `scatter_mode="fast"`, a max-plus, min-plus or Boolean scatter inside a
+scan is now refused, as it already was at top level. It used to run ordered.
+
+### Left open by that work
+
+| Gap | Where it belongs |
+|---|---|
+| An output that Lean stops exporting still passes in affine and scatter: `expected` is built from the same names | V8 |
+| Affine counts fixtures per kind, affine32 checks names only, nonlin checks a count; a fixture replaced by another can pass. The logic verifier keeps its own name assert | V3, V13 |
+| Nonlin's `zip`s were not checked for short inputs | V9 |
+| A top-level `pointwise` or `axiswise` node ignores `context_pos` | R5 |
+| An unknown `unary` or `fn` is accepted when the extent it would apply to is empty; a non-real scatter in a zero-step scan is not refused under `"fast"` | R5 |
+| `unary` names are not checked before execution | R6 |
+| A top-level `safe_index` or `mask` of the wrong size has no explicit check (not probed) | R5 |
+| `run_plan_positional` can still return `None` for a slot nothing wrote | R3 |
+| No refusal case reaches the runtime's `unknown scan semantics` guard: the case named for it is refused earlier | V2 |
+| `tropical()` in the scatter verifier looks at top-level nodes only | V9 |
+| The affine32 stride default, 100, is written in the runner, the Lean driver and the verifier | V15 |
+| The mutants that killed the new pins are recorded in commit messages, not in a manifest, so nothing replays them | mutation tooling |
+| Entry `JS-T6-09` in a parked scatter manifest quotes a removed line | parked manifests |
+
+**V6 measurement.** Smallest `abs(dot)` at the sites with a `> 0` floor, the same to five figures in both precisions:
+
+| Pins | Checks | Smallest |
+|---|---|---|
+| `kv_history_grad_pins` | 72 | 3.46e-3 |
+| `kv_nat_pins` | 34 | 1.04e-2 |
+| `dp_realhist_pins`, `dp_min_realhist_pins` | 2 each | 1.25e-2 |
+| `kv_stepmask_pins` | 8 | 3.70e-2 |
+| `iverson_hist_pins` | 10 | 3.97e-2 |
+| `kv_mh_pins` | 18 | 8.94e-2 |
+| `dp_grad_pins`, `dp_min_segment_pins` | 2 each | 3.75 |
+
+A floor of `1e-3` passes everywhere today, so the fix needs no exceptions. A floor of `1e-2` would fail
+`kv_history_grad_pins`.
+
+### Next step: unknown record keys
+
+R4, with R10 and R11. It is the most valuable single fix, and the verifiers that will judge it now fail closed. It is
+a new refusal, so each record kind needs a pin, a legal neighbour and a mutant, and the review should look
+specifically for a legal record that it rejects. It does not need a plan document.
 
 ### Later tasks
 
-1. **Unknown record keys:** R4, with R10 and R11. The most valuable single fix; it comes second so that trustworthy
-   verifiers judge it.
-2. **Algebra:** R7 with R8 in one change, re-anchoring once. Settle V20 first.
-3. **Gradient floors:** fix V6 according to the measurement.
-4. **Verifier consolidation:** V15, V16, V13 with the rest of V3.
-5. **Move-only split:** V14 with V18, then V17 and V19.
-6. **Only when needed:** R5 (with R9) just before the next feature that adds a node kind or a per-step table.
+1. **Algebra:** R7 with R8 in one change, re-anchoring once. Settle V20 first.
+2. **Gradient floors:** V6, with one `directional_fd(..., floor=1e-3)`.
+3. **Verifier consolidation:** V15, V16, V13 with the rest of V3.
+4. **Move-only split:** V14 with V18, then V17 and V19.
+5. **Only when needed:** R5 (with R9) just before the next feature that adds a node kind or a per-step table.
 
 V10, V12, V21 and R16 can go anywhere.
 

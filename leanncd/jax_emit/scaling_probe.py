@@ -29,11 +29,14 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
+from verifier_checks import require_asserts  # noqa: E402
 from evalplan_affine_smoke import (  # noqa: E402
     load_generated_module,
     reconstruct,
     require_bit_identical,
 )
+
+require_asserts()
 
 STEADY_STATE_REPEATS = 20
 
@@ -66,7 +69,7 @@ def main() -> None:
     module = load_generated_module(generated_path)
     f = module.FIXTURES[0]
     node = f["assign"]
-    store = [reconstruct(e) for e in f["store"]]
+    store = [reconstruct(e, placeholder=i == node["dest"]) for i, e in enumerate(f["store"])]
 
     # --- affine-table path: first call (eager, pays any internal fori_loop/vmap compilation),
     # then JIT compile+first-run, then a median of steady-state JIT calls ------------------------

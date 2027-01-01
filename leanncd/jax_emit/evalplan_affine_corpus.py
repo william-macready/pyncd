@@ -23,8 +23,11 @@ sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
 import evalplan_affine_smoke as curated  # noqa: E402
+from verifier_checks import AFFINE_CORPUS_CASES, require_asserts, require_outputs  # noqa: E402
 
-EXPECTED_COUNT = 3832
+require_asserts()
+
+EXPECTED_COUNT = AFFINE_CORPUS_CASES
 FEATURE_NAMES = (
     "nonzero_bias",
     "nonunit_or_multiaxis_coeff",
@@ -100,9 +103,10 @@ def check_case(case: dict, *, jitted: bool, last_only: bool) -> int:
         actual = jax.jit(lambda xs: rt.run_named(plan, xs))(inputs)
     else:
         actual = rt.run_named(plan, inputs)
+    require_outputs(actual, [name for name, _ in case["expected"]], f"corpus case {case['index']}")
     mismatches = 0
     for name, expected in selected_expected(case, last_only):
-        if name not in actual or not matches_bits(actual[name], expected):
+        if not matches_bits(actual[name], expected):
             mismatches += 1
     return mismatches
 
@@ -160,13 +164,27 @@ def main() -> None:
     if [case["index"] for case in cases] != list(range(EXPECTED_COUNT)):
         raise AssertionError("corpus case indices are not stable contiguous source indices")
 
+    # Mutation control: flip one bit of an earlier output and require the eager comparison to count it
+    # (full comparison) or not (last output only). Such a run checks the verifier, so it prints no pass line.
     corrupt = os.environ.get("JAX_CORPUS_CORRUPT_EARLIER") == "1"
     last_only = os.environ.get("JAX_CORPUS_LAST_ONLY") == "1"
+    if last_only and not corrupt:
+        raise SystemExit("JAX_CORPUS_LAST_ONLY=1 requires JAX_CORPUS_CORRUPT_EARLIER=1")
     corrupted_index = corrupt_earlier_output(cases) if corrupt else None
 
     eager_start = time.perf_counter()
     eager_mismatches = sum(check_case(case, jitted=False, last_only=last_only) for case in cases)
     eager_seconds = time.perf_counter() - eager_start
+    if corrupt:
+        want = 0 if last_only else 1
+        if eager_mismatches != want:
+            raise AssertionError(
+                f"mutation: corrupted earlier output in case {corrupted_index}: "
+                f"expected {want} mismatches, found {eager_mismatches}"
+            )
+        mode = "last-output-only comparison missed" if last_only else "full comparison detected"
+        print(f"mutation: corrupted earlier output in case {corrupted_index}; {mode}")
+        return
     if eager_mismatches:
         raise AssertionError(
             f"full corpus comparison found {eager_mismatches} mismatches across {len(cases)} cases"
@@ -228,9 +246,6 @@ def main() -> None:
     )
     print(f"generated feature coverage: {', '.join(generated_features)}")
     print(f"curated-only feature coverage: {', '.join(curated_only)}")
-    if corrupt:
-        mode = "last-output-only comparison missed" if last_only else "full comparison detected"
-        print(f"mutation: corrupted earlier output in case {corrupted_index}; {mode}")
     print("full Wave C affine corpus -> ordered JAX reference -> Dense agreement passed")
 
 

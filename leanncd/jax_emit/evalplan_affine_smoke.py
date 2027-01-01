@@ -31,6 +31,9 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
+from verifier_checks import require_asserts, require_outputs  # noqa: E402
+
+require_asserts()
 
 
 def load_generated_module(path: Path) -> ModuleType:
@@ -42,16 +45,19 @@ def load_generated_module(path: Path) -> ModuleType:
     return module
 
 
-def reconstruct(entry: dict) -> jax.Array:
-    """Rebuild an exact float64 tensor from a `{"shape": .., "bits": ..}` entry. A destination-slot
-    placeholder (declared shape, empty data) that the runtime never reads is materialized as zeros
-    of the declared shape so the positional store stays well-formed."""
+def reconstruct(entry: dict, placeholder: bool = False) -> jax.Array:
+    """Rebuild an exact float64 tensor from a `{"shape": .., "bits": ..}` entry, which must hold one value
+    per element of its shape. With `placeholder` (an assignment fixture's destination slot: declared shape,
+    empty data, never read by the runtime), empty data is materialized as zeros of the shape so the
+    positional store stays well-formed."""
     shape = tuple(entry["shape"])
     bits = entry["bits"]
     size = math.prod(shape) if shape else 1
     arr = np.array(bits, dtype=np.uint64).view(np.float64)
-    if arr.shape[0] != size:
+    if arr.shape[0] == 0 and placeholder:
         arr = np.zeros(size, dtype=np.float64)
+    if arr.shape[0] != size:
+        raise AssertionError(f"entry holds {arr.shape[0]} values for shape {shape}")
     return jnp.asarray(arr.reshape(shape))
 
 
@@ -75,6 +81,8 @@ def run_named_fixture(f: dict) -> None:
     inputs = {name: reconstruct(e) for name, e in f["inputs"].items()}
     eager = rt.run_named(plan, inputs)
     jitted = jax.jit(lambda inp: rt.run_named(plan, inp))(inputs)
+    require_outputs(eager, f["expected"], f"{f['name']} eager")
+    require_outputs(jitted, f["expected"], f"{f['name']} jit")
     for name, exp in f["expected"].items():
         require_bit_identical(eager[name], exp, f"{f['name']} eager {name}")
         require_bit_identical(jitted[name], exp, f"{f['name']} jit {name}")
@@ -82,7 +90,7 @@ def run_named_fixture(f: dict) -> None:
 
 def run_assign_fixture(f: dict) -> None:
     node = f["assign"]
-    store = [reconstruct(e) for e in f["store"]]
+    store = [reconstruct(e, placeholder=i == node["dest"]) for i, e in enumerate(f["store"])]
     eager = rt.run_assign(node, store)
     jitted = jax.jit(lambda s: rt.run_assign(node, s))(store)
     require_bit_identical(eager, f["expected"], f"{f['name']} eager")
@@ -94,6 +102,8 @@ def run_positional_fixture(f: dict) -> None:
     inputs = [reconstruct(e) for e in f["inputs"]]
     eager = rt.run_plan_positional(plan, inputs)
     jitted = jax.jit(lambda xs: rt.run_plan_positional(plan, xs))(inputs)
+    require_outputs(range(len(eager)), range(len(f["expected_store"])), f"{f['name']} eager slots")
+    require_outputs(range(len(jitted)), range(len(f["expected_store"])), f"{f['name']} jit slots")
     for slot, exp in enumerate(f["expected_store"]):
         require_bit_identical(eager[slot], exp, f"{f['name']} eager slot {slot}")
         require_bit_identical(jitted[slot], exp, f"{f['name']} jit slot {slot}")
@@ -241,6 +251,130 @@ def check_input_signatures(f: dict) -> None:
                        f"{f['name']} input {i} reshaped", lambda bad=bad: rt.run_plan_positional(plan, bad))
 
 
+def check_gather_table_range() -> None:
+    """A read of a nonempty source needs every `safe_index` entry inside it, live or masked, in a scan step
+    block's stacked table too; a read of an empty source is never gathered, so its placeholder entries are
+    accepted."""
+    def run(cells: int, safe_index: list[int], mask: list[bool]) -> list[float]:
+        node = {"dest": 1, "output_shape": [2], "terms": [{
+            "iteration_shape": [2], "output_pos": [0], "reduction_pos": [],
+            "factors": [{"source_slot": 0, "safe_index": safe_index, "mask": mask}]}]}
+        source = jnp.arange(1, cells + 1, dtype=jnp.float64)
+        return np.asarray(rt.run_assign(node, [source, None])).tolist()
+
+    assert run(3, [0, 2], [True, True]) == [1.0, 3.0]  # first and last cells
+    assert run(3, [2, 0], [True, False]) == [3.0, 0.0]  # a masked position's placeholder
+    assert run(0, [0, 0], [False, False]) == [0.0, 0.0]  # an empty source's placeholders
+    for safe_index, mask in (([0, 3], [True, True]), ([-1, 0], [True, True]), ([0, 3], [True, False])):
+        expect_refusal(ValueError, "gather table: index outside [0, 3)", f"safe_index {safe_index} {mask}",
+                       lambda safe_index=safe_index, mask=mask: run(3, safe_index, mask))
+
+    def run_step(safe_index: list[int]) -> list[float]:  # two steps of two cells each, reading `A`
+        node = {"dest": 1, "context_pos": [0], "output_shape": [2], "terms": [{
+            "iteration_shape": [2, 2], "output_pos": [1], "reduction_pos": [],
+            "factors": [{"source_slot": 0, "safe_index": safe_index, "mask": [True] * 4}]}]}
+        return run_hand_scan({"step_count": 2, "step_extents": [2],
+                              "step": {"num_slots": 2, "input_slots": [0], "nodes": [node]},
+                              "step_captures": [{"input_slot": 0, "external": 0}],
+                              "step_writes": [{"state": 0, "output_slot": 1, "index": [0, 1, 2, 3]}]})
+
+    assert run_step([0, 1, 1, 0]) == [1.0, 2.0, 2.0, 1.0]
+    expect_refusal(ValueError, "gather table: index outside [0, 2)", "scan step safe_index",
+                   lambda: run_step([0, 1, 1, 2]))
+
+
+def check_every_result_lands() -> None:
+    """A materialized slot that no node wrote is refused, never returned as `None`, and a scan pairs its
+    `dests` with its states one to one, so no state is dropped."""
+    def run(dests: list[int], materialized: list[tuple[str, int]]) -> dict:
+        empty = {"num_slots": 0, "input_slots": [], "nodes": []}
+        scan = {"kind": "scan", "dests": dests, "step_count": 0, "step_extents": [0], "state_shapes": [[1], [2]],
+                "base": empty, "base_captures": [], "base_writes": [],
+                "step": empty, "step_captures": [], "step_writes": []}
+        return rt.run_named({"num_slots": 3, "input_slots": [], "storage": "float64", "input_shapes": [],
+                             "required_inputs": [], "materialized": materialized, "nodes": [scan]}, {})
+
+    out = run([0, 1], [("S", 0), ("T", 1)])
+    assert {name: t.shape for name, t in out.items()} == {"S": (1,), "T": (2,)}, out
+    expect_refusal(ValueError, "materialized 'U': slot 2 was never written", "unwritten materialized slot",
+                   lambda: run([0, 1], [("S", 0), ("U", 2)]))
+    for dests in ([0], [0, 1, 2]):
+        expect_refusal(ValueError, "zip() argument 2 is", f"two states, dests {dests}",
+                       lambda dests=dests: run(dests, [("S", 0)]))
+
+
+def check_run_assign_refusals() -> None:
+    """`run_assign` runs the compute half only, with no step context: a scatter node would come back
+    unplaced and a step node's `context_pos` would go unread, so both are refused."""
+    node = {"dest": 1, "output_shape": [2], "terms": [{
+        "iteration_shape": [2], "output_pos": [0], "reduction_pos": [],
+        "factors": [{"source_slot": 0, "safe_index": [0, 1], "mask": [True, True]}]}]}
+    store = [jnp.arange(1, 3, dtype=jnp.float64), None]
+    for accepted in (node, {**node, "kind": "assign"}):
+        assert np.asarray(rt.run_assign(accepted, store)).tolist() == [1.0, 2.0]
+    scatter = {**node, "kind": "scatter", "dest_shape": [4], "dest_flat_index": [1, 3]}
+    expect_refusal(ValueError, "run_assign executes an assignment node, got kind 'scatter'",
+                   "scatter node to run_assign", lambda: rt.run_assign(scatter, store))
+    expect_refusal(ValueError, "context_pos [0] marks a scan step node", "context_pos to run_assign",
+                   lambda: rt.run_assign({**node, "context_pos": [0]}, store))
+
+
+def check_placeholders(by_name: dict[str, dict]) -> None:
+    """Empty data stands for a tensor only in an assignment's destination slot: a named input, an assignment
+    source and a positional input are each refused with their data emptied."""
+    def emptied(entry: dict) -> dict:
+        return {**entry, "bits": []}
+
+    named, assign, positional = by_name["zeroReduction"], by_name["ptc"], by_name["positionalGraph"]
+    dest = assign["assign"]["dest"]
+    assert assign["store"][dest]["bits"] == [] and dest != 0, assign["store"]
+    run_assign_fixture(assign)  # its destination is a placeholder; slot 0 is a source
+    cases = [
+        ("named input", named["inputs"]["A"], lambda: run_named_fixture(
+            {**named, "inputs": {**named["inputs"], "A": emptied(named["inputs"]["A"])}})),
+        ("assignment source", assign["store"][0], lambda: run_assign_fixture(
+            {**assign, "store": [emptied(assign["store"][0]), *assign["store"][1:]]})),
+        ("positional input", positional["inputs"][0], lambda: run_positional_fixture(
+            {**positional, "inputs": [emptied(positional["inputs"][0]), *positional["inputs"][1:]]})),
+    ]
+    for label, entry, call in cases:
+        expect_refusal(AssertionError, f"entry holds 0 values for shape {tuple(entry['shape'])}",
+                       f"emptied {label}", call)
+
+
+def run_hand_scan(scan: dict, **run_args: Any) -> list[float]:
+    """`run_named` over one hand-built scan with one 4-cell state, over the input `A = [1, 2]`. `scan` gives
+    the record fields that differ from a scan with no steps and two empty blocks."""
+    empty = {"num_slots": 0, "input_slots": [], "nodes": []}
+    record = {"kind": "scan", "dests": [1], "step_count": 0, "step_extents": [0], "state_shapes": [[4]],
+              "base": empty, "base_captures": [], "base_writes": [],
+              "step": empty, "step_captures": [], "step_writes": [], **scan}
+    plan = {"num_slots": 2, "input_slots": [0], "storage": "float64", "input_shapes": [[2]],
+            "required_inputs": [("A", 0)], "materialized": [("S", 1)], "nodes": [record]}
+    out = rt.run_named(plan, {"A": jnp.asarray([1.0, 2.0], dtype=jnp.float64)}, **run_args)
+    return np.asarray(out["S"]).tolist()
+
+
+def check_scan_base_scatter_mode() -> None:
+    """A scan's base block runs its scatter under the caller's `scatter_mode`: `"fast"` places a real one and
+    refuses a max-plus one, which `"ordered"` places."""
+    def run(algebra: dict, cast: dict, mode: str) -> list[float]:
+        scatter = {"kind": "scatter", "dest": 1, "output_shape": [2], "dest_shape": [4], "dest_flat_index": [1, 3],
+                   "terms": [{"iteration_shape": [2], "output_pos": [0], "reduction_pos": [], "factors": [
+                       {"source_slot": 0, "safe_index": [0, 1], "mask": [True, True], **cast}]}], **algebra}
+        return run_hand_scan({"base": {"num_slots": 2, "input_slots": [0], "nodes": [scatter]},
+                              "base_captures": [{"input_slot": 0, "external": 0}],
+                              "base_writes": [{"state": 0, "output_slot": 1, "index": [0, 1, 2, 3]}]},
+                             scatter_mode=mode)
+
+    assert run({}, {}, "fast") == [0.0, 1.0, 0.0, 2.0]
+    max_plus = {"algebra": "max_plus", "semantics": "ordered_max_plus_v1"}
+    cast = {"tag": "read", "bool_to_tropical": False, "real_to_bool": False}
+    assert run(max_plus, cast, "ordered") == [-math.inf, 1.0, -math.inf, 2.0]
+    expect_refusal(ValueError, "max_plus scatter needs scatter_mode='ordered'",
+                   "max-plus scatter in a scan base block", lambda: run(max_plus, cast, "fast"))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -293,10 +427,15 @@ def main() -> None:
     # x64 dtype gate at the caller boundary, before any bit comparison.
     rt.require_x64()
     check_import_before_x64()
+    check_gather_table_range()
+    check_every_result_lands()
+    check_run_assign_refusals()
+    check_scan_base_scatter_mode()
 
     module = load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES
     by_name = {f["name"]: f for f in fixtures}
+    check_placeholders(by_name)
 
     named = [f for f in fixtures if f["kind"] == "named"]
     assign = [f for f in fixtures if f["kind"] == "assign"]
@@ -308,15 +447,15 @@ def main() -> None:
     if len(positional) != 1:
         raise AssertionError(f"expected 1 positional graph fixture, got {len(positional)}")
 
-    # Eager + JIT bit-exact agreement for every hand fixture.
-    for f in named:
-        run_named_fixture(f)
-    for f in assign:
-        run_assign_fixture(f)
-    for f in positional:
-        run_positional_fixture(f)
-        check_positional_arity(f)
-        check_input_signatures(f)
+    # Eager + JIT bit-exact agreement for every hand fixture; a kind with no entry here fails the run.
+    checks = {
+        "named": (run_named_fixture,),
+        "assign": (run_assign_fixture,),
+        "positional": (run_positional_fixture, check_positional_arity, check_input_signatures),
+    }
+    for f in fixtures:
+        for check in checks[f["kind"]]:
+            check(f)
 
     # Gradient checks through the ordered runtime.
     check_grad_named(by_name["shift"], "A", [0.0, 1.0, 1.0])

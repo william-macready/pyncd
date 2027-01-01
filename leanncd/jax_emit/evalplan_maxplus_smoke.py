@@ -10,6 +10,9 @@ import jax
 import numpy as np
 
 import ctc_reference as ctc
+from verifier_checks import require_asserts, require_outputs
+
+require_asserts()
 
 
 def load(path):
@@ -146,12 +149,14 @@ def verify_gradient_points(precision, logic, runtime, *, modes=(False, True), ca
                 view = f"{'positional' if positional else 'named'} {'jit' if jit else 'eager'}"
                 label = f"{name} float{precision} {view}"
                 got_forward = forward_fn(parameters, allow)
+                require_outputs(got_forward, wanted_forward, f"point_forward {label}")
                 for n, wanted in wanted_forward.items():
                     got = np.asarray(got_forward[n])
                     assert got.dtype == wanted.dtype and got.shape == wanted.shape
                     assert np.array_equal(got.view(ud), wanted.view(ud)), \
                         f"point_forward {label} {n}: {got!r} != {wanted!r}"
                 got_grad = grad_fn(parameters, allow)
+                require_outputs(got_grad, wanted_grad, f"point_gradient {label}")
                 for n, wanted in wanted_grad.items():
                     got = np.asarray(got_grad[n])
                     assert got.dtype == wanted.dtype and got.shape == wanted.shape
@@ -170,6 +175,16 @@ def verify_gradient_points(precision, logic, runtime, *, modes=(False, True), ca
                     "mask_not_differentiated": True,
                     "observed": {n: np.asarray(a).tolist() for n, a in got_grad.items()}})
     return report
+
+
+def refuse_fast_scan_scatter(runtime, node, store, dtype, name):
+    """A scan's step block gets the scatter mode, so "fast" is real-only there as at top level."""
+    try:
+        runtime._exec_node(node, store, dtype, "fast")
+    except ValueError as error:
+        assert "real-only" in str(error), (name, str(error))
+    else:
+        raise AssertionError((name, "fast mode ran a non-real scatter inside a scan"))
 
 
 def verify(precision, checked_path, logic_path=None):
@@ -214,7 +229,7 @@ def verify(precision, checked_path, logic_path=None):
         for jit in (False, True):
             output = run(f, jit)
             if "scan" + suffix in f:
-                for a, slot in zip(output, f["scan" + suffix]["dests"]):
+                for a, slot in zip(output, f["scan" + suffix]["dests"], strict=True):
                     check(a, f["expected" + suffix][slot], (f["name"], jit, slot))
             else:
                 check(output, f["expected" + suffix], (f["name"], jit))
@@ -234,6 +249,7 @@ def verify(precision, checked_path, logic_path=None):
         scatters = [n for n in step_nodes if n.get("kind") == "scatter"]
         assert len(scatters) == 1 and scatters[0]["algebra"] == algebra and list(scatters[0]["dest_shape"]) == [6], (f["name"], scatters)
         assert sorted(int(v) for v in scatters[0]["dest_flat_index"]) == [0, 1, 3, 4], f["name"]  # cells 2 and 5 are never written
+        refuse_fast_scan_scatter(rt, f["scan" + suffix], [array(t) for t in f["store" + suffix]], dt, f["name"])
         for jit in (False, True):
             outs = [np.asarray(a) for a in run(f, jit)]
             states = [a for a in outs if a.shape == (6, 3)]
@@ -497,7 +513,7 @@ def verify(precision, checked_path, logic_path=None):
 
     # Validate metadata even for empty domains: no silently ignored invalid tags.
     # Each tropical direction gets the same metadata rules: `("", max-plus template)` and `("min_", min-plus
-    # template)`. The min-plus refusals are additionally pinned to their messages (`unknown_reason` below).
+    # template)`. Every refusal is pinned to its message (`unknown_reason` below).
     cases = []
     f = copy.deepcopy(by["bool_to_tropical_true"])
     f["assign" + suffix].update(algebra="no_such_algebra")
@@ -587,19 +603,23 @@ def verify(precision, checked_path, logic_path=None):
         "unknown_init", "init_count", "init_inf_spelling", "init_wrong_case", "init_not_a_string")})
     unknown_reason.update({name: "min-plus requires ordered_min_plus_v1" for name in (
         "min_unknown_semantics", "min_missing_semantics", "min_plus_with_max_semantics")})
-    unknown_reason.update({"empty_step_bad_factor_metadata": "explicit cast metadata",
-                           "max_plus_with_min_semantics": "max-plus requires ordered_max_plus_v1",
-                           "min_missing_cast": "explicit cast metadata", "min_non_bool_cast": "explicit cast metadata",
-                           "empty_step_min_bad_factor_metadata": "explicit cast metadata",
-                           "min_real_to_bool": "real_to_bool is not supported",
+    unknown_reason.update({name: "max-plus requires ordered_max_plus_v1" for name in (
+        "unknown_semantics", "missing_semantics", "max_plus_with_min_semantics")})
+    unknown_reason.update({name: "explicit cast metadata" for name in (
+        "missing_cast", "non_bool_cast", "min_missing_cast", "min_non_bool_cast",
+        "empty_step_bad_factor_metadata", "empty_step_min_bad_factor_metadata")})
+    unknown_reason.update({name: "real_to_bool is not supported" for name in ("real_to_bool", "min_real_to_bool")})
+    unknown_reason.update({"unknown_scan_semantics": "state_init requires ordered_scan_v1",
                            "min_semantics_without_algebra": "legacy metadata-free"})
+    assert set(unknown_reason) == {name for name, _ in cases}, ("refusal cases without a pinned message",
+                                                                set(unknown_reason) ^ {name for name, _ in cases})
     for name, f in cases:
         for jit in (False, True):
             try:
                 run(f, jit)
             except ValueError as error:
                 # (A refusal pinned to a message cannot keep passing for the wrong reason.)
-                assert unknown_reason.get(name, "") in str(error), (name, jit, str(error))
+                assert unknown_reason[name] in str(error), (name, jit, str(error))
                 report["refusals"].append({"name": name, "jit": jit, "error": str(error)})
             else:
                 raise AssertionError(("metadata silently admitted", name, jit))
@@ -698,6 +718,10 @@ def verify(precision, checked_path, logic_path=None):
     refusal("bool_real_to_bool_missing", t, lambda n: read_factor(n).pop("real_to_bool"))
     # a cast and an inline unary on one read: the unary would win and the cast would be dropped
     refusal("bool_real_to_bool_unary", t, lambda n: read_factor(n).update(real_to_bool=True, unary="exp"))
+    # the tropical counterpart; the unmodified record, an uncast unary read, is pinned by value below
+    for direction in ("max", "min"):
+        refusal(f"{direction}_bool_to_tropical_unary", direction + "_reciprocal_partial_oob",
+                lambda n: read_factor(n).update(bool_to_tropical=True))
     refusal("bool_bool_to_tropical_key", t, lambda n: read_factor(n).update(bool_to_tropical=False))
     refusal("bool_missing_tag", t, lambda n: read_factor(n).pop("tag"))
     refusal("bool_unknown_tag", t, lambda n: read_factor(n).update(tag="future"))
@@ -736,6 +760,8 @@ def verify(precision, checked_path, logic_path=None):
         "bool_scan_empty_step_bad_include", "bool_scan_empty_step_include_entry_2")})
     bool_reason.update({"semantics_without_algebra": "legacy metadata-free", "bool_unknown_tag": "unknown factor tag",
                         "bool_read_with_include": "only valid on an iverson factor"})
+    bool_reason.update({name: "tropical read with a unary" for name in (
+        "max_bool_to_tropical_unary", "min_bool_to_tropical_unary")})
     assert set(bool_reason) == {name for name, _ in bool_cases}
     # A Boolean scan record carries no `state_init`/`semantics`: zero init, never refused.
     assert "state_init" not in bby[s]["scan" + suffix] and "semantics" not in bby[s]["scan" + suffix]
@@ -764,7 +790,7 @@ def verify(precision, checked_path, logic_path=None):
             mixed = by[fixture]
             node = mixed["scan" + suffix]
             assert len(node["dests"]) == len(inits) and sorted(node["state_init"]) == inits
-            for history, init in zip(run(mixed, jit), node["state_init"]):
+            for history, init in zip(run(mixed, jit), node["state_init"], strict=True):
                 history = np.asarray(history)
                 assert history[0, 0] == nd(3) and np.array_equal(
                     history[:, 1:], np.asarray([[7, 13, 19], [11, 17, 23]], dtype=nd)), \
@@ -857,13 +883,15 @@ def verify(precision, checked_path, logic_path=None):
         wrapped = dict(by[name], **{"scan" + suffix: as_arrays(by[name]["scan" + suffix], hits)})
         assert {"algebra", "state_init"} <= set(hits), (name, hits)
         for jit in (False, True):
-            for a, b in zip(run(wrapped, jit), run(by[name], jit)):
+            for a, b in zip(run(wrapped, jit), run(by[name], jit), strict=True):
                 check(a, entry(b), ("array metadata", name, jit))
 
     if logic_path:
         import evalplan_logic_smoke as oracle
         logic = load(logic_path).FIXTURES
         assert len(logic) == 14
+        reach = {f["name"] for f in logic if f["name"].startswith("reachability")}
+        assert len(reach) == 7, ("reachability fixtures", reach)
         assert sum("jax" + suffix in f for f in logic) == 14, "every logic fixture carries JAX fields"
         report["logic"] = []
         positional_ran = set()
@@ -886,9 +914,10 @@ def verify(precision, checked_path, logic_path=None):
                 replaced = copy.deepcopy(logic)
                 for f in replaced:
                     got = result(f, jit, positional)
-                    if f["name"].startswith("reachability"):
+                    if f["name"] in reach:
                         assert {n: tuple(np.shape(a)) for n, a in got.items()} == \
                             {"Reach": (6, 6, 7), "Closed": (6, 6)}, (f["name"], jit, positional)
+                    require_outputs(got, f["plan" + suffix], f"{f['name']} logic {jit=} {positional=}")
                     for n, a in got.items():
                         check(a, f["plan" + suffix][n], (f["name"], n, jit, positional))
                     f["plan" + suffix] = {n: entry(a) for n, a in got.items()}

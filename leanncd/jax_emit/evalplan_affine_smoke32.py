@@ -28,21 +28,69 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
+from verifier_checks import AFFINE_CORPUS_CASES, require_asserts, require_inventory, require_outputs  # noqa: E402
+
+require_asserts()
+
+# The fixtures `EvalPlanAffineSmoke32.lean` emits besides the sampled corpus cases.
+FIXED_FIXTURES = (
+    "baseline", "reduction64", "termSum4", "factorProduct3", "mixedMagnitude", "contraction64x64", "termSum64",
+    "f32Identity", "f32ReductionRounding", "f32MultiplicationRounding", "f32FactorOrder", "f32Efp", "f32Zerd",
+    "f32TermOrder", "f32Pad", "f32ProductChain", "f32ReductionGraph",
+)
 
 
-def reconstruct32(entry: dict) -> jax.Array:
+def reconstruct32(entry: dict, placeholder: bool = False) -> jax.Array:
     if entry.get("dtype") != "float32":
         raise AssertionError(f"expected a float32-tagged entry, got {entry.get('dtype')!r}")
     shape = tuple(entry["shape"])
     size = math.prod(shape) if shape else 1
     arr = np.array(entry["bits"], dtype=np.uint32).view(np.float32)
-    if arr.shape[0] == 0 and size != 0:
-        # A destination-slot placeholder (declared shape, empty data) the runtime never reads —
-        # materialized as zeros so the positional store stays well-formed (as the binary64 smoke does).
+    if arr.shape[0] == 0 and placeholder:
+        # An assignment fixture's destination slot (declared shape, empty data), which the runtime never
+        # reads: materialized as zeros so the positional store stays well-formed (as the binary64 smoke does).
         arr = np.zeros(size, dtype=np.float32)
     if arr.shape[0] != size:
         raise AssertionError(f"entry holds {arr.shape[0]} values for shape {shape}")
     return jnp.asarray(arr.reshape(shape))
+
+
+def arguments32(f: dict):
+    """The tensors a fixture's run takes: inputs by name, an assignment's store, or positional inputs. Only an
+    assignment's destination slot may be emitted with empty data."""
+    if f["kind"] == "named":
+        return {n: reconstruct32(e) for n, e in f["inputs"].items()}
+    if f["kind"] == "assign":
+        return [reconstruct32(e, placeholder=i == f["assign"]["dest"]) for i, e in enumerate(f["store"])]
+    return [reconstruct32(e) for e in f["inputs"]]
+
+
+def check_placeholders32(by_name: dict[str, dict]) -> None:
+    """Empty data stands for a tensor only in an assignment's destination slot: a named input, an assignment
+    source and a positional input are each refused with their data emptied."""
+    def emptied(entry: dict) -> dict:
+        return {**entry, "bits": []}
+
+    assign, positional = by_name["f32Pad"], by_name["f32ProductChain"]
+    dest = assign["assign"]["dest"]
+    assert assign["store"][dest]["bits"] == [] and dest != 0, assign["store"]
+    arguments32(assign)  # its destination is a placeholder; slot 0 is the source
+    cases = [(f"{name} input A", by_name[name], {**by_name[name], "inputs": {
+                 **by_name[name]["inputs"], "A": emptied(by_name[name]["inputs"]["A"])}})
+             for name in ("reduction64", "termSum4", "termSum64")]
+    cases.append(("assignment source", assign,
+                  {**assign, "store": [emptied(assign["store"][0]), *assign["store"][1:]]}))
+    cases.append(("positional input", positional,
+                  {**positional, "inputs": [emptied(positional["inputs"][0]), *positional["inputs"][1:]]}))
+    for label, accepted, refused in cases:
+        arguments32(accepted)
+        try:
+            arguments32(refused)
+        except AssertionError as e:
+            if "entry holds 0 values for shape" not in str(e):
+                raise
+        else:
+            raise AssertionError(f"emptied {label}: accepted")
 
 
 # KNOWN, MEASURED XLA CPU divergences from the Lean binary32 reference (prototype notes §3), pinned
@@ -78,6 +126,14 @@ def require_bits32(actual: jax.Array, entry: dict, label: str, fixture: str = ""
         raise AssertionError(f"{label}: not bit-identical at {bad}: {got[bad]:#010x} vs {want[bad]:#010x}")
 
 
+def require_all_outputs(f: dict, out, label: str) -> None:
+    """Named and positional results carry a set of outputs; an assignment's result is one tensor."""
+    if f["kind"] == "named":
+        require_outputs(out, f["expected"], label)
+    elif f["kind"] == "positional":
+        require_outputs(range(len(out)), range(len(f["expected_store"])), label)
+
+
 def main() -> None:
     spec = importlib.util.spec_from_file_location("g32", Path(sys.argv[1]).resolve())
     g = importlib.util.module_from_spec(spec)
@@ -85,7 +141,13 @@ def main() -> None:
     # Optional JIT sampling for corpus cases: every non-corpus fixture is always JIT-checked; corpus
     # case k (its `corpus<k>` name) is JIT-checked iff k % jit_stride == 0. Default 1 = every case.
     jit_stride = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    # Must be the stride the driver sampled the corpus with; 100 is the driver's default.
+    stride = int(sys.argv[3]) if len(sys.argv) > 3 else 100
     fixtures = g.FIXTURES
+    require_inventory([f["name"] for f in fixtures],
+                      [*FIXED_FIXTURES, *(f"corpus{k}" for k in range(0, AFFINE_CORPUS_CASES, stride))],
+                      f"binary32 affine, corpus stride {stride}")
+    check_placeholders32({f["name"]: f for f in fixtures})
     checks = eager_checks = jit_checks = 0
     kinds = {"named": 0, "assign": 0, "positional": 0}
     t_eager = t_jit = 0.0
@@ -94,29 +156,31 @@ def main() -> None:
         name, kind = f["name"], f["kind"]
         kinds[kind] += 1
         do_jit = not name.startswith("corpus") or int(name[len("corpus"):]) % jit_stride == 0
+        args = arguments32(f)
         if kind == "named":
             plan = f["plan"]
-            args = {n: reconstruct32(e) for n, e in f["inputs"].items()}
             fn = lambda a, plan=plan: rt.run_named(plan, a, dtype=f32)
             pairs = lambda out: [(out[n], e, n) for n, e in f["expected"].items()]
         elif kind == "assign":
             node = f["assign"]
-            args = [reconstruct32(e) for e in f["store"]]
             fn = lambda a, node=node: rt.run_assign(node, a, dtype=f32)
             pairs = lambda out: [(out, f["expected"], "result")]
         else:
             plan = f["plan"]
-            args = [reconstruct32(e) for e in f["inputs"]]
             fn = lambda a, plan=plan: rt.run_plan_positional(plan, a, dtype=f32)
             pairs = lambda out: [(out[k], e, f"slot {k}") for k, e in enumerate(f["expected_store"])]
         t0 = time.perf_counter()
-        for out, exp, lbl in pairs(fn(args)):
+        result = fn(args)
+        require_all_outputs(f, result, f"{name} eager")
+        for out, exp, lbl in pairs(result):
             require_bits32(out, exp, f"{name} eager {lbl}", name)
             eager_checks += 1
         t_eager += time.perf_counter() - t0
         if do_jit:
             t0 = time.perf_counter()
-            for out, exp, lbl in pairs(jax.jit(fn)(args)):
+            result = jax.jit(fn)(args)
+            require_all_outputs(f, result, f"{name} jit")
+            for out, exp, lbl in pairs(result):
                 require_bits32(out, exp, f"{name} jit {lbl}", name)
                 jit_checks += 1
             t_jit += time.perf_counter() - t0

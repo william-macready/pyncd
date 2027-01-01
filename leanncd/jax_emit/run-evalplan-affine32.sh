@@ -17,6 +17,10 @@ PYTHON="${PYTHON:-$CACHE_DIR/python/bin/python}"
 STRIDE="${1:-100}"
 JIT_STRIDE="${2:-1}"
 
+if [[ ! "$STRIDE" =~ ^[1-9][0-9]*$ ]]; then
+  echo "STRIDE must be a positive integer, got '$STRIDE'." >&2
+  exit 2
+fi
 if [[ ! -x "$LAKE" ]]; then
   echo "Lake not found at $LAKE; set LAKE to the executable path." >&2
   exit 1
@@ -35,4 +39,4 @@ mkdir -p "$CACHE_DIR"
   "$LAKE" env lean --run "$HERE/EvalPlanAffineSmoke32.lean" "$GENERATED" "$STRIDE"
 )
 
-"$PYTHON" "$HERE/evalplan_affine_smoke32.py" "$GENERATED" "$JIT_STRIDE"
+"$PYTHON" "$HERE/evalplan_affine_smoke32.py" "$GENERATED" "$JIT_STRIDE" "$STRIDE"

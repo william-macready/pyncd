@@ -17,6 +17,10 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
+from verifier_checks import require_asserts, require_outputs
+
+require_asserts()
+
 
 @dataclass(frozen=True)
 class Tensor:
@@ -136,7 +140,7 @@ def weighted_reach_oracle(inp, *, combine=min):
 
 
 def equal(actual, expected, label):
-    assert set(actual) == set(expected), (label, "exports", set(actual), set(expected))
+    require_outputs(actual, expected, label)
     for name, want in expected.items():
         got = actual[name]
         assert got.shape == want.shape, (label, name, "shape", got.shape, want.shape)

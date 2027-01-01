@@ -33,6 +33,9 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
 import ctc_reference as ctc  # noqa: E402  (numpy oracles and the frozen torch `ctc_loss` constants; torch itself is not imported)
+from verifier_checks import require_asserts, require_outputs  # noqa: E402
+
+require_asserts()
 
 # Chosen from the MEASURED differences below (see README): each is a stated margin over the worst
 # observed relative / absolute difference of any function, eager or jit, over this corpus.
@@ -442,6 +445,8 @@ def run_fixture(f: dict) -> None:
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT))(inputs)
     if any(n.get("kind") == "scan" for n in plan["nodes"]) or f["name"].startswith(("transformer_unrolled", "conv1d_", "unet1d_", "unet2d_", "gnn_", "moe_")):
         EAGER[f["name"]] = {"eager": eager, "jit": jitted}
+    require_outputs(eager, f["expected"], f"{f['name']} eager")
+    require_outputs(jitted, f["expected"], f"{f['name']} jit")
     for name, exp in f["expected"].items():
         nan_layer = (f["name"], name) in NAN_LAYER_OUTPUTS
         nan_time = (f["name"], name) in NAN_TIME_OUTPUTS
@@ -4850,11 +4855,11 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
          "scan step scatter: index outside"),
         ("negative destination index", lambda s: scat(s)["dest_flat_index"].__setitem__(0, -1), "scan step scatter: index outside [0, 30)"),
         ("table length != source cells", lambda s: scat(s)["dest_flat_index"].pop(), "scan step scatter table is not one entry per source coordinate"),
-        ("missing marker", lambda s: scat(s).pop("context_pos"), "step assignment needs a step slicer and context_pos"),
+        ("missing marker", lambda s: scat(s).pop("context_pos"), "context_pos must be range(n) with n >= 1, got None"),
     ]
     for pos in ([1], [0, 2], [1, 0], []):
         cases.append((f"context_pos {pos}", lambda s, p=pos: scat(s).update(context_pos=p),
-                      "step assignment needs a step slicer and context_pos"))
+                      f"context_pos must be range(n) with n >= 1, got {pos}"))
     for label, mutate, reason in cases:
         for jit in (False, True):
             plan = copy.deepcopy(fx["plan"])
@@ -4869,12 +4874,52 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     print(f"scan step scatter node pins: {len(cases)} malformed scratch-scatter nodes rejected (eager + jit)")
 
 
+def scan_scatter_mode_pins(by: dict, sfx: str) -> None:
+    """`scatter_mode` reaches a scratch scatter in a scan's step block: "fast" traces it as a scatter-add and
+    "ordered" does not. `state_scatter_up` writes each cell once, so both give the same bits."""
+    fx = by["state_scatter_up" + sfx]
+    inputs = {n: reconstruct(e) for n, e in fx["inputs"].items()}
+    runs = {mode: (lambda xs, m=mode: rt.run_named(fx["plan"], xs, JDT, m)) for mode in ("ordered", "fast")}
+    adds = {mode: str(jax.make_jaxpr(run)(inputs)).count("scatter-add") for mode, run in runs.items()}
+    assert adds["ordered"] == 0 and adds["fast"] > 0, adds
+    for jit in (False, True):
+        got = {mode: (jax.jit(run) if jit else run)(inputs) for mode, run in runs.items()}
+        require_outputs(got["fast"], got["ordered"], fx["name"])
+        for name, want in got["ordered"].items():
+            assert np.array_equal(bits(want), bits(got["fast"][name])), (fx["name"], jit, name)
+    print(f"scatter_mode reaches a scan step scatter: {fx['name']} traced with {adds['fast']} scatter-add under fast, "
+          "none under ordered, same bits")
+
+
+def listed_fn_pins(by: dict, sfx: str) -> None:
+    """A name in the runtime's function table that has no formula is refused, never evaluated to nothing. The
+    unmodified fixtures are the legal neighbours."""
+    listed = rt._NONLIN_FNS
+    rt._NONLIN_FNS = {kind: (*fns, "bogus") for kind, fns in listed.items()}
+    try:
+        for fx, kind in (("pw" + sfx, "pointwise"), ("aw_plain" + sfx, "axiswise")):
+            f = by[fx]
+            bad = copy.deepcopy(f["plan"])
+            next(n for n in bad["nodes"] if n.get("kind") == kind)["fn"] = "bogus"
+            inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
+            try:
+                rt.run_named(bad, inputs, JDT)
+            except ValueError as err:
+                assert f"no {kind} formula for fn 'bogus'" in str(err), (fx, str(err))
+            else:
+                raise AssertionError(f"{fx}: a listed {kind} fn without a formula was accepted")
+    finally:
+        rt._NONLIN_FNS = listed
+    print("a listed pointwise or axiswise name without a formula is rejected (ValueError)")
+
+
 def grid_values(f: dict) -> None:
     """Exact Dense differential, including signed zeros and infinity signs but not NaN payloads."""
     plan = f["plan"]
     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
     run = lambda xs: rt.run_named(plan, xs, JDT)
     for mode, outputs in (("eager", run(inputs)), ("jit", jax.jit(run)(inputs))):
+        require_outputs(outputs, f["expected"], f"{f['name']} {mode}")
         for name, entry in f["expected"].items():
             got, want = np.asarray(outputs[name]), lean_array(entry)
             assert got.shape == want.shape and got.dtype == want.dtype, (f["name"], mode, name)
@@ -5246,9 +5291,11 @@ def _zero_scan_checks(by, sfx, cases, accepts):
             assert scan["step_count"] == 0 and all(w["index"] == [] for w in scan["step_writes"])
             mutate(scan)
             run_block = rt._run_block
+            ran = []
 
             def no_step(block, *args):
                 assert block is not scan["step"], (label, "zero-step body was evaluated")
+                ran.append(block)
                 return run_block(block, *args)
 
             rt._run_block = no_step
@@ -5262,6 +5309,8 @@ def _zero_scan_checks(by, sfx, cases, accepts):
                     if reason is not None:
                         raise AssertionError(("zero-step metadata silently admitted", label, jit))
                     else:
+                        # The scan node must run its blocks through the patch, or a step run would go unseen.
+                        assert any(block is scan["base"] for block in ran), (label, jit, "base block run not observed")
                         assert got.keys() == want.keys(), label
                         for name in want:
                             assert np.array_equal(np.asarray(got[name]).view(UDT), np.asarray(want[name]).view(UDT)), (label, jit, name)
@@ -6923,8 +6972,11 @@ def main() -> None:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     by = {f["name"]: f for f in mod.FIXTURES}
+    # `EvalPlanNonlinSmoke.lean` emits this many distinct fixtures per precision.
+    count = {"float64": 136, "float32": 127}[_DT]
+    assert len(mod.FIXTURES) == len(by) == count, ("fixture count", len(mod.FIXTURES), len(by), count)
     sfx = "" if _DT == "float64" else "32"
-    grids = ("order", "finite", "absent", "absent_finite", "absent_max", "hist_max", "hist_min", "rc6", "rc8", "rc10", "rc10m",
+    grids = ("order","finite", "absent", "absent_finite", "absent_max", "hist_max", "hist_min", "rc6", "rc8", "rc10", "rc10m",
              "a1", "a2", "a3", "a4", "b1", "b2", "d1", "mixed", "scatter")
     grid_names = (["grid_" + tag + sfx for tag in grids] +
                   ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
@@ -7266,6 +7318,7 @@ def main() -> None:
     # THE CTC FORWARD ALGORITHM in two forms (a carry plus shifted writers: the group trigger; one multi-axis writer): see `ctc_pins`.
     ctc_pins(by, sfx)
     scan_scatter_node_pins(by, sfx)
+    scan_scatter_mode_pins(by, sfx)
 
     # RECURRENT NETWORKS over a TIME axis (a GRU with a sequence-to-one head, an LSTM with a per-step readout, a bidirectional RNN): see
     # `rnn_gru_pins`, `rnn_lstm_pins`, `rnn_bi_pins`.
@@ -7558,6 +7611,7 @@ def main() -> None:
         else:
             raise AssertionError(f"{fx}: an unknown {kind} fn was accepted")
     print("unknown pointwise and axiswise function names are rejected (ValueError), not defaulted")
+    listed_fn_pins(by, sfx)
 
     # Differentiable: jit(grad) is finite for softmax (weighted sum, masked and unmasked) and gelu.
     for fx, name, shape in (("pw" + sfx, "G", (7,)), ("aw_plain" + sfx, "Sm", (2, 4)),

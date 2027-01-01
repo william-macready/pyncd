@@ -7,6 +7,9 @@ from pathlib import Path
 from types import ModuleType
 
 import jax
+from verifier_checks import require_asserts, require_outputs
+
+require_asserts()
 
 # Item 1: enable JAX x64 before importing anything from the generated module. The generated
 # module's INPUT_BITS/EXPECTED_OUTPUT_BITS are exact float64 bit patterns (`Float.toBits`
@@ -100,8 +103,11 @@ def check_broadcast_module(path: Path, trailing_uncovered_axis: bool) -> None:
     }
     expected = bits_to_float64(module.EXPECTED_OUTPUT_BITS, module.EXPECTED_OUTPUT_SHAPE)
     name = module.EXPECTED_OUTPUT_NAME
-    require_bit_identical(module.forward(inputs)[name], expected, f"{path.name} eager")
-    require_bit_identical(jax.jit(module.forward)(inputs)[name], expected, f"{path.name} jit")
+    eager, jitted = module.forward(inputs), jax.jit(module.forward)(inputs)
+    require_outputs(eager, [name], f"{path.name} eager")
+    require_outputs(jitted, [name], f"{path.name} jit")
+    require_bit_identical(eager[name], expected, f"{path.name} eager")
+    require_bit_identical(jitted[name], expected, f"{path.name} jit")
     if trailing_uncovered_axis:
         a = np.asarray(inputs["a"])
         bare = np.broadcast_to(a, expected.shape)  # numpy aligns `a` with the LAST axis
@@ -136,9 +142,13 @@ def main() -> None:
     expected_name = module.EXPECTED_OUTPUT_NAME
 
     # Item 4: eager forward.
-    eager = module.forward(inputs)[expected_name]
+    eager_outputs = module.forward(inputs)
+    require_outputs(eager_outputs, [expected_name], "eager output")
+    eager = eager_outputs[expected_name]
     # Item 5: jax.jit forward.
-    jitted = jax.jit(module.forward)(inputs)[expected_name]
+    jitted_outputs = jax.jit(module.forward)(inputs)
+    require_outputs(jitted_outputs, [expected_name], "jit output")
+    jitted = jitted_outputs[expected_name]
 
     # Item 7: require eager and JIT to be bit-identical to Dense.
     require_bit_identical(eager, expected, "eager output")

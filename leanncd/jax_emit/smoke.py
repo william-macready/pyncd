@@ -8,6 +8,9 @@ from types import ModuleType
 import jax
 import jax.numpy as jnp
 import numpy as np
+from verifier_checks import require_asserts
+
+require_asserts()
 
 
 def load_generated_module(path: Path) -> ModuleType:

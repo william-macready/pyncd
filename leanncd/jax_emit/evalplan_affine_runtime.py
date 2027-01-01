@@ -1,88 +1,41 @@
-"""Generic ordered affine reference runtime for the Wave C JAX bridge.
+"""Ordered affine reference runtime of the JAX backend.
 
-This committed module executes STATIC plan data emitted by `EvalPlanCodegen.renderAffine*`
-(`docs/superpowers/plans/2026-08-10-jax-full-affine-semantics.md`, Task 2). It owns only execution;
-it computes no affine addresses of its own — every source index and validity mask was precomputed in
-Lean with arbitrary-precision `Int` arithmetic and the shared `Eval.Plan.Coordinates` primitives.
+It owns execution only. It interprets the static plan data that `EvalPlanCodegen.lean` lowers from a checked
+LeanNCD plan and computes no affine address of its own: every safe index, validity mask, Iverson or axiswise
+include table and scatter placement table is in the record.
 
-Load-bearing properties (whole-branch review gate):
+* **Entry points.** `run_named` (a prepared plan, inputs by source name), `run_plan_positional` (positional
+  inputs) and `run_assign` (one assignment node against a positional store).
+* **Precision.** The caller picks `dtype`: `jnp.float64` (the default, which needs x64) or `jnp.float32`
+  (which does not). Every floating tensor, constant and accumulator of a run is in it.
+* **Order.** Nodes run in record order. Within a node, factor products, reductions, term sums, row sums and
+  the ordered scatter are sequential left folds (`fori_loop`) in the Dense worker's order, not XLA tree
+  reductions.
+* **Derivatives.** Results are differentiable in the floating inputs.
 
-* **One precision per call, chosen by the caller.** Every entry takes `dtype` (`jnp.float64`, the
-  default and the `orderedReference64` mode, or `jnp.float32`, the `orderedReference32` mode — slice
-  F32-JAX) and fails loud if any input/store tensor has a different dtype; every constant and
-  accumulator is created in that dtype. The SAME folds serve both precisions.
-* **x64 required at the caller boundary for float64.** `require_x64()` fails loud before any bit
-  comparison. Float64 values are created only during execution, after that gate can have been
-  enabled; importing this module while x64 is disabled cannot cache a silently narrowed scalar.
-  Float32 needs no x64 (its callers run with x64 DISABLED, so no float64 can arise at all).
-* **Four algebras, chosen per node by `_algebra`** (which returns `(factor_op, factor_id, reduce_op,
-  reduce_id, tropical)`; the tropical algebras are rows of the `_TROPICAL` table keyed by the tag, the
-  scan state-init markers rows of `_STATE_INIT`). A node without an `"algebra"` key is the real
-  sum-product (factor op `multiply` seeded `1`, reduction/term op `add` seeded `0`). A node
-  with `"algebra": "max_plus"` (which requires `"semantics": "ordered_max_plus_v1"`) uses factor op
-  `_ordered_add` seeded `0` and reduction/term op `_ordered_max` seeded with `-inf`; its
-  factors must carry explicit `bool_to_tropical`/`real_to_bool` cast metadata (`_check_factors`).
-  `"algebra": "min_plus"` (requires `"semantics": "ordered_min_plus_v1"`) is the mirror: the same factor op
-  `_ordered_add` seeded `0`, reduction/term op `_ordered_min` seeded with `+inf` (a false
-  Boolean source casts to `+inf`, a true one to `0`); the tropical cast-metadata rule applies unchanged.
-  A node with `"algebra": "boolean"` (requires `"semantics": "ordered_boolean_v1"`) runs over the
-  real carrier with factor op `_ordered_min` seeded `1` and reduction/term op `_ordered_max` seeded
-  with `0`; values are NOT normalised to {0, 1} (mirrors Lean: 0.5 propagates, 2.0 clamps,
-  NaN spreads). Its factors are explicit `tag: "read"` records with a boolean `real_to_bool` and no
-  `bool_to_tropical` key, or `tag: "iverson"` records. `real_to_bool: true` (a real source, never with an
-  inline unary) casts the value read to `1`/`0` by `_is_true`, which `bool_to_tropical` uses too.
-  An Iverson factor is admitted in every algebra. Its `include` table (0/1 per coordinate of the term's
-  full iteration shape, decided in Lean) guards the term; the runtime evaluates no predicate. Where any
-  table is 0, or a read is out of range (next item), the term still gathers every read, but their factors
-  are `factor_id` and the term's product is `reduce_id` (`_run_term`), so an `inf` or NaN held by a read
-  reaches neither the reduction nor, as `0 * inf`, the gradient.
-  Every "zero" below is therefore the reduction identity of the node's algebra: `0` for the real
-  and Boolean algebras, `-inf` for max-plus, `+inf` for min-plus (the factor-product seed stays `0` there).
-* **Safe index + mask.** A factor gathers ONLY through the precomputed safe indices (invalid entries
-  carry the placeholder `0`, and their gathered value is discarded). An invalid entry makes the term's
-  product `reduce_id` at that point, as a false Iverson factor does; only an inline-unary read of a real or
-  Boolean node has a value there, `f(0)`. It never relies on JAX's own out-of-bounds gather, which may
-  clamp.
-* **No gather from empty source storage.** When a source tensor holds zero elements every entry is
-  invalid, and no index access is attempted.
-* **Explicit ordered folds.** Factor products, per-row reductions, and term sums are each folded
-  with a sequential `jax.lax.fori_loop` carry (reductions under `jax.vmap`), preserving Dense's
-  source-declared `reference64`/`reference32` fold order rather than an XLA-chosen tree reduction.
-* **Empty/zero boundaries.** An empty factor array yields the factor identity (ones; `0` under
-  max-plus or min-plus); an empty term array yields an output filled with the reduction identity (zeros; `-inf`
-  under max-plus, `+inf` under min-plus); a zero reduction extent yields that same identity; a zero output extent yields
-  empty storage. A scan state starts at the `_STATE_INIT` value of its marker (`0` for `"zero"`,
-  `-inf` for `"neg_inf"`, `+inf` for `"pos_inf"`); a record without `state_init` starts every state at `0`, which is what the Lean emitter
-  produces for a scan whose states all start at `0` (it omits `state_init`), max-plus or min-plus statements or not.
-* **Graph order.** Positional nodes execute in checked order, each writing its destination slot
-  before any later node reads it. A node whose destination is already filled is refused.
-* **Scatter nodes (`"kind": "scatter"`).** The compute half runs through the unchanged assignment
-  machinery (a SOURCE-shaped tensor, `output_shape`); the destination starts at the node algebra's
-  `reduceId` (`0` real, `-inf` max-plus, `+inf` min-plus: the same `_algebra` pair the compute half
-  folds with) and absorbs the source values one at a time, in the static `dest_flat_index` order (the
-  dense worker's `allCoords` order), each with `dest[c] = reduce_op(dest[c], v)` (`+` for real) in a
-  sequential `fori_loop` — the same left fold `runDenseScatter`/`runDenseScatter32` perform, so
-  colliding writes agree bit-for-bit. Placement indices are static and checked in range by Lean; the
-  runtime never relies on JAX's out-of-bounds scatter behavior. A node of unknown kind fails loud.
-  `scatter_mode="fast"` (opt-in; default `"ordered"`) replaces ONLY this fold with one vectorised
-  `zeros.at[dest_flat_index].add(source)` (XLA scatter-add, same static table, same compute half);
-  it is real-only, and a tropical or Boolean scatter node under it raises `ValueError`.
-  It is bit-identical to ordered/Lean when no two source coordinates share a destination cell (or
-  every partial sum is exactly representable); with collisions XLA's accumulation order is
-  unspecified, so float results agree only within rounding. The table is range-checked at trace time.
-* **Pointwise and axiswise nodes (`"kind": "pointwise"` / `"axiswise"`).** One source slot to one
-  destination slot, shape-preserving. Each formula mirrors `LeanNCD.Eval.Nonlin` operation for
-  operation: relu is `where(0 <= x, x, 0)` (Lean's `max 0 x`), row sums and the softmax row maximum
-  are sequential left folds over the UNMASKED entries (a masked step carries a static row-major
-  `include` table decided in Lean; the runtime never sees a predicate), and an all-masked, zero-sum
-  or all-zero row is exactly zero. A masked step's preactivation is evaluated under the same table
-  (`_run_axiswise_node`), so an excluded cell reaches neither the result nor the gradient. The result agrees with Lean only within a tolerance, not bit for
-  bit: `exp`/`tanh`/`pow` come from XLA, not Lean's libm.
-* **Differentiable** with respect to the floating input tensors (integer gather + `where` + loops).
-  `_ordered_add` carries a custom JVP (tangent `da + db`) so its IEEE signed-zero primal correction
-  does not erase the ordinary finite-input addition derivative; the max-plus fold's gradient goes
-  through `_ordered_max`'s `where` selection, the min-plus fold's through `_ordered_min`'s (a tie keeps
-  the FIRST operand, so the first minimal element takes the gradient).
+Input grammar: the records of `PlanRec.lean`. The scan record's contract is also spelled out on
+`lowerScanNode` in `EvalPlanCodegen.lean`.
+
+Refusals (`ValueError` unless said otherwise):
+
+* a `dtype` other than those two; a tensor not in `dtype`, or a plan whose `storage` is the other one
+  (`TypeError`); `jnp.float64` without x64 (`RuntimeError`);
+* a plan without input signatures or with inconsistent input bindings, or inputs that do not match them by
+  count, shape or name;
+* an unknown node kind, algebra, semantics marker, factor tag, unary or nonlinearity name, or `scatter_mode`.
+  Two names are checked only where they are applied: a unary name not in a term with a zero output or
+  reduction extent, on a tropical read of an empty source or in a zero-step scan's step block, and an axiswise
+  name not on an empty source outside a scan step block;
+* factor metadata that does not fit the node's algebra, an include, scatter or scan-step table of the wrong
+  size, a gather or placement index out of range, a shape or axis that contradicts its tensor, and malformed
+  scan metadata (extents, initial values, captures, writes, step positions);
+* a slot written twice, a materialized output never written, `context_pos` on an assignment or scatter node
+  outside a scan step block (no other node kind reads it), a node other than an assignment given to
+  `run_assign`, and `scatter_mode="fast"` on a non-real scatter node that runs.
+
+These checks do not validate a whole record: its meaning rests on the Lean checker, a key the runtime does
+not read is ignored, and unary domains (`log`, `sqrt`, reciprocal) are unchecked. A missing input name, and
+most missing record keys, surface as `KeyError`.
 """
 
 from __future__ import annotations
@@ -95,7 +48,8 @@ import jax.numpy as jnp
 import numpy as np
 
 def require_x64() -> None:
-    """Fail loud if JAX x64 is not enabled before reference execution."""
+    """Fail loud if JAX x64 is not enabled before reference execution. No float64 value is created at import,
+    so a caller may enable x64 after importing this module; float32 needs no x64."""
     if not jax.config.read("jax_enable_x64"):
         raise RuntimeError(
             "jax_enable_x64 must be enabled before running the affine reference runtime; "
@@ -131,7 +85,7 @@ def _require_signature(plan: dict[str, Any], dtype: Any, bound: Any) -> None:
     `(slot, label, tensor)` has the shape the plan was checked for at that input slot. The record is a
     specialization: its flat index tables are valid only for those shapes, so a tensor of any other shape
     is refused, never reinterpreted (the shapes are static, so this also holds under `jax.jit`). A record
-    without either key predates this contract and is refused, not guessed at. `input_slots` must not repeat
+    without either key is refused, not guessed at. `input_slots` must not repeat
     a slot (a second input would overwrite the first): the one owner of that check, for both entry points."""
     for key in ("storage", "input_shapes"):
         if key not in plan:
@@ -156,7 +110,7 @@ def _require_named_inputs(plan: dict[str, Any], inputs_by_name: dict[str, Any]) 
     """The named entry's binding hygiene: `required_inputs` binds each of `input_slots` exactly once (no
     unbound one, no binding to a non-input slot; a repeated input slot is `_require_signature`'s), no input
     name is repeated, and the supplied names are
-    exactly the required names, so no tensor is dropped. A missing name stays the caller's `KeyError`."""
+    exactly the required names, so no tensor is dropped. A missing name is the caller's `KeyError`."""
     slots = list(plan["input_slots"])
     bound = sorted(slot for _, slot in plan["required_inputs"])
     if bound != sorted(slots):
@@ -230,7 +184,7 @@ def _ordered_add_jvp(primals, tangents):
     return _ordered_add(a, b), da + db
 
 
-# Tropical algebras by tag: (required semantics, reduce op, reduce identity, name in the semantics error).
+# Tropical algebras by tag: (required semantics, reduce op, reduce identity, name in error messages).
 # Every tropical algebra shares factor op `_ordered_add` seeded `0`; only the reduction side varies.
 _TROPICAL = {"max_plus": ("ordered_max_plus_v1", _ordered_max, -math.inf, "max-plus"),
              "min_plus": ("ordered_min_plus_v1", _ordered_min, math.inf, "min-plus")}
@@ -239,14 +193,23 @@ _STATE_INIT = {"zero": 0, "neg_inf": -math.inf, "pos_inf": math.inf}
 
 
 def _row(table, key):
-    """The row of the first table key equal to `key`, else `None`. Matching is by `==`, never by hashing, as
-    the old if-chain did: a 0-d numpy string `np.array("max_plus")` equals the tag, and an unhashable
-    unknown tag or marker still reaches the ValueError."""
+    """The row of the first table key equal to `key`, else `None`. Matching is by `==`, never by hashing: a
+    0-d numpy string `np.array("max_plus")` equals the tag, and an unhashable unknown tag or marker still
+    reaches the ValueError."""
     return next((row for k, row in table.items() if bool(key == k)), None)
 
 
 def _algebra(node, dtype):
-    """`(factor_op, factor_id, reduce_op, reduce_id, tropical)` for the node's algebra."""
+    """`(factor_op, factor_id, reduce_op, reduce_id, tropical)` for the node's algebra. An empty factor array
+    yields `factor_id`; an empty term array, a zero reduction extent and an unwritten scatter cell yield
+    `reduce_id`.
+
+    * `"real"`, or no `"algebra"` key (no `"semantics"` either): `multiply` from 1, `add` from 0.
+    * `"max_plus"` / `"min_plus"` (`_TROPICAL`): `_ordered_add` from 0, then `_ordered_max` from -inf /
+      `_ordered_min` from +inf.
+    * `"boolean"`, over the real carrier: `_ordered_min` from 1, `_ordered_max` from 0. Values are not
+      normalised to {0, 1}, as in Lean: 0.5 propagates, 2.0 clamps, NaN spreads.
+    """
     tag = node.get("algebra", "real")
     if tag == "real":
         if "semantics" in node:
@@ -273,7 +236,14 @@ def _is_true(x, dtype):
     return (jax.lax.bitcast_convert_type(x, bits) << 1) != 0
 
 
-def _check_factors(terms, algebra):
+def _check_factors(terms, algebra, store=None):
+    """Factor metadata for `algebra`; with `store`, also each read's `safe_index` range over its source:
+    every entry, masked or not, lies inside a nonempty source. An empty source is never gathered.
+
+    A real node's reads carry no cast key. A tropical node's are `tag: "read"` with a boolean
+    `bool_to_tropical` (false with a unary) and `real_to_bool: False`. A Boolean node's are `tag: "read"` with
+    a boolean `real_to_bool` (false with a unary) and no `bool_to_tropical`. A `tag: "iverson"` factor,
+    admitted under every algebra, is a 0/1 `include` table over the term's full iteration shape."""
     boolean = algebra[0] is _ordered_min
     tropical = algebra[4]
     for term in terms:
@@ -295,6 +265,8 @@ def _check_factors(terms, algebra):
                     raise ValueError(f"{name} read requires explicit cast metadata")
                 if f.get("real_to_bool") is not False:
                     raise ValueError("real_to_bool is not supported")
+                if f["bool_to_tropical"] and "unary" in f:  # the unary would win and the cast be dropped
+                    raise ValueError("a tropical read with a unary cannot be cast: bool_to_tropical must be false")
             elif boolean:
                 cast = f.get("real_to_bool")
                 if f.get("tag") != "read" or type(cast) is not bool or (cast and "unary" in f) or "bool_to_tropical" in f:
@@ -302,11 +274,15 @@ def _check_factors(terms, algebra):
                                      "(false with a unary), no bool_to_tropical")
             elif any(k in f for k in ("bool_to_tropical", "real_to_bool")):
                 raise ValueError("real read cast metadata is not supported")
+            if store is not None:
+                size = store[f["source_slot"]].size
+                if size:
+                    _check_index(f["safe_index"], size, "gather table")
 
 
 def _run_term(
-    term: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any = None, shift: int = 0,
-    algebra: Any = None, include: Any = None,
+    term: dict[str, Any], store: list[jax.Array], dtype: Any, slicer: Any, shift: int,
+    algebra: Any, include: Any,
 ) -> jax.Array:
     """One term over its iteration box. `slicer`/`shift` serve a scan step block only: `shift = n` drops
     the leading step axes (never output or reduction axes) from the shape and the position lists, and
@@ -321,23 +297,26 @@ def _run_term(
     discards nothing. `guard` is the one place that decides this; it is the rule of Dense's `termProduct`,
     held by the real-JAX differential. Such a point also puts no NaN in the backward pass: each read's
     factor is `factor_id` there and no inline unary is differentiated at a read value (its input is 1, or
-    a padding constant whose gradient the mask drops), so no zero cotangent meets an infinity."""
+    a padding constant whose gradient the mask drops), so no zero cotangent meets an infinity.
+
+    A read gathers only through its `safe_index`, never relying on JAX's own out-of-bounds gather, which may
+    clamp. Iverson predicates are decided in Lean: the runtime sees only their tables."""
     iter_shape = tuple(term["iteration_shape"][shift:])
     output_pos = [p - shift for p in term["output_pos"]]
     reduction_pos = [p - shift for p in term["reduction_pos"]]
     if min(output_pos + reduction_pos, default=0) < 0:
         raise ValueError(f"term uses one of the first {shift} step positions as an output or reduction axis")
     factors = term["factors"]
-    factor_op, factor_id, reduce_op, reduce_id, tropical = algebra or _algebra({}, dtype)
+    factor_op, factor_id, reduce_op, reduce_id, tropical = algebra
 
     out_extents = [iter_shape[p] for p in output_pos]
     red_extents = [iter_shape[p] for p in reduction_pos]
     output_size = _prod(out_extents)
     reduction_size = _prod(red_extents)
 
-    # A zero output extent yields empty storage; a zero reduction extent yields `reduceId` (0.0) per
-    # output coordinate (the reduction fold never runs). Both short-circuit to zeros of the output
-    # shape and avoid any size-0 gather/index — matching Dense's `runDenseAssign`.
+    # A zero output extent yields empty storage; a zero reduction extent yields `reduce_id` at every
+    # output coordinate (the reduction fold never runs). Both return a `reduce_id`-filled array of the
+    # output shape, without any size-0 gather or index, matching Dense's `runDenseAssign`.
     if output_size == 0 or reduction_size == 0:
         return jnp.full(tuple(out_extents), reduce_id, dtype=dtype)
 
@@ -377,7 +356,7 @@ def _run_term(
             mask = jnp.asarray(f["mask"], dtype=bool)
         else:
             safe, mask = slicer(f)
-        value = src_flat[safe]  # at an absent read the guard is false and discards the placeholder's cell
+        value = src_flat[safe]  # an absent read's placeholder cell: discarded by the guard or by a unary's 0
         if "unary" in f:
             if guard is not None:
                 value = jnp.where(guard, value, dtype(1))  # 1: finite derivative for every unary
@@ -393,17 +372,17 @@ def _run_term(
     if keep is not None:
         factor_tensors = [jnp.where(keep, t, factor_id) for t in factor_tensors]
 
-    # --- fold the factor product from 1.0 in factor-array order (empty ⇒ ones) ------------------
-    ones = jnp.full(iter_shape, factor_id, dtype=dtype)
+    # --- fold the factor product from `factor_id` in factor-array order (empty ⇒ `factor_id`) ---
+    factor_ids = jnp.full(iter_shape, factor_id, dtype=dtype)
     if not factor_tensors:
-        product = ones
+        product = factor_ids
     else:
         stacked = jnp.stack(factor_tensors, axis=0)
 
         def factor_body(k, acc):
             return factor_op(acc, stacked[k])
 
-        product = jax.lax.fori_loop(0, len(factor_tensors), factor_body, ones)
+        product = jax.lax.fori_loop(0, len(factor_tensors), factor_body, factor_ids)
     if keep is not None:
         product = jnp.where(keep, product, reduce_id)
 
@@ -412,7 +391,7 @@ def _run_term(
     transposed = jnp.transpose(product, perm) if perm else product
     mat = jnp.reshape(transposed, (output_size, reduction_size))
 
-    # --- per-row sequential reduction fold from 0.0 in reduction-coordinate order ---------------
+    # --- per-row sequential reduction fold from `reduce_id` in reduction-coordinate order -------
     def reduce_row(row):
         def red_body(k, acc):
             return reduce_op(acc, row[k])
@@ -431,9 +410,9 @@ def _run_node(
     terms = node["terms"]
     algebra = _algebra(node, dtype)
     _, _, reduce_op, reduce_id, _ = algebra
-    _check_factors(terms, algebra)
+    _check_factors(terms, algebra, store)
     if not terms:
-        # Empty term array yields an all-zero output.
+        # An empty term array yields the reduction identity everywhere.
         return jnp.full(output_shape, reduce_id, dtype=dtype)
 
     term_results = [_run_term(t, store, dtype, slicer, shift, algebra, include) for t in terms]
@@ -442,8 +421,8 @@ def _run_node(
     def term_body(k, acc):
         return reduce_op(acc, stacked[k])
 
-    zero = jnp.full(output_shape, reduce_id, dtype=dtype)
-    return jax.lax.fori_loop(0, len(terms), term_body, zero)
+    reduce_ids = jnp.full(output_shape, reduce_id, dtype=dtype)
+    return jax.lax.fori_loop(0, len(terms), term_body, reduce_ids)
 
 
 def _run_compute(
@@ -454,7 +433,8 @@ def _run_compute(
     `include` guards every term (see `_run_term`): an excluded output cell is the reduction identity."""
     if "context_pos" in node:
         if slicer is None:
-            raise ValueError(f"step assignment needs a step slicer and context_pos range(n), got {node['context_pos']!r}")
+            raise ValueError(f"context_pos {node['context_pos']!r} marks a scan step node: there is no step slicer "
+                             "outside a scan step block")
         return _run_node(node, store, dtype, slicer, _step_axes(node), include)
     return _run_node(node, store, dtype, include=include)
 
@@ -466,7 +446,7 @@ def _step_axes(node: dict[str, Any]) -> int:
     pos = node.get("context_pos")
     if (not isinstance(pos, list) or not pos or any(type(i) is not int for i in pos)
             or pos != list(range(len(pos)))):
-        raise ValueError(f"step assignment needs a step slicer and context_pos range(n), got {pos!r}")
+        raise ValueError(f"a scan step node's context_pos must be range(n) with n >= 1, got {pos!r}")
     return len(pos)
 
 
@@ -477,10 +457,18 @@ def _run_scatter_node(
 
     The collision op and the unwritten-cell seed are the node algebra's `reduce_op`/`reduce_id` (the same
     pair `_run_node` folds with): real sums from 0, max-plus / min-plus fold from -inf / +inf, a Boolean
-    destination ORs (`_ordered_max`) from 0, so a collision of two true writes stays 1. Fast mode is
-    real-only (`.at[].add`): a tropical or Boolean scatter raises under it. In a scan step block (a
-    scratch scatter, `context_pos` present) the compute half reads row r through `slicer`; the placement
-    table is context-free and the destination is rebuilt from `reduce_id` on every step."""
+    destination ORs (`_ordered_max`) from 0, so a collision of two true writes stays 1. Ordered mode absorbs
+    the source values one at a time in `dest_flat_index` order (one entry per source coordinate, `allCoords`
+    order), the left fold `runDenseScatter`/`runDenseScatter32` perform.
+
+    Fast mode replaces only that fold with one `.at[].add` over the same table. It is real-only: a tropical or
+    Boolean scatter raises under it. It matches ordered mode bit for bit when no two source coordinates share a
+    cell or every partial sum is exact, and otherwise only within rounding, XLA's accumulation order being
+    unspecified. Placement indices are range-checked under either fold.
+
+    In a scan step block (a scratch scatter, `context_pos` present) the compute half reads row r through
+    `slicer`; the placement table is context-free and the destination is rebuilt from `reduce_id` on every
+    step."""
     algebra = node.get("algebra", "real")
     if scatter_mode == "fast" and algebra != "real":
         raise ValueError(f"scatter_mode='fast' is real-only; {algebra} scatter needs scatter_mode='ordered'")
@@ -490,15 +478,14 @@ def _run_scatter_node(
     idx = node["dest_flat_index"]
     if int(source.shape[0]) != len(idx):
         raise ValueError(f"scatter table has {len(idx)} entries for {int(source.shape[0])} sources")
+    _check_index(idx, _prod(list(dest_shape)), "scatter table")
     dest = jnp.full((_prod(list(dest_shape)),), reduce_id, dtype=dtype)  # unwritten cells hold reduceId
     if not idx:
         return jnp.reshape(dest, dest_shape)  # empty source box: nothing is written
     idx_arr = jnp.asarray(idx, dtype=_index_dtype())
     if scatter_mode == "fast":
-        if min(idx) < 0 or max(idx) >= int(dest.shape[0]):
-            raise ValueError(f"scatter table has an index outside [0, {int(dest.shape[0])})")
-        # Static table checked just above, so "promise_in_bounds" is a fact, not a hope; JAX's default
-        # would silently DROP an out-of-range update.
+        # The static table is range-checked above, so "promise_in_bounds" is a fact, not a hope; JAX's
+        # default would silently DROP an out-of-range update.
         out = dest.at[idx_arr].add(source, mode="promise_in_bounds")
         return jnp.reshape(out, dest_shape)
 
@@ -516,7 +503,8 @@ def _run_scatter_node(
 # softmax row maximum are sequential left folds (`fori_loop` over the row axis, vectorised across
 # rows), so the only expected difference from the Lean worker is the libm-vs-XLA implementation of
 # `exp`/`tanh`/`pow`/`sqrt`. Lean's `max a b` is `if a <= b then b else a`, so relu is
-# `where(0 <= x, x, 0)`, never `jnp.maximum`.
+# `where(0 <= x, x, 0)`, never `jnp.maximum`. Row reductions see only the unmasked entries (the include
+# table is decided in Lean), and an all-masked, zero-sum or all-zero row is exactly zero.
 
 # binary32 constants are the exact bit patterns of `float32NonlinOps` (not a rounded Python literal).
 _F32_CONST_BITS = {"gelu_scale": 0x3F4C422A, "gelu_cubic": 0x3D372713, "leak_slope": 0x3C23D70A}
@@ -557,6 +545,7 @@ def _pointwise(fn: str, x: jax.Array, dtype: Any) -> jax.Array:
         return (half * x) * (one + jnp.tanh(inner))
     if fn == "leakyrelu":
         return jnp.where(zero <= x, x, _nonlin_const("leak_slope", dtype) * x)
+    raise ValueError(f"no pointwise formula for fn {fn!r}")
 
 
 def _run_pointwise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> jax.Array:
@@ -603,6 +592,7 @@ def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
         nz = ss != zero  # sqrt(ss) == 0 exactly when ss == 0
         s = jnp.sqrt(jnp.where(nz, ss, one))
         return jnp.where(inc & nz[..., None], live / s[..., None], zero)
+    raise ValueError(f"no axiswise formula for fn {fn!r}")
 
 
 def _run_axiswise_node(
@@ -646,7 +636,7 @@ def _exec_node(
     slicer: Any = None,
     producer: Any = None,
 ):
-    """Dispatch one positional node on its `kind` (absent ⇒ assignment, the pre-scatter record).
+    """Dispatch one positional node on its `kind` (absent ⇒ assignment).
     A scan returns a LIST of state tensors (one per `dests`); every other kind returns one tensor.
     `slicer` is passed only while executing a scan's step block (see `_run_scan_node`), and `producer` only
     to an axiswise node (see `_run_axiswise_node`)."""
@@ -654,7 +644,7 @@ def _exec_node(
     if kind == "assign":
         return _run_compute(node, store, dtype, slicer)
     if kind == "scan":
-        return _run_scan_node(node, store, dtype)
+        return _run_scan_node(node, store, dtype, scatter_mode)
     if kind == "scatter":
         return _run_scatter_node(node, store, dtype, scatter_mode, slicer)
     if kind == "pointwise":
@@ -680,10 +670,11 @@ def _run_nodes(
 
 # --- Scan (`lax.scan`) ------------------------------------------------------------------------------------
 #
-# One scan record = several state tensors. Mirrors `runDenseScanOf`: states start at zeros; the base
-# block runs once and its writes place into the states; then the step block runs once per step row,
-# r = 0 .. T-1, on the PRE-step states (the scan carry) and its writes place into a copy of the carry,
-# which is the next carry. Dense visits a multi-axis scan in another order (axis 0 fastest); the forward
+# One scan record = several state tensors. Mirrors `runDenseScanOf`: each state starts at the `_STATE_INIT`
+# value of its `state_init` marker (0 in a record without the key); the base block runs once and its writes
+# place into the states; then the step block runs once per step row, r = 0 .. T-1, on the PRE-step states
+# (the scan carry) and its writes place into a copy of the carry, which is the next carry.
+# Dense visits a multi-axis scan in another order (axis 0 fastest); the forward
 # values agree because a checked plan's step observes only state slots componentwise at or before it (or
 # discarded by a guard or mask), and both orders run componentwise-earlier steps first.
 
@@ -731,8 +722,10 @@ def _bind_captures(
     return local
 
 
-def _run_block(block: dict[str, Any], local: list[Any], dtype: Any, slicer: Any = None) -> list[Any]:
-    _run_nodes(block["nodes"], local, dtype, slicer=slicer)
+def _run_block(
+    block: dict[str, Any], local: list[Any], dtype: Any, scatter_mode: str, slicer: Any = None
+) -> list[Any]:
+    _run_nodes(block["nodes"], local, dtype, scatter_mode, slicer)
     return local
 
 
@@ -742,7 +735,9 @@ def _check_write_slots(write: dict[str, Any], block: dict[str, Any], states: lis
     _check_slot(write["output_slot"], block["num_slots"], what + " output_slot")
 
 
-def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> list[jax.Array]:
+def _run_scan_node(
+    node: dict[str, Any], store: list[jax.Array], dtype: Any, scatter_mode: str = "ordered"
+) -> list[jax.Array]:
     steps = int(node["step_count"])
     extents = node.get("step_extents")
     if extents is None:
@@ -764,7 +759,8 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
               for s, i in zip(node["state_shapes"], inits)]
 
     # Base block: once, no context.
-    local = _run_block(node["base"], _bind_captures(node["base"], node["base_captures"], store, None), dtype)
+    local = _run_block(node["base"], _bind_captures(node["base"], node["base_captures"], store, None), dtype,
+                       scatter_mode)
     for w in node["base_writes"]:
         _check_write_slots(w, node["base"], states, "base write")
         i = w["state"]
@@ -859,7 +855,7 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
                 jax.lax.dynamic_index_in_dim(mask, r, 0, keepdims=False),
             )
 
-        blk = _run_block(step, _bind_captures(step, node["step_captures"], store, carry), dtype, slicer)
+        blk = _run_block(step, _bind_captures(step, node["step_captures"], store, carry), dtype, scatter_mode, slicer)
         nxt = list(carry)  # writes land on a copy; `carry` itself stays the pre-step snapshot
         for w, tbl in zip(node["step_writes"], write_idx):
             if tbl is not None:
@@ -873,10 +869,10 @@ def _run_scan_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> 
 
 
 def _store_result(store: list[Any], node: dict[str, Any], result: Any) -> None:
-    """Commit one node's result: a scan fills each of its `dests`, every other kind its one `dest`. A filled
-    slot (an input, or an earlier write) is refused: a checked plan writes each slot once."""
+    """Commit one node's result: a scan fills each of its `dests` (one per state), every other kind its one
+    `dest`. A filled slot (an input, or an earlier write) is refused: a checked plan writes each slot once."""
     scan = node.get("kind") == "scan"
-    for d, t in zip(node["dests"] if scan else [node["dest"]], result if scan else [result]):
+    for d, t in zip(node["dests"] if scan else [node["dest"]], result if scan else [result], strict=True):
         if store[d] is not None:
             raise ValueError(f"destination slot {d} is already filled: a checked plan writes each slot once")
         store[d] = t
@@ -884,9 +880,13 @@ def _store_result(store: list[Any], node: dict[str, Any], result: Any) -> None:
 
 def run_assign(node: dict[str, Any], store: list[jax.Array], dtype: Any = jnp.float64) -> jax.Array:
     """Execute one positional checked-assignment node against a positional store, returning one
-    result tensor — the direct parallel of `runDenseAssign` (`runDenseAssign32` for float32)."""
+    result tensor — the direct parallel of `runDenseAssign` (`runDenseAssign32` for float32). Any other
+    kind, and a scan step node (`context_pos`), is refused."""
     _require_dtype(dtype, store)
-    return _run_node(node, store, dtype)
+    kind = node.get("kind", "assign")
+    if kind != "assign":
+        raise ValueError(f"run_assign executes an assignment node, got kind {kind!r}")
+    return _run_compute(node, store, dtype)
 
 
 def run_plan_positional(
@@ -936,5 +936,7 @@ def run_named(
     _run_nodes(plan["nodes"], store, dtype, scatter_mode)
     outputs: dict[str, jax.Array] = {}
     for name, slot in plan["materialized"]:
+        if store[slot] is None:
+            raise ValueError(f"materialized {name!r}: slot {slot} was never written")
         outputs[name] = store[slot]
     return outputs
