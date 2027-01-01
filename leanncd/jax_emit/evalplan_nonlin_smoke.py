@@ -4874,6 +4874,28 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
     print(f"scan step scatter node pins: {len(cases)} malformed scratch-scatter nodes rejected (eager + jit)")
 
 
+def listed_fn_pins(by: dict, sfx: str) -> None:
+    """A name in the runtime's function table that has no formula is refused, never evaluated to nothing. The
+    unmodified fixtures are the legal neighbours."""
+    listed = rt._NONLIN_FNS
+    rt._NONLIN_FNS = {kind: (*fns, "bogus") for kind, fns in listed.items()}
+    try:
+        for fx, kind in (("pw" + sfx, "pointwise"), ("aw_plain" + sfx, "axiswise")):
+            f = by[fx]
+            bad = copy.deepcopy(f["plan"])
+            next(n for n in bad["nodes"] if n.get("kind") == kind)["fn"] = "bogus"
+            inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
+            try:
+                rt.run_named(bad, inputs, JDT)
+            except ValueError as err:
+                assert f"no {kind} formula for fn 'bogus'" in str(err), (fx, str(err))
+            else:
+                raise AssertionError(f"{fx}: a listed {kind} fn without a formula was accepted")
+    finally:
+        rt._NONLIN_FNS = listed
+    print("a listed pointwise or axiswise name without a formula is rejected (ValueError)")
+
+
 def grid_values(f: dict) -> None:
     """Exact Dense differential, including signed zeros and infinity signs but not NaN payloads."""
     plan = f["plan"]
@@ -7571,6 +7593,7 @@ def main() -> None:
         else:
             raise AssertionError(f"{fx}: an unknown {kind} fn was accepted")
     print("unknown pointwise and axiswise function names are rejected (ValueError), not defaulted")
+    listed_fn_pins(by, sfx)
 
     # Differentiable: jit(grad) is finite for softmax (weighted sum, masked and unmasked) and gelu.
     for fx, name, shape in (("pw" + sfx, "G", (7,)), ("aw_plain" + sfx, "Sm", (2, 4)),

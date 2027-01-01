@@ -557,6 +557,7 @@ def _pointwise(fn: str, x: jax.Array, dtype: Any) -> jax.Array:
         return (half * x) * (one + jnp.tanh(inner))
     if fn == "leakyrelu":
         return jnp.where(zero <= x, x, _nonlin_const("leak_slope", dtype) * x)
+    raise ValueError(f"no pointwise formula for fn {fn!r}")
 
 
 def _run_pointwise_node(node: dict[str, Any], store: list[jax.Array], dtype: Any) -> jax.Array:
@@ -603,6 +604,7 @@ def _axiswise(fn: str, xm: jax.Array, inc: jax.Array, dtype: Any) -> jax.Array:
         nz = ss != zero  # sqrt(ss) == 0 exactly when ss == 0
         s = jnp.sqrt(jnp.where(nz, ss, one))
         return jnp.where(inc & nz[..., None], live / s[..., None], zero)
+    raise ValueError(f"no axiswise formula for fn {fn!r}")
 
 
 def _run_axiswise_node(
