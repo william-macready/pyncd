@@ -289,6 +289,22 @@ def check_every_result_lands() -> None:
                        lambda dests=dests: run(dests, [("S", 0)]))
 
 
+def check_run_assign_refusals() -> None:
+    """`run_assign` runs the compute half only, with no step context: a scatter node would come back
+    unplaced and a step node's `context_pos` would go unread, so both are refused."""
+    node = {"dest": 1, "output_shape": [2], "terms": [{
+        "iteration_shape": [2], "output_pos": [0], "reduction_pos": [],
+        "factors": [{"source_slot": 0, "safe_index": [0, 1], "mask": [True, True]}]}]}
+    store = [jnp.arange(1, 3, dtype=jnp.float64), None]
+    for accepted in (node, {**node, "kind": "assign"}):
+        assert np.asarray(rt.run_assign(accepted, store)).tolist() == [1.0, 2.0]
+    scatter = {**node, "kind": "scatter", "dest_shape": [4], "dest_flat_index": [1, 3]}
+    expect_refusal(ValueError, "run_assign executes an assignment node, got kind 'scatter'",
+                   "scatter node to run_assign", lambda: rt.run_assign(scatter, store))
+    expect_refusal(ValueError, "step assignment needs a step slicer", "context_pos to run_assign",
+                   lambda: rt.run_assign({**node, "context_pos": [0]}, store))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -343,6 +359,7 @@ def main() -> None:
     check_import_before_x64()
     check_gather_table_range()
     check_every_result_lands()
+    check_run_assign_refusals()
 
     module = load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES

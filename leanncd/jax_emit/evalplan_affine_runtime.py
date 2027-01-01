@@ -900,9 +900,13 @@ def _store_result(store: list[Any], node: dict[str, Any], result: Any) -> None:
 
 def run_assign(node: dict[str, Any], store: list[jax.Array], dtype: Any = jnp.float64) -> jax.Array:
     """Execute one positional checked-assignment node against a positional store, returning one
-    result tensor — the direct parallel of `runDenseAssign` (`runDenseAssign32` for float32)."""
+    result tensor — the direct parallel of `runDenseAssign` (`runDenseAssign32` for float32). Any other
+    kind, and a scan step node (`context_pos`), is refused."""
     _require_dtype(dtype, store)
-    return _run_node(node, store, dtype)
+    kind = node.get("kind", "assign")
+    if kind != "assign":
+        raise ValueError(f"run_assign executes an assignment node, got kind {kind!r}")
+    return _run_compute(node, store, dtype)
 
 
 def run_plan_positional(
