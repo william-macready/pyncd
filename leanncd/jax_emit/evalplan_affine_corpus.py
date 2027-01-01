@@ -160,13 +160,27 @@ def main() -> None:
     if [case["index"] for case in cases] != list(range(EXPECTED_COUNT)):
         raise AssertionError("corpus case indices are not stable contiguous source indices")
 
+    # Mutation control: flip one bit of an earlier output and require the eager comparison to count it
+    # (full comparison) or not (last output only). Such a run checks the verifier, so it prints no pass line.
     corrupt = os.environ.get("JAX_CORPUS_CORRUPT_EARLIER") == "1"
     last_only = os.environ.get("JAX_CORPUS_LAST_ONLY") == "1"
+    if last_only and not corrupt:
+        raise SystemExit("JAX_CORPUS_LAST_ONLY=1 requires JAX_CORPUS_CORRUPT_EARLIER=1")
     corrupted_index = corrupt_earlier_output(cases) if corrupt else None
 
     eager_start = time.perf_counter()
     eager_mismatches = sum(check_case(case, jitted=False, last_only=last_only) for case in cases)
     eager_seconds = time.perf_counter() - eager_start
+    if corrupt:
+        want = 0 if last_only else 1
+        if eager_mismatches != want:
+            raise AssertionError(
+                f"mutation: corrupted earlier output in case {corrupted_index}: "
+                f"expected {want} mismatches, found {eager_mismatches}"
+            )
+        mode = "last-output-only comparison missed" if last_only else "full comparison detected"
+        print(f"mutation: corrupted earlier output in case {corrupted_index}; {mode}")
+        return
     if eager_mismatches:
         raise AssertionError(
             f"full corpus comparison found {eager_mismatches} mismatches across {len(cases)} cases"
@@ -228,9 +242,6 @@ def main() -> None:
     )
     print(f"generated feature coverage: {', '.join(generated_features)}")
     print(f"curated-only feature coverage: {', '.join(curated_only)}")
-    if corrupt:
-        mode = "last-output-only comparison missed" if last_only else "full comparison detected"
-        print(f"mutation: corrupted earlier output in case {corrupted_index}; {mode}")
     print("full Wave C affine corpus -> ordered JAX reference -> Dense agreement passed")
 
 
