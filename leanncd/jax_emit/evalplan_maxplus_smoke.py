@@ -219,7 +219,7 @@ def verify(precision, checked_path, logic_path=None):
         for jit in (False, True):
             output = run(f, jit)
             if "scan" + suffix in f:
-                for a, slot in zip(output, f["scan" + suffix]["dests"]):
+                for a, slot in zip(output, f["scan" + suffix]["dests"], strict=True):
                     check(a, f["expected" + suffix][slot], (f["name"], jit, slot))
             else:
                 check(output, f["expected" + suffix], (f["name"], jit))
@@ -773,7 +773,7 @@ def verify(precision, checked_path, logic_path=None):
             mixed = by[fixture]
             node = mixed["scan" + suffix]
             assert len(node["dests"]) == len(inits) and sorted(node["state_init"]) == inits
-            for history, init in zip(run(mixed, jit), node["state_init"]):
+            for history, init in zip(run(mixed, jit), node["state_init"], strict=True):
                 history = np.asarray(history)
                 assert history[0, 0] == nd(3) and np.array_equal(
                     history[:, 1:], np.asarray([[7, 13, 19], [11, 17, 23]], dtype=nd)), \
@@ -866,13 +866,15 @@ def verify(precision, checked_path, logic_path=None):
         wrapped = dict(by[name], **{"scan" + suffix: as_arrays(by[name]["scan" + suffix], hits)})
         assert {"algebra", "state_init"} <= set(hits), (name, hits)
         for jit in (False, True):
-            for a, b in zip(run(wrapped, jit), run(by[name], jit)):
+            for a, b in zip(run(wrapped, jit), run(by[name], jit), strict=True):
                 check(a, entry(b), ("array metadata", name, jit))
 
     if logic_path:
         import evalplan_logic_smoke as oracle
         logic = load(logic_path).FIXTURES
         assert len(logic) == 14
+        reach = {f["name"] for f in logic if f["name"].startswith("reachability")}
+        assert len(reach) == 7, ("reachability fixtures", reach)
         assert sum("jax" + suffix in f for f in logic) == 14, "every logic fixture carries JAX fields"
         report["logic"] = []
         positional_ran = set()
@@ -895,7 +897,7 @@ def verify(precision, checked_path, logic_path=None):
                 replaced = copy.deepcopy(logic)
                 for f in replaced:
                     got = result(f, jit, positional)
-                    if f["name"].startswith("reachability"):
+                    if f["name"] in reach:
                         assert {n: tuple(np.shape(a)) for n, a in got.items()} == \
                             {"Reach": (6, 6, 7), "Closed": (6, 6)}, (f["name"], jit, positional)
                     require_outputs(got, f["plan" + suffix], f"{f['name']} logic {jit=} {positional=}")

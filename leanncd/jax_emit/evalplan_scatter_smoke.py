@@ -151,6 +151,7 @@ def run_fast(mod, by: dict) -> None:
     real = [f for f in mod.FIXTURES if not tropical(f["plan"])]
     cols = [f["name"] for f in real if collides(f["plan"])]
     assert sorted(cols) == sorted(k for k in by if k.startswith(("multi", "contract", "realBoolSrc"))), cols
+    assert len(cols) == 3, cols
     agree = {f["name"]: run_fast_fixture(f) for f in real}
     n_exact = len(real) - len(cols)
     print(f"fast mode: {n_exact} collision-free fixtures bit-identical to Lean, {len(cols)} colliding "
@@ -167,7 +168,9 @@ def run_fast(mod, by: dict) -> None:
         raise AssertionError("tolerance check accepts a 1e-3 relative perturbation: vacuous")
     # Well-conditioned colliding inputs: fast within RTOL of ordered (same plan, random values).
     rng = np.random.default_rng(0)
-    for name in cols + [k for k in by if k.startswith("b5")]:  # b5*: private slots + ordered collector
+    b5 = [k for k in by if k.startswith("b5")]  # b5*: private slots + ordered collector
+    assert len(b5) == (2 if _DT == "float64" else 1), b5
+    for name in cols + b5:
         f = by[name]
         for _ in range(3):
             ins = {n: jnp.asarray(rng.normal(size=tuple(e["shape"])).astype(NDT)) for n, e in f["inputs"].items()}
@@ -246,7 +249,9 @@ def main() -> None:
 
     # Tropical signed zero: the source passes through the tropical ⊗ (`0.0 + v`) before the collision fold,
     # so Lean's written cells are +0.0 even where every input there was -0.0.
-    for k in (k for k in by if "zeroCollide" in k):
+    zero = [k for k in by if "zeroCollide" in k]
+    assert len(zero) == 2, zero  # max-plus and min-plus, in this module's precision
+    for k in zero:
         out = np.array(by[k]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
         assert (out == 0).sum() == 5 and not np.signbit(out[out == 0]).any(), f"{k}: {out!r}"
     print("tropical signed zero pinned: every written zero cell is +0.0 in Lean's output")
