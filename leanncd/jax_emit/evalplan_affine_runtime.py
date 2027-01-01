@@ -22,13 +22,16 @@ Refusals (`ValueError` unless said otherwise):
   (`TypeError`); `jnp.float64` without x64 (`RuntimeError`);
 * a plan without input signatures or with inconsistent input bindings, or inputs that do not match them by
   count, shape or name;
-* an unknown node kind, algebra, semantics marker, factor tag, unary or nonlinearity name, or `scatter_mode`;
+* an unknown node kind, algebra, semantics marker, factor tag, unary or nonlinearity name, or `scatter_mode`.
+  Two names are checked only where they are applied: a unary name not in a term with a zero output or
+  reduction extent, on a tropical read of an empty source or in a zero-step scan's step block, and an axiswise
+  name not on an empty source outside a scan step block;
 * factor metadata that does not fit the node's algebra, an include, scatter or scan-step table of the wrong
   size, a gather or placement index out of range, a shape or axis that contradicts its tensor, and malformed
   scan metadata (extents, initial values, captures, writes, step positions);
-* a slot written twice, a materialized output never written, `context_pos` outside a scan step block, a node
-  other than an assignment given to `run_assign`, and `scatter_mode="fast"` on a non-real scatter node that
-  runs.
+* a slot written twice, a materialized output never written, `context_pos` on an assignment or scatter node
+  outside a scan step block (no other node kind reads it), a node other than an assignment given to
+  `run_assign`, and `scatter_mode="fast"` on a non-real scatter node that runs.
 
 These checks do not validate a whole record: its meaning rests on the Lean checker, a key the runtime does
 not read is ignored, and unary domains (`log`, `sqrt`, reciprocal) are unchecked. A missing input name, and

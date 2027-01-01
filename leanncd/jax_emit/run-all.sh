@@ -70,7 +70,7 @@ for runner in "${RUNNERS[@]}"; do
   summary+=$(printf '%-34s %s' "$runner" "$verdict")$'\n'
 done
 
-# A runner script in this directory that is not listed above is reported, never skipped silently.
+# A `run-evalplan*` script in this directory that is not listed above is reported, never skipped silently.
 for path in "$HERE"/run-evalplan*; do
   name=$(basename "$path")
   case " ${RUNNERS[*]} " in
