@@ -148,7 +148,7 @@ def main() -> None:
                       [*FIXED_FIXTURES, *(f"corpus{k}" for k in range(0, AFFINE_CORPUS_CASES, stride))],
                       f"binary32 affine, corpus stride {stride}")
     check_placeholders32({f["name"]: f for f in fixtures})
-    checks =eager_checks = jit_checks = 0
+    checks = eager_checks = jit_checks = 0
     kinds = {"named": 0, "assign": 0, "positional": 0}
     t_eager = t_jit = 0.0
     f32 = jnp.float32
@@ -159,15 +159,15 @@ def main() -> None:
         args = arguments32(f)
         if kind == "named":
             plan = f["plan"]
-            fn =lambda a, plan=plan: rt.run_named(plan, a, dtype=f32)
+            fn = lambda a, plan=plan: rt.run_named(plan, a, dtype=f32)
             pairs = lambda out: [(out[n], e, n) for n, e in f["expected"].items()]
         elif kind == "assign":
             node = f["assign"]
-            fn =lambda a, node=node: rt.run_assign(node, a, dtype=f32)
+            fn = lambda a, node=node: rt.run_assign(node, a, dtype=f32)
             pairs = lambda out: [(out, f["expected"], "result")]
         else:
             plan = f["plan"]
-            fn =lambda a, plan=plan: rt.run_plan_positional(plan, a, dtype=f32)
+            fn = lambda a, plan=plan: rt.run_plan_positional(plan, a, dtype=f32)
             pairs = lambda out: [(out[k], e, f"slot {k}") for k, e in enumerate(f["expected_store"])]
         t0 = time.perf_counter()
         result = fn(args)

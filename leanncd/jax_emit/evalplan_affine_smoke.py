@@ -432,12 +432,12 @@ def main() -> None:
     check_run_assign_refusals()
     check_scan_base_scatter_mode()
 
-    module =load_generated_module(Path(sys.argv[-1]).resolve())
+    module = load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES
     by_name = {f["name"]: f for f in fixtures}
     check_placeholders(by_name)
 
-    named =[f for f in fixtures if f["kind"] == "named"]
+    named = [f for f in fixtures if f["kind"] == "named"]
     assign = [f for f in fixtures if f["kind"] == "assign"]
     positional = [f for f in fixtures if f["kind"] == "positional"]
     if len(named) != 9:
