@@ -540,8 +540,6 @@ def main() -> None:
     check_every_result_lands()
     check_run_assign_refusals()
     check_scan_base_scatter_mode()
-    check_unknown_record_keys()
-    check_unknown_dtypes()
 
     module = load_generated_module(Path(sys.argv[-1]).resolve())
     fixtures = module.FIXTURES
@@ -593,6 +591,10 @@ def main() -> None:
         raise AssertionError(
             f"factor-order bits {factor_bits:#018x}, reordered {reordered_bits:#018x}"
         )
+
+    # Last, so that a fault in the runtime is reported by the narrower check above that finds it.
+    check_unknown_record_keys()
+    check_unknown_dtypes()
 
     print(f"JAX {jax.__version__} on {jax.default_backend()}: {jax.devices()}")
     print(
