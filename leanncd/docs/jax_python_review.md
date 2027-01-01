@@ -1,0 +1,392 @@
+# JAX Python: review and improvement list
+
+Reviewed at `3960b79b2`, 2026-12-31, for clarity, maintainability and extensibility against the
+[design rules](design_rules.md). The rules were written for Lean; their intent is applied to Python here.
+
+## 1. Scope
+
+Lean never launches Python. It emits plan records (or, under `einsumOnly`, standalone `jnp.einsum` code), and one
+module interprets the records: [`evalplan_affine_runtime.py`](../jax_emit/evalplan_affine_runtime.py) (940 lines).
+
+- **Part A, the runtime.** Findings `R1`-`R16`. "RT:n" is line n of that file.
+- **Part B, the verifiers and drivers** in `jax_emit/` that check the rendering (about 11,000 lines). Findings
+  `V1`-`V22`. "Nonlin" is `evalplan_nonlin_smoke.py` (7,577 lines).
+- **Excluded:** all Python outside `jax_emit/`, plus `smoke.py`, `scaling_probe.py` and `mutation_python_manifest*.py`.
+
+Each finding carries a size (**S** local edit, **M** one module-wide change, **L** multi-step restructuring) and how
+it was established:
+
+| Mark | Meaning |
+|---|---|
+| **probe** | reproduced by running code |
+| **read** | checked against the cited source |
+| **reported** | found by a reviewer pass and not independently re-checked |
+| **suspected** | plausible, not demonstrated |
+
+## 2. Summary
+
+**Runtime.** No wrong number was found on any record the Lean emitter can produce. One documented contract is broken
+(`scatter_mode="fast"` inside a scan, R1). The weak part is everything around the numerical core: record validation is
+spread across the executors, and some omissions when adding a feature are silent.
+
+**Verifiers.** No circular oracle was found, and every fixture in the large verifier is checked today. There are,
+however, several ways a run can pass while checking less than it says, and the large verifier is too big to review.
+
+If only a few things are done:
+
+| # | Change | Why | Size |
+|---|---|---|---|
+| R4 | Refuse unknown record keys | A new Lean key that Python does not read yet changes results with no error | M |
+| R6 | End the function dispatch chains with `raise` | A listed function with no branch returns `None` | S |
+| R1 | Forward `scatter_mode` into scans | The documented refusal and speed-up do not happen | S |
+| V1, V2, V5 | Close three false passes | A skipped fixture, any-error refusals, an inverted self-test message | S |
+| V3, V8 | Check fixture and output inventories | Coverage can shrink with a green run | S to M |
+| V14 | Split the 7,577-line verifier | It cannot be reviewed whole | L |
+
+## 3. What constrains any change
+
+- **107 live Python mutation entries are anchored by exact source text:** 101 in the runtime (18 of them in
+  `_run_term`), 4 in the max-plus verifier, 2 in nonlin. All anchors match today. Editing an anchored line means
+  re-anchoring and re-running that entry.
+- **33 of those entries quote verifier source in `expect`** (tracebacks print source lines). The quoted `raise` and
+  `assert` statements and label formats must stay byte-identical, or the entries must be observed again.
+- **No automatic gate judges this code.** `golden.sh` hashes Lean driver output only, and `full-build.sh` reports that
+  the JAX runners were not run. A runtime change is judged by the five runners (`run-evalplan-affine.sh`,
+  `-affine32.sh`, `-scatter.sh`, `-nonlin.sh`, `run-evalplan-maxplus.py`), then `run-evalplan-affine-corpus.sh` once,
+  then `check-live-manifests.py` and `mutation_python_manifest.py` for each manifest whose anchors moved.
+- **`check-hygiene.py` scans Lean only,** so none of the design rules is enforced on Python.
+- **Regenerate the cached modules first.** The cached max-plus bundle points at a deleted scratch directory, and the
+  cached nonlin modules predate `step_extents`.
+
+---
+
+## Part A. The runtime
+
+### A.1 Behaviour and contract gaps
+
+**R1. `scatter_mode="fast"` is ignored inside a scan** · S · probe · B4
+RT:657 calls `_run_scan_node(node, store, dtype)` without the mode. A max-plus scratch scatter inside a scan runs under
+`"fast"` although the docstring (RT:67-69) and `jax_emit/README.md` say it raises. A real one gets no vectorised
+`scatter-add`. Values are still correct, and no verifier looks inside scan blocks.
+*Fix:* pass the mode through `_run_scan_node` and `_run_block`, positionally (a verifier replaces `_run_block` with a
+function that takes no keywords). Add real and tropical scan pins. The alternative, refusing such plans, needs a
+documented new refusal.
+
+**R2. Out-of-range placement is checked on two of four scatter paths** · S · probe · A1, A2
+Checked in fast mode (RT:498) and step blocks (RT:786), not in ordered mode at top level or in a base block. Index `9`
+on a 4-cell destination silently drops the write; `-1` writes the last cell. Only reachable from a malformed record
+(Lean refuses first). Gather tables (`safe_index`) are never range-checked.
+*Fix:* one `_check_index` call in `_run_scatter_node` before the mode split; check `safe_index` with the factor checks.
+
+**R3. A missing result becomes `None` or is dropped** · S · probe · B4
+A `materialized` slot that no node wrote is returned as `None` (RT:938-939). `zip(dests, result)` (RT:879) is not
+strict, so two states with one `dests` entry drop a state. Malformed records only.
+*Fix:* `zip(..., strict=True)`, and raise on a `None` materialized slot.
+
+**R13. `run_assign` accepts nodes it does not execute** · S · probe · B4
+Given a scatter node it returns the unplaced source tensor; `context_pos` is ignored (RT:885-889).
+*Fix:* refuse both. Separately, the max-plus verifier calls the private `_run_scan_node`, which skips `_require_dtype`;
+see V20.
+
+**R14. A tropical read with both a cast and a unary silently drops the cast** · S · probe · A1
+The Boolean branch refuses the pair (RT:300); the tropical branch (RT:292-297) does not. Not emitted by Lean.
+*Fix:* refuse it in the tropical branch, with a pin beside `bool_real_to_bool_unary`.
+
+### A.2 Extensibility
+
+**R4. Unknown record keys are ignored** · M · probe · B4, B6
+Extra keys on a factor, an assignment, a pointwise node or the plan all run and return the unmodified result. Most Lean
+features arrive as a new optional key (`unary`, `include`, `mask_context_rank`, `real_to_bool`, `step_extents`), so
+this is the largest gap: Lean can be ahead of Python with no error.
+*Fix:* one closed key table per record kind, checked where the record is first read. It also becomes Python's single
+statement of the grammar that `PlanRec.lean` owns.
+
+```python
+_KEYS = {"assign": {"dest", "output_shape", "terms", "algebra", "semantics", "context_pos"}, ...}
+
+def _known_keys(record, what):
+    extra = record.keys() - _KEYS[what]
+    if extra:
+        raise ValueError(f"{what} record has unknown keys {sorted(extra)}")
+```
+
+Run it after the specific checks, whose messages are pinned. Check unknown keys only; missing keys already fail.
+
+**R5. Validation is interleaved with execution and differs by block** · L · probe, read · B2, A1
+RT:779-804 re-validates step nodes because a zero-step scan never executes them; the same facts are checked again when
+the step is traced. The base block gets none of those checks (a scan nested in a base block runs). An unknown `unary`
+name passes at zero steps, and `mask_context_rank: 7` is accepted on a one-axis scan. A new node kind needs checks in
+up to three places.
+*Fix:* one `_check_node(node, num_slots, extents)` pass over every top-level, base and step node before execution;
+`_run_scan_node` keeps only the base block, table stacking and `lax.scan`. Keep message texts; with two faults the
+first error reported may change (rule B7).
+
+**R6. Function names and function bodies are two separate lists** · S · probe · B6, A2
+`_NONLIN_FNS` (RT:532) lists names; `_pointwise` and `_axiswise` are `if` chains with no final `raise`. A name added to
+the list only yields `None` (pointwise) or an unrelated `TypeError` (axiswise).
+*Fix:* end both chains with `raise`. For `_apply_unary`, a dictionary also lets names be checked before execution.
+
+**R7. The algebra is a positional 5-tuple, classified by function identity** · S to M · read · A3
+"Boolean" is `algebra[0] is _ordered_min` (RT:277), "tropical" is `algebra[4]`, and the display name is found by
+matching `row[1] is algebra[2]` (RT:294). A second algebra with the same factor op would be validated as Boolean.
+*Fix:* a `NamedTuple` with `name`, `reads` (`"none" | "tropical" | "boolean"`) and the four operators;
+`_check_factors` branches on `reads` with a final `raise`. Keep the local names used in `_run_term` so its anchors
+survive, and keep scalar construction inside `_algebra`.
+
+**R8. "An absent unary read is `f(0)`" is decided three times** · S · read · A1
+`"unary" in f and not tropical` appears at RT:353 and RT:371, and nested at RT:381-385.
+*Fix:* one predicate. Six mutation entries anchor on RT:353; do this together with R7.
+
+**R9. The `slicer` callback returns two different things** · M · read · B3
+It returns `(safe_index, mask)` for a read but `(None, table)` for an Iverson factor or a mask, and consumers index
+`[1]`. Stacked tables are keyed by `id(record)`.
+*Fix:* a `table(record, key)` lookup that works the same at top level and inside a step. Do it only with R5.
+
+**R10. Record defaults are re-derived at each use** · S · read · A3
+`kind` is read seven times, sometimes with the `"assign"` default and sometimes without; `tag` likewise.
+*Fix:* `_kind(node)` and `_is_iverson(factor)`.
+
+**R11. Facts about a dtype live in six places** · S · probe · A1
+`_nonlin_const` gives any non-float32 dtype the binary64 literal (float16 silently returned `0.798`), and an unknown
+`storage` raises a bare `KeyError` (RT:106-140, 272, 527).
+*Fix:* derive `_DTYPES` from `_STORAGE_DTYPES`, raise a named error, and make `_nonlin_const` test both dtypes. A
+per-dtype class is not justified for two dtypes.
+
+### A.3 Clarity
+
+**R12. False and historical comments** · S · read · D1, D4
+- RT:338-340 and RT:435-437 say zero or empty reductions yield zeros; for tropical nodes they yield ∓∞.
+- RT:396 "from 1.0", RT:415 "from 0.0", and the variables `ones` and `zero`, hold only for the real algebra.
+- RT:683 "states start at zeros" is contradicted by `_STATE_INIT`; RT:67-69 overstates the fast-mode refusal (R1).
+- History to remove: slice, task and wave references at RT:3-12, RT:242-243, RT:653.
+- Outside the file: `jax_emit/README.md` still says scans are single-axis and real.
+
+*Fix:* correct the statements, rename to `factor_ids` and `reduce_ids`, and shorten the module docstring to what the
+module owns, its input grammar (pointing at `PlanRec.lean`) and its refusals.
+
+**R15. Dead defaults** · S · read · B4
+`_run_term` has one caller that passes every argument, yet falls back to `algebra or _algebra({}, dtype)` (RT:331),
+which would silently mean "real". RT:457 and RT:469 share a message for two different faults.
+*Fix:* make the parameters required and split the message.
+
+**R16. `_row` exists for a form nothing emits** · S · read
+It matches by `==` so a 0-d numpy string equals a tag; only one test and one mutant construct that.
+*Decision needed:* drop the pin and use `dict.get`, or keep it and state the reason.
+
+### A.4 What silently goes wrong when the language grows
+
+A new Lean constructor is mostly a compile error on the Lean side. These are the Python omissions that do **not** fail
+loudly.
+
+| Adding | Silent if you forget | Fixed by |
+|---|---|---|
+| A step kind | zero-step metadata checks; producer tracking in `_run_nodes` (NaN gradient) | R5 |
+| An algebra | `_check_factors` takes the real branch; `_run_term`'s `tropical` tests. On the Lean side `semiringOf` falls back to `.real` | R7, R8 |
+| A nonlinearity | missing `_pointwise` branch returns `None` | R6 |
+| A factor type | slot check for step factors (RT:803) | R5 |
+| A key on an existing record | everything | R4 |
+| A dtype | `_nonlin_const` uses rounded constants; verifier tolerance `else` arms mean float32 | R11 |
+
+The `semiringOf` fallback is Lean code in `EvalPlanCodegen.lean` and is a rule B6 item of its own.
+
+---
+
+## Part B. Verifiers and drivers
+
+### B.1 Ways a run can pass while checking less than it says
+
+**V1. A fixture of unknown `kind` is never run** · S · probe · B6
+`evalplan_affine_smoke.py:301-317` splits fixtures into three kinds and counts only those. An extra fixture of another
+kind is skipped and the run prints "eager + jit bit-identical to Dense for every fixture".
+*Fix:* dispatch through a dict over all fixtures; keep the counts.
+
+**V2. Six max-plus refusals accept any `ValueError`** · S · read · E1
+`evalplan_maxplus_smoke.py:602` is `assert unknown_reason.get(name, "") in str(error)`, and `""` is in every string.
+*Fix:* require `set(unknown_reason)` to equal the case names, index directly, and add the six messages.
+
+**V3. No fixture inventory check in nonlin, scatter or affine32** · S to M · reported · B6, E5
+They print a count and assert nothing. In nonlin, 11 binary64 and 6 binary32 fixtures could disappear from the
+generator unnoticed. Nothing checks that a new `*_pins` function is called from `main`. `golden.sh` would show a
+generator change, but the verifier would not.
+*Fix:* compare fixture names with an expected set and collect pins through a registry. Good models already exist in the
+logic and einsum verifiers.
+
+**V4. `assert` checks vanish under `-O` or `PYTHONOPTIMIZE`, and PASS still prints** · S · probe · E5
+About 1,180 bare asserts, 956 of them in nonlin. No current runner sets the flag.
+*Fix:* refuse to start when `not __debug__`. Do not convert the asserts.
+
+**V5. The affine corpus mutation switches can report success wrongly** · S · read · B4
+`JAX_CORPUS_LAST_ONLY=1` compares only each case's last output and still prints the full pass line. With
+`JAX_CORPUS_CORRUPT_EARLIER=1`, a detected corruption raises early, so "full comparison detected" is printed only when
+it was **missed** (`evalplan_affine_corpus.py:163-173, 231-234`).
+*Fix:* refuse `LAST_ONLY` alone; when corrupting, assert the expected mismatch count and print no pass line.
+
+**V6. Finite-difference floors have drifted to `> 0`** · S to measure, M to unify · read · A2
+About 20 copies of the central-difference block. The non-triviality floor is `1e-2` in some, `1e-3` in others and
+`abs(dot) > 0` in nine. With an absolute error measure, a nearly dead input passes. Whether any check is vacuous today
+was not measured.
+*Fix:* print the smallest `dot` at those sites, then use one `directional_fd(..., floor=1e-3)` with explicit
+exceptions. Keep random draw order.
+
+**V7. Wrong-length data is replaced with zeros** · S · read · B4
+`evalplan_affine_smoke.py:45-55`. The other two copies of `reconstruct` raise.
+*Fix:* keep the strict behaviour and make any zero tensor explicit in the fixture.
+
+**V8. Missing or extra outputs are not noticed** · S · read · B6
+Nonlin loops over `f["expected"]` only (`:445`), as do affine, affine32, corpus and scatter. An export dropped in Lean
+passes. The einsum and logic verifiers do compare key sets.
+*Fix:* a shared `require_outputs` asserting non-empty, equal key sets.
+
+**V9. Loops over name patterns can be empty** · S · read · B6
+`evalplan_scatter_smoke.py:242-245` prints "tropical signed zero pinned" even if no name matches. Also line 163, and
+unchecked `zip`s in the max-plus verifier. Not vacuous today.
+*Fix:* assert the number of matches; `zip(..., strict=True)`.
+
+**V10. Cached and partial runs look like full ones** · M · read · D4
+The max-plus bundle only points at files under `--out-dir`, which can vanish. `--checked-only` skips the logic leg and
+still prints PASS. Generated modules carry no stamp of their Lean source. Runners use different output names from the
+mutation tool, so some entries need hand-made files or links.
+*Fix:* write bundle members beside the bundle, label partial runs, stamp and check a source hash (needs one marked
+golden recapture), and use one naming rule.
+
+**V11. The "no step ran" check could stop observing** · S · suspected
+Nonlin `_zero_scan_checks` (`:5237`) patches the private `rt._run_block` and does not assert the patch was ever called.
+*Fix:* count calls and require the outer one.
+
+**V12. Curated feature coverage is declared by hand** · S to M · reported · A3
+`evalplan_affine_corpus.py:47-57` credits features from a table. No wrong entry was looked for.
+*Fix:* emit the feature mask from the Lean driver.
+
+### B.2 Structure and duplication
+
+**V13. Fixture facts are spread over name lists, prefixes and label strings** · M · reported · A3, B6
+`TRANSFORMER_FIXTURES` now also holds CNN, RNN, KV and graph fixtures; several more lists and name-prefix tests exist,
+and `require_close` decides what to check by parsing its own label. Adding a fixture can touch about ten places.
+*Fix:* one traits table, which also serves as the V3 inventory:
+
+```python
+@dataclass(frozen=True)
+class Traits:
+    exact_relu: bool = True
+    tol: str = "default"
+    inf: int = 0                          # -1, 0, +1: infinities allowed in outputs
+    nan_outputs: frozenset = frozenset()
+    keep: bool = False                    # retain eager and jit results for pins
+    f32: bool = True
+```
+
+**V14. Nonlin cannot be reviewed whole** · L · read · A1, C1
+74 pin functions, 52 NumPy models, and a `main` of about 650 lines with about 100 inline asserts.
+*Fix:* first turn the inline checks into pin functions, then move code into flat sibling modules (not a package:
+`mutation-impact.py` resolves only `jax_emit/<name>.py`):
+
+| Module | Contents |
+|---|---|
+| `verify_common.py` | precision setup, module loading, strict decoding, bit and output comparison, refusal helper, inventory check, `__debug__` guard |
+| `nonlin_harness.py` | traits, tolerances, `require_close`, `run_fixture`, shared pin helpers, pin registry |
+| `nonlin_models.py` | the NumPy models; NumPy only, **never** the runtime, which makes oracle independence an import rule |
+| `nonlin_pins_{attention,conv,recurrent,kv,dp,graph,runtime}.py` | pins by model family |
+| `evalplan_nonlin_smoke.py` | arguments, configuration, run everything, inventory, summary |
+
+Move only; no logic changes in the same commit. Check that stdout in both precisions is identical and every live
+mutation is still killed. Only 2 of 107 entries need their `file` field changed.
+
+**V15. Helpers are copied between verifiers and have drifted** · M · read · A2
+Module loading, bit decoding, bit comparison and refusal checks each exist in several copies; V1, V2, V7 and V8 are drift
+between them. Two verifiers import another verifier to get helpers.
+*Fix:* `verify_common.py`. The two `require_close` functions have different tolerance rules: rename, do not merge.
+
+**V16. Repetition inside nonlin** · M · reported · A2
+A nested `scaled(a, b)` is redefined many times although `scaled_gap` exists; the Lean/eager/jit view dictionary is
+rebuilt about ten times. Stdout must stay byte-identical.
+
+**V17. The max-plus `verify` function is about 730 lines** · M · reported
+Split into value, scan, gradient, refusal and logic checks (one refusal function also fixes V2). Several report fields
+are literal `True`; derive or remove them.
+
+**V18. Import-time side effects** · M · read · C1
+Nonlin and scatter read `sys.argv` and set x64 at import; the fast runners depend on it. Fix with the split.
+
+**V19. The two fast runners are near-copies with hand-kept lists** · S to M · reported
+Add `--only <group>` to the main verifier; keep both file names, which 18 live mutation entries use.
+
+**V20. Verifiers reach into private runtime names** · S · read · A1
+`_run_block`, `_run_scan_node`, `_algebra`, `_ordered_min`, `_ordered_max`, `_ordered_add`.
+*Fix:* declare these a supported test surface, or add public entry points. Settle this before R5 or R7.
+
+**V21. History and stale counts in comments** · S · reported · D1
+Record-section references in max-plus, numbered items in `evalplan_smoke.py`, an always-empty `JIT_SKIP` in scatter,
+and driver counts in `full-build.sh` and the README that disagree with `check-lean-drivers.sh`.
+
+**V22. No command runs all the verifiers** · S to M · reported · E5
+*Fix:* a `run-all.sh` that prints PASS, FAIL or NOT RUN per runner and fails unless all pass.
+
+---
+
+## 4. Suggested order
+
+### First task: safety net and small runtime fixes
+
+These share one verification pass, so they are cheaper together. One commit per fix.
+
+| Part | Items |
+|---|---|
+| Baseline | Add the run-all command (V22) and run every runner before changing anything |
+| False passes | V1, V2, V4, V5, V7, V8, V9 |
+| Inventories | V3 for scatter and affine32; for nonlin, a fixture count per precision, which V13's traits table later replaces |
+| Small verifier items | V11; V6 measurement only (print the smallest `dot`, decide the fix afterwards) |
+| Runtime, size S | R6, R1, R3, R14, R15, R12, R2, R13 |
+
+- Each new runtime refusal needs a pinning test, its nearest legal neighbour and a mutation that fails it (rule E1).
+  This is most of the added work.
+- Keep the statements that mutation entries quote byte-identical (section 3).
+- No Lean change should be needed, so the golden baseline should not move.
+
+### Later tasks
+
+1. **Unknown record keys:** R4, with R10 and R11. The most valuable single fix; it comes second so that trustworthy
+   verifiers judge it.
+2. **Algebra:** R7 with R8 in one change, re-anchoring once. Settle V20 first.
+3. **Gradient floors:** fix V6 according to the measurement.
+4. **Verifier consolidation:** V15, V16, V13 with the rest of V3.
+5. **Move-only split:** V14 with V18, then V17 and V19.
+6. **Only when needed:** R5 (with R9) just before the next feature that adds a node kind or a per-step table.
+
+V10, V12, V21 and R16 can go anywhere.
+
+## 5. Do not change
+
+These look redundant or odd and are load-bearing.
+
+**Runtime**
+- Sequential `fori_loop` folds for factors, reductions, terms, scatter and rows: they reproduce Lean's left-fold order.
+- The term fold stays separate from the reduction fold: a bare `A[i]` term is added once, not once per reduction index.
+- `_ordered_max`, `_ordered_min` and relu written with `where`: `jnp.maximum` has different tie and NaN rules.
+- `_ordered_add` and its custom gradient rule, which preserve IEEE signed zero.
+- `_is_true` reading bits: XLA compares a subnormal equal to zero.
+- The two guard selects in `_run_term`, the `1` fed to a discarded unary, the double `where` in `_axiswise`, and the
+  re-evaluation of a masked step's producer: all keep NaN out of gradients.
+- Refusing a second write to a slot; `step_count` alongside `step_extents`.
+- Binary32 constants as bit patterns; no `jnp` scalars at module level.
+- The runtime's own re-check of Lean's output (rule A4). R5 moves checks; it must not delete them.
+- `jit` turning `0 + (-0)` into `-0` is a known, pinned XLA divergence.
+
+**Verifiers**
+- Independent oracles that resemble each other or the runtime. Never deduplicate an oracle with what it checks.
+- The standard-library-only oracles in the logic verifier.
+- Tolerance self-tests, wrong-model comparisons and non-vacuity gaps.
+- The exact expected-divergence set in affine32, and one process per precision.
+- Message texts quoted by mutation manifests.
+
+## 6. Limits of this review
+
+- No Lean build, full runner or mutation manifest was run. Effects on mutation anchors come from text matching.
+- About 4,000 lines of nonlin were covered only by syntax-tree census and search, not read. A hand model there that
+  copies the runtime's structure would not have been noticed.
+- Only part of `EvalPlanNonlinSmoke.lean` was read, and Lean sites outside `jax_emit/` and `Executable.lean` were not
+  listed for the extension cases in A.4.
+- A hand-built record in which a masked softmax reads a `gelu` output gives a NaN gradient. This fits the documented
+  limit that a mask guards only the assignment producing its input; whether Lean can emit that shape was not checked.
+- Eager calls recompile their loops on every call (4 compilations per call on a small plan). This may explain much of
+  the eager corpus runtime, which was not measured.
+- `live-manifests.txt` says the parked manifests hold 9 stale entries; a reviewer count found 21.
