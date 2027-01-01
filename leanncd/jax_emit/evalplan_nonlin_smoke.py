@@ -5252,9 +5252,11 @@ def _zero_scan_checks(by, sfx, cases, accepts):
             assert scan["step_count"] == 0 and all(w["index"] == [] for w in scan["step_writes"])
             mutate(scan)
             run_block = rt._run_block
+            ran = []
 
             def no_step(block, *args):
                 assert block is not scan["step"], (label, "zero-step body was evaluated")
+                ran.append(block)
                 return run_block(block, *args)
 
             rt._run_block = no_step
@@ -5268,6 +5270,8 @@ def _zero_scan_checks(by, sfx, cases, accepts):
                     if reason is not None:
                         raise AssertionError(("zero-step metadata silently admitted", label, jit))
                     else:
+                        # The scan node must run its blocks through the patch, or a step run would go unseen.
+                        assert any(block is scan["base"] for block in ran), (label, jit, "base block run not observed")
                         assert got.keys() == want.keys(), label
                         for name in want:
                             assert np.array_equal(np.asarray(got[name]).view(UDT), np.asarray(want[name]).view(UDT)), (label, jit, name)
