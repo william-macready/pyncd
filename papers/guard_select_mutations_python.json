@@ -70,7 +70,7 @@
   "task": "absent-read",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "old": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical):",
   "new": "elif True:",
   "runs": [
    "float64",
@@ -85,8 +85,8 @@
   "task": "absent-read",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
-  "new": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical) or slicer is not None:",
+  "old": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical):",
+  "new": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical) or slicer is not None:",
   "runs": [
    "float64"
   ],
@@ -99,7 +99,7 @@
   "task": "absent-read",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "old": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical):",
   "new": "elif all(f[\"mask\"]) or \"unary\" in f:",
   "runs": [
    "float64"
@@ -113,7 +113,7 @@
   "task": "absent-read",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
+  "old": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical):",
   "new": "elif all(f[\"mask\"]):",
   "runs": [
    "float64"
@@ -127,8 +127,8 @@
   "task": "absent-read",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
-  "new": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical) or f.get(\"bool_to_tropical\", False):",
+  "old": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical):",
+  "new": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical) or f.get(\"bool_to_tropical\", False):",
   "runs": [
    "float64"
   ],
@@ -141,8 +141,8 @@
   "task": "absent-read",
   "verifier": "evalplan_nonlin_smoke",
   "file": "evalplan_affine_runtime.py",
-  "old": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical):",
-  "new": "elif all(f[\"mask\"]) or (\"unary\" in f and not tropical) or not any(f[\"mask\"]):",
+  "old": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical):",
+  "new": "elif all(f[\"mask\"]) or _absent_is_f0(f, tropical) or not any(f[\"mask\"]):",
   "runs": [
    "float64"
   ],

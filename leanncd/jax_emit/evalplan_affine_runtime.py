@@ -43,11 +43,15 @@ These checks do not validate a whole record: its meaning rests on the Lean check
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+
+# The verifiers in this directory use these private names, a supported test surface: `_algebra`,
+# `_check_factors`, `_run_block` (called and patched), `_run_scan_node`, `_ordered_min`, `_ordered_max`,
+# `_ordered_add`, `_NONLIN_FNS` and `_nonlin_const`. Change one only together with its callers.
 
 def require_x64() -> None:
     """Fail loud if JAX x64 is not enabled before reference execution. No float64 value is created at import,
@@ -247,10 +251,20 @@ def _row(table, key):
     return next((row for k, row in table.items() if bool(key == k)), None)
 
 
+class _Algebra(NamedTuple):
+    """One algebra's fold. `reads` says which cast keys its reads carry (see `_check_factors`): `"none"`,
+    `"tropical"` or `"boolean"`."""
+    name: str  # as error messages give it
+    reads: str
+    factor_op: Any
+    factor_id: Any
+    reduce_op: Any
+    reduce_id: Any
+
+
 def _algebra(node, dtype):
-    """`(factor_op, factor_id, reduce_op, reduce_id, tropical)` for the node's algebra. An empty factor array
-    yields `factor_id`; an empty term array, a zero reduction extent and an unwritten scatter cell yield
-    `reduce_id`.
+    """The node's `_Algebra`. An empty factor array yields `factor_id`; an empty term array, a zero reduction
+    extent and an unwritten scatter cell yield `reduce_id`.
 
     * `"real"`, or no `"algebra"` key (no `"semantics"` either): `multiply` from 1, `add` from 0.
     * `"max_plus"` / `"min_plus"` (`_TROPICAL`): `_ordered_add` from 0, then `_ordered_max` from -inf /
@@ -262,17 +276,17 @@ def _algebra(node, dtype):
     if tag == "real":
         if "semantics" in node:
             raise ValueError("real nodes use the legacy metadata-free format")
-        return jnp.multiply, dtype(1), jnp.add, dtype(0), False
+        return _Algebra("real", "none", jnp.multiply, dtype(1), jnp.add, dtype(0))
     row = _row(_TROPICAL, tag)
     if row is not None:
         semantics, reduce_op, reduce_id, name = row
         if node.get("semantics") != semantics:
             raise ValueError(f"{name} requires {semantics} semantics")
-        return _ordered_add, dtype(0), reduce_op, dtype(reduce_id), True
+        return _Algebra(name, "tropical", _ordered_add, dtype(0), reduce_op, dtype(reduce_id))
     if tag == "boolean":
         if node.get("semantics") != "ordered_boolean_v1":
             raise ValueError("boolean requires ordered_boolean_v1 semantics")
-        return _ordered_min, dtype(1), _ordered_max, dtype(0), False
+        return _Algebra("boolean", "boolean", _ordered_min, dtype(1), _ordered_max, dtype(0))
     raise ValueError(f"unknown algebra {tag!r}")
 
 
@@ -292,8 +306,8 @@ def _check_factors(terms, algebra, store=None):
     `bool_to_tropical` (false with a unary) and `real_to_bool: False`. A Boolean node's are `tag: "read"` with
     a boolean `real_to_bool` (false with a unary) and no `bool_to_tropical`. A `tag: "iverson"` factor,
     admitted under every algebra, is a 0/1 `include` table over the term's full iteration shape."""
-    boolean = algebra[0] is _ordered_min
-    tropical = algebra[4]
+    boolean = algebra.reads == "boolean"
+    tropical = algebra.reads == "tropical"
     for term in terms:
         for f in term["factors"]:
             tag = f.get("tag", "read")
@@ -310,8 +324,7 @@ def _check_factors(terms, algebra, store=None):
                 raise ValueError("include is only valid on an iverson factor")
             if tropical:
                 if f.get("tag") != "read" or type(f.get("bool_to_tropical")) is not bool:
-                    name = next(row[3] for row in _TROPICAL.values() if row[1] is algebra[2])
-                    raise ValueError(f"{name} read requires explicit cast metadata")
+                    raise ValueError(f"{algebra.name} read requires explicit cast metadata")
                 if f.get("real_to_bool") is not False:
                     raise ValueError("real_to_bool is not supported")
                 if f["bool_to_tropical"] and "unary" in f:  # the unary would win and the cast be dropped
@@ -321,6 +334,8 @@ def _check_factors(terms, algebra, store=None):
                 if f.get("tag") != "read" or type(cast) is not bool or (cast and "unary" in f) or "bool_to_tropical" in f:
                     raise ValueError("boolean read requires explicit tag read, a boolean real_to_bool "
                                      "(false with a unary), no bool_to_tropical")
+            elif algebra.reads != "none":
+                raise ValueError(f"unknown read rule {algebra.reads!r}")
             elif any(k in f for k in ("bool_to_tropical", "real_to_bool")):
                 raise ValueError("real read cast metadata is not supported")
             _known_keys(f, "read factor")
@@ -329,6 +344,12 @@ def _check_factors(terms, algebra, store=None):
                 if size:
                     _check_index(f["safe_index"], size, "gather table")
         _known_keys(term, "term")
+
+
+def _absent_is_f0(f: dict[str, Any], tropical: bool) -> bool:
+    """Whether read `f`'s absent points are the value `f(0)` rather than discarded: an inline-unary read of a
+    real or Boolean node."""
+    return "unary" in f and not tropical
 
 
 def _run_term(
@@ -358,7 +379,9 @@ def _run_term(
     if min(output_pos + reduction_pos, default=0) < 0:
         raise ValueError(f"term uses one of the first {shift} step positions as an output or reduction axis")
     factors = term["factors"]
-    factor_op, factor_id, reduce_op, reduce_id, tropical = algebra
+    factor_op, factor_id = algebra.factor_op, algebra.factor_id
+    reduce_op, reduce_id = algebra.reduce_op, algebra.reduce_id
+    tropical = algebra.reads == "tropical"
 
     out_extents = [iter_shape[p] for p in output_pos]
     red_extents = [iter_shape[p] for p in reduction_pos]
@@ -380,7 +403,7 @@ def _run_term(
     for f in factors:
         if _is_iverson(f):
             table = "include"  # a static 0/1 table decided in Lean (no predicate here)
-        elif all(f["mask"]) or ("unary" in f and not tropical):
+        elif all(f["mask"]) or _absent_is_f0(f, tropical):
             continue  # in range everywhere, or f(0) where it is not
         else:
             table = "mask"
@@ -398,7 +421,7 @@ def _run_term(
             # Empty source storage: no index access. The guard is false at every point, except under a
             # real or Boolean unary read, which is f(0) everywhere.
             value = jnp.zeros(iter_shape, dtype=dtype)
-            if "unary" in f and not tropical:
+            if _absent_is_f0(f, tropical):
                 value = _apply_unary(f["unary"], value, dtype)
             factor_tensors.append(value)
             continue
@@ -411,7 +434,7 @@ def _run_term(
         if "unary" in f:
             if guard is not None:
                 value = jnp.where(guard, value, dtype(1))  # 1: finite derivative for every unary
-            if not tropical:
+            if _absent_is_f0(f, tropical):
                 value = jnp.where(mask, value, dtype(0))
             value = _apply_unary(f["unary"], value, dtype)
         elif f.get("bool_to_tropical", False) or f.get("real_to_bool", False):
@@ -460,7 +483,7 @@ def _run_node(
     output_shape = tuple(node["output_shape"])
     terms = node["terms"]
     algebra = _algebra(node, dtype)
-    _, _, reduce_op, reduce_id, _ = algebra
+    reduce_op, reduce_id = algebra.reduce_op, algebra.reduce_id
     _check_factors(terms, algebra, store)
     if not terms:
         # An empty term array yields the reduction identity everywhere.
@@ -523,7 +546,8 @@ def _run_scatter_node(
     algebra = node.get("algebra", "real")
     if scatter_mode == "fast" and algebra != "real":
         raise ValueError(f"scatter_mode='fast' is real-only; {algebra} scatter needs scatter_mode='ordered'")
-    _, _, reduce_op, reduce_id, _ = _algebra(node, dtype)
+    chosen = _algebra(node, dtype)  # `algebra` stays the tag, as the messages above print it
+    reduce_op, reduce_id = chosen.reduce_op, chosen.reduce_id
     source = jnp.reshape(_run_compute(node, store, dtype, slicer), (-1,))
     dest_shape = tuple(node["dest_shape"])
     idx = node["dest_flat_index"]
