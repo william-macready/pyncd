@@ -145,6 +145,56 @@ def model_tol(fixture: str) -> float:
 # derivative against float64 central differences of the numpy model (float64: the finite-difference error ~1e-9).
 GRAD_TOL = {"float64": 1e-12, "float32": 1e-4}
 GRAD_FD_TOL = {"float64": 1e-7, "float32": 1e-4}
+# Central-difference step, and the |directional derivative| a direction must exceed to count as a check: the scaled
+# error is absolute below 1, so along a direction the loss barely feels a wrong gradient passes.
+FD_EPS = 1e-6
+FD_DOT_FLOOR = 1e-3
+
+
+def directional_fd(loss, base: dict, direction: dict, grads: dict, context: tuple, floor: float = FD_DOT_FLOOR) -> dict:
+    """Compare gradients along one direction with the central difference of `loss` (a NumPy model) at `base`.
+
+    `direction` names the inputs that move; the rest of `base` is held. `grads` maps a view name to its gradient.
+    Returns `{view: (dot, scaled error)}`; the caller owns the tolerance. A non-finite value, or `|dot| <= floor`,
+    fails with `context` leading the message."""
+    fd = (loss({**base, **{n: base[n] + FD_EPS * d for n, d in direction.items()}})
+          - loss({**base, **{n: base[n] - FD_EPS * d for n, d in direction.items()}})) / (2 * FD_EPS)
+    out = {}
+    for who, g in grads.items():
+        dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d) for n, d in direction.items()))
+        assert np.isfinite(fd) and np.isfinite(dot), (*context, who, "non-finite directional derivative", fd, dot)
+        assert abs(dot) > floor, (*context, who, "finite-difference direction is trivial", dot)
+        out[who] = dot, abs(fd - dot) / max(1.0, abs(dot))
+    return out
+
+
+def directional_fd_selftest() -> None:
+    """`directional_fd` on a linear loss: what would make a gradient check vacuous fails, its nearest neighbour passes."""
+    base, slope = {"x": np.zeros(2), "held": np.ones(1)}, np.asarray([3.0, -1.0])
+    loss = lambda inp: float(np.sum(slope * inp["x"]) + np.sum(inp["held"]))
+    grad = {"x": slope}
+    along = lambda dot: {"x": np.asarray([dot / 3.0, 0.0])}  # the direction whose derivative is `dot`
+
+    def rejects(want: str, dot: float, loss=loss, grad=grad, **kw) -> None:
+        try:
+            directional_fd(loss, base, along(dot), {"hand": grad}, ("selftest",), **kw)
+        except AssertionError as err:
+            assert want in str(err), ("directional_fd failed for another reason", want, str(err))
+        else:
+            raise AssertionError(f"directional_fd accepted {want!r} at dot {dot}")
+
+    rejects("trivial", FD_DOT_FLOOR / 2)
+    rejects("trivial", 2 * FD_DOT_FLOOR, floor=1e-2)
+    rejects("non-finite", 2 * FD_DOT_FLOOR, loss=lambda inp: float("nan"))
+    rejects("non-finite", 2 * FD_DOT_FLOOR, grad={"x": np.asarray([np.inf, 1.0])})  # its error would be NaN, which `max` drops
+    views = directional_fd(loss, base, along(2 * FD_DOT_FLOOR), {"right": grad, "wrong": {"x": -slope}}, ("selftest",))
+    (dot, error), (_, wrong) = views["right"], views["wrong"]
+    assert np.isclose(dot, 2 * FD_DOT_FLOOR) and error < GRAD_FD_TOL["float64"], ("directional_fd on a right gradient", dot, error)
+    assert wrong > GRAD_FD_TOL["float32"], ("directional_fd misses a wrong gradient in a later view", wrong)
+    print(f"directional_fd: a derivative under the floor ({FD_DOT_FLOOR:.0e}, or the site's own) and a non-finite loss or "
+          f"gradient are refused; a right gradient passes, a wrong one does not")
+
+
 # (fixture, output) -> [max scaled error, max abs error] over the Lean, eager and jit views
 NUM_STATS: dict[tuple[str, str], list] = {}
 
@@ -1034,12 +1084,8 @@ def cross_grad_pins(by: dict, sfx: str) -> None:
         d = {n: rng.standard_normal(a.shape) for n, a in base.items()}
         for w in CROSS_STACKS:
             d[w][2] = 0.0
-        eps = 1e-6
-        fd = (loss_np({n: base[n] + eps * d[n] for n in base}) - loss_np({n: base[n] - eps * d[n] for n in base})) / (2 * eps)
-        for who, g in grads.items():
-            dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d[n]) for n in base))
-            assert abs(dot) > 1e-2, (name, "finite-difference direction is trivial", dot)
-            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        for dot, error in directional_fd(loss_np, base, d, grads, (name,), floor=1e-2).values():
+            fd_err = max(fd_err, error)
         dots.append(dot)
     assert fd_err < GRAD_FD_TOL[_DT], (f"gradient pin: {name} directional derivative vs finite differences of the numpy model", fd_err)
     gm = np.asarray(grads["eager"]["Mem"])
@@ -1124,13 +1170,9 @@ def grad_fixture_pins(by: dict, sfx: str) -> None:
         d = {n: rng.standard_normal(a.shape) for n, a in base.items()}
         for w in stacked:
             d[w][2] = 0.0
-        eps = 1e-6
         loss = lambda inp: float(np.sum(C.astype(np.float64) * np_state(inp, np_transformer(inp))[:, :, 2]))
-        fd = (loss({n: base[n] + eps * d[n] for n in base}) - loss({n: base[n] - eps * d[n] for n in base})) / (2 * eps)
-        for who, g in grads.items():
-            dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d[n]) for n in base))
-            assert abs(dot) > 1e-2, ("finite-difference direction is trivial", dot)
-            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        for dot, error in directional_fd(loss, base, d, grads, ("transformer_scan" + sfx,), floor=1e-2).values():
+            fd_err = max(fd_err, error)
         dots.append(dot)
     assert fd_err < GRAD_FD_TOL[_DT], ("gradient pin: directional derivative vs finite differences of the numpy model", fd_err)
     print(f"gradients: jax.grad of sum(C * H[:, :, 2]) through the transformer_scan plan (eager and jit), all {len(sin)} inputs "
@@ -1246,12 +1288,8 @@ def fixture_grad_pins(by: dict, sfx: str) -> None:
             d = {n: rng.standard_normal(a.shape) for n, a in base.items()}
             for w in stacked:
                 d[w][2] = 0.0
-            eps = 1e-6
-            fd = (loss_np({n: base[n] + eps * d[n] for n in base}) - loss_np({n: base[n] - eps * d[n] for n in base})) / (2 * eps)
-            for who, g in grads.items():
-                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d[n]) for n in base))
-                assert abs(dot) > 1e-2, (name, "finite-difference direction is trivial", dot)
-                fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            for dot, error in directional_fd(loss_np, base, d, grads, (name,), floor=1e-2).values():
+                fd_err = max(fd_err, error)
             dots.append(dot)
         assert fd_err < GRAD_FD_TOL[_DT], (f"gradient pin: {name} directional derivative vs finite differences of the numpy model", fd_err)
         extra = ""
@@ -1708,12 +1746,8 @@ def conv_grad_pins(by: dict, sfx: str) -> None:
                 d[w][2] = 0.0
             if "Ip" in d:  # the numpy model reads no `Ip` (it divides by the shape-derived p): its gradient is pinned against the pure-JAX model only
                 d["Ip"] = np.zeros_like(d["Ip"])
-            eps = 1e-6
-            fd = (loss_np({n: base[n] + eps * d[n] for n in base}) - loss_np({n: base[n] - eps * d[n] for n in base})) / (2 * eps)
-            for who, g in grads.items():
-                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d[n]) for n in base))
-                assert abs(dot) > 1e-3, (name, "finite-difference direction is trivial", dot)
-                fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            for dot, error in directional_fd(loss_np, base, d, grads, (name,)).values():
+                fd_err = max(fd_err, error)
             dots.append(dot)
         assert fd_err < GRAD_FD_TOL[_DT], (f"gradient pin: {name} directional derivative vs finite differences of the numpy model", fd_err)
         lines.append(f"  {name}: all {len(sin)} float inputs, eager and jit, finite and non-trivial; vs pure-JAX lax.conv model max scaled "
@@ -1945,12 +1979,8 @@ def unet_grad_pins(by: dict, sfx: str) -> None:
         fd_err, dots = 0.0, []
         for _ in range(3):
             d = {n: rng.standard_normal(a.shape) for n, a in base.items()}
-            eps = 1e-6
-            fd = (loss_np({n: base[n] + eps * d[n] for n in base}) - loss_np({n: base[n] - eps * d[n] for n in base})) / (2 * eps)
-            for who, g in grads.items():
-                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d[n]) for n in base))
-                assert abs(dot) > 1e-3, (name, "finite-difference direction is trivial", dot)
-                fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            for dot, error in directional_fd(loss_np, base, d, grads, (name,)).values():
+                fd_err = max(fd_err, error)
             dots.append(dot)
         assert fd_err < GRAD_FD_TOL[_DT], (f"gradient pin: {name} directional derivative vs finite differences of the numpy model", fd_err)
         lines.append(f"  {name}: all {len(sin)} float inputs, eager and jit, finite and non-trivial; vs pure-JAX lax.conv model max scaled "
@@ -2219,12 +2249,8 @@ def unet2d_grad_pins(by: dict, sfx: str) -> None:
         fd_err, dots = 0.0, []
         for _ in range(3):
             d = {n: rng.standard_normal(a.shape) for n, a in base.items()}
-            eps = 1e-6
-            fd = (loss_np({n: base[n] + eps * d[n] for n in base}) - loss_np({n: base[n] - eps * d[n] for n in base})) / (2 * eps)
-            for who, g in grads.items():
-                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d[n]) for n in base))
-                assert abs(dot) > 1e-3, (name, "finite-difference direction is trivial", dot)
-                fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            for dot, error in directional_fd(loss_np, base, d, grads, (name,)).values():
+                fd_err = max(fd_err, error)
             dots.append(dot)
         assert fd_err < GRAD_FD_TOL[_DT], (f"gradient pin: {name} directional derivative vs finite differences of the numpy model", fd_err)
         lines.append(f"  {name}: all {len(sin)} float inputs, eager and jit, finite and non-trivial; vs pure-JAX lax.conv model max scaled "
@@ -3294,14 +3320,8 @@ def skew_grad_pins(by: dict, sfx: str) -> None:
                     direction[n] = rng.standard_normal(base[n].shape) * support[n]
             assert all(np.all(direction[n] == 0) for n in frozen), (name, "structural FD input not frozen")
             assert all(np.all(direction[n][~support[n]] == 0) for n in model_names), (name, "FD outside live support")
-            eps = 1e-6
-            fd = (loss_np({n: base[n] + eps * direction[n] for n in base}) -
-                  loss_np({n: base[n] - eps * direction[n] for n in base})) / (2 * eps)
-            assert np.isfinite(fd), (name, label, "non-finite NumPy central difference")
-            for who, g in grads.items():
-                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * direction[n]) for n in model_names))
-                assert abs(dot) > 1e-3, (name, who, label, "trivial directional derivative", dot)
-                error = abs(fd - dot) / max(1.0, abs(dot))
+            moved = {n: direction[n] for n in model_names}
+            for who, (dot, error) in directional_fd(loss_np, base, moved, grads, (name, label)).items():
                 assert error < GRAD_FD_TOL[_DT], (name, who, label, "NumPy TRUE central differences", error)
                 fd_errors[who][label] = error
                 dots.append(abs(dot))
@@ -3328,7 +3348,7 @@ def skew_grad_pins(by: dict, sfx: str) -> None:
             "eager_jit_errors": eager_jit_errors, "all_float_inputs_finite_shape_keys_complete": True,
             "all_float_inputs_eager_jit_bitwise": True,
             "exact_zero_observed": "Wk outside live cells, all four gradient views" if grid else "X[5:8], all four gradient views",
-            "FD_epsilon": eps, "FD_directions": directions, "FD_errors": fd_errors,
+            "FD_epsilon": FD_EPS, "FD_directions": directions, "FD_errors": fd_errors,
             "FD_headroom": GRAD_FD_TOL[_DT] / max(fd_err, 1e-300),
             "FD_headroom_per_direction": {
                 who: {n: GRAD_FD_TOL[_DT] / max(e, 1e-300) for n, e in values.items()} for who, values in fd_errors.items()},
@@ -3445,11 +3465,8 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
         fd_err = 0.0
         for n in model_names:
             d = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in model_names}
-            eps = 1e-6
-            fd = (loss_np({m: base[m] + eps * d[m] for m in base}) - loss_np({m: base[m] - eps * d[m] for m in base})) / (2 * eps)
-            dot = float(np.sum(np.asarray(g_eager[n], dtype=np.float64) * d[n]))
-            assert abs(dot) > 0, (name, n, "vacuous directional derivative")
-            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            _, error = directional_fd(loss_np, base, d, {"eager": g_eager}, (name, n))["eager"]
+            fd_err = max(fd_err, error)
             assert fd_err < GRAD_FD_TOL[_DT], (name, n, "gradient vs NumPy central differences", fd_err)
         worst_val = max(NUM_STATS[(name, n)][0] for fx_, n in NUM_STATS if fx_ == name)
         worst_grad = max(errors.values())
@@ -3702,11 +3719,8 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
         fd_err = 0.0
         for n in names:
             d = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in names}
-            eps = 1e-6
-            fd = (loss_np({m: base[m] + eps * d[m] for m in base}) - loss_np({m: base[m] - eps * d[m] for m in base})) / (2 * eps)
-            dot = float(np.sum(np.asarray(g_eager[n], dtype=np.float64) * d[n]))
-            assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
-            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            _, error = directional_fd(loss_np, base, d, {"eager": g_eager}, (nm, n))["eager"]
+            fd_err = max(fd_err, error)
             assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
         print(f"{nm}: grad vs pure-JAX max scaled {max(errors.values()):.3e} (tol {GRAD_TOL[_DT]:.0e}); "
               f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
@@ -3816,11 +3830,8 @@ def dp_grad_pins(by: dict, sfx: str) -> None:
     fd_err = 0.0
     for n in ("D0", "W"):
         dirn = {m: (rng.standard_normal(base[m].shape) * np.isfinite(base[m]) if m == n else np.zeros_like(base[m])) for m in base}
-        eps = 1e-6
-        fd = (loss_np({m: base[m] + eps * dirn[m] for m in base}) - loss_np({m: base[m] - eps * dirn[m] for m in base})) / (2 * eps)
-        dot = float(np.sum(np.where(np.isfinite(base[n]), np.asarray(g_eager[n], dtype=np.float64), 0.0) * dirn[n]))
-        assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
-        fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        _, error = directional_fd(loss_np, base, dirn, {"eager": g_eager}, (nm, n))["eager"]
+        fd_err = max(fd_err, error)
         assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
     print(f"{nm}: weighted grad vs pure-JAX max scaled {max(errors.values()):.3e} (tol {GRAD_TOL[_DT]:.0e}); "
           f"vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
@@ -3997,11 +4008,8 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
         fd_err = 0.0
         for n in names:
             d = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in names}
-            eps = 1e-6
-            fd = (loss_np({m: base[m] + eps * d[m] for m in base}) - loss_np({m: base[m] - eps * d[m] for m in base})) / (2 * eps)
-            dot = float(np.sum(np.asarray(g_eager[n], dtype=np.float64) * d[n]))
-            assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
-            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            _, error = directional_fd(loss_np, base, d, {"eager": g_eager}, (nm, n))["eager"]
+            fd_err = max(fd_err, error)
             assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
         print(f"{nm}: grad vs pure-JAX max scaled {max(errors.values()):.3e} (tol {GRAD_TOL[_DT]:.0e}); "
               f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
@@ -4233,11 +4241,8 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
         fd_err = 0.0
         for n in names:
             d = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in names}
-            eps = 1e-6
-            fd = (loss_np({m: base[m] + eps * d[m] for m in base}) - loss_np({m: base[m] - eps * d[m] for m in base})) / (2 * eps)
-            dot = float(np.sum(np.asarray(g_eager[n], dtype=np.float64) * d[n]))
-            assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
-            fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            _, error = directional_fd(loss_np, base, d, {"eager": g_eager}, (nm, n))["eager"]
+            fd_err = max(fd_err, error)
             assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
         print(f"{nm}: grad vs pure-JAX max scaled {max(errors.values()):.3e} (tol {GRAD_TOL[_DT]:.0e}); "
               f"grad vs FD {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
@@ -5474,11 +5479,8 @@ def dp_realhist_pins(by: dict, sfx: str) -> None:
         assert np.all(np.isfinite(ge)) and float(np.max(np.abs(ge))) > 0, (nm, n, "non-finite / vacuous gradient")
         assert scaled(gj, ge) < GRAD_TOL[_DT], (nm, n, "jit vs eager gradient", scaled(gj, ge))
         dirn = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in base}
-        eps = 1e-6
-        fd = (loss_np({m: base[m] + eps * dirn[m] for m in base}) - loss_np({m: base[m] - eps * dirn[m] for m in base})) / (2 * eps)
-        dot = float(np.sum(ge * dirn[n]))
-        assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
-        fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        _, error = directional_fd(loss_np, base, dirn, {"eager": g_eager}, (nm, n))["eager"]
+        fd_err = max(fd_err, error)
         assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
     print(f"{nm}: minimum best-vs-second gap {min(gaps):.3e}; grad eager = jit, vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
 
@@ -5613,11 +5615,8 @@ def dp_min_segment_pins(by: dict, sfx: str) -> None:
     rng, fd_err = np.random.default_rng(13), 0.0
     for n in ("D0", "W"):
         dirn = {m: (rng.standard_normal(base[m].shape) * np.isfinite(base[m]) if m == n else np.zeros_like(base[m])) for m in base}
-        eps = 1e-6
-        fd = (loss_np({m: base[m] + eps * dirn[m] for m in base}) - loss_np({m: base[m] - eps * dirn[m] for m in base})) / (2 * eps)
-        dot = float(np.sum(np.where(np.isfinite(base[n]), np.asarray(g_eager[n], dtype=np.float64), 0.0) * dirn[n]))
-        assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
-        fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        _, error = directional_fd(loss_np, base, dirn, {"eager": g_eager}, (nm, n))["eager"]
+        fd_err = max(fd_err, error)
         assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
     print(f"{nm}: minimum best-vs-second gap {min(gaps):.3e}; weighted grad vs pure-JAX max scaled {max(errors.values()):.3e} "
           f"(tol {GRAD_TOL[_DT]:.0e}); vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
@@ -5684,11 +5683,8 @@ def dp_min_realhist_pins(by: dict, sfx: str) -> None:
         assert np.all(np.isfinite(ge)) and float(np.max(np.abs(ge))) > 0, (nm, n, "non-finite / vacuous gradient")
         assert scaled_gap(gj, ge) < GRAD_TOL[_DT], (nm, n, "jit vs eager gradient", scaled_gap(gj, ge))
         dirn = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in base}
-        eps = 1e-6
-        fd = (loss_np({m: base[m] + eps * dirn[m] for m in base}) - loss_np({m: base[m] - eps * dirn[m] for m in base})) / (2 * eps)
-        dot = float(np.sum(ge * dirn[n]))
-        assert abs(dot) > 0, (nm, n, "vacuous directional derivative")
-        fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+        _, error = directional_fd(loss_np, base, dirn, {"eager": g_eager}, (nm, n))["eager"]
+        fd_err = max(fd_err, error)
         assert fd_err < GRAD_FD_TOL[_DT], (nm, n, "gradient vs NumPy central differences", fd_err)
     print(f"{nm}: minimum best-vs-second gap {min(gaps):.3e}; grad eager = jit, vs central differences {fd_err:.3e} (tol {GRAD_FD_TOL[_DT]:.0e})", flush=True)
 
@@ -5822,14 +5818,8 @@ def kv_history_grad_pins(by: dict, sfx: str) -> None:
             direction["X"][5] = 0
             assert np.all(direction["Mk"] == 0) and np.all(direction["Y0"] == 0), (name, "FD changed frozen Mk/Y0")
             assert np.all(direction["X"][5] == 0), (name, "FD outside live X support")
-            eps = 1e-6
-            fd = (loss_np({n: base[n] + eps * direction[n] for n in base}) -
-                  loss_np({n: base[n] - eps * direction[n] for n in base})) / (2 * eps)
-            assert np.isfinite(fd), (name, label, "non-finite NumPy central difference")
-            for who, g in grads.items():
-                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * direction[n]) for n in fd_names))
-                assert abs(dot) > 0, (name, who, label, "vacuous directional derivative", dot)
-                error = abs(fd - dot) / max(1.0, abs(dot))
+            moved = {n: direction[n] for n in fd_names}
+            for who, (dot, error) in directional_fd(loss_np, base, moved, grads, (name, label)).items():
                 assert error < GRAD_FD_TOL[_DT], (name, who, label, "NumPy TRUE central differences", error)
                 fd_errors[who][label] = error
                 dots.append(abs(dot))
@@ -5854,7 +5844,7 @@ def kv_history_grad_pins(by: dict, sfx: str) -> None:
             "eager_jit_headroom_per_input": {n: GRAD_TOL[_DT] / max(e, 1e-300) for n, e in eager_jit_errors.items()},
             "all_float_inputs_finite_shape_keys_complete": True, "Mk_eager_jit_bitwise": True,
             "exact_zero_observed": "X[5] and Y0, all four gradient views",
-            "FD_epsilon": eps, "FD_directions": directions, "FD_errors": fd_errors,
+            "FD_epsilon": FD_EPS, "FD_directions": directions, "FD_errors": fd_errors,
             "FD_max_scaled": fd_err, "FD_headroom": GRAD_FD_TOL[_DT] / max(fd_err, 1e-300),
             "FD_headroom_per_direction": {
                 who: {n: GRAD_FD_TOL[_DT] / max(e, 1e-300) for n, e in values.items()} for who, values in fd_errors.items()},
@@ -6006,14 +5996,7 @@ def layers_time_grad_pins(by: dict, sfx: str) -> None:
                 for n in ("Oh", "Mk"):
                     direction[n][:, 5] = 0
             assert all(np.all(d[~np.isfinite(base[n])] == 0) for n, d in direction.items()), (name, "finite differences perturb a NaN sentinel")
-            eps = 1e-6
-            fd = (loss_np({n: base[n] + eps * direction[n] for n in base}) -
-                  loss_np({n: base[n] - eps * direction[n] for n in base})) / (2 * eps)
-            assert np.isfinite(fd), (name, selected, "non-finite central difference")
-            for who, g in grads.items():
-                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * direction[n]) for n in base))
-                assert abs(dot) > 1e-3, (name, who, selected, "finite-difference direction is trivial", dot)
-                error = abs(fd - dot) / max(1.0, abs(dot))
+            for who, (dot, error) in directional_fd(loss_np, base, direction, grads, (name, selected)).items():
                 assert error < GRAD_FD_TOL[_DT], (name, who, selected, "gradient vs NumPy central differences", error)
                 fd_err = max(fd_err, error)
                 dots.append(abs(dot))
@@ -6462,12 +6445,8 @@ def rnn_grad_pins(by: dict, sfx: str) -> None:
             if "Neg" in d:  # the numpy model hard-codes the minus: the gradient of `Neg` is pinned against the pure-JAX model only
                 d["Neg"] = np.zeros_like(d["Neg"])
             d["X"][6] = 0.0
-            eps = 1e-6
-            fd = (loss_np({n: base[n] + eps * d[n] for n in base}) - loss_np({n: base[n] - eps * d[n] for n in base})) / (2 * eps)
-            for who, g in grads.items():
-                dot = float(sum(np.sum(np.asarray(g[n], dtype=np.float64) * d[n]) for n in base))
-                assert abs(dot) > 1e-3, (name, "finite-difference direction is trivial", dot)
-                fd_err = max(fd_err, abs(fd - dot) / max(1.0, abs(dot)))
+            for dot, error in directional_fd(loss_np, base, d, grads, (name,)).values():
+                fd_err = max(fd_err, error)
                 dots.append(dot)
         assert fd_err < GRAD_FD_TOL[_DT], (f"gradient pin: {name} directional derivative vs finite differences of the numpy model", fd_err)
         lines.append(f"  {name}: all {len(sin)} float inputs, eager and jit, finite; X row 6 EXACTLY zero gradient (eager, jit and the pure-JAX model), X rows 0..5 and "
@@ -6610,13 +6589,7 @@ def gnn_grad_pins(by: dict, sfx: str) -> None:
     fd_errors = []
     for _ in range(3):
         direction = {n: rng.standard_normal(v.shape) for n, v in base.items()}
-        eps = 1e-6
-        fd = (loss_np({n: base[n] + eps * direction[n] for n in base})
-              - loss_np({n: base[n] - eps * direction[n] for n in base})) / (2 * eps)
-        for who, grad in grads.items():
-            dot = float(sum(np.sum(np.asarray(grad[n], dtype=np.float64) * direction[n]) for n in base))
-            assert abs(dot) > 1e-3, (name, "trivial GNN finite-difference direction")
-            err = abs(dot - fd) / max(1, abs(dot))
+        for who, (_, err) in directional_fd(loss_np, base, direction, grads, (name,)).items():
             assert err < GRAD_FD_TOL[_DT], (name, "GNN gradient vs finite differences", who, err)
             fd_errors.append(err)
     print(f"{name} gradients: all {len(fin)} float inputs incl. numeric A and its degree normalization, eager/jit; all node-feature rows nontrivial; "
@@ -6785,13 +6758,7 @@ def gnn_edge_grad_pins(by: dict, sfx: str) -> None:
     fd_errors = []
     for _ in range(3):
         direction = {n: rng.standard_normal(v.shape) for n, v in base.items()}
-        eps = 1e-6
-        fd = (loss_np({n: base[n] + eps * direction[n] for n in base})
-              - loss_np({n: base[n] - eps * direction[n] for n in base})) / (2 * eps)
-        for who, grad in grads.items():
-            dot = float(sum(np.sum(np.asarray(grad[n], dtype=np.float64) * direction[n]) for n in base))
-            assert abs(dot) > 1e-3, (name, "trivial edge GNN finite-difference direction")
-            err = abs(dot - fd) / max(1, abs(dot))
+        for who, (_, err) in directional_fd(loss_np, base, direction, grads, (name,)).items():
             assert err < GRAD_FD_TOL[_DT], (name, "edge GNN gradient vs finite differences", who, err)
             fd_errors.append(err)
     print(f"{name} gradients: five feature/weight inputs, routing metadata frozen; eager/jit vs native indexed gather/scatter max scaled {max(errors):.3e}, "
@@ -6954,13 +6921,7 @@ def moe_grad_pins(by: dict, sfx: str) -> None:
     fd_errors = []
     for _ in range(3):
         direction = {n: rng.standard_normal(v.shape) for n, v in base.items()}
-        eps = 1e-6
-        fd = (loss_np({n: base[n] + eps * direction[n] for n in base})
-              - loss_np({n: base[n] - eps * direction[n] for n in base})) / (2 * eps)
-        for who, grad in grads.items():
-            dot = float(sum(np.sum(np.asarray(grad[n], dtype=np.float64) * direction[n]) for n in base))
-            assert abs(dot) > 1e-3, (name, "trivial MoE finite-difference direction")
-            err = abs(dot - fd) / max(1, abs(dot))
+        for who, (_, err) in directional_fd(loss_np, base, direction, grads, (name,)).items():
             assert err < GRAD_FD_TOL[_DT], (name, "MoE gradient vs finite differences", who, err)
             fd_errors.append(err)
     print(f"{name} gradients: all seven input/router/expert arrays, OnN frozen; eager/jit vs pure-JAX softmax/vmap max scaled {max(errors):.3e}, "
@@ -6976,6 +6937,7 @@ def main() -> None:
     count = {"float64": 136, "float32": 127}[_DT]
     assert len(mod.FIXTURES) == len(by) == count, ("fixture count", len(mod.FIXTURES), len(by), count)
     sfx = "" if _DT == "float64" else "32"
+    directional_fd_selftest()
     grids = ("order","finite", "absent", "absent_finite", "absent_max", "hist_max", "hist_min", "rc6", "rc8", "rc10", "rc10m",
              "a1", "a2", "a3", "a4", "b1", "b2", "d1", "mixed", "scatter")
     grid_names = (["grid_" + tag + sfx for tag in grids] +
