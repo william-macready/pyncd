@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import jax
-from verifier_checks import require_asserts, require_outputs
+from verify_common import decode, load_module, require_asserts, require_bits, require_outputs
 
 require_asserts()
 
@@ -21,19 +19,13 @@ import jax.numpy as jnp  # noqa: E402  (must follow the x64 config update above)
 import numpy as np  # noqa: E402
 
 
-def load_generated_module(path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location("generated_evalplan_smoke", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load generated module from {path}")
-
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def bits_to_float64(bits: list[int], shape: tuple[int, ...]) -> np.ndarray:
     """Reconstructs an exact float64 array from `Float.toBits` payloads (item 2 / item 6)."""
-    return np.array(bits, dtype=np.uint64).view(np.float64).reshape(shape)
+    return decode({"shape": shape, "bits": bits}, np.float64)
+
+
+def expected_entry(module) -> dict:
+    return {"shape": module.EXPECTED_OUTPUT_SHAPE, "bits": module.EXPECTED_OUTPUT_BITS}
 
 
 def require_real_einsum_call(source: str, expected_subscripts: str) -> None:
@@ -63,14 +55,6 @@ def require_real_einsum_call(source: str, expected_subscripts: str) -> None:
     )
 
 
-def require_bit_identical(actual: jax.Array, expected: np.ndarray, label: str) -> None:
-    actual_np = np.asarray(actual)
-    if actual_np.dtype != np.float64:
-        raise AssertionError(f"{label}: expected float64, got {actual_np.dtype}")
-    if not np.array_equal(actual_np.view(np.uint64), expected.view(np.uint64)):
-        raise AssertionError(f"{label}: not bit-identical to Dense: {actual_np} vs {expected}")
-
-
 def require_broadcast_call(source: str) -> None:
     """The broadcast lowering must really be a `jnp.broadcast_to(<einsum>.reshape(..), ..)` call:
     numeric agreement alone would also be met by a lowering that never broadcast at all."""
@@ -96,18 +80,19 @@ def check_broadcast_module(path: Path, trailing_uncovered_axis: bool) -> None:
     separates the two readings, so a passing result cannot come from a symmetric case."""
     source = path.read_text()
     require_broadcast_call(source)
-    module = load_generated_module(path)
+    module = load_module(path)
     inputs = {
         name: jnp.asarray(bits_to_float64(bits, module.INPUT_SHAPES[name]))
         for name, bits in module.INPUT_BITS.items()
     }
-    expected = bits_to_float64(module.EXPECTED_OUTPUT_BITS, module.EXPECTED_OUTPUT_SHAPE)
+    entry = expected_entry(module)
+    expected = decode(entry, np.float64)
     name = module.EXPECTED_OUTPUT_NAME
     eager, jitted = module.forward(inputs), jax.jit(module.forward)(inputs)
     require_outputs(eager, [name], f"{path.name} eager")
     require_outputs(jitted, [name], f"{path.name} jit")
-    require_bit_identical(eager[name], expected, f"{path.name} eager")
-    require_bit_identical(jitted[name], expected, f"{path.name} jit")
+    require_bits(eager[name], entry, np.float64, f"{path.name} eager")
+    require_bits(jitted[name], entry, np.float64, f"{path.name} jit")
     if trailing_uncovered_axis:
         a = np.asarray(inputs["a"])
         bare = np.broadcast_to(a, expected.shape)  # numpy aligns `a` with the LAST axis
@@ -128,7 +113,7 @@ def main() -> None:
     # Item 3: require the AST-level einsum call before trusting anything the module computes.
     require_real_einsum_call(source, "ab,b->a")
 
-    module = load_generated_module(generated_path)
+    module = load_module(generated_path)
 
     # Item 2: reconstruct inputs from the Lean-emitted shapes and bit payloads.
     inputs = {
@@ -136,9 +121,8 @@ def main() -> None:
         for name, bits in module.INPUT_BITS.items()
     }
 
-    # Item 6: reconstruct Dense's expected output the same way, independent of the generated
-    # `forward` lowering.
-    expected = bits_to_float64(module.EXPECTED_OUTPUT_BITS, module.EXPECTED_OUTPUT_SHAPE)
+    # Item 6: Dense's expected output, independent of the generated `forward` lowering.
+    entry = expected_entry(module)
     expected_name = module.EXPECTED_OUTPUT_NAME
 
     # Item 4: eager forward.
@@ -151,8 +135,8 @@ def main() -> None:
     jitted = jitted_outputs[expected_name]
 
     # Item 7: require eager and JIT to be bit-identical to Dense.
-    require_bit_identical(eager, expected, "eager output")
-    require_bit_identical(jitted, expected, "jit output")
+    require_bits(eager, entry, np.float64, "eager output")
+    require_bits(jitted, entry, np.float64, "jit output")
 
     # Item 8: differentiate sum(Y) with respect to W and require [[5], [5]].
     def loss(w: jax.Array) -> jax.Array:

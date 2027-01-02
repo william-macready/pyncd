@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import copy
-import importlib.util
-import math
 import os
 import sys
 import time
 from pathlib import Path
-from types import ModuleType
 
 import jax
 
 jax.config.update("jax_enable_x64", True)
 
-import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
 
 _HERE = Path(__file__).resolve().parent
@@ -23,7 +19,8 @@ sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
 import evalplan_affine_smoke as curated  # noqa: E402
-from verifier_checks import AFFINE_CORPUS_CASES, require_asserts, require_outputs  # noqa: E402
+from verify_common import (AFFINE_CORPUS_CASES, load_module, matches_bits, reconstruct,  # noqa: E402
+                           require_asserts, require_outputs)
 
 require_asserts()
 
@@ -60,44 +57,13 @@ CURATED_FEATURES = {
 }
 
 
-def load_module(path: Path, name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load generated module from {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def reconstruct(entry: dict) -> jax.Array:
-    shape = tuple(entry["shape"])
-    expected_size = math.prod(shape) if shape else 1
-    bits = np.asarray(entry["bits"], dtype=np.uint64)
-    if bits.size != expected_size:
-        raise AssertionError(
-            f"malformed corpus tensor: shape {shape} needs {expected_size} values, got {bits.size}"
-        )
-    return jnp.asarray(bits.view(np.float64).reshape(shape))
-
-
-def matches_bits(actual: jax.Array, entry: dict) -> bool:
-    arr = np.asarray(actual)
-    return (
-        arr.dtype == np.float64
-        and arr.shape == tuple(entry["shape"])
-        and np.array_equal(
-            arr.reshape(-1).view(np.uint64), np.asarray(entry["bits"], dtype=np.uint64)
-        )
-    )
-
-
 def selected_expected(case: dict, last_only: bool) -> list[tuple[str, dict]]:
     expected = case["expected"]
     return expected[-1:] if last_only else expected
 
 
 def check_case(case: dict, *, jitted: bool, last_only: bool) -> int:
-    inputs = {name: reconstruct(entry) for name, entry in case["inputs"].items()}
+    inputs = {name: reconstruct(entry, np.float64) for name, entry in case["inputs"].items()}
     plan = case["plan"]
     if jitted:
         actual = jax.jit(lambda xs: rt.run_named(plan, xs))(inputs)
@@ -106,7 +72,7 @@ def check_case(case: dict, *, jitted: bool, last_only: bool) -> int:
     require_outputs(actual, [name for name, _ in case["expected"]], f"corpus case {case['index']}")
     mismatches = 0
     for name, expected in selected_expected(case, last_only):
-        if not matches_bits(actual[name], expected):
+        if not matches_bits(actual[name], expected, np.float64):
             mismatches += 1
     return mismatches
 
@@ -146,8 +112,8 @@ def main() -> None:
         )
     rt.require_x64()
     corpus_path = Path(sys.argv[1]).resolve()
-    corpus_module = load_module(corpus_path, "generated_evalplan_affine_corpus")
-    curated_module = load_module(Path(sys.argv[2]).resolve(), "generated_evalplan_affine_curated")
+    corpus_module = load_module(corpus_path)
+    curated_module = load_module(sys.argv[2])
     generation_seconds = float(sys.argv[3])
 
     if corpus_module.FEATURE_BITS != FEATURE_BITS:

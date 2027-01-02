@@ -17,7 +17,6 @@ float64 runs with x64 enabled; float32 with x64 DISABLED (no float64 can arise a
 """
 from __future__ import annotations
 
-import importlib.util
 import sys
 from pathlib import Path
 
@@ -32,7 +31,9 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import require_asserts, require_inventory, require_outputs  # noqa: E402
+from verify_common import (decode, expect_refusal, load_module, require_asserts, require_bits,  # noqa: E402
+                           require_inventory, require_outputs)
+from verify_common import reconstruct as reconstruct_as  # noqa: E402
 
 require_asserts()
 
@@ -61,23 +62,16 @@ JIT_SKIP: set[str] = set()
 
 
 def reconstruct(entry: dict) -> jax.Array:
-    arr = np.array(entry["bits"], dtype=UDT).view(NDT)
-    return jnp.asarray(arr.reshape(tuple(entry["shape"])))
+    return reconstruct_as(entry, NDT)
 
 
-def require_bits(actual, entry: dict, label: str) -> None:
-    a = np.asarray(actual)
-    if a.dtype != NDT:
-        raise AssertionError(f"{label}: expected {NDT.__name__}, got {a.dtype}")
-    if a.shape != tuple(entry["shape"]):
-        raise AssertionError(f"{label}: shape {a.shape} != {tuple(entry['shape'])}")
-    got = a.reshape(-1).view(UDT)
-    exp = np.array(entry["bits"], dtype=UDT)
-    if not np.array_equal(got, exp):
-        raise AssertionError(f"{label}: bits differ from Lean: {got.tolist()} vs {exp.tolist()}")
+def lean_values(entry: dict) -> np.ndarray:
+    """Lean's result cells in this run's precision, flattened."""
+    return decode(entry, NDT).reshape(-1)
 
 
-def require_close(got, want, label: str) -> None:
+def require_scale_close(got, want, label: str) -> None:
+    """Refuse a result that differs from `want` by more than RTOL times the largest magnitude in `want`."""
     g, w = np.asarray(got), np.asarray(want)
     if g.dtype != NDT or w.dtype != NDT or g.shape != w.shape:
         raise AssertionError(f"{label}: dtype/shape mismatch {g.dtype}{g.shape} vs {w.dtype}{w.shape}")
@@ -116,10 +110,10 @@ def run_fast_fixture(f: dict) -> bool:
         for tag, res in (("eager", eager), ("jit", jitted)):
             label = f"{f['name']} fast {tag} {name}"
             if col:
-                require_close(res[name], reconstruct(exp), label)
+                require_scale_close(res[name], reconstruct(exp), label)
                 same = same and np.array_equal(np.asarray(res[name]).reshape(-1).view(UDT), np.array(exp["bits"], dtype=UDT))
             else:
-                require_bits(res[name], exp, label)
+                require_bits(res[name], exp, NDT, label)
     return col and same
 
 
@@ -147,9 +141,9 @@ def run_fixture(f: dict) -> None:
     require_outputs(eager, f["expected"], f"{f['name']} eager")
     require_outputs(jitted, f["expected"], f"{f['name']} jit")
     for name, exp in f["expected"].items():
-        require_bits(eager[name], exp, f"{f['name']} eager {name}")
+        require_bits(eager[name], exp, NDT, f"{f['name']} eager {name}")
         if f["name"] not in JIT_SKIP:
-            require_bits(jitted[name], exp, f"{f['name']} jit {name}")
+            require_bits(jitted[name], exp, NDT, f"{f['name']} jit {name}")
 
 
 def tropical(plan: dict) -> bool:
@@ -170,12 +164,8 @@ def run_fast(mod, by: dict) -> None:
           f"{ {k: agree[k] for k in cols} }")
     # Self-test of the tolerance check: a 1e-3 relative perturbation must be rejected (RTOL ceiling).
     probe = np.array([1.0, 2.0, 3.0], dtype=NDT)
-    try:
-        require_close(probe * NDT(1.001), probe.copy(), "tolerance self-test")
-    except AssertionError:
-        pass
-    else:
-        raise AssertionError("tolerance check accepts a 1e-3 relative perturbation: vacuous")
+    expect_refusal(AssertionError, "tolerance self-test: not within rtol", "tolerance check on a 1e-3 perturbation",
+                   lambda: require_scale_close(probe * NDT(1.001), probe.copy(), "tolerance self-test"))
     # Well-conditioned colliding inputs: fast within RTOL of ordered (same plan, random values).
     rng = np.random.default_rng(0)
     b5 = [k for k in by if k.startswith("b5")]  # b5*: private slots + ordered collector
@@ -187,19 +177,14 @@ def run_fast(mod, by: dict) -> None:
             ordered = rt.run_named(f["plan"], ins, JDT)
             fast = rt.run_named(f["plan"], ins, JDT, "fast")
             for k in ordered:
-                require_close(fast[k], np.array(ordered[k]), f"{name} random fast vs ordered {k}")
+                require_scale_close(fast[k], np.array(ordered[k]), f"{name} random fast vs ordered {k}")
     print(f"fast mode: random well-conditioned collisions within rtol {RTOL[_DT]} of ordered")
     # Mode names and range check.
     f = by["stride"] if "stride" in by else by["stride32"]
     ins = {n: reconstruct(e) for n, e in f["inputs"].items()}
     for call in (lambda: rt.run_named(f["plan"], ins, JDT, "bogus"),
                  lambda: rt.run_plan_positional(f["plan"], [], JDT, "Fast")):
-        try:
-            call()
-        except ValueError as e:
-            assert "scatter_mode" in str(e), e
-        else:
-            raise AssertionError("unknown scatter_mode was accepted")
+        expect_refusal(ValueError, "scatter_mode", "unknown scatter_mode", call)
     # Both folds refuse a placement outside the destination; the first and last cells are accepted.
     cells = int(np.prod(next(n for n in f["plan"]["nodes"] if n.get("kind") == "scatter")["dest_shape"]))
 
@@ -213,24 +198,16 @@ def run_fast(mod, by: dict) -> None:
         for cell in (0, cells - 1):
             rt.run_named(placed_at(cell), ins, JDT, mode)
         for bad in (cells, -1):
-            try:
-                rt.run_named(placed_at(bad), ins, JDT, mode)
-            except ValueError as e:
-                assert "scatter table: index outside" in str(e), e
-            else:
-                raise AssertionError(f"{mode} mode accepted out-of-range placement {bad}")
+            expect_refusal(ValueError, "scatter table: index outside", f"{mode} mode, out-of-range placement {bad}",
+                           lambda: rt.run_named(placed_at(bad), ins, JDT, mode))
     print("unknown scatter_mode rejected; out-of-range placement rejected in ordered and fast mode")
     # Fast mode is real-only: every tropical fixture must be refused loudly, never silently summed.
     trop = [f for f in mod.FIXTURES if tropical(f["plan"])]
     assert trop, "no tropical fixture to check the fast-mode refusal on"
     for f in trop:
         ins = {n: reconstruct(e) for n, e in f["inputs"].items()}
-        try:
-            rt.run_named(f["plan"], ins, JDT, "fast")
-        except ValueError as e:
-            assert "fast" in str(e) and "real-only" in str(e), e
-        else:
-            raise AssertionError(f"{f['name']}: fast mode ran a tropical scatter")
+        expect_refusal(ValueError, ("fast", "real-only"), f"{f['name']}: fast mode on a non-real scatter",
+                       lambda: rt.run_named(f["plan"], ins, JDT, "fast"))
     # Boolean-destination fixtures are among them (`tropical` means any non-real node): fast mode must not sum them.
     boolean = [f for f in trop if f["name"].startswith("boolDest_")]
     assert len(boolean) == 5, [f["name"] for f in boolean]
@@ -238,9 +215,7 @@ def run_fast(mod, by: dict) -> None:
 
 
 def main() -> None:
-    spec = importlib.util.spec_from_file_location("gen_scatter", Path(sys.argv[2]).resolve())
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = load_module(sys.argv[2])
     require_inventory([f["name"] for f in mod.FIXTURES], FIXTURE_NAMES[_DT], f"{_DT} scatter")
     by = {f["name"]: f for f in mod.FIXTURES}
     for f in mod.FIXTURES:
@@ -254,14 +229,14 @@ def main() -> None:
     for stem, want in (("boolDest_collide", [1, 0, 0, 0, 1, 0]), ("boolDest_andOr", [1, 0, 1, 0, 1, 0]),
                        ("boolDest_twoTerms", [1, 0, 0, 0, 1, 0]), ("boolDest_cast", [1, 0, 0, 0, 1, 0])):
         key = stem + ("" if _DT == "float64" else "32")
-        out = np.array(by[key]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
+        out = lean_values(by[key]["expected"]["Out"])
         assert out.tolist() == want, f"{key}: {out.tolist()}"
         print(f"boolean destination pinned: {key} collision ORs to 1 and unwritten cells are 0")
 
     # Collision ORDER: one cell receives [big, 1, 1] in row-major order; the forward left fold stays
     # at `big`, the reversed fold (1 + 1 first) lands above it. Lean's bits are the forward one.
     key = "multi" if _DT == "float64" else "multi32"
-    cell2 = np.array(by[key]["expected"]["Y"]["bits"], dtype=UDT).view(NDT)[2]
+    cell2 = lean_values(by[key]["expected"]["Y"])[2]
     big = NDT(1e16 if _DT == "float64" else 16777216.0)
     assert cell2 == big, f"{key}: cell 2 = {cell2!r}, forward fold must give {big!r}"
     assert (NDT(1.0) + NDT(1.0)) + big != big, "fixture would not distinguish fold order"
@@ -272,7 +247,7 @@ def main() -> None:
     zero = [k for k in by if "zeroCollide" in k]
     assert len(zero) == 2, zero  # max-plus and min-plus, in this module's precision
     for k in zero:
-        out = np.array(by[k]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
+        out = lean_values(by[k]["expected"]["Out"])
         assert (out == 0).sum() == 5 and not np.signbit(out[out == 0]).any(), f"{k}: {out!r}"
     print("tropical signed zero pinned: every written zero cell is +0.0 in Lean's output")
 
@@ -282,7 +257,7 @@ def main() -> None:
     unary = [k for k in by if "unarySqrt" in k]
     assert len(unary) == 2, unary  # max-plus and min-plus, in this module's precision
     for k in unary:
-        out = np.array(by[k]["expected"]["Out"]["bits"], dtype=UDT).view(NDT)
+        out = lean_values(by[k]["expected"]["Out"])
         big = NDT(np.inf) if "_min" in k else NDT(-np.inf)
         want = (0.5, 1.0) if "_min" in k else (1.5, 4.0)  # rows 1, 2 of A: (sqrt .25, sqrt 2.25), (sqrt 16, sqrt 1)
         assert out.shape == (6,), f"{k}: {out.tolist()}"

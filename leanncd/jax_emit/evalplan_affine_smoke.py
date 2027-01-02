@@ -11,14 +11,12 @@ from __future__ import annotations
 
 import copy
 import functools
-import importlib.util
 import math
 import os
 import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import jax
@@ -34,49 +32,30 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import require_asserts, require_outputs  # noqa: E402
+from verify_common import (expect_refusal, load_module, matches_bits, require_asserts, require_bits,  # noqa: E402
+                           require_inventory, require_outputs)
+from verify_common import reconstruct as reconstruct_as  # noqa: E402
 
 require_asserts()
 
-
-def load_generated_module(path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location("generated_evalplan_affine_smoke", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load generated module from {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+# The hand fixtures `EvalPlanAffineSmoke.lean` emits, by kind.
+HAND_FIXTURES = {
+    "named": ("shift", "scale", "lookback", "multiAxis", "termScope", "zeroCoeffRow", "reductionOrder",
+              "zeroOutput", "zeroReduction"),
+    "assign": ("ptc", "efp", "eta", "zerd", "zoe", "fos", "permuted", "factorOrder", "factorOrderReordered",
+               "emptySourceGuard"),
+    "positional": ("positionalGraph",),
+}
 
 
 def reconstruct(entry: dict, placeholder: bool = False) -> jax.Array:
-    """Rebuild an exact float64 tensor from a `{"shape": .., "bits": ..}` entry, which must hold one value
-    per element of its shape. With `placeholder` (an assignment fixture's destination slot: declared shape,
-    empty data, never read by the runtime), empty data is materialized as zeros of the shape so the
-    positional store stays well-formed."""
-    shape = tuple(entry["shape"])
-    bits = entry["bits"]
-    size = math.prod(shape) if shape else 1
-    arr = np.array(bits, dtype=np.uint64).view(np.float64)
-    if arr.shape[0] == 0 and placeholder:
-        arr = np.zeros(size, dtype=np.float64)
-    if arr.shape[0] != size:
-        raise AssertionError(f"entry holds {arr.shape[0]} values for shape {shape}")
-    return jnp.asarray(arr.reshape(shape))
+    """An exact float64 tensor from a `{"shape": .., "bits": ..}` entry. `placeholder` marks an assignment
+    fixture's destination slot: declared shape, empty data, never read by the runtime."""
+    return reconstruct_as(entry, np.float64, placeholder=placeholder)
 
 
 def require_bit_identical(actual: jax.Array, entry: dict, label: str) -> None:
-    actual_np = np.asarray(actual)
-    if actual_np.dtype != np.float64:
-        raise AssertionError(f"{label}: expected float64, got {actual_np.dtype}")
-    expected_shape = tuple(entry["shape"])
-    if actual_np.shape != expected_shape:
-        raise AssertionError(f"{label}: shape {actual_np.shape} != expected {expected_shape}")
-    expected_bits = np.array(entry["bits"], dtype=np.uint64)
-    actual_bits = actual_np.reshape(-1).view(np.uint64)
-    if not np.array_equal(actual_bits, expected_bits):
-        raise AssertionError(
-            f"{label}: not bit-identical to Dense: {actual_bits.tolist()} vs {expected_bits.tolist()}"
-        )
+    require_bits(actual, entry, np.float64, label)
 
 
 def run_named_fixture(f: dict) -> None:
@@ -124,23 +103,8 @@ def check_positional_arity(f: dict) -> None:
              ("zero-node none supplied", empty, []),
              ("zero-node two supplied", empty, [one, one])]
     for label, plan, xs in cases:
-        try:
-            rt.run_plan_positional(plan, xs)
-        except ValueError as e:
-            if "positional plan takes" not in str(e):
-                raise AssertionError(f"{label}: wrong refusal: {e}") from e
-        else:
-            raise AssertionError(f"{label}: wrong input count accepted (plan takes {want})")
-
-
-def expect_refusal(kind: type, text: str, label: str, call: Any) -> None:
-    try:
-        call()
-    except kind as e:
-        if text not in str(e):
-            raise AssertionError(f"{label}: wrong refusal: {e}") from e
-    else:
-        raise AssertionError(f"{label}: accepted")
+        expect_refusal(ValueError, "positional plan takes", f"{label} (plan takes {want})",
+                       lambda plan=plan, xs=xs: rt.run_plan_positional(plan, xs))
 
 
 def check_input_signatures(f: dict) -> None:
@@ -500,6 +464,60 @@ def check_algebra_read_rules() -> None:
                    lambda: rt._check_factors(terms, real._replace(reads="parity")))
 
 
+def check_shared_checks() -> None:
+    """The comparison, decoding, refusal and inventory helpers every verifier shares refuse what they claim to,
+    and accept the nearest legal neighbour of each refusal."""
+    def refused(text: str, label: str, call: Any) -> None:
+        try:
+            call()
+        except AssertionError as e:
+            if text not in str(e):
+                raise AssertionError(f"shared checks, {label}: wrong failure: {e}") from e
+        else:
+            raise AssertionError(f"shared checks, {label}: accepted")
+
+    def raises(kind: type, message: str) -> Any:
+        def call() -> None:
+            raise kind(message)
+        return call
+
+    zero = {"shape": [1], "bits": [0]}  # +0.0
+    require_bits(np.zeros(1), zero, np.float64, "x")
+    refused("bits differ", "-0.0 for +0.0", lambda: require_bits(np.array([-0.0]), zero, np.float64, "x"))
+    refused("expected float64, got float32", "another dtype",
+            lambda: require_bits(np.zeros(1, np.float32), zero, np.float64, "x"))
+    refused("shape (1, 1) != (1,)", "another shape", lambda: require_bits(np.zeros((1, 1)), zero, np.float64, "x"))
+    refused("entry holds 0 values for shape (1,)", "emptied entry",
+            lambda: require_bits(np.zeros(1), {**zero, "bits": []}, np.float64, "x"))
+
+    assert matches_bits(np.zeros(1), zero, np.float64), "shared checks: +0.0 does not match itself"
+    # an int64 zero has the bytes of +0.0, so only the dtype comparison tells them apart
+    for label, other in (("-0.0", np.array([-0.0])), ("dtype", np.zeros(1, np.int64)), ("shape", np.zeros((1, 1)))):
+        assert not matches_bits(other, zero, np.float64), f"shared checks: another {label} matches"
+
+    assert expect_refusal(ValueError, ("one", "two"), "x", raises(ValueError, "one and two")) == "one and two"
+    refused("x: accepted", "nothing raised", lambda: expect_refusal(ValueError, "one", "x", lambda: None))
+    refused("x: wrong refusal: two", "another message",
+            lambda: expect_refusal(ValueError, "one", "x", raises(ValueError, "two")))
+    refused("x: wrong refusal: one", "one text of two missing",
+            lambda: expect_refusal(ValueError, ("one", "two"), "x", raises(ValueError, "one")))
+    for empty in ("", (), ("one", "")):
+        refused("no refusal text to check", f"text {empty!r}",
+                lambda empty=empty: expect_refusal(ValueError, empty, "x", raises(ValueError, "one")))
+    try:
+        expect_refusal(ValueError, "one", "x", raises(TypeError, "one"))
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("shared checks, another exception type: accepted")
+
+    require_inventory(["b", "a"], ["a", "b"], "x")
+    for label, names in (("missing", ["a"]), ("unexpected", ["a", "b", "c"]), ("repeated", ["a", "b", "b"]),
+                         ("replaced", ["a", "c"])):
+        refused("x: fixtures missing", f"{label} name",
+                lambda names=names: require_inventory(names, ["a", "b"], "x"))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -551,13 +569,14 @@ def main() -> None:
 
     # x64 dtype gate at the caller boundary, before any bit comparison.
     rt.require_x64()
+    check_shared_checks()
     check_import_before_x64()
     check_gather_table_range()
     check_every_result_lands()
     check_run_assign_refusals()
     check_scan_base_scatter_mode()
 
-    module = load_generated_module(Path(sys.argv[-1]).resolve())
+    module = load_module(sys.argv[-1])
     fixtures = module.FIXTURES
     by_name = {f["name"]: f for f in fixtures}
     check_placeholders(by_name)
@@ -565,12 +584,8 @@ def main() -> None:
     named = [f for f in fixtures if f["kind"] == "named"]
     assign = [f for f in fixtures if f["kind"] == "assign"]
     positional = [f for f in fixtures if f["kind"] == "positional"]
-    if len(named) != 9:
-        raise AssertionError(f"expected 9 named source fixtures, got {len(named)}")
-    if len(assign) != 10:
-        raise AssertionError(f"expected 10 checked-assignment fixtures, got {len(assign)}")
-    if len(positional) != 1:
-        raise AssertionError(f"expected 1 positional graph fixture, got {len(positional)}")
+    for kind, names in HAND_FIXTURES.items():
+        require_inventory([f["name"] for f in fixtures if f["kind"] == kind], names, f"affine {kind}")
 
     # Eager + JIT bit-exact agreement for every hand fixture; a kind with no entry here fails the run.
     checks = {
@@ -619,6 +634,7 @@ def main() -> None:
         f" + {len(positional)} positional graph fixtures"
     )
     print("eager + jit bit-identical to Dense for every fixture")
+    print("shared checks: wrong bits, dtype, shape, data, refusal and fixture inventory are all refused")
     print("positional arity: missing/extra inputs refused, graph and zero-node plans")
     print("unknown keys: refused in every record kind, with and without scan steps")
     print("input signatures: wrong shape, empty buffer and wrong storage refused at both entry points")

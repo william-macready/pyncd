@@ -10,12 +10,14 @@ from collections import Counter
 from pathlib import Path
 
 import jax
-import jax.numpy as jnp
-import numpy as np
 
-from evalplan_affine_corpus import load_module, matches_bits, reconstruct
-from evalplan_affine_runtime import require_x64
-from verifier_checks import require_asserts, require_outputs
+jax.config.update("jax_enable_x64", True)
+
+import jax.numpy as jnp  # noqa: E402  (must follow the x64 config update above)
+import numpy as np  # noqa: E402
+
+from evalplan_affine_runtime import require_x64  # noqa: E402
+from verify_common import load_module, matches_bits, reconstruct, require_asserts, require_outputs  # noqa: E402
 
 require_asserts()
 
@@ -84,7 +86,7 @@ def compare(case: dict, forward, inputs: dict) -> str | None:
     except AssertionError as exc:
         return str(exc)
     for name, expected in case["expected"].items():
-        if not matches_bits(actual[name], expected):
+        if not matches_bits(actual[name], expected, np.float64):
             arr = np.asarray(actual[name])
             values = f"{arr.dtype} {arr.shape} {arr.reshape(-1).tolist()}"
             bits = f" bits={arr.reshape(-1).view(np.uint64).tolist()}" if arr.dtype == np.float64 else ""
@@ -103,7 +105,7 @@ def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit(f"usage: {Path(sys.argv[0]).name} CORPUS_MODULE")
     require_x64()
-    module = load_module(Path(sys.argv[1]).resolve(), "generated_evalplan_einsum_corpus")
+    module = load_module(sys.argv[1])
     cases = module.CASES
     allowed = module.ALLOWED_REFUSALS
     tiers = Counter(case["tier"] for case in cases)
@@ -162,7 +164,7 @@ def main() -> None:
         scope = {"jnp": jnp}
         exec(compile(tree, f"<case {index}>", "exec"), scope)
         forward = scope["forward"]
-        inputs = {name: reconstruct(entry) for name, entry in case["inputs"].items()}
+        inputs = {name: reconstruct(entry, np.float64) for name, entry in case["inputs"].items()}
         eager += 1
         error = compare(case, forward, inputs)
         if error is not None:

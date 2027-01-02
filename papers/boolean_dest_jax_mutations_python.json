@@ -40,9 +40,8 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(f\"{f['name']}: fast mode ran a tropical scatter\")",
-   "AssertionError: boolDest_collide",
-   "AssertionError: boolDest_collide32"
+   "AssertionError: boolDest_collide: fast mode on a non-real scatter: accepted",
+   "AssertionError: boolDest_collide32: fast mode on a non-real scatter: accepted"
   ]
  },
  {

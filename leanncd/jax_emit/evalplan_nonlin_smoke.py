@@ -16,9 +16,10 @@ float64 runs with x64 enabled; float32 with x64 DISABLED (no float64 can arise a
 from __future__ import annotations
 
 import copy
-import importlib.util
+import functools
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import jax
@@ -33,7 +34,9 @@ import numpy as np  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
 import ctc_reference as ctc  # noqa: E402  (numpy oracles and the frozen torch `ctc_loss` constants; torch itself is not imported)
-from verifier_checks import require_asserts, require_outputs  # noqa: E402
+from verify_common import (decode, expect_refusal, load_module, require_asserts, require_inventory,  # noqa: E402
+                           require_outputs)
+from verify_common import reconstruct as reconstruct_as  # noqa: E402
 
 require_asserts()
 
@@ -48,47 +51,156 @@ UDT = np.uint64 if _DT == "float64" else np.uint32
 
 # fn -> [max_rel, max_abs, bit_exact_entries, total_entries], accumulated over every fixture/mode.
 STATS: dict[str, list] = {}
-# Transformer fixture only: output name -> [max_rel, max_abs, bit_exact_entries, total_entries].
-OUT_STATS: dict[tuple[str, str], list] = {}  # (fixture, output name) -> stats; one table per transformer fixture
-TRANSFORMER_FIXTURES = {"transformer", "transformer32", "transformer_rms", "transformer_rms32",
-                        "transformer_scan", "transformer_scan32",
-                        "transformer_head", "transformer_head32", "scan_postrole", "scan_postrole32",
-                        "transformer_unrolled", "transformer_unrolled32",
-                        "kv_hist", "kv_hist32", "kv_nat", "kv_nat32", "kv_nat_inl", "kv_nat_inl32", "kv_nat_win", "kv_nat_win32",
-                        "kv_nat_inl_win", "kv_nat_inl_win32", "kv_nat_qinl", "kv_nat_qinl32", "kv_nat_empty", "kv_nat_empty32",
-                        "kv_mh_inl", "kv_mh_inl32",
-                        "kv_mh", "kv_mh32", "kv_mh_dep", "kv_mh_dep32",
-                        "transformer_window", "transformer_window32", "transformer_strict", "transformer_strict32",
-                        "transformer_sink", "transformer_sink32", "transformer_mqa", "transformer_mqa32",
-                        "transformer_gqa", "transformer_gqa32", "transformer_gqa_split", "transformer_gqa_split32",
-                        "transformer_gqa_mha", "transformer_gqa_mha32",
-                        "transformer_cross", "transformer_cross32", "transformer_cross_hoisted", "transformer_cross_hoisted32",
-                        "transformer_cross_wide", "transformer_cross_wide32",
-                        "conv1d_cnn", "conv1d_cnn32", "conv1d_causal", "conv1d_causal32", "vit_patch", "vit_patch32",
-                        "unet1d_add", "unet1d_add32", "unet1d_cat", "unet1d_cat32",
-                        "unet2d_add", "unet2d_add32", "unet2d_cat", "unet2d_cat32",
-                        "unet1d_add_scan", "unet1d_add_scan32", "unet1d_cat_scan", "unet1d_cat_scan32",
-                        "unet2d_add_scan", "unet2d_add_scan32", "unet2d_cat_scan", "unet2d_cat_scan32",
-                        "scan_scratch_collide", "scan_scratch_collide32", "scan_scratch_diag", "scan_scratch_diag32", "scan_scratch_stride", "scan_scratch_stride32",
-                        "state_scatter_up", "state_scatter_up32", "state_scatter_up2d", "state_scatter_up2d32",
-                        "state_scatter_group", "state_scatter_group32",
-                        "ctc_shift", "ctc_shift32", "ctc_k", "ctc_k32", "ctc_bshift", "ctc_bshift32", "ctc_bk", "ctc_bk32",
-                        "rnn_gru", "rnn_gru32", "rnn_lstm", "rnn_lstm32", "rnn_bi", "rnn_bi32", "rnn_stack", "rnn_stack32",
-                        "kv_cache", "kv_cache32", "time_layer", "time_layer32",
-                        "kv_window", "kv_window32", "kv_lag", "kv_lag32",
-                        "kv_where", "kv_where32", "kv_slide", "kv_slide32",
-                        "rnn_skew", "rnn_skew32", "layer_skew", "layer_skew32",
-                        "rnn_layers_skew", "rnn_layers_skew32", "rnn_layers_native", "rnn_layers_native32",
-                        "grid_dp", "grid_dp32",
-                        "ssm_diag", "ssm_diag32", "gnn_dense", "gnn_dense32", "gnn_edges", "gnn_edges32", "moe_dense", "moe_dense32"}
-# Exported pre-scan tables stacked over the layer axis (`Kc[t, h, j, l]`, `Vc[t, h, j, l]` of the cross-attention fixture): built from the NaN
-# layer-2 weight slice, so their layer-2 slice is NaN by construction. `require_close` and `record_output` compare layers 0 and 1 only and
-# require that EXACTLY layer 2 is NaN (in Lean, eager and jit alike); every other output must be finite.
-NAN_LAYER_OUTPUTS = {(f"transformer_cross{kind}{sfx}", n) for kind in ("", "_wide") for sfx in ("", "32") for n in ("Kc", "Vc")}
-# Explicit-time tables materialize X's NaN spare row; only row 5 may be non-finite.
-NAN_TIME_OUTPUTS = {(f"{fixture}{sfx}", n) for fixture, names in
-                    (("kv_cache", ("Kn", "Vn", "Qr")), ("layer_skew", ("Ix",)))
-                    for sfx in ("", "32") for n in names}
+# `per_output` fixtures only: output name -> [max_rel, max_abs, bit_exact_entries, total_entries].
+OUT_STATS: dict[tuple[str, str], list] = {}  # (fixture, output name) -> stats; one table per fixture
+
+
+@dataclass(frozen=True)
+class Traits:
+    """What the verifier knows about one fixture beyond its generated data."""
+    f32: bool = True          # a binary32 twin exists, named with the suffix `32`
+    per_output: bool = False  # each output's difference from Lean is measured; relu, whose input already differs, is not held bit-exact
+    keep: bool = False        # eager and jit results are kept for the pins (a plan with a scan node is kept anyway)
+    grid: bool = False        # compared bit for bit by `grid_values`, not by the tolerance gate
+    inf: float | None = None  # the one infinity the outputs may hold, in exactly Lean's cells (max-plus -inf, min-plus +inf)
+    # Outputs that are NaN by construction in one slice and nowhere else: a pre-scan table stacked over the layer axis
+    # (`Kc[t, h, j, l]`) is built from the NaN layer-2 weights; an explicit-time table materializes X's NaN spare row 5.
+    nan_layer: tuple = ()
+    nan_time: tuple = ()
+    model_tol32: float | None = None  # binary32 numpy-model tolerance, where `MODEL_TOL` is too tight (see there)
+
+
+# Every fixture `EvalPlanNonlinSmoke.lean` emits, by its binary64 name. The table is also the inventory: `main` refuses
+# a generated module whose names differ from it. The `grid` fixtures run in the order listed.
+FIXTURES: dict[str, Traits] = {
+    "pw": Traits(), "aw_plain": Traits(), "aw_zerosum": Traits(), "aw_zero": Traits(), "aw_large": Traits(),
+    "causal": Traits(), "allmasked": Traits(), "firstaxis": Traits(), "rank3": Traits(), "chain": Traits(),
+    "order": Traits(), "aw_neglarge": Traits(), "causal_big": Traits(), "relu_nan": Traits(),
+    "transformer": Traits(per_output=True),
+    "transformer_rms": Traits(per_output=True),
+    "unary_exp_oob": Traits(), "unary_ops": Traits(), "unary_mix": Traits(), "unary_red": Traits(),
+    "unary_ln": Traits(), "unary_empty": Traits(), "unary_scatter": Traits(), "unary_scatter_te": Traits(),
+    "scan_scratch_unary": Traits(),
+    "transformer_scan": Traits(per_output=True),
+    "transformer_head": Traits(per_output=True),
+    "transformer_window": Traits(per_output=True),
+    "transformer_strict": Traits(per_output=True),
+    "transformer_sink": Traits(per_output=True),
+    "transformer_mqa": Traits(per_output=True),
+    "transformer_gqa": Traits(per_output=True),
+    "transformer_gqa_split": Traits(per_output=True),
+    "transformer_gqa_mha": Traits(per_output=True),
+    "transformer_cross": Traits(per_output=True, nan_layer=('Kc', 'Vc')),
+    "transformer_cross_hoisted": Traits(per_output=True),
+    "transformer_cross_wide": Traits(per_output=True, nan_layer=('Kc', 'Vc')),
+    "conv1d_cnn": Traits(per_output=True, keep=True),
+    "conv1d_causal": Traits(per_output=True, keep=True),
+    "vit_patch": Traits(per_output=True),
+    "unet1d_add": Traits(per_output=True, keep=True),
+    "unet1d_cat": Traits(per_output=True, keep=True),
+    "unet2d_add": Traits(per_output=True, keep=True, model_tol32=1e-5),
+    "unet2d_cat": Traits(per_output=True, keep=True, model_tol32=1e-5),
+    "unet1d_add_scan": Traits(per_output=True, keep=True, model_tol32=1e-5),
+    "unet1d_cat_scan": Traits(per_output=True, keep=True, model_tol32=1e-5),
+    "unet2d_add_scan": Traits(per_output=True, keep=True, model_tol32=1e-5),
+    "unet2d_cat_scan": Traits(per_output=True, keep=True, model_tol32=1e-5),
+    "scan_scratch_collide": Traits(per_output=True),
+    "scan_scratch_diag": Traits(per_output=True),
+    "scan_scratch_stride": Traits(per_output=True),
+    "state_scatter_up": Traits(per_output=True),
+    "state_scatter_up2d": Traits(per_output=True),
+    "state_scatter_group": Traits(per_output=True),
+    "ctc_shift": Traits(per_output=True),
+    "ctc_k": Traits(per_output=True),
+    "ctc_bshift": Traits(per_output=True),
+    "ctc_bk": Traits(per_output=True),
+    "rnn_gru": Traits(per_output=True),
+    "rnn_lstm": Traits(per_output=True),
+    "rnn_bi": Traits(per_output=True),
+    "rnn_stack": Traits(per_output=True),
+    "kv_cache": Traits(per_output=True, nan_time=('Kn', 'Qr', 'Vn')),
+    "time_layer": Traits(per_output=True),
+    "rnn_skew": Traits(per_output=True),
+    "layer_skew": Traits(per_output=True, nan_time=('Ix',)),
+    "rnn_layers_skew": Traits(per_output=True),
+    "rnn_layers_native": Traits(per_output=True),
+    "grid_dp": Traits(per_output=True),
+    "kv_window": Traits(per_output=True),
+    "kv_lag": Traits(per_output=True),
+    "kv_where": Traits(per_output=True),
+    "kv_slide": Traits(per_output=True),
+    "kv_hist": Traits(per_output=True),
+    "kv_nat": Traits(per_output=True),
+    "kv_nat_inl": Traits(per_output=True),
+    "kv_nat_inl_win": Traits(per_output=True),
+    "kv_mh_inl": Traits(per_output=True),
+    "kv_nrm_inl": Traits(), "kv_l2_inl": Traits(),
+    "kv_nat_qinl": Traits(per_output=True),
+    "kv_nat_empty": Traits(per_output=True),
+    "kv_nat_win": Traits(per_output=True),
+    "kv_nat_zero": Traits(),
+    "kv_mh": Traits(per_output=True),
+    "kv_mh_dep": Traits(per_output=True),
+    "kv_nrm": Traits(), "kv_l2": Traits(), "kv_nrm_win": Traits(), "kv_l2_win": Traits(), "dp_realhist": Traits(),
+    "dp_empty": Traits(inf=-np.inf),
+    "lin_hist": Traits(),
+    "dp_segment": Traits(inf=-np.inf),
+    "dp_min_segment": Traits(inf=np.inf),
+    "dp_min_realhist": Traits(),
+    "dp_min_empty": Traits(inf=np.inf),
+    "gnn_dense": Traits(per_output=True, keep=True),
+    "gnn_edges": Traits(per_output=True, keep=True),
+    "moe_dense": Traits(per_output=True, keep=True),
+    "ssm_diag": Traits(per_output=True),
+    "scan_postrole": Traits(per_output=True),
+    "scan_twoscan_capture": Traits(f32=False),
+    "transformer_unrolled": Traits(per_output=True, keep=True),
+    "scan_selfrecur": Traits(f32=False),
+    "scan_scratch": Traits(f32=False),
+    "scan_contract": Traits(f32=False),
+    "scan_deephistory": Traits(f32=False),
+    "scan_extentone": Traits(f32=False),
+    "scan_axispos": Traits(f32=False),
+    "scan_twoscan": Traits(f32=False),
+    "scan_stateplainread": Traits(f32=False),
+    "grid_order": Traits(grid=True),
+    "grid_finite": Traits(grid=True),
+    "grid_absent": Traits(grid=True),
+    "grid_absent_finite": Traits(grid=True),
+    "grid_absent_max": Traits(grid=True),
+    "grid_hist_max": Traits(grid=True),
+    "grid_hist_min": Traits(grid=True),
+    "grid_rc6": Traits(grid=True),
+    "grid_rc8": Traits(grid=True),
+    "grid_rc10": Traits(grid=True),
+    "grid_rc10m": Traits(grid=True),
+    "grid_a1": Traits(grid=True),
+    "grid_a2": Traits(grid=True),
+    "grid_a3": Traits(grid=True),
+    "grid_a4": Traits(grid=True),
+    "grid_b1": Traits(grid=True),
+    "grid_b2": Traits(grid=True),
+    "grid_d1": Traits(grid=True),
+    "grid_mixed": Traits(grid=True),
+    "grid_scatter": Traits(grid=True),
+    "grid3_order": Traits(grid=True),
+    "grid3_finite": Traits(grid=True),
+    "grid3_distinct": Traits(grid=True),
+    "grid3_b": Traits(grid=True),
+}
+
+
+def traits(name: str) -> Traits:
+    """The traits of the fixture `name`, as this precision's module names it."""
+    return FIXTURES[name if _DT == "float64" else name.removesuffix("32")]
+
+
+def fixture_names(grid: bool) -> list[str]:
+    """This precision's names of the fixtures that are (or are not) compared by `grid_values`."""
+    sfx = "" if _DT == "float64" else "32"
+    return [name + sfx for name, t in FIXTURES.items() if t.grid == grid and (t.f32 or not sfx)]
+
+
 # Predicate-mask scan fixtures (`transformer_<kind>`, q = s = 5): kind -> the perturbed position of the
 # receptive-field pin (chosen so the reachable and the unreachable row sets are both non-empty).
 MASK_FIXTURES = {"window": 0, "strict": 4, "sink": 3}
@@ -126,17 +238,16 @@ POSTROLE_TOL = {"float64": 1e-12, "float32": 1e-6}
 # MEASURED worst case (state H layer 2 / unrolled H2, all views): float64 6.7e-16, float32 9.4e-7 (the binary32
 # headroom is thin, <10%: the residual stream reaches |H| ~ 5 after two layers, so binary32 rounding is ~3e-7 per op).
 MODEL_TOL = {"float64": 1e-12, "float32": 1e-6}
-# Per-fixture binary32 override, consulted only by `check_np`, `print_np_stats` and `print_conv_stats` (the numpy-model pin and its statistics). The 2-D U-Net's 3 x 3 convolutions sum 36 to 90 products with Lean's
+# Per-fixture binary32 override (`Traits.model_tol32`), consulted only by `check_np`, `print_np_stats` and `print_conv_stats` (the numpy-model pin and its statistics). The 2-D U-Net's 3 x 3 convolutions sum 36 to 90 products with Lean's
 # sequential binary32 accumulation: MEASURED worst scaled difference vs the float64 numpy model 2.2e-6 (`unet2d_add32`, at `Y3`) and 2.8e-6
 # (`unet2d_cat32`, at `Y3`); even the first convolution alone (36 terms) reaches 9.9e-7. 1e-5 keeps a 3.5x margin; every wrong model the
 # 2-D pins use differs by more than 1e-2, so the pin stays 1000x tighter than any bug it must catch. Binary64 keeps `MODEL_TOL`.
 # The 1-D U-Net SCAN fixtures run two applied steps with a residual state: MEASURED worst scaled difference vs the numpy model 9.3e-7 (`unet1d_add_scan32`, headroom 1.1x) and 5.4e-7 (`unet1d_cat_scan32`, 1.9x; max abs 1.1e-6), the rounding of step 1 feeding step 2. 1e-5 gives 10x / 19x; every wrong model their pins use differs by more than 0.5 (smallest: the odd-phase upsample 0.97, the collision last-writer-wins 0.55).
-MODEL_TOL_FIXTURE = {"unet2d_add32": 1e-5, "unet2d_cat32": 1e-5, "unet1d_add_scan32": 1e-5, "unet1d_cat_scan32": 1e-5,
-                    "unet2d_add_scan32": 1e-5, "unet2d_cat_scan32": 1e-5}
 
 
 def model_tol(fixture: str) -> float:
-    return MODEL_TOL_FIXTURE.get(fixture, MODEL_TOL[_DT])
+    override = traits(fixture).model_tol32 if _DT == "float32" else None
+    return MODEL_TOL[_DT] if override is None else override
 
 
 # Gradient pins (`grad_fixture_pins`): max over entries of |grad - reference| / max(1, |reference|) for the scan plan's `jax.grad`
@@ -176,12 +287,8 @@ def directional_fd_selftest() -> None:
     along = lambda dot: {"x": np.asarray([dot / 3.0, 0.0])}  # the direction whose derivative is `dot`
 
     def rejects(want: str, dot: float, loss=loss, grad=grad, **kw) -> None:
-        try:
-            directional_fd(loss, base, along(dot), {"hand": grad}, ("selftest",), **kw)
-        except AssertionError as err:
-            assert want in str(err), ("directional_fd failed for another reason", want, str(err))
-        else:
-            raise AssertionError(f"directional_fd accepted {want!r} at dot {dot}")
+        expect_refusal(AssertionError, want, f"directional_fd {want!r} at dot {dot}",
+                       lambda: directional_fd(loss, base, along(dot), {"hand": grad}, ("selftest",), **kw))
 
     rejects("trivial", FD_DOT_FLOOR / 2)
     rejects("trivial", 2 * FD_DOT_FLOOR, floor=1e-2)
@@ -381,17 +488,25 @@ def flat_nodes(nodes):
             yield n
 
 
-def is_transformer(name: str) -> bool:
-    return name in TRANSFORMER_FIXTURES
-
-
 def reconstruct(entry: dict) -> jax.Array:
-    arr = np.array(entry["bits"], dtype=UDT).view(NDT)
-    return jnp.asarray(arr.reshape(tuple(entry["shape"])))
+    return reconstruct_as(entry, NDT)
 
 
 def lean_array(entry: dict) -> np.ndarray:
-    return np.array(entry["bits"], dtype=UDT).view(NDT).reshape(tuple(entry["shape"]))
+    return decode(entry, NDT)
+
+
+def scaled_gap(a, b) -> float:
+    """Max over entries of |a - b| / max(1, |b|), in binary64."""
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
+
+
+def views_of(by: dict, name: str) -> dict:
+    """A fixture's exported outputs as arrays, per view: Lean's, and the eager and jit results `run_fixture` kept."""
+    return {"lean": {n: lean_array(e) for n, e in by[name]["expected"].items()},
+            "eager": {n: np.asarray(v) for n, v in EAGER[name]["eager"].items()},
+            "jit": {n: np.asarray(v) for n, v in EAGER[name]["jit"].items()}}
 
 
 def out_fns(plan: dict) -> dict[str, str]:
@@ -417,13 +532,9 @@ def trim_nan_time(a: np.ndarray, label: str) -> np.ndarray:
     return np.ascontiguousarray(a[:5])
 
 
-NEG_INF_FIXTURES = {"dp_segment", "dp_segment32", "dp_empty", "dp_empty32"}  # max-plus DP: `-inf` cells are legitimate outputs
-
-
-POS_INF_FIXTURES = {"dp_min_segment", "dp_min_segment32", "dp_min_empty", "dp_min_empty32"}  # min-plus DP: `+inf` cells are legitimate outputs
-
-
-def require_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool = False, nan_time: bool = False) -> None:
+def require_lean_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool = False, nan_time: bool = False,
+                       inf: float | None = None) -> None:
+    """Refuse a JAX result that is not Lean's within (RTOL, ATOL), with Lean's exact zeros and infinities."""
     g, w = np.asarray(got), lean_array(entry)
     if g.dtype != NDT:
         raise AssertionError(f"{label}: expected {NDT.__name__}, got {g.dtype}")
@@ -433,11 +544,11 @@ def require_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool 
         g, w = trim_nan_layer(g, label), trim_nan_layer(w, label)
     if nan_time:
         g, w = trim_nan_time(g, label), trim_nan_time(w, label)
-    if label.split()[0] in NEG_INF_FIXTURES:  # max-plus: exactly the same -inf cells, no NaN, no +inf; compare the rest
+    if inf == -np.inf:  # max-plus: exactly the same -inf cells, no NaN, no +inf; compare the rest
         if np.any(np.isnan(g)) or np.any(np.isposinf(g)) or not np.array_equal(np.isneginf(g), np.isneginf(w)):
             raise AssertionError(f"{label}: -inf pattern differs from Lean: {g.tolist()} vs {w.tolist()}")
         g, w = np.where(np.isneginf(g), 0, g), np.where(np.isneginf(w), 0, w)
-    if label.split()[0] in POS_INF_FIXTURES:  # min-plus: exactly the same +inf cells, no NaN, no -inf; compare the rest
+    if inf == np.inf:  # min-plus: exactly the same +inf cells, no NaN, no -inf; compare the rest
         if np.any(np.isnan(g)) or np.any(np.isneginf(g)) or not np.array_equal(np.isposinf(g), np.isposinf(w)):
             raise AssertionError(f"{label}: +inf pattern differs from Lean: {g.tolist()} vs {w.tolist()}")
         g, w = np.where(np.isposinf(g), 0, g), np.where(np.isposinf(w), 0, w)
@@ -464,9 +575,9 @@ def require_close(got, entry: dict, label: str, fn: str | None, nan_layer: bool 
 def record_output(fixture: str, key: str, got, entry: dict) -> None:
     """Per-output measurement for a transformer fixture (every materialized output, incl. assignments)."""
     g, w = np.asarray(got), lean_array(entry)
-    if (fixture, key) in NAN_LAYER_OUTPUTS:
+    if key in traits(fixture).nan_layer:
         g, w = trim_nan_layer(g, f"{fixture} {key}"), trim_nan_layer(w, f"{fixture} {key}")
-    if (fixture, key) in NAN_TIME_OUTPUTS:
+    if key in traits(fixture).nan_time:
         g, w = trim_nan_time(g, f"{fixture} {key}"), trim_nan_time(w, f"{fixture} {key}")
     diff = np.abs(g.astype(np.float64) - w.astype(np.float64))
     nz = w != 0
@@ -489,20 +600,21 @@ def run_fixture(f: dict) -> None:
         raise AssertionError(f"{f['name']}: fixture exercises no nonlinearity")
     # Transformer: relu's INPUT already carries the upstream exp/normalize libm-vs-XLA difference (~1 ulp),
     # so "relu is bit-exact" does not apply; its outputs get the tolerance gate and `record_output` only.
-    fns = {} if is_transformer(f["name"]) else out_fns(plan)
+    t = traits(f["name"])
+    fns = {} if t.per_output else out_fns(plan)
     inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
     eager = rt.run_named(plan, inputs, JDT)
     jitted = jax.jit(lambda i: rt.run_named(plan, i, JDT))(inputs)
-    if any(n.get("kind") == "scan" for n in plan["nodes"]) or f["name"].startswith(("transformer_unrolled", "conv1d_", "unet1d_", "unet2d_", "gnn_", "moe_")):
+    if any(n.get("kind") == "scan" for n in plan["nodes"]) or t.keep:
         EAGER[f["name"]] = {"eager": eager, "jit": jitted}
     require_outputs(eager, f["expected"], f"{f['name']} eager")
     require_outputs(jitted, f["expected"], f"{f['name']} jit")
     for name, exp in f["expected"].items():
-        nan_layer = (f["name"], name) in NAN_LAYER_OUTPUTS
-        nan_time = (f["name"], name) in NAN_TIME_OUTPUTS
-        require_close(eager[name], exp, f"{f['name']} eager {name}", fns.get(name), nan_layer, nan_time)
-        require_close(jitted[name], exp, f"{f['name']} jit {name}", fns.get(name), nan_layer, nan_time)
-        if is_transformer(f["name"]):
+        nan_layer = name in t.nan_layer
+        nan_time = name in t.nan_time
+        require_lean_close(eager[name], exp, f"{f['name']} eager {name}", fns.get(name), nan_layer, nan_time, t.inf)
+        require_lean_close(jitted[name], exp, f"{f['name']} jit {name}", fns.get(name), nan_layer, nan_time, t.inf)
+        if t.per_output:
             record_output(f["name"], name, eager[name], exp)
             record_output(f["name"], name, jitted[name], exp)
 
@@ -542,9 +654,7 @@ def mask_fixture_pins(by: dict, kind: str, sfx: str) -> None:
             other_gaps[other] = float(np.max(np.abs(
                 want - np_state(fin, np_transformer(fin, allow=mask_allow(other, n_pos))))))
             assert other_gaps[other] > 1e-2, (name, "mask is indistinguishable from", other, other_gaps[other])
-    views = {"lean": {n: lean_array(e) for n, e in fx["expected"].items()},
-             "eager": {n: np.asarray(v) for n, v in EAGER[name]["eager"].items()},
-             "jit": {n: np.asarray(v) for n, v in EAGER[name]["jit"].items()}}
+    views = views_of(by, name)
     for who, outs in views.items():
         assert "H" in outs and all(np.all(np.isfinite(v)) for v in outs.values()), (name, who, sorted(outs))
         assert outs["H"].shape == (n_pos, 4, 3), (name, who, outs["H"].shape)
@@ -635,9 +745,7 @@ def mqa_fixture_pins(by: dict, sfx: str) -> None:
     # pass a broadcast test vacuously), in every layer
     head_gaps = [float(np.max(np.abs(o["S"][0] - o["S"][1]))) for o in layers]
     assert all(g > 1e-2 for g in head_gaps), (name, "heads attend alike", head_gaps)
-    views = {"lean": {n: lean_array(e) for n, e in fx["expected"].items()},
-             "eager": {n: np.asarray(v) for n, v in EAGER[name]["eager"].items()},
-             "jit": {n: np.asarray(v) for n, v in EAGER[name]["jit"].items()}}
+    views = views_of(by, name)
     for who, outs in views.items():
         # exactly the state is exported, and it is finite (a step reading layer 2 would turn it NaN)
         assert sorted(outs) == ["H"] and np.all(np.isfinite(outs["H"])), (name, who, sorted(outs))
@@ -753,9 +861,7 @@ def gqa_fixture_pins(by: dict, sfx: str) -> None:
     assert all(x > 1e-2 for x in r_gaps + g_gaps), (names["flat"], "heads or groups attend alike", r_gaps, g_gaps)
     # value pin: exactly the state is exported, finite, on Lean, eager and jit, for all three programs
     for k, name in names.items():
-        views = {"lean": {n: lean_array(e) for n, e in fxs[k]["expected"].items()},
-                 "eager": {n: np.asarray(v) for n, v in EAGER[name]["eager"].items()},
-                 "jit": {n: np.asarray(v) for n, v in EAGER[name]["jit"].items()}}
+        views = views_of(by, name)
         for who, outs in views.items():
             assert sorted(outs) == ["H"] and np.all(np.isfinite(outs["H"])), (name, who, sorted(outs))
             assert outs["H"].shape == (n_pos, n_m, 3), (name, who, outs["H"].shape)
@@ -880,9 +986,7 @@ def cross_fixture_pins(by: dict, sfx: str) -> None:
         m_t[t] += 0.5
         row_gaps.append(gap(inp=dict(fin, Mem=m_t)))
     assert min(row_gaps) > 1e-3, (name, "a memory row is ignored", row_gaps)
-    views = {"lean": {n: lean_array(e) for n, e in fx["expected"].items()},
-             "eager": {n: np.asarray(v) for n, v in EAGER[name]["eager"].items()},
-             "jit": {n: np.asarray(v) for n, v in EAGER[name]["jit"].items()}}
+    views = views_of(by, name)
     for who, outs in views.items():
         # exactly H, Kc, Vc are exported; H is finite (a step reading layer 2 would turn it NaN); the tables are NaN in layer 2 only
         assert sorted(outs) == ["H", "Kc", "Vc"] and np.all(np.isfinite(outs["H"])), (name, who, sorted(outs))
@@ -891,9 +995,7 @@ def cross_fixture_pins(by: dict, sfx: str) -> None:
         check_np(name, who, "Kc", trim_nan_layer(outs["Kc"], name), kc_want[..., :2])
         check_np(name, who, "Vc", trim_nan_layer(outs["Vc"], name), vc_want[..., :2])
     # ---- transformer_cross_hoisted: the trap, pinned as the semantics it is
-    hviews = {"lean": {n: lean_array(e) for n, e in hx["expected"].items()},
-              "eager": {n: np.asarray(v) for n, v in EAGER[hname]["eager"].items()},
-              "jit": {n: np.asarray(v) for n, v in EAGER[hname]["jit"].items()}}
+    hviews = views_of(by, hname)
     h_want = np_state(hin, np_cross_transformer(hin, hoisted=True))
     per_layer_gap = float(np.max(np.abs(h_want - np_state(hin, np_cross_transformer(hin)))))
     assert per_layer_gap > 1e-2, (hname, "hoisted cross-attention is indistinguishable from per-layer cross-attention", per_layer_gap)
@@ -981,9 +1083,7 @@ def cross_wide_pins(by: dict, sfx: str) -> None:
         m_[:, e] += 0.5
         col_gaps.append(gap(dict(fin, Mem=m_)))
     assert min(row_gaps) > 1e-3 and min(col_gaps) > 1e-3, (name, "a memory row or width unit is ignored", row_gaps, col_gaps)
-    views = {"lean": {n: lean_array(e) for n, e in fx["expected"].items()},
-             "eager": {n: np.asarray(v) for n, v in EAGER[name]["eager"].items()},
-             "jit": {n: np.asarray(v) for n, v in EAGER[name]["jit"].items()}}
+    views = views_of(by, name)
     for who, outs in views.items():
         assert sorted(outs) == ["H", "Kc", "Vc"] and np.all(np.isfinite(outs["H"])), (name, who, sorted(outs))
         assert outs["H"].shape == (n_q, n_m, 3) and outs["Kc"].shape == outs["Vc"].shape == (n_t, n_h, n_j, 3), (name, who)
@@ -1044,10 +1144,6 @@ def cross_grad_pins(by: dict, sfx: str) -> None:
             h = r2 + jnp.einsum("md,qd->qm", inp["W_out"][l], f)
         return jnp.sum(C * h)
 
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     jin = {n: jnp.asarray(a) for n, a in sin.items()}
     grads = {"eager": jax.grad(loss_plan)(jin), "jit": jax.jit(jax.grad(loss_plan))(jin)}
     g_hand = jax.grad(loss_hand)(jin)
@@ -1065,11 +1161,11 @@ def cross_grad_pins(by: dict, sfx: str) -> None:
         gm = np.asarray(g["Mem"])  # the external memory: a real gradient in EVERY row (no memory position is ignored)
         assert float(np.max(np.abs(gm))) > 1e-3 and np.all(np.max(np.abs(gm), axis=1) > 0), (name, "memory gradient is trivial", who, gm.tolist())
         for n in sin:
-            e_ref = scaled(g[n], g_hand[n])
+            e_ref = scaled_gap(g[n], g_hand[n])
             assert e_ref < GRAD_TOL[_DT], (f"gradient pin: {name} vs pure-JAX model", who, n, e_ref)
             err[n] = max(err.get(n, 0.0), e_ref)
     gq = np.asarray(grads["eager"]["W_Qc"])
-    assert scaled(gq * NDT(1.001), gq) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
+    assert scaled_gap(gq * NDT(1.001), gq) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
     # the NaN-sentinel stacks: with the fixture's own NaN layer-2 key/value weights the Mem gradient is NaN everywhere (0 * NaN) while
     # every WEIGHT gradient stays finite with an exactly-zero layer-2 slice; finite layer-2 weights (above) remove it
     nan_g = jax.grad(loss_plan)({n: jnp.asarray(a) for n, a in nan_in.items()})
@@ -1132,10 +1228,6 @@ def grad_fixture_pins(by: dict, sfx: str) -> None:
             h = r1 + jnp.einsum("md,qd->qm", inp["W_out"][l], f)
         return jnp.sum(C * h)
 
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     jin = {n: jnp.asarray(a) for n, a in sin.items()}
     grads = {"eager": jax.grad(loss_scan)(jin), "jit": jax.jit(jax.grad(loss_scan))(jin)}
     g_hand = jax.grad(loss_hand)(jin)
@@ -1152,13 +1244,13 @@ def grad_fixture_pins(by: dict, sfx: str) -> None:
             # the two layers' gradients differ: a gradient that mixed layers up would not be seen otherwise
             assert float(np.max(np.abs(gw[0] - gw[1]))) > 1e-2, ("layers 0 and 1 have alike gradients", who, w)
         for n in sin:
-            e_ref = scaled(g[n], g_hand[n])
+            e_ref = scaled_gap(g[n], g_hand[n])
             assert e_ref < GRAD_TOL[_DT], ("gradient pin: scan vs pure-JAX model", who, n, e_ref)
             ref_err[n] = max(ref_err.get(n, 0.0), e_ref)
             if n in stacked:
-                e_unr = scaled(np.asarray(g[n])[:2], np.stack([np.asarray(g_unr[f"{n}1"]), np.asarray(g_unr[f"{n}2"])]))
+                e_unr = scaled_gap(np.asarray(g[n])[:2], np.stack([np.asarray(g_unr[f"{n}1"]), np.asarray(g_unr[f"{n}2"])]))
             else:
-                e_unr = scaled(g[n], g_unr[n])
+                e_unr = scaled_gap(g[n], g_unr[n])
             assert e_unr < GRAD_TOL[_DT], ("gradient pin: scan vs unrolled plan", who, n, e_unr)
             unr_err[n] = max(unr_err.get(n, 0.0), e_unr)
     # (c) directional derivatives against central differences of the independent numpy model; 3 fixed random directions
@@ -1220,10 +1312,6 @@ def fixture_grad_pins(by: dict, sfx: str) -> None:
     gradients agree (flat == split on the same bytes; flat == multi-head with the replicated key/value gradients summed per group)."""
     stacked = ("W_Q", "W_K", "W_V", "W_O", "W_in", "W_out", "G1", "G2")
 
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     def hand_loss(inp, C, allow):
         c = canon_heads(inp, jnp)
         am = jnp.asarray(allow)[None]
@@ -1272,12 +1360,12 @@ def fixture_grad_pins(by: dict, sfx: str) -> None:
                 assert all(float(np.max(np.abs(gw[l]))) > 1e-3 for l in (0, 1)), (name, "trivial gradient", who, w)
                 assert float(np.max(np.abs(gw[0] - gw[1]))) > 1e-2, (name, "layers 0 and 1 have alike gradients", who, w)
             for n in sin:
-                e_ref = scaled(g[n], g_hand[n])
+                e_ref = scaled_gap(g[n], g_hand[n])
                 assert e_ref < GRAD_TOL[_DT], (f"gradient pin: {name} vs pure-JAX model", who, n, e_ref)
                 err[n] = max(err.get(n, 0.0), e_ref)
         # tolerance self-test: a 1e-3 relative perturbation of a real gradient is rejected
         gq = np.asarray(grads["eager"]["W_Q"])
-        assert scaled(gq * NDT(1.001), gq) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
+        assert scaled_gap(gq * NDT(1.001), gq) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
         # (c) directional derivatives against central differences of the numpy model (3 fixed directions, zero on the NaN slices)
         base = {n: a.astype(np.float64) for n, a in sin.items()}
         rng = np.random.default_rng(7)
@@ -1309,7 +1397,7 @@ def fixture_grad_pins(by: dict, sfx: str) -> None:
                 assert np.all(gx[unreach] == 0), (name, "gradient reaches a position outside the backward receptive field", who, r, unreach)
                 assert all(float(np.max(np.abs(gx[p]))) > 1e-3 for p in sorted(reach)), (name, "no gradient inside the receptive field", who, r, sorted(reach))
                 for n in sin:
-                    assert scaled(gr[n], row_hand[n]) < GRAD_TOL[_DT], (f"gradient pin: {name} row loss vs pure-JAX model", who, n)
+                    assert scaled_gap(gr[n], row_hand[n]) < GRAD_TOL[_DT], (f"gradient pin: {name} row loss vs pure-JAX model", who, n)
             extra = f"; row-{r} loss: X rows {unreach} exactly zero gradient, rows {sorted(reach)} real"
         lines.append(f"  {name}: vs pure-JAX model max scaled {max(err.values()):.3e} (headroom {GRAD_TOL[_DT] / max(max(err.values()), 1e-300):.1f}x), "
                      f"finite differences {fd_err:.3e} (|dot| {min(abs(x) for x in dots):.2f} to {max(abs(x) for x in dots):.2f}, "
@@ -1322,13 +1410,13 @@ def fixture_grad_pins(by: dict, sfx: str) -> None:
     assert gf["W_Q"].shape == (3, n_h) + gf["W_Q"].shape[2:] and gs["W_Q"].shape == (3, n_g, R) + gf["W_Q"].shape[2:], (gf["W_Q"].shape, gs["W_Q"].shape)
     same_bits = {}
     for n in gf:
-        assert scaled(np.asarray(gf[n]).reshape(-1), np.asarray(gs[n]).reshape(-1)) < GRAD_TOL[_DT], ("gradient pin: flat vs split heads", n)
+        assert scaled_gap(np.asarray(gf[n]).reshape(-1), np.asarray(gs[n]).reshape(-1)) < GRAD_TOL[_DT], ("gradient pin: flat vs split heads", n)
         same_bits[n] = bool(np.array_equal(bits(np.asarray(gf[n]).reshape(-1)), bits(np.asarray(gs[n]).reshape(-1))))
         want = gf[n]
         got = gm[n]
         if n in ("W_K", "W_V"):  # chain rule through the replication: the replicas' gradients sum per group
             got = np.asarray(gm[n]).reshape((3, n_g, R) + tuple(gm[n].shape[2:])).sum(axis=2)
-        assert scaled(got, want) < GRAD_TOL[_DT], ("gradient pin: flat vs multi-head (replicated K/V summed per group)", n)
+        assert scaled_gap(got, want) < GRAD_TOL[_DT], ("gradient pin: flat vs multi-head (replicated K/V summed per group)", n)
     # non-vacuity of the group fold: replicas of one group receive DIFFERENT gradients (so a sum is not a copy) and groups differ
     rep_gap = min(float(np.max(np.abs(np.asarray(gm[w])[:, R * g] - np.asarray(gm[w])[:, R * g + 1]))) for w in ("W_K", "W_V") for g in range(n_g))
     grp_gap = min(float(np.max(np.abs(np.asarray(gf[w])[:, 0] - np.asarray(gf[w])[:, g]))) for w in ("W_K", "W_V") for g in range(1, n_g))
@@ -1416,13 +1504,6 @@ def dict_gap(a: dict, b: dict) -> float:
     return max(float(np.max(np.abs(a[n] - b[n]))) for n in a)
 
 
-def conv_views(by: dict, name: str) -> dict:
-    """The three views of a fixture's exported tensors: Lean's own result, the eager runtime and `jax.jit`."""
-    return {"lean": {n: lean_array(e) for n, e in by[name]["expected"].items()},
-            "eager": {n: np.asarray(v) for n, v in EAGER[name]["eager"].items()},
-            "jit": {n: np.asarray(v) for n, v in EAGER[name]["jit"].items()}}
-
-
 def print_conv_stats(name: str) -> None:
     print(f"{name}: per-output measured difference vs numpy and vs Lean:")
     print_np_stats(name)
@@ -1470,7 +1551,7 @@ def conv_cnn_pins(by: dict, sfx: str) -> None:
     gaps = {what: dict_gap(want, m) for what, m in wrong.items()}
     for what, g in gaps.items():
         assert g > 1e-2, (name, "the CNN pin is indistinguishable from", what, g)
-    for who, outs in conv_views(by, name).items():
+    for who, outs in views_of(by, name).items():
         assert sorted(outs) == sorted(want), (name, who, sorted(outs))
         assert outs["Y1"].shape == (n_o, n_d) and outs["Y2"].shape == (n_p, n_e), (name, who)
         for n in sorted(want):
@@ -1521,7 +1602,7 @@ def conv_causal_pins(by: dict, sfx: str) -> None:
     f64 = {n: a.astype(np.float64) for n, a in fin.items()}
     y1_row0 = f64["B1"] + np.einsum("dc,c->d", f64["W1"][:, 2, :], f64["X"][0])
     assert np.allclose(want["Y1"][0], y1_row0, rtol=1e-12), (want["Y1"][0], y1_row0)
-    views = conv_views(by, name)
+    views = views_of(by, name)
     for who, outs in views.items():
         assert sorted(outs) == sorted(want), (name, who, sorted(outs))
         for n in sorted(want):
@@ -1600,7 +1681,7 @@ def vit_patch_pins(by: dict, sfx: str) -> None:
                "permuted window": float(np.max(np.abs(pe_want - np_vit(fin, permute=True)[0])))}
     for what in gaps:
         assert gaps[what] > 1e-2 and pe_gaps[what] > 1e-2, (name, "the ViT pin is indistinguishable from", what, gaps[what], pe_gaps[what])
-    for who, outs in conv_views(by, name).items():
+    for who, outs in views_of(by, name).items():
         assert sorted(outs) == ["H", "Pe"] and np.all(np.isfinite(outs["H"])), (name, who, sorted(outs))
         assert outs["Pe"].shape == (n_q, n_m) and outs["H"].shape == (n_q, n_m, 3), (name, who)
         check_np(name, who, "Pe", outs["Pe"], pe_want)
@@ -1637,10 +1718,6 @@ def conv_grad_pins(by: dict, sfx: str) -> None:
     strided, dilated or causally padded layer: nothing shared with the plan's gather) and (c) central finite differences of the float64 numpy models
     (explicit loops) along random directions. TCN: a loss on outputs `0 .. t` has EXACTLY zero gradient on `X` rows `> t` and a real one on every
     row `<= t`. ViT: layer-2 weight slices exactly zero, `Img` gradient real at every position, `Wp` and `Pos` real."""
-
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
 
     def lax_conv(x, w, stride=1, dilation=1, pad=(0, 0)):
         """x[L, C], w[D, K, C] -> y[n_out, D]: cross-correlation (no flip) with explicit (left, right) zero padding."""
@@ -1709,13 +1786,13 @@ def conv_grad_pins(by: dict, sfx: str) -> None:
                     assert all(float(np.max(np.abs(gw[l]))) > 1e-3 for l in (0, 1)), (name, "trivial gradient", who, n)
                 else:
                     assert float(np.max(np.abs(np.asarray(v)))) > 1e-3, (name, "trivial gradient", who, n)
-                e_ref = scaled(v, g_hand[n])
+                e_ref = scaled_gap(v, g_hand[n])
                 assert e_ref < GRAD_TOL[_DT], (f"gradient pin: {name} vs pure-JAX lax.conv model", who, n, e_ref)
                 err[n] = max(err.get(n, 0.0), e_ref)
         gx = np.array(grads["eager"]["X" if "Img" not in sin else "Img"])
         gp = gx.copy()
         gp.flat[int(np.argmax(np.abs(gx)))] += NDT(1e-3)  # these gradients are O(0.1), so the test is an ABSOLUTE 1e-3 perturbation
-        assert scaled(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
+        assert scaled_gap(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
         extra = ""
         if name.startswith("vit_patch"):  # every image position reaches the loss through its patch
             for who, g in grads.items():
@@ -1732,7 +1809,7 @@ def conv_grad_pins(by: dict, sfx: str) -> None:
                 assert np.all(np.max(np.abs(gxt[:t + 1]), axis=1) > 1e-3), (name, who, "an X row up to t has no real gradient", gxt.tolist())
                 rows[who] = float(np.min(np.max(np.abs(gxt[:t + 1]), axis=1)))
             g_h = np.asarray(jax.grad(lambda i: jnp.sum(c_t * hand(i)))(jin)["X"])
-            assert scaled(gxt, g_h) < GRAD_TOL[_DT] and np.all(g_h[t + 1:] == 0), (name, "causal-prefix gradient differs from the pure-JAX model")
+            assert scaled_gap(gxt, g_h) < GRAD_TOL[_DT] and np.all(g_h[t + 1:] == 0), (name, "causal-prefix gradient differs from the pure-JAX model")
             extra = (f"; loss on outputs 0..{t}: X rows {t + 1}..{n_l - 1} EXACTLY zero gradient (eager and jit and the pure-JAX model), "
                      f"every row 0..{t} real (smallest row max {min(rows.values()):.3f})")
         # (c) directional derivatives against central differences of the float64 numpy model (3 fixed directions over every input)
@@ -1877,7 +1954,7 @@ def unet_pins(by: dict, sfx: str) -> None:
         gaps = {what: dict_gap(want, m) for what, m in wrong.items()}
         for what, g in gaps.items():
             assert g > 1e-2, (name, "the U-Net pin is indistinguishable from", what, g)
-        views = conv_views(by, name)
+        views = views_of(by, name)
         for who, outs in views.items():
             assert sorted(outs) == sorted(want), (name, who, sorted(outs))
             for n in sorted(want):
@@ -1959,20 +2036,19 @@ def unet_grad_pins(by: dict, sfx: str) -> None:
         loss_hand = lambda inp, C=C, cat=cat: jnp.sum(C * unet_hand(inp, cat))
         grads = {"eager": jax.grad(loss_plan)(jin), "jit": jax.jit(jax.grad(loss_plan))(jin)}
         g_hand = jax.grad(loss_hand)(jin)
-        scaled = lambda a, b: float(np.max(np.abs(np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)) / np.maximum(1.0, np.abs(np.asarray(b, dtype=np.float64)))))
         err = {}
         for who, g in grads.items():
             assert sorted(g) == sorted(sin), (name, who, sorted(g))
             for n, v in g.items():
                 assert np.all(np.isfinite(np.asarray(v))) and np.asarray(v).dtype == NDT, (name, who, n, "gradient not finite")
                 assert float(np.max(np.abs(np.asarray(v)))) > 1e-3, (name, who, n, "trivial gradient")
-                e_ref = scaled(v, g_hand[n])
+                e_ref = scaled_gap(v, g_hand[n])
                 assert e_ref < GRAD_TOL[_DT], (f"gradient pin: {name} vs pure-JAX lax.conv model", who, n, e_ref)
                 err[n] = max(err.get(n, 0.0), e_ref)
         gx = np.array(grads["eager"]["X"])
         gp = gx.copy()
         gp.flat[int(np.argmax(np.abs(gx)))] += NDT(1e-3)
-        assert scaled(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
+        assert scaled_gap(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
         base = {n: a.astype(np.float64) for n, a in sin.items()}
         rng = np.random.default_rng(11)
         loss_np = lambda inp, C=C, cat=cat: float(np.sum(C.astype(np.float64) * np_unet(inp, cat=cat)["Out"]))
@@ -2136,7 +2212,7 @@ def unet2d_pins(by: dict, sfx: str) -> None:
         gaps = {what: dict_gap(want, m) for what, m in wrong.items()}
         for what, g in gaps.items():
             assert g > 1e-2, (name, "the 2-D U-Net pin is indistinguishable from", what, g)
-        views = conv_views(by, name)
+        views = views_of(by, name)
         for who, outs in views.items():
             assert sorted(outs) == sorted(want), (name, who, sorted(outs))
             for n in sorted(want):
@@ -2229,20 +2305,19 @@ def unet2d_grad_pins(by: dict, sfx: str) -> None:
         loss_hand = lambda inp, C=C, cat=cat: jnp.sum(C * unet2d_hand(inp, cat))
         grads = {"eager": jax.grad(loss_plan)(jin), "jit": jax.jit(jax.grad(loss_plan))(jin)}
         g_hand = jax.grad(loss_hand)(jin)
-        scaled = lambda a, b: float(np.max(np.abs(np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)) / np.maximum(1.0, np.abs(np.asarray(b, dtype=np.float64)))))
         err = {}
         for who, g in grads.items():
             assert sorted(g) == sorted(sin), (name, who, sorted(g))
             for n, v in g.items():
                 assert np.all(np.isfinite(np.asarray(v))) and np.asarray(v).dtype == NDT, (name, who, n, "gradient not finite")
                 assert float(np.max(np.abs(np.asarray(v)))) > 1e-3, (name, who, n, "trivial gradient")
-                e_ref = scaled(v, g_hand[n])
+                e_ref = scaled_gap(v, g_hand[n])
                 assert e_ref < GRAD_TOL[_DT], (f"gradient pin: {name} vs pure-JAX lax.conv model", who, n, e_ref)
                 err[n] = max(err.get(n, 0.0), e_ref)
         gx = np.array(grads["eager"]["X"])
         gp = gx.copy()
         gp.flat[int(np.argmax(np.abs(gx)))] += NDT(1e-3)
-        assert scaled(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
+        assert scaled_gap(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
         base = {n: a.astype(np.float64) for n, a in sin.items()}
         rng = np.random.default_rng(11)
         loss_np = lambda inp, C=C, cat=cat: float(np.sum(C.astype(np.float64) * np_unet2d(inp, cat=cat)["Out"]))
@@ -2524,7 +2599,7 @@ def kv_cache_pins(by: dict, sfx: str) -> None:
         assert np.all(np.isfinite(finite)), (name, n)
         if n in ("X", "Oh", "Mk"):
             assert np.all(np.isnan(a[-1] if n == "X" else a[:, -1])), (name, n, "spare slot")
-    views = conv_views(by, name)
+    views = views_of(by, name)
     for who, out in views.items():
         assert sorted(out) == exports, (name, who)
         for n in exports:
@@ -2635,7 +2710,7 @@ def kv_history_pins(by: dict, sfx: str) -> None:
             gap = dict_gap({"Yh": want["Yh"][:, domain]}, {"Yh": variant["Yh"][:, domain]})
             assert gap > 1e-2, (name, mode, "vacuous history reference", gap)
             gaps[mode] = gap
-        views = conv_views(by, name)
+        views = views_of(by, name)
         for who, out in views.items():
             assert sorted(out) == exports, (name, who)
             for n in exports:
@@ -2731,7 +2806,7 @@ def time_layer_pins(by: dict, sfx: str) -> None:
         if n in ("X", "Wl"):
             assert np.all(np.isnan(fin[n][-1])), (name, n, "spare slice")
     gaps = rnn_value_pins(by, name, want, wrong)
-    views = conv_views(by, name)
+    views = views_of(by, name)
     for who, out in views.items():
         assert out["Hs"].shape == (n_d, n_t) and out["Zz"].shape == (n_t, n_d, n_l), (name, who)
         assert np.array_equal(bits(out["Hs"][:, 0]), bits(fin["H0"])), (name, who, "H0")
@@ -2797,7 +2872,7 @@ def rnn_skew_pins(by: dict, sfx: str) -> None:
         assert np.all(np.isfinite(a)) and np.allclose(a, definition, rtol=0, atol=np.finfo(NDT).eps), (name, n, "input definition")
     assert np.all(np.isnan(fin["X"][-1])), (name, "NaN spare row")
     rnn_value_pins(by, name, want, wrong)
-    views = conv_views(by, name)
+    views = views_of(by, name)
     for who, out in views.items():
         assert out["H1"].shape == out["H2"].shape == (n_d, n_t), (name, who)
     jin = {n: reconstruct(e) for n, e in fx["inputs"].items()}
@@ -2864,7 +2939,7 @@ def layer_skew_pins(by: dict, sfx: str) -> None:
         definition = np.array([0.6 * np.sin(seed + 1.7 * j) for j in range(a.size)]).reshape(a.shape).astype(NDT)
         assert np.all(np.isfinite(a)) and np.allclose(a, definition, rtol=0, atol=np.finfo(NDT).eps), (name, n, "input definition")
     assert np.all(np.isnan(fin["X"][-1])), (name, "NaN spare row")
-    views = conv_views(by, name)
+    views = views_of(by, name)
     for who, out in views.items():
         assert sorted(out) == ["Hl", "Ix"], (name, who)
         assert out["Hl"].shape == (n_l, n_d, n_t) and out["Ix"].shape == (n_t, n_l, n_d), (name, who)
@@ -2969,7 +3044,7 @@ def _rnn_layers_pins(by: dict, name: str, unskew: bool) -> None:
     want = dict(G=g, Ix=ix)
     if unskew:
         want["Out"] = out
-    views = conv_views(by, name)
+    views = views_of(by, name)
     errors = {}
     for who, values in views.items():
         assert {n: a.shape for n, a in values.items()} == exports, (name, who, "export shapes")
@@ -3113,7 +3188,7 @@ def grid_dp_pins(by: dict, sfx: str) -> None:
     d = np.zeros((4, 8))
     d[:, 1:] = g[:, :-1]
     want = dict(G=g, D=d)
-    views, errors = conv_views(by, name), {}
+    views, errors = views_of(by, name), {}
     for who, values in views.items():
         assert {n: a.shape for n, a in values.items()} == {"D": (4, 8), "G": (4, 8)}, (name, who, "export shapes")
         errors[who] = {}
@@ -3197,10 +3272,6 @@ def grid_dp_pins(by: dict, sfx: str) -> None:
 
 def skew_grad_pins(by: dict, sfx: str) -> None:
     """TRUE time/layer and coordinate loops; scheduling inputs are autodiff-only."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     def stacked_hand(inp):
         h = [inp["H0"][l] for l in range(3)]
         times = []
@@ -3266,7 +3337,7 @@ def skew_grad_pins(by: dict, sfx: str) -> None:
         for who, out in outputs.items():
             a = np.asarray(out)
             assert a.shape == want.shape and np.all(np.isfinite(a)), (name, who, "loss output shape/finiteness")
-            value_errors[who] = scaled(a, want)
+            value_errors[who] = scaled_gap(a, want)
             assert value_errors[who] < MODEL_TOL[_DT], (name, who, "TRUE loss output", value_errors[who])
 
         grad_plan = jax.grad(lambda inp: jnp.sum(c * plan_out(inp)))
@@ -3289,13 +3360,13 @@ def skew_grad_pins(by: dict, sfx: str) -> None:
             for n in model_names:
                 a = np.asarray(g[n])[support[n]]
                 ref = np.asarray(grads["pure-JAX"][n])[support[n]]
-                errors[who][n] = scaled(a, ref)
+                errors[who][n] = scaled_gap(a, ref)
                 absolute_errors[who][n] = float(np.max(np.abs(a.astype(np.float64) - ref.astype(np.float64))))
                 assert errors[who][n] < GRAD_TOL[_DT], (name, who, n, "TRUE model gradient", errors[who][n])
                 assert maxima[who][n] > 1e-3, (name, who, n, "trivial model gradient", maxima[who][n])
         eager_jit_errors = {}
         for n in sin:
-            eager_jit_errors[n] = scaled(grads["eager"][n], grads["jit"][n])
+            eager_jit_errors[n] = scaled_gap(grads["eager"][n], grads["jit"][n])
             assert np.array_equal(bits(np.asarray(grads["eager"][n])), bits(np.asarray(grads["jit"][n]))), (
                 name, n, "gradient eager != jit bitwise", eager_jit_errors[n])
 
@@ -3303,7 +3374,7 @@ def skew_grad_pins(by: dict, sfx: str) -> None:
         original = np.asarray(grads["eager"][canary_input])[support[canary_input]]
         perturbed = original.copy()
         perturbed.flat[int(np.argmax(np.abs(original)))] += NDT(1e-3)
-        canary = scaled(perturbed, original)
+        canary = scaled_gap(perturbed, original)
         assert canary >= GRAD_TOL[_DT], (name, "absolute 1e-3 gradient canary accepted: vacuous", canary)
 
         base = {n: a.astype(np.float64) for n, a in sin.items()}
@@ -3394,10 +3465,6 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
     whose include rows are proper subsets drive the gradient) against a pure-JAX full-prefix model and NumPy
     central differences, with a non-vacuity gap against the unmasked (and non-sliding) gradient. Also the
     negative cases of the step-mask marker (`_run_scan_node` validation)."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     model_names = ("X", "Wq", "Wk", "Wv")
     cw = np.asarray([[0.7, -0.3, 0.9, -1.1, 0.5], [-1.1, 0.8, -0.6, 0.4, 1.3]], dtype=NDT)  # Yh columns 1..5
     for stem, live in KV_STEPMASK.items():
@@ -3413,7 +3480,7 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
         table = [int(live(s, t)) for t in range(5) for s in range(5)]  # step-major, from the definition
         assert len(aw) == 1 and aw[0].get("mask_context_rank") == 1 and aw[0]["include"] == table, (name, aw)
         want = np_kv_stepmask(fin, live)
-        views = conv_views(by, name)
+        views = views_of(by, name)
         for who, out in views.items():
             for n, v in out.items():
                 check_np(name, who, n, v, want[n])
@@ -3427,7 +3494,7 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
         if stem == "kv_slide":
             wrong["non-sliding"] = KV_STEPMASK["kv_where"]
         for label, alt in wrong.items():
-            gap = scaled(np_kv_stepmask(fin, alt)["Yh"], want["Yh"])
+            gap = scaled_gap(np_kv_stepmask(fin, alt)["Yh"], want["Yh"])
             assert gap > 1e-2, (name, "vacuous reference", label, gap)
 
         def hand(inp, lv=live):
@@ -3448,7 +3515,7 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
             if label == "coordinate-0 reading":
                 continue
             g_alt = jax.grad(lambda inp: jnp.sum(cw * hand(inp, alt)[:, 1:6]))(model_in)
-            ggap = max(scaled(ref[n], g_alt[n]) for n in model_names)
+            ggap = max(scaled_gap(ref[n], g_alt[n]) for n in model_names)
             print(f"{name}: gradient non-vacuity gap vs {label}: {ggap:.3e}", flush=True)
             assert ggap > 1e-2, (name, "gradient blind to the mask", label, ggap)
         errors = {}
@@ -3456,7 +3523,7 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
             assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values()), (name, who, "non-finite gradient")
             for n in model_names:
                 assert float(np.max(np.abs(np.asarray(ref[n])))) > 0, (name, n, "vacuous gradient")
-                errors[(who, n)] = scaled(g[n], ref[n])
+                errors[(who, n)] = scaled_gap(g[n], ref[n])
                 assert errors[(who, n)] < GRAD_TOL[_DT], (name, who, n, "gradient vs pure-JAX", errors[(who, n)])
         base = {n: fin[n].astype(np.float64) for n in model_names}
         loss_np = lambda inp: float(np.sum(cw.astype(np.float64) * np_kv_stepmask(inp, live)["Yh"][:, 1:6]))
@@ -3479,12 +3546,7 @@ def kv_stepmask_pins(by: dict, sfx: str) -> None:
         def must_reject(label, mutate, want_text, plan=fx["plan"], run_in=jin):
             bad = copy.deepcopy(plan)
             mutate(bad)
-            try:
-                rt.run_named(bad, run_in, JDT)
-            except ValueError as err:
-                assert want_text in str(err), (name, label, str(err))
-            else:
-                raise AssertionError(f"{name}: {label} was accepted")
+            expect_refusal(ValueError, want_text, f"{name}: {label}", lambda: rt.run_named(bad, run_in, JDT))
 
         def step_nodes(plan):
             return next(n for n in plan["nodes"] if n.get("kind") == "scan")["step"]["nodes"]
@@ -3590,10 +3652,6 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
     window 3, `iter t = 7` = 6 steps). Structure (the Iverson include table equals the definition, step-major),
     value pins of Lean/eager/jit against independent numpy models, non-vacuity against wrong guards, and
     jax.grad of the emitted scan (finite, equal to a pure-JAX model and to NumPy central differences)."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     def one_scan(fx):
         scans = [n for n in fx["plan"]["nodes"] if n.get("kind") == "scan"]
         assert len(scans) == 1, fx["name"]
@@ -3640,7 +3698,7 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
     for stem, inp, kind in (("kv_hist", fin, "kv_hist"), ("lin_hist", lin, "lin_hist")):
         nm = stem + sfx
         want = np_iv_hist(inp, kind, IV_LIVE[stem])
-        for who, out in conv_views(by, nm).items():
+        for who, out in views_of(by, nm).items():
             for n, v in want.items():
                 check_np(nm, who, n, out[n], v)
         out_name = "Yh" if kind == "kv_hist" else "Y"
@@ -3649,16 +3707,16 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
         if kind == "lin_hist":  # the window `s > t - 3` cuts nonzero history: dropping it must change the values
             alts["unwindowed prefix s <= t"] = lambda s, t: s <= t
         for label, alt in alts.items():
-            gap = scaled(np_iv_hist(inp, kind, alt)[out_name], want[out_name])
+            gap = scaled_gap(np_iv_hist(inp, kind, alt)[out_name], want[out_name])
             assert gap > 1e-2, (nm, "vacuous reference", label, gap)
             if kind == "lin_hist":
                 print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
         if kind == "kv_hist":
-            yh = conv_views(by, nm)["eager"]["Yh"]
+            yh = views_of(by, nm)["eager"]["Yh"]
             assert np.all(yh[np.triu_indices(6, 1)[::-1]] == 0) and np.all(np.abs(yh[:, 1:6].sum(axis=0) - 1) < 1e-5), nm
         print_conv_stats(nm)
     want = np_dp_segment(din["D0"].astype(np.float64), din["W"].astype(np.float64), dlive)
-    for who, out in conv_views(by, dname).items():
+    for who, out in views_of(by, dname).items():
         got = np.asarray(out["D"], dtype=np.float64)
         assert not np.any(np.isnan(got)) and np.array_equal(got, want), (dname, who, got.tolist(), want.tolist())
     assert np.all(np.isneginf(want[1])) and np.all(np.isfinite(want[[0, 2]])), "absorbing row / finite rows"
@@ -3700,7 +3758,7 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
         grad_hand = jax.grad(lambda m: jnp.sum(cw * hand(m)[:, 1:6]))
         ref = grad_hand(model_in)
         g_alt = jax.grad(lambda m: jnp.sum(cw * hand_alt(kind, m)[:, 1:6]))(model_in)
-        ggap = max(scaled(ref[n], g_alt[n]) for n in names)
+        ggap = max(scaled_gap(ref[n], g_alt[n]) for n in names)
         print(f"{nm}: gradient non-vacuity gap vs coordinate-0 guard: {ggap:.3e}", flush=True)
         assert ggap > 1e-2, (nm, "gradient blind to the guard", ggap)
         errors = {}
@@ -3708,7 +3766,7 @@ def iverson_hist_pins(by: dict, sfx: str) -> None:
             assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values()), (nm, who, "non-finite gradient")
             for n in names:
                 assert float(np.max(np.abs(np.asarray(ref[n])))) > 0, (nm, n, "vacuous gradient")
-                errors[(who, n)] = scaled(g[n], ref[n])
+                errors[(who, n)] = scaled_gap(g[n], ref[n])
                 assert errors[(who, n)] < GRAD_TOL[_DT], (nm, who, n, "gradient vs pure-JAX", errors[(who, n)])
         base = {n: inp[n].astype(np.float64) for n in names}
         rest = {n: a for n, a in inp.items() if n not in names}
@@ -3766,10 +3824,6 @@ def dp_grad_pins(by: dict, sfx: str) -> None:
     independent plain-loop model (minimum best-vs-second candidate gap), the weighted gradient equals a pure-JAX
     hand model and NumPy central differences, and the unit-weight gradient has the exact max-plus structure (the number
     of times each weight lies on an argmax path)."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     nm = "dp_segment" + sfx
     fx = by[nm]
     inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
@@ -3803,7 +3857,7 @@ def dp_grad_pins(by: dict, sfx: str) -> None:
     jin = {n: jnp.asarray(base[n].astype(NDT)) for n in base}
     run = lambda m: rt.run_named(fx["plan"], m, JDT)["D"]
     got = np.asarray(run(jin), dtype=np.float64)
-    assert np.array_equal(np.isneginf(got), np.isneginf(want)) and scaled(got[rows], want[rows]) < GRAD_TOL[_DT], (nm, "values at the perturbed point")
+    assert np.array_equal(np.isneginf(got), np.isneginf(want)) and scaled_gap(got[rows], want[rows]) < GRAD_TOL[_DT], (nm, "values at the perturbed point")
 
     def hand(m):  # pure JAX: jnp.max over the live candidates in a plain python loop, rows 0 and 2 only
         out = []
@@ -3822,7 +3876,7 @@ def dp_grad_pins(by: dict, sfx: str) -> None:
         for n in ("D0", "W"):
             gn = np.asarray(g[n])
             assert np.all(np.isfinite(gn)) and float(np.max(np.abs(np.asarray(ref[n])))) > 0, (nm, who, n, "non-finite / vacuous")
-            errors[(who, n)] = scaled(gn, ref[n])
+            errors[(who, n)] = scaled_gap(gn, ref[n])
             assert errors[(who, n)] < GRAD_TOL[_DT], (nm, who, n, "gradient vs pure-JAX", errors[(who, n)])
     g_eager = jax.grad(loss_plan)(jin)
     loss_np = lambda m: float(np.sum(cw64 * np_dp_segment(m["D0"], m["W"], live)[rows][:, 1:]))
@@ -3874,7 +3928,7 @@ def kv_inl_equal(by: dict, sfx: str, stems) -> None:
     """Every inlined fixture among `stems` computes the same eager `Y` as its original (`KV_INL_BASE`) within MODEL_TOL."""
     for inl, base in KV_INL_BASE.items():
         if inl in stems:
-            a, b = (np.asarray(conv_views(by, n + sfx)["eager"]["Y"], dtype=np.float64) for n in (inl, base))
+            a, b = (np.asarray(views_of(by, n + sfx)["eager"]["Y"], dtype=np.float64) for n in (inl, base))
             gap = float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
             assert gap < MODEL_TOL[_DT], (inl + sfx, "inlined projections must compute the same Y as " + base, gap)
             print(f"{inl}{sfx} vs {base}{sfx} (eager Y): scaled gap {gap:.3e} (tol {MODEL_TOL[_DT]:.0e})", flush=True)
@@ -3916,10 +3970,6 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
     and exists only for the guard certificate. Pins: the softmax mask table and the Iverson include table equal the
     definition (step-major), Lean/eager/jit values against `np_kv_nat`, non-vacuity against wrong guards and against each
     other, and gradients (finite, eager = jit = pure-JAX model, and NumPy central differences)."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     ins = {}
     for stem in KV_NAT_LIVE:
         nm, live = stem + sfx, KV_NAT_LIVE[stem]
@@ -3941,32 +3991,32 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
         assert shape == [5, 2, 6], (nm, shape)
         assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for s in range(6)], (nm, "Iverson include table")
         want = np_kv_nat(inp, live)
-        for who, out in conv_views(by, nm).items():
+        for who, out in views_of(by, nm).items():
             for n in outs:
                 check_np(nm, who, n, out[n], want[n])
         alts = {"coordinate-0 guard": lambda s, t: s == 0, "no guard (full history)": lambda s, t: True,
                 "strict s < t": lambda s, t: s < t}
         if stem.endswith("_empty"):  # slot 0 is a SINK: zero key (score 0), zero value, still takes softmax weight (`s <= t` includes it)
             alts["sink slot 0 dropped (1 <= s <= t)"] = lambda s, t: 1 <= s <= t
-            kh0, vh0 = (np.asarray(conv_views(by, nm)["eager"][n])[:, 0] for n in ("Kh", "Vh"))
+            kh0, vh0 = (np.asarray(views_of(by, nm)["eager"][n])[:, 0] for n in ("Kh", "Vh"))
             assert np.all(kh0 == 0) and np.all(vh0 == 0), (nm, "slot 0 is not the empty base", kh0, vh0)
         if stem.endswith("_win"):  # the window cuts nonzero history: the unwindowed prefix and a 2-slot window must differ
             alts["unwindowed prefix s <= t"] = KV_NAT_LIVE["kv_nat"]
             alts["window 2 (s > t - 2)"] = lambda s, t: s <= t and s > t - 2
         for label, alt in alts.items():
-            gap = scaled(np_kv_nat(inp, alt)["Y"], want["Y"])
+            gap = scaled_gap(np_kv_nat(inp, alt)["Y"], want["Y"])
             assert gap > 1e-2, (nm, "vacuous reference", label, gap)
             print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
-        y = conv_views(by, nm)["eager"]["Y"]
+        y = views_of(by, nm)["eager"]["Y"]
         assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
         print_conv_stats(nm)
     assert all(np.array_equal(ins["kv_nat"][n], ins[o][n]) for o in ins for n in ins[o]), "inputs differ"
     kv_inl_equal(by, sfx, ins)
-    a, b = (np.asarray(conv_views(by, n + sfx)["eager"]["Y"], dtype=np.float64) for n in ("kv_nat_empty", "kv_nat_inl"))
+    a, b = (np.asarray(views_of(by, n + sfx)["eager"]["Y"], dtype=np.float64) for n in ("kv_nat_empty", "kv_nat_inl"))
     gap = float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
     assert gap > 1e-2, ("kv_nat_empty" + sfx, "indistinguishable from kv_nat_inl, whose slot 0 is K0 / V0", gap)
     print(f"kv_nat_empty{sfx} vs kv_nat_inl{sfx} (eager Y; zero slot 0 against K0 / V0): scaled gap {gap:.3e}", flush=True)
-    gap = scaled(conv_views(by, "kv_nat_win" + sfx)["eager"]["Y"], conv_views(by, "kv_nat" + sfx)["eager"]["Y"])
+    gap = scaled_gap(views_of(by, "kv_nat_win" + sfx)["eager"]["Y"], views_of(by, "kv_nat" + sfx)["eager"]["Y"])
     assert gap > 1e-2, ("kv_nat_win" + sfx, "indistinguishable from kv_nat", gap)
     print(f"kv_nat_win{sfx} vs kv_nat{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
 
@@ -3997,7 +4047,7 @@ def kv_nat_pins(by: dict, sfx: str) -> None:
             assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values()), (nm, who, "non-finite gradient")
             for n in names:
                 assert float(np.max(np.abs(np.asarray(ref[n])))) > 0, (nm, n, "vacuous gradient")
-                errors[(who, n)] = scaled(g[n], ref[n])
+                errors[(who, n)] = scaled_gap(g[n], ref[n])
                 assert errors[(who, n)] < GRAD_TOL[_DT], (nm, who, n, "gradient vs pure-JAX", errors[(who, n)])
         base = {n: inp[n].astype(np.float64) for n in names}
         rest = {n: a for n, a in inp.items() if n not in names}
@@ -4063,10 +4113,6 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
     alternative: a pure causal mask only hides unwritten (zero) history cells, so it is value-invisible to the row sum / norm,
     while the window hides WRITTEN slots: a runtime that applies the step mask neither to the preactivation nor to the
     row function produces different values (either one alone gives the same values)."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     ys = {}
     for stem, fn in KV_NORM_FN.items():
         live = KV_NORM_LIVE[stem]
@@ -4088,7 +4134,7 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
         assert shape == [5, 2, 6], (nm, shape)
         assert inc == [int(live(s, t)) for t in range(5) for _v in range(2) for s in range(6)], (nm, "Iverson include table")
         want = np_kv_norm(inp, fn, live)
-        for who, out in conv_views(by, nm).items():
+        for who, out in views_of(by, nm).items():
             for n in outs:
                 check_np(nm, who, n, out[n], want[n])
         # conditioning: the stored scores of every live row, from the exported inputs
@@ -4104,15 +4150,15 @@ def kv_norm_pins(by: dict, sfx: str) -> None:
         else:
             alts["strict s < t"] = (fn, lambda s, t: s < t)
         for label, (afn, alive) in alts.items():
-            gap = scaled(np_kv_norm(inp, afn, alive)["Y"], want["Y"])
+            gap = scaled_gap(np_kv_norm(inp, afn, alive)["Y"], want["Y"])
             assert gap > 1e-2, (nm, "vacuous reference", label, gap)
             print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
-        y = ys[stem] = conv_views(by, nm)["eager"]["Y"]
+        y = ys[stem] = views_of(by, nm)["eager"]["Y"]
         assert np.all(y[:, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, 1:]))) > 0, nm
         print_conv_stats(nm)
     kv_inl_equal(by, sfx, ys)
     for suf in ("", "_win", "_inl"):
-        gap = scaled(ys["kv_l2" + suf], ys["kv_nrm" + suf])
+        gap = scaled_gap(ys["kv_l2" + suf], ys["kv_nrm" + suf])
         assert gap > 1e-2, ("kv_l2" + suf + sfx, "indistinguishable from kv_nrm" + suf, gap)
         print(f"kv_l2{suf}{sfx} vs kv_nrm{suf}{sfx} (eager Y): scaled gap {gap:.3e}", flush=True)
 
@@ -4151,10 +4197,6 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
     equals the definition; Lean/eager/jit values against `np_kv_mh`; head separation (head 0 of `kv_mh_dep` equals head 0
     of `kv_mh` exactly, head 1 differs); non-vacuity against wrong guards and against the SAME table read in the wrong
     (`[s, h]`, transposed) layout; gradients (eager = jit = pure-JAX model, and NumPy central differences)."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     def transposed(live):  # the table row read as a (6, 2) array and transposed: entry [h, s] = row[s * 2 + h]
         return lambda s, t, h: live((s * 2 + h) % 6, t, (s * 2 + h) // 6)
 
@@ -4179,23 +4221,23 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
         assert shape == [5, 2, 3, 6], (nm, shape)
         assert inc == [int(s <= t) for t in range(5) for _h in range(2) for _v in range(3) for s in range(6)], (nm, "Iverson include table")
         want = np_kv_mh(inp, live)
-        for who, out in conv_views(by, nm).items():
+        for who, out in views_of(by, nm).items():
             for n in outs:
                 check_np(nm, who, n, out[n], want[n])
         alts = {"coordinate-0 guard": lambda s, t, h: s == 0, "no guard (full history)": lambda s, t, h: True,
                 "strict s < t": lambda s, t, h: s < t, "table in the wrong layout (transposed)": transposed(live)}
         for label, alt in alts.items():
-            gap = scaled(np_kv_mh(inp, alt)["Y"], want["Y"])
+            gap = scaled_gap(np_kv_mh(inp, alt)["Y"], want["Y"])
             assert gap > 1e-2, (nm, "vacuous reference", label, gap)
             print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
-        y = conv_views(by, nm)["eager"]["Y"]
+        y = views_of(by, nm)["eager"]["Y"]
         assert np.all(y[:, :, 0] == inp["Y0"]) and float(np.max(np.abs(y[:, :, 1:]))) > 0, nm
         print_conv_stats(nm)
     assert all(np.array_equal(ins["kv_mh"][n], ins[o][n]) for o in ins for n in ins["kv_mh"]), "inputs differ"
     kv_inl_equal(by, sfx, ins)
-    y_mh, y_dep = (conv_views(by, s + sfx)["eager"]["Y"] for s in ("kv_mh", "kv_mh_dep"))
+    y_mh, y_dep = (views_of(by, s + sfx)["eager"]["Y"] for s in ("kv_mh", "kv_mh_dep"))
     assert np.array_equal(y_dep[0], y_mh[0]), ("kv_mh_dep" + sfx, "head 0 differs from kv_mh head 0")
-    gap = scaled(y_dep[1], y_mh[1])
+    gap = scaled_gap(y_dep[1], y_mh[1])
     assert gap > 1e-2, ("kv_mh_dep" + sfx, "head 1 indistinguishable from kv_mh head 1", gap)
     print(f"kv_mh_dep{sfx} vs kv_mh{sfx} (eager Y): head 0 bit-equal, head 1 scaled gap {gap:.3e}", flush=True)
 
@@ -4230,7 +4272,7 @@ def kv_mh_pins(by: dict, sfx: str) -> None:
             assert all(np.all(np.isfinite(np.asarray(v))) for v in g.values()), (nm, who, "non-finite gradient")
             for n in names:
                 assert float(np.max(np.abs(np.asarray(ref[n])))) > 0, (nm, n, "vacuous gradient")
-                errors[(who, n)] = scaled(g[n], ref[n])
+                errors[(who, n)] = scaled_gap(g[n], ref[n])
                 assert errors[(who, n)] < GRAD_TOL[_DT], (nm, who, n, "gradient vs pure-JAX", errors[(who, n)])
         base = {n: inp[n].astype(np.float64) for n in names}
         rest = {n: a for n, a in inp.items() if n not in names}
@@ -4272,7 +4314,7 @@ def kv_nat_zero_pins(by: dict, sfx: str) -> None:
            for fac in t["factors"] if fac.get("tag") == "iverson"]
     assert ivs == [([0, 2, 1], [])], (nm, "Iverson include table", ivs)
     want = np_kv_nat(inp, KV_NAT_LIVE["kv_nat"])
-    for who, out in conv_views(by, nm).items():
+    for who, out in views_of(by, nm).items():
         for n in ("Y", "Kn", "Vn", "Qr", "Kh", "Vh"):
             check_np(nm, who, n, out[n], want[n])
         for n, base in (("Y", "Y0"), ("Kh", "K0"), ("Vh", "V0")):
@@ -4326,7 +4368,7 @@ def unet_scan_pins(by: dict, sfx: str) -> None:
             assert np.array_equal(np.concatenate([fin["W3a"], fin["W3b"]], axis=2), w3), (name, "split weights are not the halves of W3")
             assert fin["Ones"].shape == (2,) and np.all(fin["Ones"] == 1.0), (name, fin["Ones"])
         want = np_unet_scan(fin, cat)
-        views = conv_views(by, name)
+        views = views_of(by, name)
         exports = sorted(views["lean"])
         assert "Z" in exports and set(exports) <= set(want), (name, exports)
         assert views["lean"]["Z"].shape == want["Z"].shape, (name, views["lean"]["Z"].shape)
@@ -4385,7 +4427,7 @@ def unet2d_scan_pins(by: dict, sfx: str) -> None:
             assert np.array_equal(np.concatenate([fin["W3a"], fin["W3b"]], axis=3), w3), (name, "split weights are not the halves of W3")
             assert fin["Ones"].shape == (2, 2) and np.all(fin["Ones"] == 1.0), (name, fin["Ones"])
         want = np_unet2d_scan(fin, cat)
-        views = conv_views(by, name)
+        views = views_of(by, name)
         exports = sorted(views["lean"])
         assert "Z" in exports and set(exports) <= set(want), (name, exports)
         assert views["lean"]["Z"].shape == want["Z"].shape == (8, 12, 4, 3), (name, views["lean"]["Z"].shape)
@@ -4452,7 +4494,7 @@ def scan_collide_pins(by: dict, sfx: str) -> None:
     want = np_scan_collide(fin)
     wrongs = {"last-writer-wins": np_scan_collide(fin, fold="last"), "first-writer-wins": np_scan_collide(fin, fold="first"),
               "colliding cells written once": np_scan_collide(fin, fold="once")}
-    views = conv_views(by, name)
+    views = views_of(by, name)
     exports = sorted(views["lean"])
     assert "Z" in exports and set(exports) <= set(want), (name, exports)
     for who, outs in views.items():
@@ -4516,7 +4558,7 @@ def scan_diag_pins(by: dict, sfx: str) -> None:
     assert int(np.sum(hits > 1)) == 4 and int(hits.max()) == 3, (name, hits)
     want = np_scan_diag(fin)
     wrongs = {w: np_scan_diag(fin, fold=w) for w in ("last", "first", "once", "rows-only")}
-    views = conv_views(by, name)
+    views = views_of(by, name)
     exports = sorted(views["lean"])
     assert "Z" in exports and set(exports) <= set(want), (name, exports)
     for who, outs in views.items():
@@ -4573,7 +4615,7 @@ def scan_stride_pins(by: dict, sfx: str) -> None:
     assert (n_rows, n_cols) == (8, 4) and flat == sorted(int(2 * p * n_cols + p) for p in range(4)), (name, node["dest_shape"], flat)
     want = np_scan_stride(fin)
     wrongs = {w: np_scan_stride(fin, wrong=w) for w in ("reversed-column", "first-slot-dropped", "rows-only")}
-    views = conv_views(by, name)
+    views = views_of(by, name)
     exports = sorted(views["lean"])
     assert "Z" in exports and set(exports) <= set(want), (name, exports)
     for who, outs in views.items():
@@ -4645,7 +4687,7 @@ def state_scatter_pins(by: dict, sfx: str) -> None:
         assert list(node["dest_shape"]) == shape and flat == list(range(int(np.prod(shape)))), (name, node["dest_shape"], flat)
         want = model(fin)
         wrongs = {w: model(fin, wrong=w) for w in wrong_kinds}
-        views = conv_views(by, name)
+        views = views_of(by, name)
         exports = sorted(views["lean"])
         assert "Z" in exports and set(exports) <= set(want), (name, exports)
         for who, outs in views.items():
@@ -4700,7 +4742,7 @@ def state_group_pins(by: dict, sfx: str) -> None:
     assert flats == sorted([list(range(16)), odd]), (name, flats)
     want = np_state_group(fin)
     wrongs = {w: np_state_group(fin, wrong=w) for w in ("overlap-overwritten", "carry-dropped", "strided-dropped")}
-    views = conv_views(by, name)
+    views = views_of(by, name)
     exports = sorted(views["lean"])
     assert exports == ["Z"], (name, exports)
     for who, outs in views.items():
@@ -4790,7 +4832,7 @@ def ctc_pins(by: dict, sfx: str) -> None:
         want = model(fin, form)
         wrongs = {w: model(fin, form, w) for w in ("all-skips", "no-carry", "dest-emission")}
         assert np.max(np.abs(want["Prob"] - want_prob)) < tol_val * max(1.0, float(np.max(want_prob))), (name, want["Prob"], want_prob)  # the loop model IS the oracle
-        views = conv_views(by, name)
+        views = views_of(by, name)
         exports = sorted(views["lean"])
         assert "Prob" in exports and "Z" in exports, (name, exports)
         for who, outs in views.items():
@@ -4870,12 +4912,8 @@ def scan_scatter_node_pins(by: dict, sfx: str) -> None:
             plan = copy.deepcopy(fx["plan"])
             mutate(next(n for n in plan["nodes"] if n.get("kind") == "scan"))
             run = lambda xs: rt.run_named(plan, xs, JDT)
-            try:
-                (jax.jit(run) if jit else run)(inputs)
-            except ValueError as err:
-                assert reason in str(err), (label, jit, str(err))
-                continue
-            raise AssertionError(f"scan step scatter node {label} ({'jit' if jit else 'eager'}): accepted")
+            expect_refusal(ValueError, reason, f"scan step scatter node {label} ({'jit' if jit else 'eager'})",
+                           lambda: (jax.jit(run) if jit else run)(inputs))
     print(f"scan step scatter node pins: {len(cases)} malformed scratch-scatter nodes rejected (eager + jit)")
 
 
@@ -4907,12 +4945,8 @@ def listed_fn_pins(by: dict, sfx: str) -> None:
             bad = copy.deepcopy(f["plan"])
             next(n for n in bad["nodes"] if n.get("kind") == kind)["fn"] = "bogus"
             inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
-            try:
-                rt.run_named(bad, inputs, JDT)
-            except ValueError as err:
-                assert f"no {kind} formula for fn 'bogus'" in str(err), (fx, str(err))
-            else:
-                raise AssertionError(f"{fx}: a listed {kind} fn without a formula was accepted")
+            expect_refusal(ValueError, f"no {kind} formula for fn 'bogus'", f"{fx}: a listed {kind} fn without a formula",
+                           lambda: rt.run_named(bad, inputs, JDT))
     finally:
         rt._NONLIN_FNS = listed
     print("a listed pointwise or axiswise name without a formula is rejected (ValueError)")
@@ -4983,12 +5017,11 @@ def step_extent_pins(by: dict, sfx: str) -> None:
             plan = copy.deepcopy(fx["plan"])
             mutate(next(n for n in plan["nodes"] if n.get("kind") == "scan"))
             run = lambda xs: rt.run_named(plan, xs, JDT)
-            try:
-                got = (jax.jit(run) if jit else run)(inputs)
-            except ValueError as err:
-                assert reason is not None and reason in str(err), ("step extents", label, jit, str(err))
+            call = lambda: (jax.jit(run) if jit else run)(inputs)
+            if reason is not None:
+                expect_refusal(ValueError, reason, f"step extents: {label} ({'jit' if jit else 'eager'})", call)
                 continue
-            assert reason is None, ("step extents accepted", label, jit)
+            got = call()
             for n, w in want.items():
                 assert np.array_equal(np.asarray(got[n]), w), ("step extents", label, jit, n)
     print(f"step extents{sfx}: {len(cases) - 2} records that disagree with their nodes refused, 2 neighbours equal Lean (eager + jit)")
@@ -5162,12 +5195,7 @@ def write_once_pins(by: dict, sfx: str) -> None:
 
     for label, source, before in (("relu over its input", 1, (assign, relu(1, 1))),
                                   ("a product over an input slot", 0, (square,))):
-        try:
-            run(source, *before)
-        except ValueError as err:
-            assert "is already filled" in str(err), ("write once", label, str(err))
-        else:
-            raise AssertionError(f"write once: {label} was accepted")
+        expect_refusal(ValueError, "is already filled", f"write once: {label}", lambda: run(source, *before))
     live = np.where(keep, np.maximum(np.asarray(x, np.float64), 0), 0)
     total = live.sum(axis=1, keepdims=True)
     got = run(2, assign, relu(1, 2))
@@ -5305,20 +5333,17 @@ def _zero_scan_checks(by, sfx, cases, accepts):
 
             rt._run_block = no_step
             try:
-                try:
-                    run = lambda xs: rt.run_named(plan, xs, JDT)
-                    got = jax.jit(run)(inputs) if jit else run(inputs)
-                except ValueError as err:
-                    assert reason is not None and reason in str(err), (label, jit, str(err), reason)
+                run = lambda xs: rt.run_named(plan, xs, JDT)
+                call = lambda: jax.jit(run)(inputs) if jit else run(inputs)
+                if reason is not None:
+                    expect_refusal(ValueError, reason, f"zero-step metadata: {label} ({'jit' if jit else 'eager'})", call)
                 else:
-                    if reason is not None:
-                        raise AssertionError(("zero-step metadata silently admitted", label, jit))
-                    else:
-                        # The scan node must run its blocks through the patch, or a step run would go unseen.
-                        assert any(block is scan["base"] for block in ran), (label, jit, "base block run not observed")
-                        assert got.keys() == want.keys(), label
-                        for name in want:
-                            assert np.array_equal(np.asarray(got[name]).view(UDT), np.asarray(want[name]).view(UDT)), (label, jit, name)
+                    got = call()
+                    # The scan node must run its blocks through the patch, or a step run would go unseen.
+                    assert any(block is scan["base"] for block in ran), (label, jit, "base block run not observed")
+                    assert got.keys() == want.keys(), label
+                    for name in want:
+                        assert np.array_equal(np.asarray(got[name]).view(UDT), np.asarray(want[name]).view(UDT)), (label, jit, name)
             finally:
                 rt._run_block = run_block
     print(f"kv_nat_zero{sfx}: {len(cases)} zero-step refusals, {len(accepts)} accept-neighbours, eager/jit; no step executed", flush=True)
@@ -5435,10 +5460,6 @@ def dp_realhist_pins(by: dict, sfx: str) -> None:
     (step-major over (t, j, s)), Lean/eager/jit values against `np_dp_realhist`, non-vacuity against the unguarded max
     (which sees the unwritten zeros) and a coordinate-0 guard, and the gradient of a weighted loss w.r.t. W and H0
     (eager = jit = NumPy central differences, at a point where every max has a distinct winner)."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     nm = "dp_realhist" + sfx
     fx = by[nm]
     inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
@@ -5447,12 +5468,12 @@ def dp_realhist_pins(by: dict, sfx: str) -> None:
     assert len(set(np.concatenate([inp["H0"], inp["W"].ravel()]).tolist())) == 21, (nm, "H0/W not distinct")
     reader_include(nm, fx, "max_plus", ["zero", "neg_inf"], 5, [5, 3, 6], [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)])
     want = np_dp_realhist(inp)
-    for who, out in conv_views(by, nm).items():
+    for who, out in views_of(by, nm).items():
         for n in ("H", "D"):
             check_np(nm, who, n, out[n], want[n])
     alts = {"no guard (the unwritten zeros are live)": lambda s, t: True, "coordinate-0 guard": lambda s, t: s == 0}
     for label, alt in alts.items():
-        gap = scaled(np_dp_realhist(inp, alt)["D"][:, 1:], want["D"][:, 1:])
+        gap = scaled_gap(np_dp_realhist(inp, alt)["D"][:, 1:], want["D"][:, 1:])
         assert gap > 1e-2, (nm, "vacuous reference", label, gap)
         print(f"{nm}: non-vacuity gap vs {label}: {gap:.3e}", flush=True)
     print_conv_stats(nm)
@@ -5477,7 +5498,7 @@ def dp_realhist_pins(by: dict, sfx: str) -> None:
     for n in ("H0", "W"):
         ge, gj = np.asarray(g_eager[n], dtype=np.float64), np.asarray(g_jit[n], dtype=np.float64)
         assert np.all(np.isfinite(ge)) and float(np.max(np.abs(ge))) > 0, (nm, n, "non-finite / vacuous gradient")
-        assert scaled(gj, ge) < GRAD_TOL[_DT], (nm, n, "jit vs eager gradient", scaled(gj, ge))
+        assert scaled_gap(gj, ge) < GRAD_TOL[_DT], (nm, n, "jit vs eager gradient", scaled_gap(gj, ge))
         dirn = {m: (rng.standard_normal(base[m].shape) if m == n else np.zeros_like(base[m])) for m in base}
         _, error = directional_fd(loss_np, base, dirn, {"eager": g_eager}, (nm, n))["eager"]
         fd_err = max(fd_err, error)
@@ -5498,10 +5519,6 @@ def dp_empty_pins(by: dict, sfx: str) -> None:
     both state inits `neg_inf`, the Iverson include table, exact (bitwise, incl. the `-inf` cells, no NaN) Lean / eager / jit
     values against `np_dp_empty`, non-vacuity against the flipped-to-real slot 0 (`0.0`, wins every max), and the
     gradient of a weighted loss over the finite columns w.r.t. W (eager = jit = the analytic argmax-count gradient)."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     nm = "dp_empty" + sfx
     fx = by[nm]
     inp = {n: lean_array(e) for n, e in fx["inputs"].items()}
@@ -5511,7 +5528,7 @@ def dp_empty_pins(by: dict, sfx: str) -> None:
     reader_include(nm, fx, "max_plus", ["neg_inf", "neg_inf"], 5, [5, 3, 6], [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)])
     want = np_dp_empty(inp)
     assert np.all(np.isneginf(want["H"][:, 0])) and np.all(np.isneginf(want["D"][:, 1])) and np.all(np.isfinite(want["D"][:, 2:])), nm
-    for who, out in conv_views(by, nm).items():
+    for who, out in views_of(by, nm).items():
         for n in ("H", "D"):
             got = np.asarray(out[n], dtype=np.float64)
             assert not np.any(np.isnan(got)) and np.array_equal(got, want[n]), (nm, who, n, got.tolist(), want[n].tolist())
@@ -5529,14 +5546,9 @@ def dp_empty_pins(by: dict, sfx: str) -> None:
     for who, g in (("eager", grad_plan(model_in)), ("jit", jax.jit(grad_plan)(model_in))):
         ge = np.asarray(g["W"], dtype=np.float64)
         assert np.all(np.isfinite(ge)) and float(np.max(np.abs(ge))) > 0, (nm, who, "non-finite / vacuous gradient")
-        assert scaled(ge, ref) < GRAD_TOL[_DT], (nm, who, "gradient vs argmax model", scaled(ge, ref))
-    print(f"{nm}: grad W (eager = jit) equals the analytic argmax gradient, scaled {scaled(np.asarray(grad_plan(model_in)['W']), ref):.3e} "
+        assert scaled_gap(ge, ref) < GRAD_TOL[_DT], (nm, who, "gradient vs argmax model", scaled_gap(ge, ref))
+    print(f"{nm}: grad W (eager = jit) equals the analytic argmax gradient, scaled {scaled_gap(np.asarray(grad_plan(model_in)['W']), ref):.3e} "
           f"(tol {GRAD_TOL[_DT]:.0e}), no NaN from the -inf slot", flush=True)
-
-
-def scaled_gap(a, b) -> float:
-    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-    return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
 
 
 def reader_include(nm: str, fx: dict, algebra: str, init: list, steps: int, shape: list, include: list) -> None:
@@ -5571,10 +5583,10 @@ def dp_min_segment_pins(by: dict, sfx: str) -> None:
     reader_include(nm, fx, "min_plus", ["pos_inf"], 6, [6, 3, 5], [int(live(s, t)) for t in range(6) for _j in range(3) for s in range(5)])
     d0, w = inp["D0"].astype(np.float64), inp["W"].astype(np.float64)
     want = np_dp_segment(d0, w, live, "min")
-    for who, out in conv_views(by, nm).items():
+    for who, out in views_of(by, nm).items():
         got = np.asarray(out["D"], dtype=np.float64)
         assert not np.any(np.isnan(got)) and np.array_equal(got, want), (nm, who, got.tolist(), want.tolist())
-        neg = -np.asarray(conv_views(by, "dp_segment" + sfx)[who]["D"], dtype=np.float64)
+        neg = -np.asarray(views_of(by, "dp_segment" + sfx)[who]["D"], dtype=np.float64)
         assert np.array_equal(got, neg), (nm, who, "D is not the negation of dp_segment's D", got.tolist(), neg.tolist())
     assert np.all(np.isposinf(want[1])) and np.all(np.isfinite(want[[0, 2]])), "absorbing row / finite rows"
     for label, alt in {"unwindowed prefix": lambda s, t: s <= t, "coordinate-0 guard": lambda s, t: s == 0}.items():
@@ -5649,7 +5661,7 @@ def dp_min_realhist_pins(by: dict, sfx: str) -> None:
     assert len(set(np.concatenate([inp["H0"], inp["W"].ravel()]).tolist())) == 21, (nm, "H0/W not distinct")
     reader_include(nm, fx, "min_plus", ["zero", "pos_inf"], 5, [5, 3, 6], [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)])
     want = np_dp_hist(inp, inp["H0"].astype(np.float64), 0.0, direction="min")
-    for who, out in conv_views(by, nm).items():
+    for who, out in views_of(by, nm).items():
         for n in ("H", "D"):
             check_np(nm, who, n, out[n], want[n])
     alts = {"no guard (the unwritten zeros are live)": lambda s, t: True, "coordinate-0 guard": lambda s, t: s == 0}
@@ -5706,7 +5718,7 @@ def dp_min_empty_pins(by: dict, sfx: str) -> None:
     reader_include(nm, fx, "min_plus", ["pos_inf", "pos_inf"], 5, [5, 3, 6], [int(DP_REAL_LIVE(s, t)) for t in range(5) for _j in range(3) for s in range(6)])
     want = np_dp_hist(inp, np.inf, np.inf, direction="min")
     assert np.all(np.isposinf(want["H"][:, 0])) and np.all(np.isposinf(want["D"][:, 1])) and np.all(np.isfinite(want["D"][:, 2:])), nm
-    for who, out in conv_views(by, nm).items():
+    for who, out in views_of(by, nm).items():
         for n in ("H", "D"):
             got = np.asarray(out[n], dtype=np.float64)
             assert not np.any(np.isnan(got)) and np.array_equal(got, want[n]), (nm, who, n, got.tolist(), want[n].tolist())
@@ -5731,10 +5743,6 @@ def dp_min_empty_pins(by: dict, sfx: str) -> None:
 
 def kv_history_grad_pins(by: dict, sfx: str) -> None:
     """Final prior-history attention loss; Mk is autodiff-only, frozen in references/FD."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     def hand(inp):
         keys, vals, ys = [inp["K0"]], [inp["V0"]], [inp["Y0"]]
         for t in range(5):
@@ -5761,7 +5769,7 @@ def kv_history_grad_pins(by: dict, sfx: str) -> None:
         value_errors = {}
         for who, output in (("pure-JAX", hand(model_in)), ("pure-JAX-jit", jax.jit(hand)(model_in))):
             check_np(name, who, "Yh", output, want)
-            value_errors[who] = scaled(output, want)
+            value_errors[who] = scaled_gap(output, want)
 
         def loss_plan(inp):
             return jnp.sum(c * rt.run_named(fx["plan"], inp, JDT)["Yh"][:, 5])
@@ -5788,19 +5796,19 @@ def kv_history_grad_pins(by: dict, sfx: str) -> None:
             for n in model_names:
                 a = np.asarray(g[n])[:5] if n == "X" else np.asarray(g[n])
                 ref = np.asarray(grads["pure-JAX"][n])[:5] if n == "X" else np.asarray(grads["pure-JAX"][n])
-                errors[who][n] = scaled(a, ref)
+                errors[who][n] = scaled_gap(a, ref)
                 absolute_errors[who][n] = float(np.max(np.abs(a.astype(np.float64) - ref.astype(np.float64))))
                 assert errors[who][n] < GRAD_TOL[_DT], (name, who, n, "TRUE attention gradient", errors[who][n])
                 if n != "Y0":
                     assert maxima[who][n] > 0, (name, who, n, "vacuous model input gradient")
-        eager_jit_errors = {n: scaled(grads["eager"][n], grads["jit"][n]) for n in sin}
+        eager_jit_errors = {n: scaled_gap(grads["eager"][n], grads["jit"][n]) for n in sin}
         assert all(e < GRAD_TOL[_DT] for e in eager_jit_errors.values()), (name, "eager/jit gradient disagreement", eager_jit_errors)
         assert np.array_equal(bits(np.asarray(grads["eager"]["Mk"])), bits(np.asarray(grads["jit"]["Mk"]))), (
             name, "Mk gradient eager != jit BITWISE")
         original = np.asarray(grads["eager"]["Wq"])
         perturbed = original.copy()
         perturbed.flat[int(np.argmax(np.abs(original)))] += NDT(1e-3)
-        canary = scaled(perturbed, original)
+        canary = scaled_gap(perturbed, original)
         assert canary >= GRAD_TOL[_DT], (name, "absolute-1e-3 gradient canary accepted: vacuous", canary)
 
         base = {n: a.astype(np.float64) for n, a in sin.items()}
@@ -5861,10 +5869,6 @@ def kv_history_grad_pins(by: dict, sfx: str) -> None:
 
 def layers_time_grad_pins(by: dict, sfx: str) -> None:
     """Whole-history losses: independent Python-loop JAX autodiff and NumPy central differences."""
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
-
     def kv_hand(i):
         keys, values = i["Kz"], i["Vz"]
         ys = [i["Y0"]]
@@ -5952,7 +5956,7 @@ def layers_time_grad_pins(by: dict, sfx: str) -> None:
         jin = {n: jnp.asarray(a) for n, a in sin.items()}
         assert np.array_equal(np_model(sin)[out], want), (name, "numpy reference read the spare X row")
         hand_out = np.asarray(hand(jin))
-        assert np.all(np.isfinite(hand_out)) and scaled(hand_out, want) < MODEL_TOL[_DT], (name, "pure-JAX loss output vs numpy")
+        assert np.all(np.isfinite(hand_out)) and scaled_gap(hand_out, want) < MODEL_TOL[_DT], (name, "pure-JAX loss output vs numpy")
         grads = {"eager": grad_plan(jin), "jit": jit_grad_plan(jin), "pure-JAX": jax.grad(loss_hand)(jin)}
         errors, sizes = {}, {}
         used_rows = 4 if stem == "rnn_skew" else 5
@@ -5974,12 +5978,12 @@ def layers_time_grad_pins(by: dict, sfx: str) -> None:
                 for n in ("Oh", "Mk"):
                     assert np.all(np.isnan(sin[n][:, 5])) and np.all(np.asarray(g[n])[:, 5] == 0), (name, who, n, "never-read NaN time column")
             if who != "pure-JAX":
-                errors[who] = max(scaled(v, grads["pure-JAX"][n]) for n, v in g.items())
+                errors[who] = max(scaled_gap(v, grads["pure-JAX"][n]) for n, v in g.items())
                 assert errors[who] < GRAD_TOL[_DT], (name, who, "gradient vs pure-JAX Python-loop model", errors[who])
         gx = np.array(grads["eager"]["X"])
         perturbed = gx.copy()
         perturbed.flat[int(np.argmax(np.abs(gx)))] += NDT(1e-3)
-        canary = scaled(perturbed, gx)
+        canary = scaled_gap(perturbed, gx)
         assert canary >= GRAD_TOL[_DT], (name, "gradient tolerance accepts an absolute 1e-3 perturbation: vacuous")
 
         base = {n: a.astype(np.float64) for n, a in sin.items()}
@@ -6020,7 +6024,7 @@ def rnn_value_pins(by: dict, name: str, want: dict, wrong: dict) -> dict:
     gaps = {what: dict_gap(want, m) for what, m in wrong.items()}
     for what, g in gaps.items():
         assert g > 1e-2, (name, "the recurrent pin is indistinguishable from", what, g)
-    for who, outs in conv_views(by, name).items():
+    for who, outs in views_of(by, name).items():
         assert sorted(outs) == sorted(want), (name, who, sorted(outs))
         for n in sorted(want):
             check_np(name, who, n, outs[n], want[n])
@@ -6147,7 +6151,7 @@ def rnn_lstm_pins(by: dict, sfx: str) -> None:
              "hidden update from the OLD cell": np_lstm(fin, old_cell=True)[0], "no cell state (c' = i * g)": np_lstm(fin, no_cell=True)[0],
              "readout at step t + 1": np_lstm(fin, readout="next")[0], "readout at a fixed step": np_lstm(fin, readout="fixed")[0]}
     gaps = rnn_value_pins(by, name, want, wrong)
-    for who, outs in conv_views(by, name).items():  # the readout is the product of the exported state with Wy, row by row, on every view
+    for who, outs in views_of(by, name).items():  # the readout is the product of the exported state with Wy, row by row, on every view
         assert np.max(np.abs(outs["Yt"].astype(np.float64) - outs["H"].astype(np.float64).T @ fin["Wy"].astype(np.float64).T)) < MODEL_TOL[_DT], (name, who)
     rnn_spare_slot(name, fx)
     cz = rnn_causality(name, fx, {"H": (1, False), "Cc": (1, False), "Yt": (0, False)})
@@ -6280,7 +6284,7 @@ def ssm_pins(by: dict, sfx: str) -> None:
     assert np.all((np.abs(fin["A"]) > 0.5) & (np.abs(fin["A"]) < 1.0)), (name, "nontrivial stable decays")
     assert np.any(fin["A"] < 0) and np.any(fin["A"] > 0) and len(np.unique(fin["A"])) == n_d, name
     assert np.all(fin["H0"] != 0), (name, "nonzero initial state")
-    for who, outs in conv_views(by, name).items():
+    for who, outs in views_of(by, name).items():
         for n in ("H", "Y"):
             check_np(name, f"{who} convolution", n, outs[n], convolution[n])
     rnn_spare_slot(name, fx)
@@ -6342,10 +6346,6 @@ def rnn_grad_pins(by: dict, sfx: str) -> None:
     random directions with `Neg` FROZEN where present (the GRU numpy model hard-codes the minus); the SSM finite differences use the convolution oracle.
     X row 6 (never read) has EXACTLY zero gradient, X rows 0 .. 5 a real one
     (information flows back through all six steps), the gradients with respect to the initial states and every weight are non-trivial."""
-
-    def scaled(a, b):
-        a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
-        return float(np.max(np.abs(a - b) / np.maximum(1.0, np.abs(b))))
 
     sig = jax.nn.sigmoid
 
@@ -6428,13 +6428,13 @@ def rnn_grad_pins(by: dict, sfx: str) -> None:
             for n, v in g.items():
                 smallest[n] = min(smallest.get(n, np.inf), float(np.max(np.abs(np.asarray(v)))))
                 assert smallest[n] > 1e-3, (name, "trivial gradient", who, n, smallest[n])
-                e_ref = scaled(v, g_hand[n])
+                e_ref = scaled_gap(v, g_hand[n])
                 assert e_ref < GRAD_TOL[_DT], (f"gradient pin: {name} vs the pure-JAX unrolled model", who, n, e_ref)
                 err[n] = max(err.get(n, 0.0), e_ref)
         gx = np.array(grads["eager"]["X"])
         gp = gx.copy()
         gp.flat[int(np.argmax(np.abs(gx)))] += NDT(1e-3)  # these gradients are O(0.1), so the test is an ABSOLUTE 1e-3 perturbation
-        assert scaled(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
+        assert scaled_gap(gp, gx) >= GRAD_TOL[_DT], (name, "gradient tolerance accepts a 1e-3 perturbation: vacuous")
         # (b) directional derivatives against central differences of the float64 numpy model (3 fixed directions over every input, Neg frozen)
         base = {n: a.astype(np.float64) for n, a in sin.items()}
         rng = np.random.default_rng(7)
@@ -6508,7 +6508,7 @@ def gnn_pins(by: dict, sfx: str) -> None:
         assert gap > 1e-2, (name, "GNN pin is indistinguishable from", w, gap)
     assert all(n.get("kind") != "scan" for n in fx["plan"]["nodes"]), name
     assert sorted(n for n, _ in fx["plan"]["materialized"]) == sorted(want), fx["plan"]["materialized"]
-    for who, outs in conv_views(by, name).items():
+    for who, outs in views_of(by, name).items():
         assert sorted(outs) == sorted(want), (name, who, sorted(outs))
         for output in want:
             check_np(name, who, output, outs[output], want[output])
@@ -6654,7 +6654,7 @@ def gnn_edge_pins(by: dict, sfx: str) -> None:
     gaps = {what: float(np.max(np.abs(want["Out"] - model["Out"]))) for what, model in wrong.items()}
     for what, gap in gaps.items():
         assert gap > 1e-2, (name, "edge GNN pin is indistinguishable from", what, gap)
-    for who, outs in conv_views(by, name).items():
+    for who, outs in views_of(by, name).items():
         assert sorted(outs) == sorted(want), (name, who, sorted(outs))
         for n in want:
             check_np(name, who, n, outs[n], want[n])
@@ -6825,7 +6825,7 @@ def moe_pins(by: dict, sfx: str) -> None:
     assert 0.02 < want["Gate"].min() and want["Gate"].max() < 0.8, (name, "gate is saturated or nearly sparse")
     assert np.max(np.ptp(want["Gate"], axis=0)) > 0.02, (name, "gate ignores its input")
     assert np.any(want["Z"] < 0) and np.any(want["Z"] > 0), (name, "GELU has no sign diversity")
-    for who, outs in conv_views(by, name).items():
+    for who, outs in views_of(by, name).items():
         assert sorted(outs) == sorted(want), (name, who, sorted(outs))
         for n in want:
             check_np(name, who, n, outs[n], want[n])
@@ -6928,20 +6928,26 @@ def moe_grad_pins(by: dict, sfx: str) -> None:
           f"vs numpy finite differences {max(fd_errors):.3e}; smallest per-input gradient max {min(smallest):.3e}; every expert and input row nontrivial")
 
 
+def track_pin_calls() -> set[str]:
+    """Wrap every `*_pins` function of this module and return the names not called yet; a call removes its name.
+    `main` refuses to finish while any remains, so a pin function cannot be written and never run."""
+    pending = {name for name, value in globals().items() if name.endswith("_pins") and callable(value)}
+    for name in pending:
+        def run(*args, _name=name, _pin=globals()[name], **kwargs):
+            pending.discard(_name)
+            return _pin(*args, **kwargs)
+        globals()[name] = functools.wraps(globals()[name])(run)
+    return pending
+
+
 def main() -> None:
-    spec = importlib.util.spec_from_file_location("gen_nonlin", Path(sys.argv[2]).resolve())
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    pending = track_pin_calls()
+    mod = load_module(sys.argv[2])
     by = {f["name"]: f for f in mod.FIXTURES}
-    # `EvalPlanNonlinSmoke.lean` emits this many distinct fixtures per precision.
-    count = {"float64": 136, "float32": 127}[_DT]
-    assert len(mod.FIXTURES) == len(by) == count, ("fixture count", len(mod.FIXTURES), len(by), count)
+    grid_names = fixture_names(True)
+    require_inventory([f["name"] for f in mod.FIXTURES], fixture_names(False) + grid_names, f"{_DT} nonlin")
     sfx = "" if _DT == "float64" else "32"
     directional_fd_selftest()
-    grids = ("order","finite", "absent", "absent_finite", "absent_max", "hist_max", "hist_min", "rc6", "rc8", "rc10", "rc10m",
-             "a1", "a2", "a3", "a4", "b1", "b2", "d1", "mixed", "scatter")
-    grid_names = (["grid_" + tag + sfx for tag in grids] +
-                  ["grid3_" + tag + sfx for tag in ("order", "finite", "distinct", "b")])
     guard_select_pins(by, sfx)
     guard_grad_pins(by, sfx)
     absent_read_pins(by, sfx)
@@ -6973,15 +6979,11 @@ def main() -> None:
     assert not within((w * NDT(1.001)).astype(NDT), w), "tolerance accepts a 1e-3 perturbation: vacuous"
     assert not within(np.where(w > 0, NDT(0), w).astype(NDT), w), "tolerance accepts a zeroed output: vacuous"
     print("tolerance self-test: 1e-3 relative perturbation and a zeroed output are rejected")
-    # `require_close` itself must reject a wrong value end to end (not only `within`): a verifier that
+    # `require_lean_close` itself must reject a wrong value end to end (not only `within`): a verifier that
     # compared the JAX output with itself would accept this perturbed output.
-    try:
-        require_close((w * NDT(1.001)).astype(NDT), e, "canary", None)
-    except AssertionError:
-        pass
-    else:
-        raise AssertionError("require_close accepted a 1e-3 perturbed output: vacuous verifier")
-    print("require_close canary: a 1e-3 perturbed output is rejected end to end")
+    expect_refusal(AssertionError, "canary: not within rtol", "require_lean_close on a 1e-3 perturbed output",
+                   lambda: require_lean_close((w * NDT(1.001)).astype(NDT), e, "canary", None))
+    print("require_lean_close canary: a 1e-3 perturbed output is rejected end to end")
 
     # Fixtures that exist to pin semantics a shift-invariant or finite-only comparison would miss:
     # Lean's `relu NaN` is +0 (`jnp.maximum` would give NaN); the softmax row max must range over the
@@ -7083,9 +7085,7 @@ def main() -> None:
     # the attention scale is 1/sqrt(d_k), d_k the key extent (W_Q is [l, h, k, m]): pinned against the input's own
     # shape, not against the numpy model that reads the exported value, so a wrong scale in the fixture is seen
     assert abs(float(np.asarray(sin["Sc"]).reshape(-1)[0]) - sin["W_Q"].shape[2] ** -0.5) < 1e-7, ("Sc != 1/sqrt(d_k)", sin["Sc"])
-    views = {"lean": {n: lean_array(e) for n, e in sc["expected"].items()},
-             "eager": {n: np.asarray(v) for n, v in EAGER[sc_name]["eager"].items()},
-             "jit": {n: np.asarray(v) for n, v in EAGER[sc_name]["jit"].items()}}
+    views = views_of(by, sc_name)
     sc_layers = np_transformer(sin)
     sc_H = np_state(sin, sc_layers)
     # the learned gains matter: the same numpy model with unit gains gives a clearly different state, so the
@@ -7142,9 +7142,7 @@ def main() -> None:
     assert len(h_scans) == 1 and h_scans[0] == 0 and hnodes[0]["step_count"] == 2, [n.get("kind") for n in hnodes]
     assert all(n.get("kind") != "scan" for n in h_after) and len(hnodes) == 1 + len(h_after), hnodes
     assert len(list(flat_nodes([hnodes[0]]))) == len(list(flat_nodes([scans[0]]))), "scan body differs from transformer_scan"
-    hviews = {"lean": {n: lean_array(e) for n, e in hd["expected"].items()},
-              "eager": {n: np.asarray(v) for n, v in EAGER[hd_name]["eager"].items()},
-              "jit": {n: np.asarray(v) for n, v in EAGER[hd_name]["jit"].items()}}
+    hviews = views_of(by, hd_name)
     # (d, shapes) the vocabulary extent (derived from W_U, not a literal) differs from every other extent in
     # the other inputs and in the head's other outputs, and is the extent of Logits[1] and P[1]
     vocab = hin["W_U"].shape[0]
@@ -7362,9 +7360,7 @@ def main() -> None:
     pSm[:, :2] = pe / pe.sum(axis=1, keepdims=True)
     pwant = {"S": pS, "Zc": pS[:, 2] * pM.sum(), "Ysum": pS[:, 2] * pV.sum(), "Yfree": (pS * pV[None, :]).sum(axis=1),
              "T": pS * pV[None, :], "Bc": np.repeat(pS[:, 2:3], pL, axis=1), "Sm": pSm}
-    pviews = {"lean": {n: lean_array(e) for n, e in pr["expected"].items()},
-              "eager": {n: np.asarray(v) for n, v in EAGER[pr_name]["eager"].items()},
-              "jit": {n: np.asarray(v) for n, v in EAGER[pr_name]["jit"].items()}}
+    pviews = views_of(by, pr_name)
     for who, po in pviews.items():
         assert set(pwant) <= set(po), (who, sorted(po))
         errs = {}
@@ -7419,9 +7415,7 @@ def main() -> None:
     un_layers = np_transformer(un_stacks)
     un_names = sorted(un["expected"])
     assert len(un_names) == 36, un_names
-    un_views = {"lean": {n: lean_array(e) for n, e in un["expected"].items()},
-                "eager": {n: np.asarray(v) for n, v in EAGER[un_name]["eager"].items()},
-                "jit": {n: np.asarray(v) for n, v in EAGER[un_name]["jit"].items()}}
+    un_views = views_of(by, un_name)
     for who, uo in un_views.items():
         assert sorted(uo) == un_names, (who, sorted(uo))
         for l, layer in enumerate(un_layers, start=1):
@@ -7466,13 +7460,9 @@ def main() -> None:
     # Scan survey (binary64 only: the donors are f64). Value-independent pins: each recomputes the expected
     # state in plain Python/numpy from the fixture's own inputs, then checks Lean, eager and jit against it.
     if _DT == "float64":
-        def views_of(n):
-            return (lean_array, lambda e: e), {"lean": {k: lean_array(e) for k, e in by[n]["expected"].items()},
-                    "eager": {k: np.asarray(v) for k, v in EAGER[n]["eager"].items()},
-                    "jit": {k: np.asarray(v) for k, v in EAGER[n]["jit"].items()}}
         # extent one: zero steps, the result is exactly the base-written state (the step block never runs)
         s0 = float(lean_array(by["scan_extentone"]["inputs"]["S0"]))
-        for who, o in views_of("scan_extentone")[1].items():
+        for who, o in views_of(by, "scan_extentone").items():
             assert o["S"].shape == (1,) and o["S"][0] == s0, (who, o["S"].tolist(), s0)
         assert by["scan_extentone"]["plan"]["nodes"][0]["step_count"] == 0, by["scan_extentone"]["plan"]["nodes"][0]
         # deep history: S[l+1] = S[l] + S[l-2] (zero-padded), recomputed with plain Python (reads at l and l-2)
@@ -7481,13 +7471,13 @@ def main() -> None:
         for l in range(3):
             ref.append(ref[l] + (ref[l - 2] if l - 2 >= 0 else 0.0))
         assert ref != [s0] * 4 and ref[3] != ref[2], ref  # discriminates a wrong lag
-        for who, o in views_of("scan_deephistory")[1].items():
+        for who, o in views_of(by, "scan_deephistory").items():
             assert np.array_equal(o["S"], np.array(ref)), (who, o["S"].tolist(), ref)
         # two scans in one plan: both produce outputs; the plain statement Z reads both histories
         ts = by["scan_twoscan"]
         assert sum(n.get("kind") == "scan" for n in ts["plan"]["nodes"]) == 2, ts["plan"]["nodes"]
         a0, b0 = float(lean_array(ts["inputs"]["A0"])), float(lean_array(ts["inputs"]["B0"]))
-        for who, o in views_of("scan_twoscan")[1].items():
+        for who, o in views_of(by, "scan_twoscan").items():
             assert np.array_equal(o["A"], np.full(3, a0)) and np.array_equal(o["B"], np.full(3, b0)), (who, o)
             assert np.array_equal(o["Z"], np.full(3, a0 * b0)) and a0 != b0, (who, o["Z"].tolist())
         # two scans chained through a captured post-scan statement: S[j,l] = X[j] * A[j]**l, Pc = S[:, 2] (NOT the last
@@ -7501,7 +7491,7 @@ def main() -> None:
         pc_ref = x0 * a0 ** 2
         h_ref = np.stack([x0 * pc_ref ** m for m in range(3)], axis=1)
         assert not np.array_equal(pc_ref, s_ref[:, 3]) and not np.array_equal(pc_ref, s_ref[:, 1]), "pinned slot is 2, not an end"
-        for who, o in views_of("scan_twoscan_capture")[1].items():
+        for who, o in views_of(by, "scan_twoscan_capture").items():
             assert np.array_equal(o["S"], s_ref) and np.array_equal(o["Pc"], pc_ref) and np.array_equal(o["H"], h_ref), \
                 (who, {k: o[k].tolist() for k in ("S", "Pc", "H")}, s_ref.tolist(), pc_ref.tolist(), h_ref.tolist())
         print(f"scan survey: {sum(1 for f in mod.FIXTURES if f.get('linear_ok'))} donor scan fixtures within tolerance; "
@@ -7566,12 +7556,8 @@ def main() -> None:
         node = next(n for n in bad["nodes"] if n.get("kind") == kind)
         node["fn"] = "bogus"
         inputs = {n: reconstruct(e) for n, e in f["inputs"].items()}
-        try:
-            rt.run_named(bad, inputs, JDT)
-        except ValueError as err:
-            assert what in str(err) and "bogus" in str(err), (fx, str(err))
-        else:
-            raise AssertionError(f"{fx}: an unknown {kind} fn was accepted")
+        expect_refusal(ValueError, (what, "bogus"), f"{fx}: an unknown {kind} fn",
+                       lambda: rt.run_named(bad, inputs, JDT))
     print("unknown pointwise and axiswise function names are rejected (ValueError), not defaulted")
     listed_fn_pins(by, sfx)
 
@@ -7587,6 +7573,8 @@ def main() -> None:
         assert g.dtype == NDT and np.all(np.isfinite(g)), (fx, g.tolist())
         assert np.any(g != 0), (fx, "gradient is identically zero")
     print("jit(grad) finite and non-trivial for gelu, softmax and causal softmax")
+    if pending:
+        raise AssertionError(f"pin functions never called: {sorted(pending)}")
 
 
 if __name__ == "__main__":
