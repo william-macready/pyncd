@@ -3,9 +3,9 @@
 Reviewed at `3960b79b2`, 2026-12-31, for clarity, maintainability and extensibility against the
 [design rules](design_rules.md). The rules were written for Lean; their intent is applied to Python here.
 
-**Status, 2027-01-01:** three tasks are done: the safety net with small runtime fixes, unknown record keys (R4 with
-R10 and R11), and the algebra change (R7 with R8, and V20). **Next: gradient floors, V6** (section 4). The findings in
-Parts A and B are as written at the review; section 4 lists which are fixed.
+**Status, 2027-01-02:** four tasks are done: the safety net with small runtime fixes, unknown record keys (R4 with
+R10 and R11), the algebra change (R7 with R8, and V20), and gradient floors (V6). **Next: verifier consolidation**
+(section 4). The findings in Parts A and B are as written at the review; section 4 lists which are fixed.
 
 ## 1. Scope
 
@@ -377,10 +377,27 @@ Six `guard_select` mutants were re-anchored on `_absent_is_f0`, and two parked `
 indexed the old tuple, now name the field. The 26 live Python mutants whose text touches this code, and two new ones
 on the predicate, were all killed.
 
+### Done: gradient floors
+
+The nonlin verifier passed in both precisions before and after the change. Apart from the one line the new self-test
+prints, its output is identical, so every reported `|dot|` range and error is unchanged. No Lean file and no runtime
+file changed.
+
+| Item | What it does now |
+|---|---|
+| V6 | `directional_fd` is the one central-difference check, called from all 21 sites. `\|dot\|` must exceed `1e-3`; the three sites that already required `1e-2` still do. Nine sites had required only `> 0` |
+| New false pass, fixed | Sites fold errors with `max`, and `max(0.0, nan)` is `0.0`, so a NaN difference passed where finiteness was not checked. The helper refuses a non-finite difference or `dot` |
+
+`directional_fd_selftest` runs first: a `dot` under the floor, a non-finite loss and an infinite gradient are each
+refused, a right gradient passes, and a wrong gradient in a second view is reported. Seven hand mutants of the helper
+are caught by it. Of the 68 live mutants that run a nonlin verifier, 67 were killed with their expected messages; the
+other is the first row below.
+
 ### Left open by these tasks
 
 | Gap | Where it belongs |
 |---|---|
+| Live mutant `R2` of `min_plus_jax_mutations_python.json` (the `pos_inf` state init made `-inf`) survives, with or without the gradient-floor change, across all 24 fixtures of the fast runner it names. The full verifier was not tried with it, and why it survives was not investigated | V3, mutation tooling |
 | `_run_scatter_node` refuses `"fast"` by comparing the tag with `"real"`, so a new algebra is refused there until someone decides otherwise. No wrong result follows | R7 |
 | An output that Lean stops exporting still passes in affine and scatter: `expected` is built from the same names | V8 |
 | Affine counts fixtures per kind, affine32 checks names only, nonlin checks a count; a fixture replaced by another can pass. The logic verifier keeps its own name assert | V3, V13 |
@@ -396,42 +413,25 @@ on the predicate, were all killed.
 | The mutants that killed the new pins are recorded in commit messages, not in a manifest, so nothing replays them | mutation tooling |
 | Entry `JS-T6-09` in a parked scatter manifest quotes a removed line | parked manifests |
 
-**V6 measurement.** Smallest `abs(dot)` at the sites with a `> 0` floor, the same to five figures in both precisions:
+### Next step: verifier consolidation
 
-| Pins | Checks | Smallest |
-|---|---|---|
-| `kv_history_grad_pins` | 72 | 3.46e-3 |
-| `kv_nat_pins` | 34 | 1.04e-2 |
-| `dp_realhist_pins`, `dp_min_realhist_pins` | 2 each | 1.25e-2 |
-| `kv_stepmask_pins` | 8 | 3.70e-2 |
-| `iverson_hist_pins` | 10 | 3.97e-2 |
-| `kv_mh_pins` | 18 | 8.94e-2 |
-| `dp_grad_pins`, `dp_min_segment_pins` | 2 each | 3.75 |
+V15, V16, and V13 with the rest of V3. The same helpers exist in several verifiers and have drifted, which is where
+V1, V2, V7 and V8 came from.
 
-A floor of `1e-3` passes everywhere today, so the fix needs no exceptions. A floor of `1e-2` would fail
-`kv_history_grad_pins`.
-
-### Next step: gradient floors
-
-V6. With the runtime findings that could hide a new Lean feature now done, the next weakness is a verifier check that
-can pass on a nearly dead input. Replace the copies of the central-difference block with one
-`directional_fd(..., floor=1e-3)`. The measurement above says this floor passes everywhere today.
-
-- Keep the order of the random draws, so the checked points do not move.
-- The change is in `evalplan_nonlin_smoke.py`, the slowest runner (about half an hour). Iterate on one pin function at a time
-  and run the whole runner once.
-- Give the helper a check of its own: a direction whose `dot` is below the floor must fail.
-- Several live mutants quote gradient assertion messages (labels such as `guard grad`). Keep label formats, and run
-  the entries whose quoted line moves.
+- Move module loading, strict decoding, bit and output comparison and the refusal check into `verify_common.py` (V14
+  lists the contents). Rename the two `require_close` functions; do not merge them.
+- The traits table of V13 is also the fixture inventory that V3 still lacks.
+- Mutation manifests quote verifier source in `expect`, and two live entries edit `evalplan_nonlin_smoke.py`. Moving a
+  quoted line can break an entry even when nothing behaves differently.
+- `directional_fd` stays in the nonlin verifier, its only user, until the split of V14 moves it.
 
 The `semiringOf` fallback to `.real` in `EvalPlanCodegen.lean` (A.4) is still open. It is a Lean change under design
 rule B6, separate from this list.
 
 ### Later tasks
 
-1. **Verifier consolidation:** V15, V16, V13 with the rest of V3.
-2. **Move-only split:** V14 with V18, then V17 and V19.
-3. **Only when needed:** R5 (with R9) just before the next feature that adds a node kind or a per-step table.
+1. **Move-only split:** V14 with V18, then V17 and V19.
+2. **Only when needed:** R5 (with R9) just before the next feature that adds a node kind or a per-step table.
 
 V10, V12, V21 and R16 can go anywhere.
 
