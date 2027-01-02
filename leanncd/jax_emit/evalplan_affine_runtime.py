@@ -50,8 +50,8 @@ import jax.numpy as jnp
 import numpy as np
 
 # The verifiers in this directory use these private names, a supported test surface: `_algebra`,
-# `_check_factors`, `_run_block` (called and patched), `_run_scan_node`, `_ordered_min`, `_ordered_max`,
-# `_ordered_add`, `_NONLIN_FNS` and `_nonlin_const`. Change one only together with its callers.
+# `_check_factors`, `_exec_node`, `_run_block` (called and patched), `_run_scan_node`, `_ordered_min`,
+# `_ordered_max`, `_ordered_add`, `_NONLIN_FNS` and `_nonlin_const`. Change one only together with its callers.
 
 def require_x64() -> None:
     """Fail loud if JAX x64 is not enabled before reference execution. No float64 value is created at import,
@@ -252,8 +252,9 @@ def _row(table, key):
 
 
 class _Algebra(NamedTuple):
-    """One algebra's fold. `reads` says which cast keys its reads carry (see `_check_factors`): `"none"`,
-    `"tropical"` or `"boolean"`."""
+    """One algebra's fold. `reads` is its rule for reads, `"none"`, `"tropical"` or `"boolean"`: which cast
+    keys a read carries (`_check_factors`), and whether an absent inline-unary read is `f(0)`, as for every
+    rule but `"tropical"` (`_absent_is_f0`). A new rule is decided in both places."""
     name: str  # as error messages give it
     reads: str
     factor_op: Any
