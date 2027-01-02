@@ -124,7 +124,7 @@
   "task": "T3",
   "file": "evalplan_affine_runtime.py",
   "old": "return reduce_op(acc, stacked[k])",
-  "new": "return (acc + stacked[k]) if algebra[0] is _ordered_min else reduce_op(acc, stacked[k])",
+  "new": "return (acc + stacked[k]) if algebra.factor_op is _ordered_min else reduce_op(acc, stacked[k])",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [
    "float64"
@@ -139,7 +139,7 @@
   "task": "T3",
   "file": "evalplan_affine_runtime.py",
   "old": "return reduce_op(acc, stacked[k])",
-  "new": "return (acc + stacked[k]) if algebra[0] is _ordered_min else reduce_op(acc, stacked[k])",
+  "new": "return (acc + stacked[k]) if algebra.factor_op is _ordered_min else reduce_op(acc, stacked[k])",
   "verifier": "evalplan_maxplus_smoke",
   "runs": [
    "float32"

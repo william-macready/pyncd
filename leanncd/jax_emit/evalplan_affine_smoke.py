@@ -485,6 +485,21 @@ def check_unknown_dtypes() -> None:
                    lambda: rt._nonlin_const("gelu_scale", jnp.float16))
 
 
+def check_algebra_read_rules() -> None:
+    """Which cast keys a read carries follows what its algebra declares (`reads`), never which operators it
+    folds with, and a read rule the check does not know is refused, not read as a real node's."""
+    dt = jnp.float64
+    terms = [{"iteration_shape": [2], "output_pos": [0], "reduction_pos": [], "factors": [
+        {"source_slot": 0, "safe_index": [0, 1], "mask": [True, True]}]}]  # a read with no cast key
+    real = rt._algebra({}, dt)
+    rt._check_factors(terms, real._replace(factor_op=rt._ordered_min))  # the Boolean factor op, real reads
+    boolean = rt._algebra({"algebra": "boolean", "semantics": "ordered_boolean_v1"}, dt)
+    expect_refusal(ValueError, "boolean read requires explicit tag read", "Boolean reads under another factor op",
+                   lambda: rt._check_factors(terms, boolean._replace(factor_op=jnp.multiply)))
+    expect_refusal(ValueError, "unknown read rule 'parity'", "unknown read rule",
+                   lambda: rt._check_factors(terms, real._replace(reads="parity")))
+
+
 def check_import_before_x64() -> None:
     """A fresh process imports the runtime with x64 disabled, then enables it and executes eager/JIT."""
     code = """
@@ -596,6 +611,7 @@ def main() -> None:
     # Last, so that a fault in the runtime is reported by the narrower check above that finds it.
     check_unknown_record_keys()
     check_unknown_dtypes()
+    check_algebra_read_rules()
 
     print(f"JAX {jax.__version__} on {jax.default_backend()}: {jax.devices()}")
     print(
