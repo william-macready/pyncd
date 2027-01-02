@@ -12,8 +12,6 @@ is genuine binary32 execution, not a narrowed binary64 run.
 
 from __future__ import annotations
 
-import importlib.util
-import math
 import sys
 import time
 from pathlib import Path
@@ -28,7 +26,9 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import AFFINE_CORPUS_CASES, require_asserts, require_inventory, require_outputs  # noqa: E402
+from verify_common import (AFFINE_CORPUS_CASES, bit_views, expect_refusal, load_module,  # noqa: E402
+                           require_asserts, require_inventory, require_outputs)
+from verify_common import reconstruct as reconstruct_as  # noqa: E402
 
 require_asserts()
 
@@ -41,18 +41,11 @@ FIXED_FIXTURES = (
 
 
 def reconstruct32(entry: dict, placeholder: bool = False) -> jax.Array:
+    """An exact binary32 tensor from an entry tagged as one. `placeholder` marks an assignment fixture's
+    destination slot: declared shape, empty data, never read by the runtime."""
     if entry.get("dtype") != "float32":
         raise AssertionError(f"expected a float32-tagged entry, got {entry.get('dtype')!r}")
-    shape = tuple(entry["shape"])
-    size = math.prod(shape) if shape else 1
-    arr = np.array(entry["bits"], dtype=np.uint32).view(np.float32)
-    if arr.shape[0] == 0 and placeholder:
-        # An assignment fixture's destination slot (declared shape, empty data), which the runtime never
-        # reads: materialized as zeros so the positional store stays well-formed (as the binary64 smoke does).
-        arr = np.zeros(size, dtype=np.float32)
-    if arr.shape[0] != size:
-        raise AssertionError(f"entry holds {arr.shape[0]} values for shape {shape}")
-    return jnp.asarray(arr.reshape(shape))
+    return reconstruct_as(entry, np.float32, placeholder=placeholder)
 
 
 def arguments32(f: dict):
@@ -84,13 +77,8 @@ def check_placeholders32(by_name: dict[str, dict]) -> None:
                   {**positional, "inputs": [emptied(positional["inputs"][0]), *positional["inputs"][1:]]}))
     for label, accepted, refused in cases:
         arguments32(accepted)
-        try:
-            arguments32(refused)
-        except AssertionError as e:
-            if "entry holds 0 values for shape" not in str(e):
-                raise
-        else:
-            raise AssertionError(f"emptied {label}: accepted")
+        expect_refusal(AssertionError, "entry holds 0 values for shape", f"emptied {label}",
+                       lambda refused=refused: arguments32(refused))
 
 
 # KNOWN, MEASURED XLA CPU divergences from the Lean binary32 reference (prototype notes §3), pinned
@@ -107,13 +95,7 @@ divergence_seen: dict[str, set] = {k: set() for k in KNOWN_DIVERGENT}
 
 
 def require_bits32(actual: jax.Array, entry: dict, label: str, fixture: str = "") -> None:
-    a = np.asarray(actual)
-    if a.dtype != np.float32:
-        raise AssertionError(f"{label}: expected float32, got {a.dtype}")
-    if a.shape != tuple(entry["shape"]):
-        raise AssertionError(f"{label}: shape {a.shape} != {tuple(entry['shape'])}")
-    got = a.reshape(-1).view(np.uint32)
-    want = np.array(entry["bits"], dtype=np.uint32)
+    got, want = bit_views(actual, entry, np.float32, label)
     allowed = KNOWN_DIVERGENT.get(fixture, set())
     if allowed:
         diff = set(np.flatnonzero(got != want).tolist())
@@ -135,9 +117,7 @@ def require_all_outputs(f: dict, out, label: str) -> None:
 
 
 def main() -> None:
-    spec = importlib.util.spec_from_file_location("g32", Path(sys.argv[1]).resolve())
-    g = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(g)
+    g = load_module(sys.argv[1])
     # Optional JIT sampling for corpus cases: every non-corpus fixture is always JIT-checked; corpus
     # case k (its `corpus<k>` name) is JIT-checked iff k % jit_stride == 0. Default 1 = every case.
     jit_stride = int(sys.argv[2]) if len(sys.argv) > 2 else 1
@@ -192,22 +172,11 @@ def main() -> None:
     # The dtype is the caller's explicit choice: the binary64 default refuses binary32 inputs loudly
     # (x64 is off here, so it is the x64 gate that fires) rather than running them.
     f0 = next(f for f in fixtures if f["kind"] == "named")
-    try:
-        rt.run_named(f0["plan"], {n: reconstruct32(e) for n, e in f0["inputs"].items()})
-    except RuntimeError as e:
-        if "jax_enable_x64" not in str(e):
-            raise
-    else:
-        raise AssertionError("default float64 dtype accepted binary32 inputs")
+    expect_refusal(RuntimeError, "jax_enable_x64", "default float64 dtype on binary32 inputs",
+                   lambda: rt.run_named(f0["plan"], {n: reconstruct32(e) for n, e in f0["inputs"].items()}))
     # ... and an explicit float32 call refuses a tensor of any other dtype instead of casting it.
-    try:
-        rt.run_named(f0["plan"], {n: reconstruct32(e).astype(jnp.float16) for n, e in f0["inputs"].items()},
-                     dtype=jnp.float32)
-    except TypeError as e:
-        if "float16" not in str(e):
-            raise
-    else:
-        raise AssertionError("float32 dtype accepted float16 inputs")
+    expect_refusal(TypeError, "float16", "float32 dtype on float16 inputs", lambda: rt.run_named(
+        f0["plan"], {n: reconstruct32(e).astype(jnp.float16) for n, e in f0["inputs"].items()}, dtype=jnp.float32))
     print(f"kinds={kinds} eager_checks={eager_checks} jit_checks={jit_checks} (jit_stride={jit_stride}) "
           f"eager_seconds={t_eager:.3f} jit_seconds={t_jit:.3f}")
     print(f"{len(fixtures)} binary32 fixtures, {checks} eager/jit output checks: bit-identical "

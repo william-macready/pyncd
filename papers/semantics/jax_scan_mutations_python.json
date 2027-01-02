@@ -27,7 +27,7 @@
   "old": "if list(t[\"iteration_shape\"][:axes]) != extents:",
   "new": "if _prod(list(t[\"iteration_shape\"][:axes])) != steps:",
   "runs": ["float64", "float32"],
-  "expect": ["AssertionError: ('step extents accepted', 'rows of a 3x2x2 scan', False)"]
+  "expect": ["AssertionError: step extents: rows of a 3x2x2 scan (eager): accepted"]
  },
  {
   "label": "JS-P-01 (step block state captures bound to the post-base states, not the carry)",

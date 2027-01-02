@@ -29,9 +29,8 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
 import evalplan_affine_runtime as rt  # noqa: E402
-from verifier_checks import require_asserts  # noqa: E402
+from verify_common import load_module, require_asserts  # noqa: E402
 from evalplan_affine_smoke import (  # noqa: E402
-    load_generated_module,
     reconstruct,
     require_bit_identical,
 )
@@ -66,7 +65,7 @@ def main() -> None:
     artifact_bytes = generated_path.stat().st_size
 
     rt.require_x64()
-    module = load_generated_module(generated_path)
+    module = load_module(generated_path)
     f = module.FIXTURES[0]
     node = f["assign"]
     store = [reconstruct(e, placeholder=i == node["dest"]) for i, e in enumerate(f["store"])]

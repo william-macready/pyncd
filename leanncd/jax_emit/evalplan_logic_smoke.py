@@ -8,7 +8,6 @@ Dyadic log-scores, infinities and Boolean values need no numerical tolerance.
 """
 from __future__ import annotations
 
-import importlib.util
 import itertools
 import math
 import struct
@@ -17,7 +16,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-from verifier_checks import require_asserts, require_outputs
+from verify_common import load_module, require_asserts, require_inventory, require_outputs
 
 require_asserts()
 
@@ -270,7 +269,7 @@ def weighted_reach_pins(by):
 def verify(fixtures):
     names = {f"viterbi{s}" for s in ("", "_permuted", "_changed", "_spare", "_shifted", "_blocked", "_tied")}
     names |= {f"reachability{s}" for s in ("", "_permuted", "_added", "_empty", "_chain", "_self", "_weighted")}
-    assert len(fixtures) == len(names) and {f["name"] for f in fixtures} == names, "fixture inventory"
+    require_inventory([f["name"] for f in fixtures], names, "logic")
     by = {}
     for fixture in fixtures:
         name = fixture["name"]
@@ -299,12 +298,7 @@ def verify(fixtures):
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(f"usage: {Path(sys.argv[0]).name} GENERATED_MODULE")
-    spec = importlib.util.spec_from_file_location("logic_fixtures", sys.argv[1])
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load fixtures from {sys.argv[1]}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    verify(module.FIXTURES)
+    verify(load_module(sys.argv[1]).FIXTURES)
 
 
 if __name__ == "__main__":

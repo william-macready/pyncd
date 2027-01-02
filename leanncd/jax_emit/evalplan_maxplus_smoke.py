@@ -1,7 +1,6 @@
 """Checked max-plus parity, metadata refusals and independent source/gradient pins."""
 import argparse
 import copy
-import importlib.util
 import itertools
 import json
 from pathlib import Path
@@ -10,16 +9,9 @@ import jax
 import numpy as np
 
 import ctc_reference as ctc
-from verifier_checks import require_asserts, require_outputs
+from verify_common import decode, expect_refusal, load_module, reconstruct, require_asserts, require_outputs
 
 require_asserts()
-
-
-def load(path):
-    spec = importlib.util.spec_from_file_location(Path(path).stem, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def native_path_oracle(inputs, nd):
@@ -76,13 +68,12 @@ def verify_gradient_points(precision, logic, runtime, *, modes=(False, True), ca
     suffix = str(precision)
     base = next(f for f in logic if f["name"] == "viterbi")
 
-    def decode(f):
-        return {n: np.asarray(t["bits"], dtype=ud).view(nd).reshape(t["shape"]).copy()
-                for n, t in f["inputs" + suffix].items()}
+    def point_inputs(f):
+        return {n: decode(t, nd) for n, t in f["inputs" + suffix].items()}
 
-    baseline = decode(base)
+    baseline = point_inputs(base)
     points = {"baseline": baseline, "changed_winner": copy.deepcopy(baseline),
-              "state_permuted": decode(next(f for f in logic if f["name"] == "viterbi_permuted")),
+              "state_permuted": point_inputs(next(f for f in logic if f["name"] == "viterbi_permuted")),
               "near_tie_below": copy.deepcopy(baseline),
               "near_tie_above": copy.deepcopy(baseline)}
     points["changed_winner"]["Init"][2] += nd(4)
@@ -179,12 +170,8 @@ def verify_gradient_points(precision, logic, runtime, *, modes=(False, True), ca
 
 def refuse_fast_scan_scatter(runtime, node, store, dtype, name):
     """A scan's step block gets the scatter mode, so "fast" is real-only there as at top level."""
-    try:
-        runtime._exec_node(node, store, dtype, "fast")
-    except ValueError as error:
-        assert "real-only" in str(error), (name, str(error))
-    else:
-        raise AssertionError((name, "fast mode ran a non-real scatter inside a scan"))
+    expect_refusal(ValueError, "real-only", f"{name}: fast mode on a non-real scatter inside a scan",
+                   lambda: runtime._exec_node(node, store, dtype, "fast"))
 
 
 def verify(precision, checked_path, logic_path=None):
@@ -199,7 +186,7 @@ def verify(precision, checked_path, logic_path=None):
               "checked": [], "refusals": []}
 
     def array(t):
-        return jnp.asarray(np.asarray(t["bits"], dtype=ud).view(nd).reshape(t["shape"]))
+        return reconstruct(t, nd)
 
     def entry(a):
         a = np.asarray(a)
@@ -220,7 +207,7 @@ def verify(precision, checked_path, logic_path=None):
             fn = lambda xs: runtime.run_assign(f["assign" + suffix], xs, dtype=dt)
         return (jax.jit(fn) if jit else fn)(inputs)
 
-    checked_module = load(checked_path)
+    checked_module = load_module(checked_path)
     fixtures = checked_module.ADVERSARIAL
     assert len(fixtures) == 53, "20 max-plus/real fixtures, the 19 min-plus ones, then the 6 state-scatter ones (max, min, the max group, the diagonal row, the external-only diagonal, the shift group), then the 4 max-plus CTC ones and the 4 batched ones"
     bool_fixtures = checked_module.BOOLEAN
@@ -615,14 +602,9 @@ def verify(precision, checked_path, logic_path=None):
                                                                 set(unknown_reason) ^ {name for name, _ in cases})
     for name, f in cases:
         for jit in (False, True):
-            try:
-                run(f, jit)
-            except ValueError as error:
-                # (A refusal pinned to a message cannot keep passing for the wrong reason.)
-                assert unknown_reason[name] in str(error), (name, jit, str(error))
-                report["refusals"].append({"name": name, "jit": jit, "error": str(error)})
-            else:
-                raise AssertionError(("metadata silently admitted", name, jit))
+            # (A refusal pinned to a message cannot keep passing for the wrong reason.)
+            error = expect_refusal(ValueError, unknown_reason[name], f"{name} jit={jit}", lambda: run(f, jit))
+            report["refusals"].append({"name": name, "jit": jit, "error": error})
 
     # --- Boolean (`ordered_boolean_v1`) raw fixtures: Lean-pinned above; each independent pin below
     # names the wrong implementation it kills. Values are NOT normalised to {0, 1} (mirrors Lean).
@@ -767,14 +749,9 @@ def verify(precision, checked_path, logic_path=None):
     assert "state_init" not in bby[s]["scan" + suffix] and "semantics" not in bby[s]["scan" + suffix]
     for name, f in bool_cases:
         for jit in (False, True):
-            try:
-                run(f, jit)
-            except ValueError as error:
-                # The refusal must be for the changed field, not an accident of another check.
-                assert bool_reason[name] in str(error), (name, jit, str(error))
-                report["refusals"].append({"name": name, "jit": jit, "error": str(error)})
-            else:
-                raise AssertionError(("Boolean metadata silently admitted", name, jit))
+            # The refusal must be for the changed field, not an accident of another check.
+            error = expect_refusal(ValueError, bool_reason[name], f"{name} jit={jit}", lambda: run(f, jit))
+            report["refusals"].append({"name": name, "jit": jit, "error": error})
 
     for jit in (False, True):
         for direction, is_inf in (("max", np.isneginf), ("min", np.isposinf)):
@@ -888,7 +865,7 @@ def verify(precision, checked_path, logic_path=None):
 
     if logic_path:
         import evalplan_logic_smoke as oracle
-        logic = load(logic_path).FIXTURES
+        logic = load_module(logic_path).FIXTURES
         assert len(logic) == 14
         reach = {f["name"] for f in logic if f["name"].startswith("reachability")}
         assert len(reach) == 7, ("reachability fixtures", reach)
@@ -946,7 +923,7 @@ if __name__ == "__main__":
     if args.precision_name:
         if not args.bundle or args.precision or args.checked or args.logic:
             parser.error("use precision bundle OR --precision --checked [--logic]")
-        bundle = load(args.bundle)
+        bundle = load_module(args.bundle)
         args.precision = int(args.precision_name[-2:])
         args.checked = bundle.CHECKED_PATH
         args.logic = bundle.LOGIC_PATH

@@ -17,7 +17,6 @@ It is NOT a substitute for the full runner, which is a final gate.
 MUTATION_ONLY selects comma-separated fixture base names or pin function names;
 unset or empty runs the full verifier.
 """
-import importlib.util
 import os
 import sys
 import time
@@ -27,9 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_nonlin_smoke as sm  # noqa: E402  (reads sys.argv[1] for the precision)
 
 t0 = time.time()
-spec = importlib.util.spec_from_file_location("gen_nonlin", Path(sys.argv[2]).resolve())
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
+mod = sm.load_module(sys.argv[2])
 by = {f["name"]: f for f in mod.FIXTURES}
 sfx = "" if sys.argv[1] == "float64" else "32"
 names = ["kv_hist", "lin_hist", "dp_segment", "kv_nat", "kv_nat_inl", "kv_nat_inl_win", "kv_nat_qinl", "kv_nat_empty", "kv_nat_win", "kv_nat_zero", "kv_mh", "kv_mh_inl",

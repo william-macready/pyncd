@@ -1,26 +1,14 @@
 from __future__ import annotations
 
-import importlib.util
 import sys
 from pathlib import Path
-from types import ModuleType
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-from verifier_checks import require_asserts
+from verify_common import load_module, require_asserts
 
 require_asserts()
-
-
-def load_generated_module(path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location("generated_bridge_smoke", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load generated module from {path}")
-
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def main() -> None:
@@ -28,7 +16,7 @@ def main() -> None:
         raise SystemExit(f"usage: {Path(sys.argv[0]).name} GENERATED_MODULE")
 
     generated_path = Path(sys.argv[1]).resolve()
-    module = load_generated_module(generated_path)
+    module = load_module(generated_path)
 
     inputs = jnp.asarray([[1.0, -2.0]], dtype=jnp.float32)
     params = module.init_params(jax.random.PRNGKey(0))

@@ -332,8 +332,7 @@
    "float32"
   ],
   "expect": [
-   "    raise AssertionError(\"require_close accepted a 1e-3 perturbed output: vacuous verifier",
-   "AssertionError: require_close accepted a 1e-3 perturbed output"
+   "AssertionError: require_lean_close on a 1e-3 perturbed output: accepted"
   ]
  }
 ]

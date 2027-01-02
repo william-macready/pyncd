@@ -259,7 +259,7 @@
    "float64"
   ],
   "expect": [
-   "AssertionError: write once: relu over its input was accepted"
+   "AssertionError: write once: relu over its input: accepted"
   ]
  }
 ]

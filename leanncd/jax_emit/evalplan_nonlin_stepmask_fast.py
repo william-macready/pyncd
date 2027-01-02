@@ -14,7 +14,6 @@ Shipped location: `leanncd/jax_emit/` (copied there by the plan's T2 from
 MUTATION_ONLY selects kv_where, kv_slide or kv_stepmask_pins (comma-separated);
 unset or empty runs the full verifier.
 """
-import importlib.util
 import os
 import sys
 import time
@@ -24,9 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evalplan_nonlin_smoke as sm  # noqa: E402  (reads sys.argv[1] for the precision)
 
 t0 = time.time()
-spec = importlib.util.spec_from_file_location("gen_nonlin", Path(sys.argv[2]).resolve())
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
+mod = sm.load_module(sys.argv[2])
 by = {f["name"]: f for f in mod.FIXTURES}
 sfx = "" if sys.argv[1] == "float64" else "32"
 names = ["kv_where", "kv_slide"]

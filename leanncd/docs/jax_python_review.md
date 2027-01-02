@@ -3,9 +3,10 @@
 Reviewed at `3960b79b2`, 2026-12-31, for clarity, maintainability and extensibility against the
 [design rules](design_rules.md). The rules were written for Lean; their intent is applied to Python here.
 
-**Status, 2027-01-02:** four tasks are done: the safety net with small runtime fixes, unknown record keys (R4 with
-R10 and R11), the algebra change (R7 with R8, and V20), and gradient floors (V6). **Next: verifier consolidation**
-(section 4). The findings in Parts A and B are as written at the review; section 4 lists which are fixed.
+**Status, 2027-01-02:** five tasks are done: the safety net with small runtime fixes, unknown record keys (R4 with
+R10 and R11), the algebra change (R7 with R8, and V20), gradient floors (V6), and verifier consolidation (V15, V16,
+V13 with the rest of V3). **Next: the move-only split** (section 4). The findings in Parts A and B are as written at
+the review; section 4 lists which are fixed.
 
 ## 1. Scope
 
@@ -393,6 +394,22 @@ refused, a right gradient passes, and a wrong gradient in a second view is repor
 are caught by it. Of the 68 live mutants that run a nonlin verifier, 67 were killed with their expected messages; the
 other is the first row below.
 
+### Done: verifier consolidation
+
+All nine runners passed on the final code. No Lean file and no runtime file changed. Apart from one renamed canary
+line in nonlin, one new self-test line in affine and timings, the verifiers print what they printed before.
+
+| Item | What it does now |
+|---|---|
+| V15 | `verify_common.py` (was `verifier_checks.py`) holds module loading, strict decoding, bit comparison, the refusal check, and the inventory and output checks. The two `require_close` functions are now `require_lean_close` and `require_scale_close` |
+| V13, V3 | Nonlin states each fixture's traits in one `FIXTURES` table, which is also its inventory by name. Affine checks its hand fixtures by name. Nonlin's `main` fails if a `*_pins` function was never called |
+| V16 | One `scaled_gap` and one `views_of` replace the nested copies |
+
+The einsum corpus verifier now sets x64 itself; before, that came from importing the affine corpus verifier. Oracles
+did not move. The shared helpers are pinned by a self-test in `evalplan_affine_smoke.py`. Hand mutants of the
+helpers, the traits table and the pin check were all killed; they are listed in the commit message. Four live
+manifest `expect` strings were updated to the moved or renamed messages.
+
 ### Left open by these tasks
 
 | Gap | Where it belongs |
@@ -400,7 +417,9 @@ other is the first row below.
 | Live mutant `R2` of `min_plus_jax_mutations_python.json` (the `pos_inf` state init made `-inf`) survives, with or without the gradient-floor change, across all 24 fixtures of the fast runner it names. The full verifier was not tried with it, and why it survives was not investigated | V3, mutation tooling |
 | `_run_scatter_node` refuses `"fast"` by comparing the tag with `"real"`, so a new algebra is refused there until someone decides otherwise. No wrong result follows | R7 |
 | An output that Lean stops exporting still passes in affine and scatter: `expected` is built from the same names | V8 |
-| Affine counts fixtures per kind, affine32 checks names only, nonlin checks a count; a fixture replaced by another can pass. The logic verifier keeps its own name assert | V3, V13 |
+| The max-plus verifier checks its fixtures by count, so one replaced by another can pass | V3 |
+| Pins still branch on fixture-name prefixes and suffixes inside their own loops | V13 |
+| Four live `MAX-AD-approximate_max*` entries of `jax_maxplus_grad_mutations_python.json` are killed, but by an earlier CTC fixture comparison, not by the `point_forward` pin their `expect` names. This predates the consolidation | mutation tooling |
 | Nonlin's `zip`s were not checked for short inputs | V9 |
 | A `mask_context_rank` other than the scan's axis count is accepted and runs as rank 1; Lean refuses it | R5 |
 | An unknown `unary` or `fn` is accepted when the extent it would apply to is empty; a non-real scatter in a zero-step scan is not refused under `"fast"` | R5 |
@@ -413,24 +432,22 @@ other is the first row below.
 | The mutants that killed the new pins are recorded in commit messages, not in a manifest, so nothing replays them | mutation tooling |
 | Entry `JS-T6-09` in a parked scatter manifest quotes a removed line | parked manifests |
 
-### Next step: verifier consolidation
+### Next step: move-only split
 
-V15, V16, and V13 with the rest of V3. The same helpers exist in several verifiers and have drifted, which is where
-V1, V2, V7 and V8 came from.
+V14 with V18, which the table under V14 lays out. No logic changes in the same commit.
 
-- Move module loading, strict decoding, bit and output comparison and the refusal check into `verify_common.py` (V14
-  lists the contents). Rename the two `require_close` functions; do not merge them.
-- The traits table of V13 is also the fixture inventory that V3 still lacks.
-- Mutation manifests quote verifier source in `expect`, and two live entries edit `evalplan_nonlin_smoke.py`. Moving a
-  quoted line can break an entry even when nothing behaves differently.
-- `directional_fd` stays in the nonlin verifier, its only user, until the split of V14 moves it.
+- Stdout in both precisions stays identical and every live mutation is still killed. Mutation manifests name a `file`
+  and quote verifier source in `old` and `expect`, so moved lines need their entries updated.
+- `track_pin_calls` sees only the `*_pins` functions of the module it is in. It has to cover the sibling modules, or a
+  moved pin that `main` never calls goes unnoticed.
+- `verify_common.py` already holds everything V14 lists for it except precision setup.
 
 The `semiringOf` fallback to `.real` in `EvalPlanCodegen.lean` (A.4) is still open. It is a Lean change under design
 rule B6, separate from this list.
 
 ### Later tasks
 
-1. **Move-only split:** V14 with V18, then V17 and V19.
+1. **After the split:** V17 and V19.
 2. **Only when needed:** R5 (with R9) just before the next feature that adds a node kind or a per-step table.
 
 V10, V12, V21 and R16 can go anywhere.
